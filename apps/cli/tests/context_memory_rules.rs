@@ -346,6 +346,70 @@ fn ct06_context_load_rejects_an_unknown_persona() {
     );
 }
 
+const CUSTOM_PERSONA: &str = "---\nname: perf\ntitle: Performance\ndescription: \"Revisa desempenho.\"\n---\n\n# Persona: Performance\n\n## Responsabilidade\n\n- Revisa desempenho.\n";
+
+fn write_custom_persona(project: &Project, name: &str, content: &str) {
+    let dir = project.harness().join("personas/custom");
+    fs::create_dir_all(&dir).expect("pasta custom");
+    fs::write(dir.join(format!("{name}.md")), content).expect("persona custom");
+}
+
+#[test]
+fn custom_persona_is_loaded_from_the_custom_folder() {
+    let project = Project::new();
+    write_custom_persona(&project, "perf", CUSTOM_PERSONA);
+    let output = project
+        .vostok()
+        .args(["context", "load", "--persona", "perf"])
+        .assert()
+        .success()
+        .get_output()
+        .clone();
+    let text = String::from_utf8(output.stdout).expect("UTF-8");
+    assert!(text.contains("# Persona\n"), "{text}");
+    let persona = position(&text, "--- arquivo: personas/custom/perf.md ---");
+    assert!(persona > position(&text, "# Persona\n"));
+}
+
+#[test]
+fn custom_persona_default_wins_over_a_custom_with_the_same_name() {
+    let project = Project::new();
+    write_custom_persona(
+        &project,
+        "arquiteto",
+        &CUSTOM_PERSONA.replace("title: Performance", "title: Outro"),
+    );
+    let output = project
+        .vostok()
+        .args(["context", "load", "--persona", "arquiteto"])
+        .assert()
+        .success()
+        .get_output()
+        .clone();
+    let text = String::from_utf8(output.stdout).expect("UTF-8");
+    assert!(
+        text.contains("--- arquivo: personas/arquiteto.md ---"),
+        "{text}"
+    );
+    assert!(!text.contains("personas/custom/arquiteto.md"), "{text}");
+}
+
+#[test]
+fn custom_persona_is_listed_among_the_available() {
+    let project = Project::new();
+    write_custom_persona(&project, "perf", CUSTOM_PERSONA);
+    let stderr =
+        failure_stderr(
+            project
+                .vostok()
+                .args(["context", "load", "--persona", "nao-existe"]),
+        );
+    assert_eq!(
+        stderr,
+        "Persona 'nao-existe' não existe; as disponíveis são: arquiteto, coordenador, desenvolvedor, engenheiro, perf, planejador, qa, qa-lead, revisor, ui-ux-designer\n"
+    );
+}
+
 #[test]
 fn context_load_rejects_an_empty_persona_name() {
     let project = Project::new();

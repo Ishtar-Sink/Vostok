@@ -99,6 +99,7 @@ const TOOL_ROUTING_CONTENT: &str = "> Este arquivo é o roteamento para o harnes
 const LOCAL_SUFFIX: &str = ".local";
 const SKILL_FILE: &str = "SKILL.md";
 const PERSONAS_DIR: &str = "personas";
+const CUSTOM_PERSONAS_DIR: &str = "personas/custom";
 /// O Coordenador é o chat principal e não vira subagente.
 const COORDINATOR: &str = "coordenador";
 /// Identifica os arquivos gerados e evita colisão com os agentes do projeto.
@@ -113,6 +114,8 @@ pub struct Routing {
     pub kept_locals: Vec<PathBuf>,
     /// Skills customizadas com o nome de uma skill padrão.
     pub conflicts: Vec<String>,
+    /// Personas customizadas com o nome de uma padrão, ignoradas (RN-01).
+    pub persona_conflicts: Vec<String>,
     /// Definições de subagente criadas ou alteradas.
     pub agents: Vec<PathBuf>,
 }
@@ -226,7 +229,8 @@ pub fn generate(harness: &Harness) -> Result<Routing> {
     }
     restore_catalog(harness, &catalog)?;
     routing.conflicts = write_skills(harness)?;
-    let agent_locals = write_agents(harness, &root, &redirect_dirs)?;
+    let (agent_locals, persona_conflicts) = write_agents(harness, &root, &redirect_dirs)?;
+    routing.persona_conflicts = persona_conflicts;
 
     let after = snapshot(&watched);
     for (path, content) in &after {
@@ -266,12 +270,16 @@ pub fn agent_targets(tools: &[&'static Tool]) -> Vec<(&'static Tool, &'static Ag
 
 /// Grava uma definição de subagente por persona especialista para cada ferramenta que as recebe;
 /// uma versão diferente que já existia é guardada como `.local`, cujos caminhos são devolvidos.
-fn write_agents(harness: &Harness, root: &Path, redirect_dirs: &[String]) -> Result<Vec<PathBuf>> {
+fn write_agents(
+    harness: &Harness,
+    root: &Path,
+    redirect_dirs: &[String],
+) -> Result<(Vec<PathBuf>, Vec<String>)> {
     let targets = agent_targets(&registered_tools(redirect_dirs));
     if targets.is_empty() {
-        return Ok(Vec::new());
+        return Ok((Vec::new(), Vec::new()));
     }
-    let personas = personas(harness)?;
+    let (personas, conflicts) = personas(harness)?;
     let mut locals = Vec::new();
     for (_, target) in targets {
         for persona in &personas {
@@ -282,22 +290,40 @@ fn write_agents(harness: &Harness, root: &Path, redirect_dirs: &[String]) -> Res
             }
         }
     }
-    Ok(locals)
+    Ok((locals, conflicts))
 }
 
-/// Personas especialistas da pasta `personas` do harness, sem o Coordenador, em ordem alfabética.
-fn personas(harness: &Harness) -> Result<Vec<Persona>> {
-    let Ok(entries) = fs::read_dir(harness.root.join(PERSONAS_DIR)) else {
-        return Ok(Vec::new());
+/// Personas especialistas de `personas/` (sem o Coordenador) e de `personas/custom/`, em ordem
+/// alfabética em cada pasta, e os nomes das customizadas recusadas por repetir o de uma padrão.
+fn personas(harness: &Harness) -> Result<(Vec<Persona>, Vec<String>)> {
+    let markdown = |dir: &str| -> Vec<PathBuf> {
+        let Ok(entries) = fs::read_dir(harness.root.join(dir)) else {
+            return Vec::new();
+        };
+        let mut paths: Vec<PathBuf> = entries
+            .flatten()
+            .map(|entry| entry.path())
+            .filter(|path| path.is_file())
+            .filter(|path| path.extension().is_some_and(|extension| extension == "md"))
+            .collect();
+        paths.sort();
+        paths
     };
-    let mut paths: Vec<PathBuf> = entries
-        .flatten()
-        .map(|entry| entry.path())
-        .filter(|path| path.extension().is_some_and(|extension| extension == "md"))
+    let stem = |path: &PathBuf| path.file_stem().map(|s| s.to_string_lossy().into_owned());
+    let defaults = markdown(PERSONAS_DIR);
+    let reserved: Vec<String> = defaults.iter().filter_map(stem).collect();
+    let mut conflicts = Vec::new();
+    let mut paths: Vec<PathBuf> = defaults
+        .into_iter()
         .filter(|path| path.file_stem().is_some_and(|stem| stem != COORDINATOR))
         .collect();
-    paths.sort();
-    paths
+    for path in markdown(CUSTOM_PERSONAS_DIR) {
+        match stem(&path) {
+            Some(name) if reserved.contains(&name) => conflicts.push(name),
+            _ => paths.push(path),
+        }
+    }
+    let personas = paths
         .iter()
         .map(|path| {
             Ok(Persona {
@@ -306,7 +332,8 @@ fn personas(harness: &Harness) -> Result<Vec<Persona>> {
                 description: frontmatter_get(path, "description")?,
             })
         })
-        .collect()
+        .collect::<Result<Vec<Persona>>>()?;
+    Ok((personas, conflicts))
 }
 
 /// Definição de subagente da persona no formato da ferramenta. Sem `tools` e com o modelo da sessão:

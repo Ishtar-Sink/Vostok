@@ -14,8 +14,14 @@ use crate::support::{config_get, sha256_hex};
 pub const FILE_NAME: &str = ".manifest";
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 
-/// Pastas embutidas que passam a ser do projeto depois de instaladas (RN-01).
-const PROJECT_DIRS: [&str; 4] = ["config/", "rules/project/", "skills/custom/", "memory/"];
+/// Pastas embutidas que passam a ser do projeto depois de instaladas (RN-01), com as personas do projeto.
+const PROJECT_DIRS: [&str; 5] = [
+    "config/",
+    "rules/project/",
+    "skills/custom/",
+    "personas/custom/",
+    "memory/",
+];
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Manifest {

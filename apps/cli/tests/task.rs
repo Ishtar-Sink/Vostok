@@ -6604,6 +6604,299 @@ fn depends_command_remove_of_a_missing_dependency_is_refused() {
     );
 }
 
+// --- Comando set (SPEC-080) ---
+
+/// `vostok task set SPEC-001 <args...>`.
+fn set(project: &Project, args: &[&str]) -> assert_cmd::Command {
+    let mut command = project.vostok();
+    command.args(["task", "set", "SPEC-001"]).args(args);
+    command
+}
+
+/// TASK-01 pendente, com o hash registrado.
+fn recorded_pending() -> Project {
+    let project = folder_task("pending");
+    nested(&project, "adjust", "record-manual")
+        .assert()
+        .success();
+    project
+}
+
+fn readme_of(project: &Project) -> String {
+    read(project, &format!("{FOLDER}/README.md"))
+}
+
+#[test]
+fn set_command_changes_the_title_of_a_pending_task() {
+    let project = recorded_pending();
+    let output = success_stdout(&mut set(&project, &["TASK-01", "--titulo", "Novo"]));
+    assert_eq!(state_line(&project, "title"), "\"Novo\"");
+    let readme = readme_of(&project);
+    assert!(readme.contains("# TASK-01: Novo"), "{readme}");
+    assert!(readme.contains("- **Título:** Novo"), "{readme}");
+    assert!(
+        output.contains("TASK-01: título: Tarefa → Novo"),
+        "{output}"
+    );
+}
+
+#[test]
+fn set_command_keeps_the_approval() {
+    let project = recorded_pending();
+    nested(&project, "approve", "approve").assert().success();
+    let approved_at = state_line(&project, "approved_at");
+    let approved_hash = state_line(&project, "approved_hash");
+    set(
+        &project,
+        &["TASK-01", "--titulo", "Novo", "--descricao", "Nova"],
+    )
+    .assert()
+    .success();
+    assert_eq!(state_line(&project, "status"), "approved");
+    assert_eq!(state_line(&project, "approved_at"), approved_at);
+    assert_eq!(state_line(&project, "approved_hash"), approved_hash);
+}
+
+#[test]
+fn set_command_keeps_the_state_hash_in_sync() {
+    let project = recorded_pending();
+    set(&project, &["TASK-01", "--titulo", "Novo"])
+        .assert()
+        .success();
+    let output = success_stdout(&mut nested(&project, "adjust", "record-manual"));
+    assert!(output.contains("Nenhuma edição manual."), "{output}");
+}
+
+#[test]
+fn set_command_records_one_history_row() {
+    let project = recorded_pending();
+    let adjustments: u32 = state_line(&project, "adjustments").parse().unwrap();
+    set(
+        &project,
+        &["TASK-01", "--titulo", "Novo", "--tipo", "historia"],
+    )
+    .assert()
+    .success();
+    let record = record_of(&project);
+    assert!(
+        record.contains("| agente | título: Tarefa → Novo; tipo: tarefa → historia |"),
+        "{record}"
+    );
+    assert_eq!(
+        state_line(&project, "adjustments"),
+        (adjustments + 1).to_string()
+    );
+}
+
+#[test]
+fn set_command_batch_is_all_or_nothing() {
+    let project = folder_spec(&[("TASK-01", "pending"), ("TASK-02", "done")]);
+    write(
+        &project,
+        "lote.yml",
+        "TASK-01:\n  titulo: \"Um\"\nTASK-02:\n  titulo: \"Dois\"\n",
+    );
+    let state = read(&project, &format!("{FOLDER}/estado.yml"));
+    let stderr = stderr_of(&mut set(&project, &["--de", "lote.yml"]));
+    assert!(stderr.contains("TASK-02"), "{stderr}");
+    assert_eq!(read(&project, &format!("{FOLDER}/estado.yml")), state);
+
+    let refuse = |content: Option<&str>, expected: &str| {
+        match content {
+            Some(content) => write(&project, "lote.yml", content),
+            None => std::fs::remove_file(project.root().join("lote.yml")).unwrap(),
+        }
+        let stderr = stderr_of(&mut set(&project, &["--de", "lote.yml"]));
+        assert!(stderr.contains(expected), "{expected}\n{stderr}");
+        assert_eq!(read(&project, &format!("{FOLDER}/estado.yml")), state);
+    };
+    refuse(None, "lote.yml");
+    refuse(Some("# nada\n"), "lote.yml: nenhuma tarefa");
+    refuse(Some("TASK-01:\n  cor: azul\n"), "chave 'cor'");
+    refuse(Some("titulo: solto\n"), "lote.yml, linha 1");
+}
+
+#[test]
+fn set_command_batch_changes_every_task() {
+    let project = folder_spec(&[("TASK-01", "pending"), ("TASK-02", "pending")]);
+    project
+        .vostok()
+        .args(["task", "adjust", "record-manual", "SPEC-001", "TASK-02"])
+        .assert()
+        .success();
+    write(
+        &project,
+        "lote.yml",
+        "# lote\nTASK-01:\n  titulo: \"Um\"\n\nTASK-02:\n  rotulos: [SPEC-001, board]\n  modelo: opus\n",
+    );
+    let output = success_stdout(&mut set(&project, &["--de", "lote.yml"]));
+    assert_eq!(state_line(&project, "title"), "\"Um\"");
+    assert_eq!(state_line(&project, "status"), "in_progress");
+    let second = read(&project, &format!("{SPEC_FOLDER}/TASK-02/estado.yml"));
+    assert!(second.contains("\nlabels: [SPEC-001, board]\n"), "{second}");
+    assert!(second.contains("\nmodel: opus\n"), "{second}");
+    assert!(second.contains("\nstatus: pending\n"), "{second}");
+    let lines: Vec<&str> = output.lines().collect();
+    assert_eq!(
+        lines,
+        [
+            "TASK-01: título: Tarefa → Um",
+            "TASK-02: rótulos: SPEC-001, simples → SPEC-001, board",
+            "TASK-02: modelo: - → opus",
+        ],
+        "{output}"
+    );
+}
+
+#[test]
+fn set_command_refuses_invalid_values() {
+    let project = recorded_pending();
+    let refuse = |args: &[&str], expected: &str| {
+        let state = read(&project, &format!("{FOLDER}/estado.yml"));
+        let mut command = set(&project, args);
+        let output = command.output().unwrap();
+        assert!(!output.status.success(), "{args:?}");
+        let stderr = String::from_utf8(output.stderr).unwrap();
+        assert!(stderr.contains(expected), "{expected}\n{stderr}");
+        assert_eq!(read(&project, &format!("{FOLDER}/estado.yml")), state);
+    };
+    refuse(
+        &["TASK-01", "--titulo", ""],
+        "o título de TASK-01 não pode ser vazio",
+    );
+    refuse(
+        &["TASK-01", "--descricao", "uma\nduas"],
+        "a descrição de TASK-01 não pode ser vazia nem ter quebra de linha",
+    );
+    refuse(
+        &["TASK-01", "--modelo", ""],
+        "o modelo de TASK-01 não pode ser vazio",
+    );
+    refuse(&["TASK-01", "--tipo", "epico"], "tarefa, historia, bug");
+    refuse(&["TASK-01"], "Uso: vostok task set");
+}
+
+#[test]
+fn set_command_without_change_writes_nothing() {
+    let project = recorded_pending();
+    let state = read(&project, &format!("{FOLDER}/estado.yml"));
+    let record = record_of(&project);
+    let output = success_stdout(&mut set(&project, &["TASK-01", "--titulo", "Tarefa"]));
+    assert!(output.contains("TASK-01: nenhum campo mudou"), "{output}");
+    assert_eq!(read(&project, &format!("{FOLDER}/estado.yml")), state);
+    assert_eq!(record_of(&project), record);
+}
+
+#[test]
+fn set_command_keeps_the_results() {
+    let project = folder_started();
+    task(&project, &["tests"]).assert().success();
+    let before: Vec<String> = [
+        "status",
+        "tests_result",
+        "regression_result",
+        "evidence_result",
+    ]
+    .iter()
+    .map(|key| state_line(&project, key))
+    .collect();
+    set(
+        &project,
+        &["TASK-01", "--titulo", "Novo", "--modelo", "opus"],
+    )
+    .assert()
+    .success();
+    let after: Vec<String> = [
+        "status",
+        "tests_result",
+        "regression_result",
+        "evidence_result",
+    ]
+    .iter()
+    .map(|key| state_line(&project, key))
+    .collect();
+    assert_eq!(after, before);
+    assert_eq!(state_line(&project, "tests_result"), "passed");
+}
+
+#[test]
+fn set_command_changes_description_labels_model_and_type() {
+    let project = recorded_pending();
+    set(
+        &project,
+        &[
+            "TASK-01",
+            "--descricao",
+            "Nova descrição",
+            "--rotulos",
+            " SPEC-001, padrao,, board-3.1.1 ",
+            "--modelo",
+            "opus",
+            "--tipo",
+            "historia",
+        ],
+    )
+    .assert()
+    .success();
+    assert_eq!(state_line(&project, "description"), "\"Nova descrição\"");
+    assert_eq!(
+        state_line(&project, "labels"),
+        "[SPEC-001, padrao, board-3.1.1]"
+    );
+    assert_eq!(state_line(&project, "model"), "opus");
+    assert_eq!(state_line(&project, "type"), "historia");
+    let readme = readme_of(&project);
+    for line in [
+        "- **Descrição:** Nova descrição",
+        "- **Rótulos:** SPEC-001, padrao, board-3.1.1",
+        "- **Tipo:** historia",
+    ] {
+        assert!(readme.contains(line), "{line}\n{readme}");
+    }
+    let status = stdout(project.vostok().args(["task", "status", "SPEC-001"]));
+    let row = status
+        .lines()
+        .find(|line| line.starts_with("| TASK-01 |"))
+        .unwrap_or_default();
+    assert!(row.contains("| opus |"), "{status}");
+}
+
+#[test]
+fn set_command_refuses_done_and_manual_edits() {
+    let done = folder_task("done");
+    let stderr = stderr_of(&mut set(&done, &["TASK-01", "--titulo", "Novo"]));
+    assert!(
+        stderr.contains("tarefas com status 'done' não são ajustadas"),
+        "{stderr}"
+    );
+
+    let edited = recorded_pending();
+    let path = format!("{FOLDER}/execucao.md");
+    let content = read(&edited, &path).replace("Crie o arquivo.", "Crie o arquivo novo.");
+    write(&edited, &path, &content);
+    let state = read(&edited, &format!("{FOLDER}/estado.yml"));
+    let stderr = stderr_of(&mut set(&edited, &["TASK-01", "--titulo", "Novo"]));
+    assert!(
+        stderr.contains("vostok task adjust record-manual"),
+        "{stderr}"
+    );
+    assert_eq!(read(&edited, &format!("{FOLDER}/estado.yml")), state);
+}
+
+#[test]
+fn set_command_escapes_quotes_and_pipes() {
+    let project = recorded_pending();
+    set(&project, &["TASK-01", "--titulo", "a \"b\" | c"])
+        .assert()
+        .success();
+    let status = stdout(project.vostok().args(["task", "status", "SPEC-001"]));
+    assert!(status.contains("a \"b\" \\| c"), "{status}");
+    let record = record_of(&project);
+    assert!(record.contains("a \"b\" \\| c"), "{record}");
+    let output = success_stdout(&mut nested(&project, "adjust", "record-manual"));
+    assert!(output.contains("Nenhuma edição manual."), "{output}");
+}
+
 // --- Evidências antecipadas (SPEC-043) ---
 
 const STATE_KEYS: [&str; 4] = [

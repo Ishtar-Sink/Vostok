@@ -61,6 +61,27 @@ pub enum TaskCommand {
     /// Muda as dependências de uma tarefa em execução, a pedido do usuário.
     #[command(subcommand)]
     Depends(DependsCommand),
+    /// Muda título, descrição, rótulos, modelo ou tipo, sem nova aprovação.
+    Set {
+        spec_id: Option<String>,
+        task_id: Option<String>,
+        #[arg(long, allow_hyphen_values = true)]
+        titulo: Option<String>,
+        #[arg(long, allow_hyphen_values = true)]
+        descricao: Option<String>,
+        #[arg(long)]
+        rotulos: Option<String>,
+        #[arg(long)]
+        modelo: Option<String>,
+        #[arg(long)]
+        tipo: Option<String>,
+        #[arg(
+            long,
+            value_name = "ARQUIVO",
+            conflicts_with_all = ["task_id", "titulo", "descricao", "rotulos", "modelo", "tipo"]
+        )]
+        de: Option<PathBuf>,
+    },
     /// Inicia a execução.
     Start {
         spec_id: Option<String>,
@@ -308,6 +329,9 @@ const WAITING_ON_FIELD: &str = "waiting_on";
 const WAITING_REASON_FIELD: &str = "waiting_reason";
 const DEPENDS_USAGE: &str =
     "Uso: vostok task depends add|remove <SPEC_ID> <TASK_ID> <DEPENDENCIA> --motivo \"texto\"";
+const SET_USAGE: &str = "Uso: vostok task set <SPEC_ID> <TASK_ID> [--titulo \"...\"] [--descricao \"...\"] [--rotulos \"a,b\"] [--modelo m] [--tipo t] | <SPEC_ID> --de <arquivo>";
+/// Chaves aceitas no arquivo do lote do `vostok task set`.
+const SET_BATCH_KEYS: [&str; 5] = ["titulo", "descricao", "rotulos", "modelo", "tipo"];
 const CLOSES_AFTER_USAGE: &str =
     "Uso: vostok task closes-after add|remove <SPEC_ID> <TASK_ID> <TAREFA> --motivo \"texto\"";
 const REVIEWS_USAGE: &str = "Uso: vostok task reviews [SPEC_ID] [TASK_ID...]";
@@ -387,6 +411,25 @@ pub fn run(command: TaskCommand) -> Result<()> {
     match command {
         TaskCommand::ClosesAfter(command) => tasks.run_closes_after(command),
         TaskCommand::Depends(command) => tasks.run_depends(command),
+        TaskCommand::Set {
+            spec_id,
+            task_id,
+            titulo,
+            descricao,
+            rotulos,
+            modelo,
+            tipo,
+            de,
+        } => {
+            let fields = TrivialFields {
+                title: titulo,
+                description: descricao,
+                labels: rotulos.as_deref().map(label_list),
+                model: modelo,
+                kind: tipo,
+            };
+            tasks.run_set(spec_id, task_id, fields, de)
+        }
         TaskCommand::Load {
             spec_id,
             task_id,
@@ -5381,6 +5424,95 @@ impl Tasks {
         Ok(())
     }
 
+    // --- set ---
+
+    fn run_set(
+        &self,
+        spec_id: Option<String>,
+        task_id: Option<String>,
+        fields: TrivialFields,
+        batch: Option<PathBuf>,
+    ) -> Result<()> {
+        let spec = spec_id
+            .filter(|spec| !spec.is_empty())
+            .ok_or_else(|| usage(SET_USAGE))?;
+        let batch = match batch {
+            Some(path) => read_set_batch(&path)?,
+            None => {
+                let task = task_id
+                    .filter(|task| !task.is_empty())
+                    .ok_or_else(|| usage(SET_USAGE))?;
+                if fields.is_empty() {
+                    return Err(usage(SET_USAGE));
+                }
+                vec![(task, fields)]
+            }
+        };
+        self.set_fields(&spec, &batch)
+    }
+
+    /// Valida o lote inteiro antes de gravar a primeira tarefa: tudo ou nada (RF-07).
+    fn set_fields(&self, spec: &str, batch: &[(String, TrivialFields)]) -> Result<()> {
+        let types = if batch.iter().any(|(_, fields)| fields.kind.is_some()) {
+            self.cfg_list("task_types")?
+        } else {
+            Vec::new()
+        };
+        let mut problems = Vec::new();
+        let mut files = Vec::new();
+        for (task, fields) in batch {
+            let file = match self
+                .check_task_id(task)
+                .and_then(|()| self.adjustable_task(spec, task))
+            {
+                Ok(file) => file,
+                Err(error) => {
+                    problems.push(error.to_string());
+                    continue;
+                }
+            };
+            if !self.hash_is_current(&file)? {
+                problems.push(format!(
+                    "a tarefa {task} tem edição sem registro; registre-a antes (vostok task adjust record-manual {spec} {task})"
+                ));
+            }
+            problems.extend(field_problems(task, fields, &types));
+            files.push(file);
+        }
+        if !problems.is_empty() {
+            bail!("{}\nnada foi gravado", problems.join("\n"));
+        }
+        let origin = self.spec_cfg("adjustment_origins.agent")?;
+        for ((task, fields), file) in batch.iter().zip(&files) {
+            self.apply_fields(task, fields, file, &origin)?;
+        }
+        Ok(())
+    }
+
+    /// Grava só os campos que mudaram, com uma linha no histórico; não mexe na aprovação (RF-05).
+    fn apply_fields(
+        &self,
+        task: &str,
+        fields: &TrivialFields,
+        file: &Path,
+        origin: &str,
+    ) -> Result<()> {
+        let changes = field_changes(&TaskDoc::at(file), fields);
+        if changes.is_empty() {
+            println!("{task}: nenhum campo mudou");
+            return Ok(());
+        }
+        for change in &changes {
+            TaskDoc::at(file).put(change.key, &change.stored)?;
+        }
+        let summary: Vec<String> = changes.iter().map(FieldChange::describe).collect();
+        self.record_adjustment(file, origin, &summary.join("; "))?;
+        for line in &summary {
+            println!("{task}: {line}");
+        }
+        Ok(())
+    }
+
     // --- depends ---
 
     fn run_depends(&self, command: DependsCommand) -> Result<()> {
@@ -7994,6 +8126,189 @@ fn clean_summary(summary: &str) -> Result<String> {
         bail!("o resumo não pode ter quebra de linha; separe os itens com '; '");
     }
     Ok(summary)
+}
+
+/// Campos que o `vostok task set` muda sem nova aprovação (SPEC-080); `None` deixa o campo como está.
+#[derive(Default)]
+struct TrivialFields {
+    title: Option<String>,
+    description: Option<String>,
+    labels: Option<Vec<String>>,
+    model: Option<String>,
+    kind: Option<String>,
+}
+
+impl TrivialFields {
+    fn is_empty(&self) -> bool {
+        self.title.is_none()
+            && self.description.is_none()
+            && self.labels.is_none()
+            && self.model.is_none()
+            && self.kind.is_none()
+    }
+}
+
+/// Um campo mudado: o rótulo da saída, a chave do estado, os valores mostrados e o valor gravado.
+struct FieldChange {
+    label: &'static str,
+    key: &'static str,
+    before: String,
+    after: String,
+    stored: String,
+}
+
+impl FieldChange {
+    fn describe(&self) -> String {
+        format!(
+            "{}: {} → {}",
+            self.label,
+            shown_value(&self.before),
+            shown_value(&self.after)
+        )
+    }
+}
+
+fn shown_value(value: &str) -> &str {
+    if matches!(value, "" | "null") {
+        "-"
+    } else {
+        value
+    }
+}
+
+/// Itens de uma lista `a, b` ou `[a, b]`, aparados e sem os vazios (CB-11).
+fn label_list(text: &str) -> Vec<String> {
+    let text = text.trim();
+    let text = text.strip_prefix('[').unwrap_or(text);
+    let text = text.strip_suffix(']').unwrap_or(text);
+    text.split(',')
+        .map(state_value)
+        .filter(|item| !item.is_empty())
+        .collect()
+}
+
+fn field_problems(task: &str, fields: &TrivialFields, types: &[String]) -> Vec<String> {
+    let mut problems = Vec::new();
+    let texts = [
+        (&fields.title, "o título", "vazio"),
+        (&fields.description, "a descrição", "vazia"),
+        (&fields.model, "o modelo", "vazio"),
+    ];
+    for (value, name, empty) in texts {
+        if value
+            .as_deref()
+            .is_some_and(|value| value.trim().is_empty() || value.contains(['\n', '\r']))
+        {
+            problems.push(format!(
+                "{name} de {task} não pode ser {empty} nem ter quebra de linha"
+            ));
+        }
+    }
+    if let Some(kind) = fields.kind.as_ref().filter(|kind| !types.contains(kind)) {
+        problems.push(format!(
+            "o tipo '{kind}' de {task} não é aceito; use: {}",
+            types.join(", ")
+        ));
+    }
+    problems
+}
+
+/// Compara os campos pedidos com o estado e devolve só os que mudam, na ordem da saída (RN-04).
+fn field_changes(doc: &TaskDoc, fields: &TrivialFields) -> Vec<FieldChange> {
+    [
+        text_change(doc, &fields.title, "título", "title", true),
+        text_change(doc, &fields.description, "descrição", "description", true),
+        labels_change(doc, &fields.labels),
+        text_change(doc, &fields.model, "modelo", "model", false),
+        text_change(doc, &fields.kind, "tipo", "type", false),
+    ]
+    .into_iter()
+    .flatten()
+    .collect()
+}
+
+fn text_change(
+    doc: &TaskDoc,
+    value: &Option<String>,
+    label: &'static str,
+    key: &'static str,
+    quoted: bool,
+) -> Option<FieldChange> {
+    let after = value.as_deref()?.trim();
+    let before = doc.get(key).unwrap_or_default();
+    (before != after).then(|| FieldChange {
+        label,
+        key,
+        before,
+        after: after.to_string(),
+        stored: if quoted {
+            format!("\"{}\"", yaml_escape(after))
+        } else {
+            after.to_string()
+        },
+    })
+}
+
+fn labels_change(doc: &TaskDoc, labels: &Option<Vec<String>>) -> Option<FieldChange> {
+    let labels = labels.as_ref()?;
+    let before = label_list(&doc.get("labels").unwrap_or_default());
+    (&before != labels).then(|| FieldChange {
+        label: "rótulos",
+        key: "labels",
+        before: before.join(", "),
+        after: labels.join(", "),
+        stored: format!("[{}]", labels.join(", ")),
+    })
+}
+
+/// Lê o arquivo do lote: `TASK-NN:` sem recuo abre a tarefa e as linhas recuadas `chave: valor` dão
+/// os campos; linhas vazias e comentários `#` são ignorados.
+fn read_set_batch(path: &Path) -> Result<Vec<(String, TrivialFields)>> {
+    let shown = path.display();
+    let content = fs::read_to_string(path)
+        .map_err(|error| anyhow!("não foi possível ler o arquivo do lote {shown}: {error}"))?;
+    let mut batch: Vec<(String, TrivialFields)> = Vec::new();
+    for (index, line) in content.lines().enumerate() {
+        let trimmed = line.trim();
+        if trimmed.is_empty() || trimmed.starts_with('#') {
+            continue;
+        }
+        let number = index + 1;
+        let outside = || {
+            anyhow!(
+                "{shown}, linha {number}: fora do formato do lote; use 'TASK-NN:' e, recuadas, as chaves {}",
+                SET_BATCH_KEYS.join(", ")
+            )
+        };
+        if !line.starts_with([' ', '\t']) {
+            let task = trimmed
+                .strip_suffix(':')
+                .filter(|task| !task.is_empty() && !task.contains([' ', ':']))
+                .ok_or_else(outside)?;
+            batch.push((task.to_string(), TrivialFields::default()));
+            continue;
+        }
+        let (key, value) = trimmed.split_once(':').ok_or_else(outside)?;
+        let fields = &mut batch.last_mut().ok_or_else(outside)?.1;
+        match key.trim() {
+            "titulo" => fields.title = Some(state_value(value)),
+            "descricao" => fields.description = Some(state_value(value)),
+            "rotulos" => fields.labels = Some(label_list(value)),
+            "modelo" => fields.model = Some(state_value(value)),
+            "tipo" => fields.kind = Some(state_value(value)),
+            other => bail!(
+                "{shown}, linha {number}: chave '{other}' desconhecida; use: {}",
+                SET_BATCH_KEYS.join(", ")
+            ),
+        }
+    }
+    if batch.is_empty() {
+        bail!("{shown}: nenhuma tarefa no lote");
+    }
+    if let Some((task, _)) = batch.iter().find(|(_, fields)| fields.is_empty()) {
+        bail!("{shown}: a tarefa {task} não tem campo para mudar");
+    }
+    Ok(batch)
 }
 
 fn escape_pipes(text: &str) -> String {

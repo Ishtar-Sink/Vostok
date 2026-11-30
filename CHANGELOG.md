@@ -2,6 +2,18 @@
 
 Mudanças de cada versão publicada do vostok. A versão mais recente fica no topo.
 
+## [0.9.3] - 2026-11-30
+
+### Recursos
+
+- O comando novo `vostok task set <SPEC_ID> <TASK_ID>` muda título, descrição, rótulos, modelo sugerido e tipo de uma tarefa em qualquer status menos `done`, com `--titulo`, `--descricao`, `--rotulos`, `--modelo` e `--tipo`, sem devolver a tarefa para aprovação e sem zerar testes, regressão nem conferências. O título e o card do `README.md` acompanham a mudança, e o histórico de ajustes ganha uma linha com o antes e o depois de cada campo. (SPEC-080, issue #24)
+- Com `vostok task set <SPEC_ID> --de <arquivo>`, várias tarefas da mesma spec mudam de uma vez, a partir de um mapa por tarefa. O pedido é conferido inteiro antes de gravar: com uma tarefa `done`, um tipo fora de `task_types` ou um valor vazio, nenhuma tarefa muda e todos os problemas são listados. (SPEC-080, issue #24)
+- Prévia do ensaio das tarefas: o comando `vostok task rehearse <SPEC_ID> <TASK_ID>` roda uma vez o Baseline, as evidências automáticas e os comandos rotulados da Verificação de uma tarefa ainda não iniciada e aponta os defeitos que só aparecem rodando, e o `vostok update` acrescenta a chave `rehearsal.task` a `config/main.yml`. As skills ainda não chamam o ensaio; isso chega numa próxima versão. (SPEC-077)
+
+### Melhorias
+
+- A skill `adjust-task` passa a aplicar pelo `vostok task set` os pedidos de mudar título, descrição, rótulos, modelo ou tipo, sem editar a tarefa nem exigir nova aprovação; antes, a mudança de tipo era recusada e exigia um novo plano. (SPEC-080, issue #24)
+
 ## [0.9.2] - 2026-11-19
 
 ### Melhorias

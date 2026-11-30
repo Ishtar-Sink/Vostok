@@ -14,6 +14,7 @@ import { PageHeader } from '../../ui/page-header/page-header';
 import { Tabs } from '../../ui/tabs/tabs';
 import page from '../../shared/page.module.css';
 import { EvidenceList } from './evidence-list/evidence-list';
+import { DiffReview } from './diff-review/diff-review';
 import { TaskDiff } from './task-diff/task-diff';
 import styles from './task-page.module.css';
 
@@ -174,10 +175,13 @@ export function TaskPage({ spec, task, version }: { spec: string; task: string; 
                 id: 'mudancas',
                 label: 'Mudanças',
                 panel: (
-                  <section aria-labelledby="mudancas" className={styles.part}>
-                    <h2 id="mudancas" className={styles.partTitle}>Mudanças</h2>
-                    <TaskDiff spec={spec} task={state.id} status={state.status} version={version} />
-                  </section>
+                  <>
+                    <DiffReview reviews={detail.data.diff_reviews ?? []} />
+                    <section aria-labelledby="mudancas" className={styles.part}>
+                      <h2 id="mudancas" className={styles.partTitle}>Mudanças</h2>
+                      <TaskDiff spec={spec} task={state.id} status={state.status} version={version} />
+                    </section>
+                  </>
                 ),
               },
               {

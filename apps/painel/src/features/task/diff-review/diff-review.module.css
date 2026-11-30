@@ -1,0 +1,8 @@
+.root { display: grid; gap: 12px; min-width: 0; }
+.intro { margin: 0; color: var(--text-faint); font-size: var(--font-size-sm); }
+.persona { display: grid; gap: 8px; min-width: 0; padding: 12px 16px; border: 1px solid var(--border); border-radius: 14px; background: var(--surface); }
+.personaTitle { margin: 0; font-family: var(--font-display); font-size: var(--font-size-md); }
+.meta { margin: 0; color: var(--text-muted); font-size: var(--font-size-sm); }
+.counts { display: flex; flex-wrap: wrap; gap: 6px; }
+.location { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; overflow-wrap: anywhere; }
+.muted { color: var(--text-muted); }

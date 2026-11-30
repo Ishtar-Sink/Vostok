@@ -10,11 +10,12 @@ use super::{
     Reply,
 };
 use crate::commands::plan::{plan_outdated, waves};
+use crate::commands::review::finding_cells;
 use crate::commands::task::{evidence_review_states, ReviewState};
 use crate::harness::Harness;
 use crate::models;
 use crate::settings::{read_evidence_settings, SettingsSnapshot};
-use crate::support::{config_get, frontmatter_get, sha256_hex, yaml_unescape};
+use crate::support::{config_get, frontmatter_get, markdown_table_rows, sha256_hex, yaml_unescape};
 
 /// Arquivos da tarefa em pasta mostrados no painel, na ordem das abas.
 const TASK_FILES: &[&str] = &[
@@ -454,7 +455,7 @@ impl Layout<'_> {
             })
             .collect();
         Ok(json(format!(
-            "{{\"spec\":{},\"archived\":{archived},\"state\":{},\"files\":{{{}}},\"evidence\":[{}],\"reviews\":[{}]}}",
+            "{{\"spec\":{},\"archived\":{archived},\"state\":{},\"files\":{{{}}},\"evidence\":[{}],\"reviews\":[{}],\"diff_reviews\":[{}]}}",
             json_string(spec),
             json_object(&with_task_facts(
                 estado_pairs(&dir.join("estado.yml")),
@@ -464,7 +465,8 @@ impl Layout<'_> {
             )),
             files.join(","),
             evidence.join(","),
-            reviews.join(",")
+            reviews.join(","),
+            diff_reviews(&dir).join(",")
         )))
     }
 
@@ -902,6 +904,60 @@ fn evidence_files(dir: &Path) -> Vec<PathBuf> {
         .collect();
     files.sort();
     files
+}
+
+/// Achados da revisão da diff por persona (SPEC-081), de `revisoes/*.md`, em ordem de nome.
+fn diff_reviews(dir: &Path) -> Vec<String> {
+    let Ok(entries) = fs::read_dir(dir.join("revisoes")) else {
+        return Vec::new();
+    };
+    let mut paths: Vec<PathBuf> = entries
+        .flatten()
+        .map(|entry| entry.path())
+        .filter(|path| path.is_file() && path.extension().is_some_and(|ext| ext == "md"))
+        .collect();
+    paths.sort();
+    paths
+        .iter()
+        .filter_map(|path| {
+            let content = fs::read_to_string(path).ok()?;
+            let field = |key: &str| frontmatter_get(path, key).unwrap_or_default();
+            let mut persona = field("persona");
+            if persona.is_empty() {
+                persona = path
+                    .file_stem()
+                    .unwrap_or_default()
+                    .to_string_lossy()
+                    .to_string();
+            }
+            let findings: Vec<String> = markdown_table_rows(&strip_frontmatter(&content))
+                .iter()
+                .map(|row| finding_cells(row))
+                .filter(|cells| cells.len() >= 5)
+                .map(|cells| {
+                    let decision = cells.get(5).map_or("", |cell| cell.as_str());
+                    let decision = if decision == "-" { "" } else { decision };
+                    format!(
+                        "{{\"number\":{},\"severity\":{},\"location\":{},\"problem\":{},\"suggestion\":{},\"decision\":{}}}",
+                        json_string(&cells[0]),
+                        json_string(&cells[1]),
+                        json_string(&cells[2]),
+                        json_string(&cells[3]),
+                        json_string(&cells[4]),
+                        json_string(decision)
+                    )
+                })
+                .collect();
+            Some(format!(
+                "{{\"persona\":{},\"round\":{},\"date\":{},\"diff_hash\":{},\"findings\":[{}]}}",
+                json_string(&persona),
+                json_string(&field("rodada")),
+                json_string(&field("data")),
+                json_string(&field("diff_hash")),
+                findings.join(",")
+            ))
+        })
+        .collect()
 }
 
 fn strip_frontmatter(markdown: &str) -> String {
@@ -1887,5 +1943,153 @@ wave: 1
             settings_json(&snapshot),
             r#"{"arquivos":{"documents.yml":"d","tasks.yml":"t"},"valores":{"tasks.evidence_baseline_timeout":120,"tasks.persist_dir":"","tasks.regression_alert":["FAILED","error"]}}"#
         );
+    }
+
+    const REVISAO: &str = "---\npersona: performance-mobile\nrodada: 2\ndiff_hash: abc123\ndata: 2026-11-30T15:00:00Z\n---\n\n| # | Severidade | Onde | Problema | Sugestão | Decisão |\n|---|---|---|---|---|---|\n| 1 | bloqueia | `src/a.cpp:42` | Leitura síncrona | Mover a leitura | - |\n| 2 | recomenda | `src/b.kt:7` | Lista recriada | Guardar a lista | aceitar: só 3 itens |\n";
+
+    fn write_review(dir: &TempDir, name: &str, content: &str) {
+        write(
+            dir.path(),
+            &format!("vostok/work/tasks/SPEC-001/TASK-01/revisoes/{name}"),
+            content,
+        );
+    }
+
+    fn task_body(painel: &Painel) -> String {
+        body(&get(painel, "/api/tarefas/SPEC-001/TASK-01"))
+    }
+
+    #[test]
+    fn achados_da_revisao_vem_por_persona_com_severidade_e_decisao() {
+        let (dir, painel) = project();
+        write_review(&dir, "performance-mobile.md", REVISAO);
+        let text = task_body(&painel);
+        assert!(text.contains("\"diff_reviews\":[{\"persona\":\"performance-mobile\",\"round\":\"2\",\"date\":\"2026-11-30T15:00:00Z\",\"diff_hash\":\"abc123\",\"findings\":["));
+        assert!(text.contains("{\"number\":\"1\",\"severity\":\"bloqueia\",\"location\":\"`src/a.cpp:42`\",\"problem\":\"Leitura síncrona\",\"suggestion\":\"Mover a leitura\",\"decision\":\"\"}"));
+        assert!(text.contains("\"decision\":\"aceitar: só 3 itens\""));
+    }
+
+    #[test]
+    fn achados_sem_pasta_revisoes_vem_lista_vazia() {
+        let (_dir, painel) = project();
+        assert!(task_body(&painel).contains("\"diff_reviews\":[]"));
+    }
+
+    #[test]
+    fn achados_revisao_sem_achados_vem_com_lista_vazia() {
+        let (dir, painel) = project();
+        write_review(
+            &dir,
+            "seguranca.md",
+            "---\npersona: seguranca\nrodada: 1\ndiff_hash: def456\ndata: 2026-11-30T15:00:00Z\n---\n\n| # | Severidade | Onde | Problema | Sugestão | Decisão |\n|---|---|---|---|---|---|\n\nNenhum achado.\n",
+        );
+        let text = task_body(&painel);
+        assert!(text.contains("\"persona\":\"seguranca\""));
+        assert!(text.contains("\"findings\":[]"));
+    }
+
+    #[test]
+    fn achados_tabela_sem_coluna_decisao_vem_com_decisao_vazia() {
+        let (dir, painel) = project();
+        write_review(
+            &dir,
+            "seguranca.md",
+            "---\npersona: seguranca\nrodada: 1\ndiff_hash: def456\ndata: 2026-11-30T15:00:00Z\n---\n\n| # | Severidade | Onde | Problema | Sugestão |\n|---|---|---|---|---|\n| 1 | observa | `src/c.rs:3` | Nome vago | Renomear |\n",
+        );
+        let text = task_body(&painel);
+        assert!(text.contains("\"severity\":\"observa\""));
+        assert!(text.contains("\"suggestion\":\"Renomear\",\"decision\":\"\"}"));
+    }
+
+    #[test]
+    fn achados_linha_com_menos_colunas_e_ignorada() {
+        let (dir, painel) = project();
+        write_review(
+            &dir,
+            "performance-mobile.md",
+            &format!("{REVISAO}| 3 | bloqueia |\n"),
+        );
+        let text = task_body(&painel);
+        assert!(text.contains("\"number\":\"2\""));
+        assert!(!text.contains("\"number\":\"3\""));
+    }
+
+    #[test]
+    fn achados_ordem_por_nome_e_so_arquivos_md() {
+        let (dir, painel) = project();
+        write_review(
+            &dir,
+            "zeta.md",
+            &REVISAO.replace("performance-mobile", "zeta"),
+        );
+        write_review(
+            &dir,
+            "alfa.md",
+            &REVISAO.replace("performance-mobile", "alfa"),
+        );
+        write_review(&dir, "notas.txt", "notas");
+        let text = task_body(&painel);
+        assert!(
+            text.find("\"persona\":\"alfa\"").unwrap() < text.find("\"persona\":\"zeta\"").unwrap()
+        );
+        assert!(!text.contains("notas"));
+    }
+
+    #[test]
+    fn achados_sem_persona_no_front_matter_usam_o_nome_do_arquivo() {
+        let (dir, painel) = project();
+        write_review(
+            &dir,
+            "perf.md",
+            &REVISAO.replace("persona: performance-mobile\n", ""),
+        );
+        assert!(task_body(&painel).contains("\"persona\":\"perf\""));
+    }
+
+    #[test]
+    fn achados_texto_com_aspas_sai_escapado() {
+        let (dir, painel) = project();
+        write_review(
+            &dir,
+            "performance-mobile.md",
+            &REVISAO.replace("Leitura síncrona", "Usa \"aspas\" e \\ barra"),
+        );
+        let text = task_body(&painel);
+        assert!(text.contains("Usa \\\"aspas\\\" e \\\\ barra"));
+        assert!(serde_json::from_str::<serde_json::Value>(&text).is_ok());
+    }
+
+    #[test]
+    fn achados_decisao_traco_vem_vazia() {
+        let (dir, painel) = project();
+        write_review(&dir, "performance-mobile.md", REVISAO);
+        let text = task_body(&painel);
+        assert!(text.contains("\"number\":\"1\""));
+        assert!(!text.contains("\"decision\":\"-\""));
+    }
+
+    #[test]
+    fn achados_celula_com_barra_escapada() {
+        let (dir, painel) = project();
+        write_review(
+            &dir,
+            "performance-mobile.md",
+            &REVISAO.replace("Leitura síncrona", "usa a \\| b"),
+        );
+        assert!(task_body(&painel).contains(
+            "\"problem\":\"usa a | b\",\"suggestion\":\"Mover a leitura\",\"decision\":\"\""
+        ));
+    }
+
+    #[test]
+    fn achados_da_tarefa_arquivada_tambem_vem() {
+        let (dir, painel) = project();
+        write(
+            dir.path(),
+            "vostok/work/.archive/SPEC-000/tasks/TASK-01/revisoes/performance-mobile.md",
+            REVISAO,
+        );
+        let text = body(&get(&painel, "/api/tarefas/SPEC-000/TASK-01"));
+        assert!(text.contains("\"persona\":\"performance-mobile\""));
     }
 }

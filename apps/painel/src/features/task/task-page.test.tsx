@@ -336,3 +336,37 @@ describe('Próxima a conferir', () => {
     await waitFor(() => expect(window.location.pathname).toBe('/tarefas/SPEC-001/TASK-01'));
   });
 });
+
+describe('achados da revisão da diff', () => {
+  const diffReviews = [{ persona: 'performance-mobile', round: '1', date: '2026-11-30T15:00:00Z', diff_hash: 'abc', findings: [{ number: '1', severity: 'bloqueia', location: '`src/a.cpp:42`', problem: 'Leitura síncrona', suggestion: 'Mover a leitura', decision: '' }] }];
+  const withDiffReviews = () => ({ ...taskDetail(), diff_reviews: diffReviews });
+  const changesBody = { base: 'abc1234', frozen: false, reason: null, added: 0, removed: 0, files: [] };
+  function mockWith(task: unknown) {
+    vi.stubGlobal('fetch', vi.fn((url: string) => Promise.resolve(url.endsWith('/mudancas') ? json(changesBody) : url.startsWith('/api/tarefas') ? json(task) : json(specDetail))));
+  }
+
+  it('mostra a seção de revisão na aba Mudanças', async () => {
+    mockWith(withDiffReviews());
+    render(<TaskPage spec="SPEC-001" task="TASK-02" version={0} />);
+    fireEvent.click(await screen.findByRole('tab', { name: 'Mudanças' }));
+    const review = await screen.findByRole('heading', { name: 'Revisão da diff' });
+    expect(screen.getByText('Aguarda decisão')).toBeTruthy();
+    const changes = screen.getByRole('heading', { name: 'Mudanças' });
+    expect(review.compareDocumentPosition(changes) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it('sem diff_reviews na resposta não mostra a seção', async () => {
+    mockWith(taskDetail());
+    render(<TaskPage spec="SPEC-001" task="TASK-02" version={0} />);
+    fireEvent.click(await screen.findByRole('tab', { name: 'Mudanças' }));
+    await screen.findByRole('heading', { name: 'Mudanças' });
+    expect(screen.queryByRole('heading', { name: 'Revisão da diff' })).toBeNull();
+  });
+
+  it('a seção não aparece na aba Resumo', async () => {
+    mockWith(withDiffReviews());
+    render(<TaskPage spec="SPEC-001" task="TASK-02" version={0} />);
+    await screen.findByRole('tab', { name: 'Resumo' });
+    expect(screen.queryByRole('heading', { name: 'Revisão da diff' })).toBeNull();
+  });
+});

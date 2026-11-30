@@ -112,7 +112,11 @@ export interface TaskDetail {
   evidence: FileRef[];
   manual_evidence?: ManualEvidence[];
   reviews?: EvidenceReview[];
+  diff_reviews?: DiffReviewData[];
 }
+
+export interface DiffFinding { number: string; severity: string; location: string; problem: string; suggestion: string; decision: string; }
+export interface DiffReviewData { persona: string; round: string; date: string; diff_hash: string; findings: DiffFinding[]; }
 
 export type ChangeAction = 'criado' | 'alterado' | 'removido' | 'binário';
 export interface ChangedFile { path: string; action: ChangeAction; added: number; removed: number; hunks: string[]; before?: boolean; notes?: (string | null)[]; }

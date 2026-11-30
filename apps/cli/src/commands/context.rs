@@ -12,6 +12,7 @@ use crate::harness::Harness;
 use crate::support::{config_get, config_list, exit_failure, fail, is_kebab_case};
 
 const PERSONAS_DIR: &str = "personas";
+const CUSTOM_PERSONAS_DIR: &str = "personas/custom";
 const PERSONA_USAGE: &str = "Uso: vostok context load --persona <nome>";
 const PERSONA_WITH_PATHS: &str = "Uso: vostok context load [--skill <nome>] [--persona <nome>]...; --persona não se combina com caminhos";
 
@@ -23,7 +24,7 @@ pub enum ContextCommand {
         /// Skill cuja entrada do mapa `skills` do `config/context.yml` é carregada.
         #[arg(long)]
         skill: Option<String>,
-        /// Persona de `personas/` carregada depois do contexto; repetível, na ordem dada.
+        /// Persona de `personas/` ou de `personas/custom/` carregada depois do contexto; repetível, na ordem dada.
         #[arg(long = "persona", value_name = "NOME")]
         personas: Vec<String>,
         /// Arquivos ou pastas, relativos à raiz do harness.
@@ -69,19 +70,23 @@ fn persona_files(harness: &Harness, names: &[String]) -> Vec<String> {
             if name.is_empty() {
                 fail(PERSONA_USAGE);
             }
-            let path = format!("{root}/{PERSONAS_DIR}/{name}.md");
-            if !is_kebab_case(name) || !Path::new(&path).is_file() {
-                let mut available: Vec<String> =
-                    fs::read_dir(harness.root.join(PERSONAS_DIR))
-                        .into_iter()
-                        .flatten()
-                        .flatten()
-                        .filter_map(|entry| {
-                            let file = entry.file_name().to_string_lossy().into_owned();
-                            file.strip_suffix(".md").map(str::to_string)
-                        })
-                        .collect();
+            let default = format!("{root}/{PERSONAS_DIR}/{name}.md");
+            let custom = format!("{root}/{CUSTOM_PERSONAS_DIR}/{name}.md");
+            let found = [default, custom]
+                .into_iter()
+                .find(|path| Path::new(path).is_file());
+            let Some(path) = found.filter(|_| is_kebab_case(name)) else {
+                let mut available: Vec<String> = [PERSONAS_DIR, CUSTOM_PERSONAS_DIR]
+                    .iter()
+                    .flat_map(|dir| fs::read_dir(harness.root.join(dir)).into_iter().flatten())
+                    .flatten()
+                    .filter_map(|entry| {
+                        let file = entry.file_name().to_string_lossy().into_owned();
+                        file.strip_suffix(".md").map(str::to_string)
+                    })
+                    .collect();
                 available.sort_unstable();
+                available.dedup();
                 if available.is_empty() {
                     fail(format!(
                         "Persona '{name}' não existe; nenhuma persona instalada em {PERSONAS_DIR}/; execute `vostok update`"
@@ -91,7 +96,7 @@ fn persona_files(harness: &Harness, names: &[String]) -> Vec<String> {
                     "Persona '{name}' não existe; as disponíveis são: {}",
                     available.join(", ")
                 ));
-            }
+            };
             path
         })
         .collect()

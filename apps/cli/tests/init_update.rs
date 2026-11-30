@@ -1203,6 +1203,72 @@ fn ct08_update_preserves_the_agents_of_the_project() {
     assert!(out.contains("já está atualizado"), "{out}");
 }
 
+const CUSTOM_PERSONA: &str = "---\nname: perf\ntitle: Performance\ndescription: \"Revisa desempenho.\"\n---\n\n# Persona: Performance\n\n## Responsabilidade\n\n- Revisa desempenho.\n";
+
+#[test]
+fn custom_persona_update_keeps_the_file_out_of_the_manifest() {
+    let workspace = installed("claude-code");
+    workspace.write("vostok/personas/custom/perf.md", CUSTOM_PERSONA);
+
+    let out = workspace.update();
+
+    assert_eq!(
+        workspace.read("vostok/personas/custom/perf.md"),
+        CUSTOM_PERSONA
+    );
+    assert!(!workspace
+        .read("vostok/.manifest")
+        .contains("personas/custom/"));
+    assert!(!workspace.exists("vostok/personas/custom/perf.md.local"));
+    assert!(!out.contains("Aviso"), "{out}");
+    assert!(!out.contains("Removido: vostok/personas/custom"), "{out}");
+}
+
+#[test]
+fn custom_persona_update_generates_its_subagent() {
+    let workspace = installed("claude-code");
+    workspace.write("vostok/personas/custom/perf.md", CUSTOM_PERSONA);
+
+    let out = workspace.update();
+
+    let agent = workspace.read(".claude/agents/vostok-perf.md");
+    assert!(
+        agent.starts_with("---\nname: vostok-perf\ndescription: \"Revisa desempenho.\""),
+        "{agent}"
+    );
+    assert!(
+        agent.contains("vostok context load --persona perf"),
+        "{agent}"
+    );
+    assert!(
+        out.contains("Subagente regenerado: .claude/agents/vostok-perf.md"),
+        "{out}"
+    );
+    assert!(workspace.update().contains("já está atualizado"));
+}
+
+#[test]
+fn custom_persona_named_like_a_default_is_refused() {
+    let workspace = installed("claude-code");
+    workspace.write(
+        "vostok/personas/custom/arquiteto.md",
+        &CUSTOM_PERSONA
+            .replace("name: perf", "name: arquiteto")
+            .replace("title: Performance", "title: Outro")
+            .replace("Revisa desempenho.", "Outra."),
+    );
+
+    let out = workspace.update();
+
+    assert!(
+        out.contains("Aviso: a persona customizada 'arquiteto' tem o nome de uma persona padrão; ela foi ignorada."),
+        "{out}"
+    );
+    assert!(!workspace
+        .read(".claude/agents/vostok-arquiteto.md")
+        .contains("Outra."));
+}
+
 // --- manifesto ---
 
 #[test]

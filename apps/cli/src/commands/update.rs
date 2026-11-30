@@ -117,6 +117,11 @@ pub fn run() -> Result<()> {
     changes.agents = routing.agents;
     changes.kept_locals.extend(routing.kept_locals);
     changes.conflicts.extend(routing.conflicts);
+    for name in routing.persona_conflicts {
+        changes.conflicts.push(format!(
+            "Aviso: a persona customizada '{name}' tem o nome de uma persona padrão; ela foi ignorada."
+        ));
+    }
     changes.manifest = current.write(&harness)?;
 
     print(&routing::project_root(&harness)?, &changes);

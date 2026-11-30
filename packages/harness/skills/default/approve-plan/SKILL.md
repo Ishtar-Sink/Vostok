@@ -3,9 +3,9 @@ name: approve-plan
 description: "Aprova o plano de tarefas de uma especificação (spec) aprovada. Cria um arquivo por tarefa na pasta de tarefas da spec, em work/tasks/, detalha cada uma com a execução para o agente (arquivos, passos, verificação) e a descrição para pessoas (resumo executivo, detalhes técnicos e card para board), remove o plano e marca a spec como planned. Use quando o usuário pedir para aprovar o plano de tarefas ou disser que aprova o plano."
 allowed-tools: Read Edit Glob Bash(vostok *)
 metadata:
-  version: "1.6.0"
+  version: "1.7.0"
   author: "Victor Batalha"
-  scripts: "vostok context load, vostok plan approve create-tasks, vostok plan approve validate, vostok plan approve mark-planned, vostok task load, vostok task status, vostok review brief"
+  scripts: "vostok context load, vostok plan approve create-tasks, vostok plan approve validate, vostok plan approve mark-planned, vostok task load, vostok task status, vostok review brief, vostok review personas"
   templates: "templates/task/task.md"
 ---
 
@@ -15,7 +15,7 @@ Transforma o plano de tarefas aprovado pelo usuário em arquivos de tarefa detal
 
 ## Persona
 
-Esta skill atua como Arquiteto, Engenheiro e QA Lead, mais UI/UX Designer nas tarefas com interface, carregada(s) no passo 1 pelo `vostok context load`. Ao terminar, inclusive numa parada, o chat volta à persona Coordenador; nenhum estado de persona ativa é gravado.
+Esta skill atua como Arquiteto, Engenheiro e QA Lead, mais as personas de `load_personas` (em `config/reviews.yml`) aplicáveis a cada tarefa, como o UI/UX Designer nas tarefas com interface, carregada(s) no passo 1 pelo `vostok context load`. Ao terminar, inclusive numa parada, o chat volta à persona Coordenador; nenhum estado de persona ativa é gravado.
 
 ## Termos
 
@@ -105,7 +105,7 @@ O comando confere os impedimentos e cria um arquivo por tarefa, com o front-matt
 
 Num plano de extensão, detalhe só as tarefas do plano; as existentes não são lidas para mudança.
 
-Tarefa com interface (lista "Mudar" com arquivos `.html`, `.css`, `.scss`, `.tsx`, `.jsx`, `.vue`, `.svelte` ou telas e templates visuais): antes de detalhá-la, execute `vostok context load --skill approve-plan --persona ui-ux-designer` e inclua os critérios e as evidências visuais da persona. A tarefa com interface exige ao menos um `(print)` (ou manual de imagem), e o print é conferido pelo usuário na finalização.
+Personas da tarefa (`load_personas` em `config/reviews.yml`): depois de escrever o "Mudar" de uma tarefa e antes dos passos, execute `vostok review personas <SPEC_ID> <TASK_ID>`. Para cada persona de `load_personas` listada com a etapa `approve-plan`, execute `vostok context load --skill approve-plan --persona <nome>` e inclua os critérios e as evidências da persona. Sem `config/reviews.yml`, o padrão executa `vostok context load --skill approve-plan --persona ui-ux-designer` nas tarefas com arquivos de interface (`.html`, `.css`, `.scss`, `.tsx`, `.jsx`, `.vue`, `.svelte`), como antes. Com o `ui-ux-designer` listado, a tarefa exige ao menos um `(print)` (ou manual de imagem), e o print é conferido pelo usuário na finalização. As personas de `diff_reviewers` listadas não mudam o detalhamento: elas revisam a diff na execução.
 
 Leia a spec aprovada e o plano. Para cada tarefa, investigue os arquivos do projeto que ela toca e substitua as variáveis `#{...}` de `execucao.md`, `verificacao.md` e `criterios.md` (no formato antigo, do arquivo único). Substitua também `#{TASK_EXECUTIVE}` (até 5 linhas, resultado na primeira frase e sem termos do harness, regra approve-plan-07) e `#{TASK_TECHNICAL}` (na **Forma do técnico**, com a abordagem, as decisões com alternativas, riscos, referências da spec e arquivos em comum com a onda, regra approve-plan-09): a aprovação recusa a tarefa com eles no template. Não escreva card nem README: o `vostok` os gera.
 

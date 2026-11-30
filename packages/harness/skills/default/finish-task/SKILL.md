@@ -3,9 +3,9 @@ name: finish-task
 description: "Finaliza uma tarefa em execução, em work/tasks/, só a pedido do usuário: executa os testes da Verificação, compara com o baseline para achar regressões, grava as evidências, confere os critérios de conclusão e marca a tarefa como done, e a spec como implemented na última tarefa. Bloqueia a tarefa depois do máximo de falhas ou numa regressão e a retoma com a decisão do usuário. Use quando o usuário pedir para finalizar, concluir, validar, testar ou revalidar uma tarefa em andamento, ou para retomar uma tarefa bloqueada."
 allowed-tools: Read Edit Write Glob Grep Bash
 metadata:
-  version: "1.1.0"
+  version: "1.2.0"
   author: "Victor Batalha"
-  scripts: "vostok context load, vostok task load, vostok memory search, vostok task resume, vostok task tests, vostok task regression, vostok task evidence, vostok task persist, vostok task finish, vostok task status"
+  scripts: "vostok context load, vostok task load, vostok memory search, vostok task resume, vostok task tests, vostok task regression, vostok task evidence, vostok task persist, vostok task finish, vostok task status, vostok review personas, vostok review brief, vostok review record, vostok review decide"
   templates: "templates/responses/question.md templates/responses/blocker.md templates/responses/completion.md"
 ---
 
@@ -159,6 +159,8 @@ Espera de outra tarefa (`vostok task closes-after`): quando uma evidência ou um
 **Documentos da tarefa (tarefa em pasta):** depois das evidências e dos critérios, `executivo.md` e `tecnico.md` são enriquecidos com o que foi feito. Execute `vostok task describe <SPEC_ID> <TASK_ID>` e dispare um subagente de perfil `mecanica` (o mais simples de `vostok/config/models.yml`) com essa saída e os dois documentos como contexto: ele mantém o que o planejamento escreveu, corrige o que mudou e acrescenta o que foi feito, pedindo o executivo (para quem não é técnico: o que mudou e o valor) e o técnico (para quem mantém o código: o que foi feito, como, decisões e pontos de atenção), na **Forma do técnico** da skill `approve-plan`, sem passos encadeados por ponto e vírgula. Confira o texto contra o `describe` antes de seguir. Sem subagente disponível, enriqueça os dois na própria sessão a partir do mesmo `describe`. No formato antigo, pule este bloco.
 
 ### 8. Concluir
+
+Revisão especialista da diff (`before_done`): antes do `vostok task finish`, execute `vostok review personas <SPEC_ID> <TASK_ID>` e, para cada persona de `diff_reviewers` com o momento `before_done`, siga os itens 1 a 4 da revisão `after_check` da skill `execute-task` (passo 6): `vostok review brief diff`, o subagente `vostok-<nome>`, `vostok review record diff` e a pergunta única pelos achados `bloqueia`, com `vostok review decide diff <SPEC_ID> <TASK_ID> --persona <nome> <N> <decisão> --motivo "<palavras do usuário>"`. Sem persona com `before_done`, siga para o `vostok task finish`. Com `corrigir`, **PARE** a finalização e informe o achado: a correção segue pela skill `execute-task`, a pedido do usuário. O `vostok task finish` recusa a tarefa com achado `bloqueia` sem decisão de persona com `bloqueia: true`. Os achados `recomenda` e `observa` vão para as Pendências da resposta.
 
 Execute:
 

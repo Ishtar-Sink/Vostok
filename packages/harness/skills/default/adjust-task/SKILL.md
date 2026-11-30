@@ -3,7 +3,7 @@ name: adjust-task
 description: "Ajusta uma tarefa de uma especificação (spec) planejada, em work/tasks/, em qualquer status menos done. Aplica um ou vários ajustes pedidos numa mesma mensagem (arquivos a ler ou mudar, passos, baseline, verificação, evidências, critérios de conclusão ou descrição), registra edições feitas à mão e mantém o histórico de ajustes da tarefa. Uma tarefa aprovada volta para aprovação; uma em execução volta para in_progress, sem nova aprovação. Use quando o usuário pedir para ajustar, corrigir, mudar ou detalhar algo de uma tarefa, ou comentar uma tarefa antes de executá-la."
 allowed-tools: Read Edit Glob Bash(vostok *)
 metadata:
-  version: "1.3.0"
+  version: "1.4.0"
   author: "Victor Batalha"
   scripts: "vostok context load, vostok memory search, vostok task load, vostok task adjust record-manual, vostok task adjust validate, vostok task adjust record, vostok task status, vostok review brief"
   templates: "templates/responses/question.md templates/responses/blocker.md templates/responses/completion.md"
@@ -32,7 +32,7 @@ Esta skill atua como Arquiteto, Engenheiro e QA Lead, carregada(s) no passo 1 pe
 [adjust-task-01]: Não ajuste tarefas `done`. Nunca edite a spec, o plano nem outras tarefas.
 [adjust-task-02]: Nunca edite uma tarefa sem ter certeza de que é a correta. Na dúvida, pergunte (passo 2).
 [adjust-task-03]: Nunca edite o front-matter nem o "Histórico de ajustes". Só os comandos os alteram.
-[adjust-task-04]: Um ajuste não muda `covers`, `depends_on`, `wave`, `profile` (ou `effort`, nas tarefas antigas), `persona` nem `type`, nem os campos do card que os repetem ("Tipo", "Estimativa", "Rótulos", "Bloqueada por"). Pedido que exige mudá-los vai para um novo plano: responda com o template `blocker`. Exceção: a pedido do usuário, a dependência de uma tarefa `in_progress`, `executed`, `validating` ou bloqueada por dependência muda com `vostok task depends add|remove <SPEC_ID> <TASK_ID> <DEPENDENCIA> --motivo "<decisão do usuário>"`, sem editar a tarefa (passo 9). Ao descobrir sozinho que uma tarefa espera outra, avise o usuário e não rode o comando.
+[adjust-task-04]: Um ajuste não muda `covers`, `depends_on`, `wave`, `profile` (ou `effort`, nas tarefas antigas), `persona` nem `type`, nem os campos do card que os repetem ("Tipo", "Estimativa", "Rótulos", "Bloqueada por"). Pedido que exige mudá-los vai para um novo plano: responda com o template `blocker`. Exceção: a pedido do usuário, a dependência de uma tarefa `in_progress`, `executed`, `validating` ou bloqueada por dependência muda com `vostok task depends add|remove <SPEC_ID> <TASK_ID> <DEPENDENCIA> --motivo "<decisão do usuário>"`, sem editar a tarefa (passo 9). Ao descobrir sozinho que uma tarefa espera outra, avise o usuário e não rode o comando. Outra exceção: título, descrição, rótulos, modelo e tipo (inclusive "Tipo" e "Rótulos" do card) mudam com `vostok task set <SPEC_ID> <TASK_ID> --titulo|--descricao|--rotulos|--modelo|--tipo`, sem editar a tarefa nem nova aprovação (passo 9).
 [adjust-task-05]: Todo ajuste do pedido é aplicado ou vira pergunta. Nenhum é descartado sem aviso.
 [adjust-task-06]: No máximo 1 rodada de perguntas, sempre antes de qualquer edição.
 [adjust-task-07]: Não amplie o pedido. O que não foi pedido e for necessário para a tarefa continuar coerente (um passo que cita o arquivo removido de "Mudar") é inferência e aparece na resposta.
@@ -126,7 +126,8 @@ Classifique cada ajuste:
 | Cita um alvo que não existe | Pergunta |
 | Contradiz uma decisão ativa da memória (`vostok memory search decision <termos>`) | Pergunta, citando o ID da decisão |
 | Muda `depends_on` de tarefa em execução, a pedido do usuário | Aplicar com `vostok task depends` ([adjust-task-04], passo 9) |
-| Muda `covers`, `wave`, `profile` (ou `effort`, nas tarefas antigas), `persona` ou `type`, ou `depends_on` fora da exceção | **PARE**: responda com o template `blocker`; a mudança exige um novo plano. |
+| Muda título, descrição, rótulos, modelo ou tipo da tarefa | Aplicar com `vostok task set` ([adjust-task-04], passo 9) |
+| Muda `covers`, `wave`, `profile` (ou `effort`, nas tarefas antigas), `persona`, ou `depends_on` fora da exceção | **PARE**: responda com o template `blocker`; a mudança exige um novo plano. |
 | Exige mudar a spec | **PARE**: responda com o template `blocker`; a spec planejada é ajustada pela skill `adjust-spec`, com `--ids` dos IDs mudados. |
 | Critério de "Concluída quando" que só se comprova na finalização da spec | Recusar ([adjust-task-14]) |
 
@@ -169,6 +170,14 @@ vostok task depends add <SPEC_ID> <TASK_ID> <DEPENDENCIA> --motivo "<decisão do
 ```
 
 O comando muda `depends_on`, grava a linha `ajuste`, que derruba as conferências de evidência anteriores, e, com a dependência fora de `done`, deixa a tarefa `blocked` com `waiting_on` e `waiting_reason` (linha `bloqueio`). Ele recusa, sem gravar, a própria tarefa, ciclo, tarefa de outra spec, dependência repetida e tarefa bloqueada por falha (nesta, rode antes o `vostok task resume`, com a decisão do usuário). Com `vostok task depends remove`, a tarefa que fica sem espera volta a `approved`. Quando a dependência é concluída, a tarefa volta a `approved` e o `vostok task start` a recomeça sem coletar o baseline de novo; se a regressão vier da dependência, a skill `finish-task` oferece a recoleta.
+
+Título, descrição, rótulos, modelo ou tipo ([adjust-task-04]): sem editar a tarefa nem rodar `vostok task adjust record`, execute só com as opções pedidas:
+
+```bash
+vostok task set <SPEC_ID> <TASK_ID> --titulo "<título>" --descricao "<descrição>" --rotulos "<a>,<b>" --modelo <modelo> --tipo <tarefa|historia|bug>
+```
+
+Para várias tarefas da mesma spec, grave um arquivo temporário fora do projeto com um mapa por tarefa (`TASK-03:` e, recuadas, as chaves `titulo`, `descricao`, `rotulos`, `modelo` e `tipo`) e execute `vostok task set <SPEC_ID> --de <arquivo>`. O comando valida tudo antes de gravar: com qualquer problema, nenhuma tarefa muda. Ele grava os campos, regera o `README.md` com o card, acrescenta uma linha `agente` ao histórico com o antes e o depois de cada campo e mantém o status, a aprovação, os resultados e as conferências. `--rotulos` troca a lista inteira; o tipo aceita só os valores de `task_types` em `config/tasks.yml`.
 
 ### 10. Revisar a tarefa ajustada
 

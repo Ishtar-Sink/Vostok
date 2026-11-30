@@ -1381,6 +1381,46 @@ impl Tasks {
                 column(rejected)
             ));
         }
+        let mut rows = String::new();
+        for file in &files {
+            if !is_task_folder(file) {
+                continue;
+            }
+            for review in crate::commands::review::diff_reviews(file)? {
+                let count = |severity: &str| {
+                    review
+                        .findings
+                        .iter()
+                        .filter(|finding| finding.severity == severity)
+                        .count()
+                };
+                let blocking = review.findings.iter().filter(|f| f.severity == "bloqueia");
+                let undecided = blocking.clone().filter(|f| f.decision.is_none()).count();
+                let to_fix = blocking
+                    .filter(|f| {
+                        f.decision
+                            .as_deref()
+                            .is_some_and(|d| d.starts_with("corrigir"))
+                    })
+                    .count();
+                rows.push_str(&format!(
+                    "| {} | {} | {} | {} | {} | {} | {} | {} |\n",
+                    task_id_of(file),
+                    review.persona,
+                    review.round,
+                    count("bloqueia"),
+                    count("recomenda"),
+                    count("observa"),
+                    undecided,
+                    to_fix
+                ));
+            }
+        }
+        if !rows.is_empty() {
+            text.push_str(&format!(
+                "\n### Revisão da diff da {spec}\n\n| Tarefa | Persona | Rodada | Bloqueia | Recomenda | Observa | Sem decisão | A corrigir |\n|---|---|---|---|---|---|---|---|\n{rows}"
+            ));
+        }
         Ok(text)
     }
 
@@ -5271,6 +5311,58 @@ impl Tasks {
             .collect())
     }
 
+    /// Recusas do `finish` por achado da revisão da diff que bloqueia, sem decisão ou a corrigir.
+    fn diff_review_problems(
+        &self,
+        spec: &str,
+        task: &str,
+        file: &Path,
+    ) -> Result<Vec<(&'static str, String, String)>> {
+        if !is_task_folder(file) {
+            return Ok(Vec::new());
+        }
+        let maps = crate::commands::review::review_maps(&self.harness)?;
+        let mut problems = Vec::new();
+        for review in crate::commands::review::diff_reviews(file)? {
+            let blocks = maps
+                .diff_reviewers
+                .iter()
+                .any(|reviewer| reviewer.name == review.persona && reviewer.bloqueia);
+            if !blocks {
+                continue;
+            }
+            let persona = &review.persona;
+            for finding in review.findings.iter().filter(|f| f.severity == "bloqueia") {
+                match finding.decision.as_deref() {
+                    None => problems.push((
+                        "revisão da diff",
+                        format!(
+                            "achado {} de {persona} (bloqueia) sem decisão",
+                            finding.number
+                        ),
+                        format!(
+                            "vostok review decide diff {spec} {task} --persona {persona} {} corrigir|aceitar|nova-tarefa --motivo \"<palavras do usuário>\"",
+                            finding.number
+                        ),
+                    )),
+                    Some(decision) if decision.starts_with("corrigir") => problems.push((
+                        "revisão da diff",
+                        format!(
+                            "achado {} de {persona} marcado para corrigir aguarda a nova rodada",
+                            finding.number
+                        ),
+                        format!(
+                            "vostok review brief diff {spec} {task} --persona {persona} --rodada {}",
+                            review.round + 1
+                        ),
+                    )),
+                    Some(_) => {}
+                }
+            }
+        }
+        Ok(problems)
+    }
+
     /// Impedimentos do `finish` na ordem fixa: nome, detalhe e próximo comando.
     fn finish_problems(
         &self,
@@ -5303,6 +5395,7 @@ impl Tasks {
             ));
         }
         problems.extend(self.rejection_problems(spec, task, file)?);
+        problems.extend(self.diff_review_problems(spec, task, file)?);
         if let Err(error) = self.check_done(spec, task) {
             let text = error.to_string();
             let (first, rest) = text.split_once('\n').unwrap_or((&text, ""));

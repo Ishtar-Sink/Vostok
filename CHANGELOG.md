@@ -2,6 +2,20 @@
 
 Mudanças de cada versão publicada do vostok. A versão mais recente fica no topo.
 
+## [0.9.4] - 2026-11-30
+
+### Recursos
+
+- Personas do projeto: um arquivo em `personas/custom/<nome>.md` é carregado por `vostok context load --persona <nome>`, fica fora do manifesto e de pé depois do `vostok update` e ganha a própria definição de subagente em cada ferramenta. Uma persona do projeto com o nome de uma persona do harness é ignorada com aviso, e a do harness continua valendo. (SPEC-081, issue #25)
+- A skill nova `create-persona` cria a persona do projeto no formato das personas do harness, recusa nomes reservados e roda o `vostok update` para gerar os subagentes. (SPEC-081, issue #25)
+- Revisão da diff por persona especialista: o arquivo novo `config/reviews.yml` liga personas à revisão do código de cada tarefa pelo mapa `diff_reviewers` (padrões de caminho em `quando`, `momento` `after_check` ou `before_done` e `bloqueia`), e o comando `vostok review personas <SPEC_ID> <TASK_ID>` lista as personas aplicáveis a uma tarefa. (SPEC-081, issue #25)
+- Os comandos `vostok review brief diff`, `vostok review record diff` e `vostok review decide diff` montam o pedido com a diff da tarefa, sem a pasta de trabalho do harness e sem `.env`, gravam os achados com severidade `bloqueia`, `recomenda` ou `observa` em `revisoes/<persona>.md` e registram a decisão do usuário (`corrigir`, `aceitar` ou `nova-tarefa`, com motivo). A rodada seguinte só revisa se a diff mudou, dentro de `review_rounds.task`. (SPEC-081, issue #25)
+- O `vostok task reviews` mostra os achados por tarefa e persona, o `vostok task finish` recusa a tarefa com achado `bloqueia` sem decisão ou marcado para corrigir, e a aba Mudanças da tarefa no painel ganha a seção só de leitura "Revisão da diff". (SPEC-081, issue #25)
+
+### Melhorias
+
+- As skills `approve-plan` e `execute-task` carregam as personas pelo mapa `load_personas` de `config/reviews.yml`, no lugar da condição fixa do UI/UX Designer; sem o arquivo, o UI/UX continua carregado pelas mesmas extensões de interface. As skills `execute-task` e `finish-task` rodam a revisão da diff nos momentos `after_check` e `before_done`. (SPEC-081, issue #25)
+
 ## [0.9.3] - 2026-11-30
 
 ### Recursos

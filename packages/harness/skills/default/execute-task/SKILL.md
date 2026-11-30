@@ -3,9 +3,9 @@ name: execute-task
 description: "Executa uma tarefa aprovada de uma especificação (spec), em work/tasks/: confere se ela pode começar, coleta o baseline antes de qualquer mudança, implementa os testes pedidos em Verificação e depois o código, seguindo os passos, sem commit nem stage, e termina com a tarefa em execução, pronta para ser finalizada. Uma tarefa ou uma onda por pedido; o Coordenador executa na própria sessão a onda de uma tarefa e as tarefas em sequência, e dispara um subagente por tarefa só para as que rodam em paralelo. Use quando o usuário pedir para executar, implementar, fazer ou começar uma tarefa ou uma onda, citar um ID como TASK-03 para execução ou pedir para executar a onda N."
 allowed-tools: Read Edit Write Glob Grep Bash
 metadata:
-  version: "1.3.0"
+  version: "1.4.0"
   author: "Victor Batalha"
-  scripts: "vostok context load, vostok task status, vostok task load, vostok task start, vostok task reuse candidates, vostok task reuse apply, vostok task brief, vostok task check, vostok commit check"
+  scripts: "vostok context load, vostok task status, vostok task load, vostok task start, vostok task reuse candidates, vostok task reuse apply, vostok task brief, vostok task check, vostok commit check, vostok review personas, vostok review brief, vostok review record, vostok review decide"
   templates: "templates/responses/question.md templates/responses/blocker.md templates/responses/completion.md"
 ---
 
@@ -15,7 +15,7 @@ Leva uma tarefa aprovada, ou as tarefas de uma onda, de `approved` a `in_progres
 
 ## Persona
 
-Esta skill atua como Desenvolvedor, mais UI/UX Designer nas tarefas com interface, carregada(s) no passo 1 pelo `vostok context load`. O chat segue como Coordenador, que escolhe o modelo, executa as tarefas que não vão para subagente, dispara os subagentes e consolida a resposta; cada tarefa recebe a persona pelo `vostok task brief`, na própria sessão ou no [pedido ao subagente](#pedido-ao-subagente). Ao terminar, inclusive numa parada, o chat volta à persona Coordenador; nenhum estado de persona ativa é gravado.
+Esta skill atua como Desenvolvedor, mais as personas de `load_personas` (em `config/reviews.yml`) aplicáveis a cada tarefa, como o UI/UX Designer nas tarefas com interface, carregada(s) no passo 1 pelo `vostok context load`. O chat segue como Coordenador, que escolhe o modelo, executa as tarefas que não vão para subagente, dispara os subagentes e consolida a resposta; cada tarefa recebe a persona pelo `vostok task brief`, na própria sessão ou no [pedido ao subagente](#pedido-ao-subagente). Ao terminar, inclusive numa parada, o chat volta à persona Coordenador; nenhum estado de persona ativa é gravado.
 
 ## Termos
 
@@ -165,6 +165,16 @@ Sem subagentes (FA-01): a sessão também inicia todas as tarefas da onda antes 
 
 Espere todos os subagentes. Para cada tarefa, confira com `vostok task status <SPEC_ID>` que ela está `in_progress`, confira no "Registro de execução" a linha `baseline` (ou `recomeço`, na tarefa recomeçada) e veja o que mudou com `git diff --stat`, sem reler os diffs; o bloco de até 5 linhas devolvido por cada subagente vai para a resposta. Um subagente que parou com `blocker` ou `question` tem a mensagem repassada ao usuário, sem resolver por ele.
 
+Revisão especialista da diff (`after_check`): com o `vostok task check` de uma tarefa passando, e antes do `--antecipada` do passo 7, execute `vostok review personas <SPEC_ID> <TASK_ID>`. Sem persona de `diff_reviewers` com o momento `after_check`, nada é disparado e a execução segue (FA-03). Para cada uma, na ordem da lista:
+
+1. Execute `vostok review brief diff <SPEC_ID> <TASK_ID> --persona <nome>` (na rodada seguinte, com `--rodada <N+1>`). Se ele avisar que a diff está vazia, que não mudou desde a rodada anterior ou que o limite de rodadas foi atingido, não dispare o subagente: siga para a próxima persona.
+2. Dispare um subagente com a definição da persona (`vostok-<nome>`), sem o contexto da conversa, com a saída do `brief diff` como pedido. Ele devolve só a tabela `| # | Severidade | Onde | Problema | Sugestão |` ou `Nenhum achado.`. Sem subagentes, carregue a persona com `vostok context load --persona <nome>` e revise na própria sessão.
+3. Grave a resposta com `vostok review record diff <SPEC_ID> <TASK_ID> --persona <nome>` (com a mesma `--rodada` do `brief diff`), passando a tabela ou `Nenhum achado.` pela entrada padrão. Se ele recusar (severidade fora de `bloqueia`, `recomenda` e `observa`), devolva a mensagem ao subagente uma vez e grave a nova resposta.
+4. Leve os achados `bloqueia` de todas as personas ao usuário numa única pergunta, com o template `question`, um bloco por achado (persona, número, onde e problema) e as opções `corrigir`, `aceitar` e `nova-tarefa`. A decisão é sempre do usuário. Com a resposta, execute `vostok review decide diff <SPEC_ID> <TASK_ID> --persona <nome> <N> <decisão> --motivo "<palavras do usuário>"` para cada achado.
+5. Com `corrigir`, corrija o que o achado aponta seguindo o roteiro da tarefa, rode o `vostok task check` de novo e repita os itens 1 a 5 com `--rodada <N+1>`, até o limite de `review_rounds.task`. Com `nova-tarefa`, cite o achado em Pendências para o usuário pedir a tarefa nova.
+
+Os achados `recomenda` e `observa` não bloqueiam: vão para as Pendências da resposta. A resposta cita, por tarefa, a contagem de achados por persona e severidade e as decisões; os achados também aparecem no `vostok task reviews` e na tela da tarefa no painel. A revisão não muda os arquivos da tarefa, a aprovação nem os resultados.
+
 ### 7. Gerar as evidências e pedir a conferência
 
 Depois que todas as tarefas da onda voltaram (inclusive as de subagentes), execute para cada uma, na ordem dos IDs:
@@ -207,7 +217,7 @@ O roteiro de cada tarefa vem do `vostok task brief <SPEC_ID> <TASK_ID>`, seguido
 
 As frases da diff: antes do `vostok task check`, grave `vostok/work/tasks/<SPEC_ID>/<TASK_ID>/frases.json` com uma frase em linguagem simples por trecho da diff, dizendo o que o trecho muda, no formato `{"<arquivo>": {"@@ -a,b +c,d @@": "frase"}}`. A chave do trecho é a linha `@@` sem o contexto de função que o git escreve depois do segundo `@@`. Os trechos de cada arquivo que a tarefa mudou vêm de `git diff --no-color --no-ext-diff --no-textconv --no-renames <baseline_commit> -- <arquivo>`, rodado na raiz do projeto com o `baseline_commit` do estado da tarefa, e, para o arquivo fora do git, de `git diff --no-color --no-ext-diff --no-textconv --no-index -- /dev/null <arquivo>`. O painel mostra cada frase acima do trecho; o trecho que muda depois da frase fica sem ela.
 
-Tarefa com interface (lista "Mudar" com arquivos `.html`, `.css`, `.scss`, `.tsx`, `.jsx`, `.vue`, `.svelte` ou telas e templates visuais): execute também `vostok context load --skill execute-task --persona ui-ux-designer` antes de implementar.
+Personas da tarefa (`load_personas` em `config/reviews.yml`): antes de implementar, execute `vostok review personas <SPEC_ID> <TASK_ID>` e, para cada persona de `load_personas` listada com a etapa `execute-task`, execute `vostok context load --skill execute-task --persona <nome>`. Sem `config/reviews.yml`, o padrão executa `vostok context load --skill execute-task --persona ui-ux-designer` nas tarefas com arquivos de interface (`.html`, `.css`, `.scss`, `.tsx`, `.jsx`, `.vue`, `.svelte`), como antes.
 
 ## Formatos de resposta
 

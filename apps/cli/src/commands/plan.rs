@@ -1318,6 +1318,7 @@ impl Workspace {
 
     fn approve_validate(&self, spec_id: &str) -> Result<()> {
         let plan = self.plan_to_approve(spec_id)?;
+        self.restore_records(spec_id, &read(&plan)?)?;
         let errors = self.tasks_errors(spec_id, &read(&plan)?)?;
         if !errors.is_empty() {
             return Err(problems_message(
@@ -1403,11 +1404,23 @@ impl Workspace {
         let plan = self.plan_to_approve(spec_id)?;
         let spec = self.find_spec(spec_id)?;
         let plan_content = read(&plan)?;
-        let mut errors = self.plan_blockers(spec_id, &plan, &spec)?;
-        errors.extend(self.tasks_errors(spec_id, &plan_content)?);
-        if !errors.is_empty() {
+        let blockers = self.plan_blockers(spec_id, &plan, &spec)?;
+        if !blockers.is_empty() {
             return Err(problems_message(
                 format!("o plano de {spec_id} não pode ser concluído; nada foi alterado:"),
+                &blockers,
+            ));
+        }
+        let restored = self.restore_records(spec_id, &plan_content)?;
+        let errors = self.tasks_errors(spec_id, &plan_content)?;
+        if !errors.is_empty() {
+            let written = if restored {
+                "só o registro.md restaurado foi gravado"
+            } else {
+                "nada foi alterado"
+            };
+            return Err(problems_message(
+                format!("o plano de {spec_id} não pode ser concluído; {written}:"),
                 &errors,
             ));
         }
@@ -1473,6 +1486,22 @@ impl Workspace {
         );
         println!("Plano removido: {}", plan.display());
         Ok(())
+    }
+
+    /// Restaura pelo template o registro sem linhas das tarefas da aprovação, com um aviso por
+    /// tarefa; devolve se restaurou algum.
+    fn restore_records(&self, spec_id: &str, plan: &str) -> Result<bool> {
+        if !self.tasks_dir(spec_id)?.is_dir() {
+            return Ok(false);
+        }
+        let mut restored = false;
+        for file in self.approval_entries(spec_id, plan)? {
+            if TaskDoc::at(&file).restore_record(&self.harness)? {
+                println!("{}: registro.md restaurado pelo template", file_stem(&file));
+                restored = true;
+            }
+        }
+        Ok(restored)
     }
 
     /// Tarefas que a aprovação percorre: todas no plano inicial; só as do plano na extensão.

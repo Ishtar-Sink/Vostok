@@ -1905,6 +1905,9 @@ impl Tasks {
 
     fn validate(&self, spec: &str, task: &str) -> Result<()> {
         let file = self.adjustable_task(spec, task)?;
+        if TaskDoc::at(&file).restore_record(&self.harness)? {
+            println!("{task}: registro.md restaurado pelo template");
+        }
         let errors = self.errors_of(spec, &file, EvidenceNames::Normalizable)?;
         if !errors.is_empty() {
             bail!("a tarefa {task} tem problemas:\n{}", errors.join("\n"));
@@ -7088,6 +7091,22 @@ pub(crate) fn task_template_dir(config: &Path) -> String {
         .unwrap_or_else(|| "task".to_string())
 }
 
+/// Template do `registro.md` da tarefa em pasta.
+fn record_template(harness: &Harness) -> Result<String> {
+    let config = harness.config_file("tasks.yml");
+    let template = harness
+        .path("templates")?
+        .join(task_template_dir(&config))
+        .join(layout().record.to_lowercase());
+    fs::read_to_string(&template)
+        .with_context(|| format!("template não encontrado: {}", template.display()))
+}
+
+/// Linha separadora de tabela markdown (`|---|:--:|`).
+fn is_table_separator(line: &str) -> bool {
+    line.chars().all(|c| matches!(c, '|' | '-' | ':' | ' '))
+}
+
 pub(crate) fn layout() -> &'static TaskLayout {
     TASK_LAYOUT.get_or_init(|| TaskLayout::read(Path::new("")))
 }
@@ -7348,6 +7367,32 @@ impl<'a> TaskDoc<'a> {
     }
 
     /// Texto da tarefa, com as seções que os comandos leem.
+    /// Regrava pelo template o registro vazio, ausente ou sem alguma das seções do template, desde
+    /// que ele não tenha nenhuma linha de dados; devolve se gravou. Um registro com histórico nunca é
+    /// sobrescrito.
+    pub(crate) fn restore_record(&self, harness: &Harness) -> Result<bool> {
+        if !self.folder() {
+            return Ok(false);
+        }
+        let template = &record_template(harness)?;
+        let path = self.part(&layout().record);
+        let current = fs::read_to_string(&path).unwrap_or_default();
+        let template_lines: HashSet<&str> = template.lines().map(str::trim).collect();
+        let has_all_sections = template
+            .lines()
+            .filter(|line| line.starts_with("## "))
+            .all(|heading| current.lines().any(|line| line.trim() == heading.trim()));
+        let has_data_row = current.lines().map(str::trim).any(|line| {
+            line.starts_with('|') && !is_table_separator(line) && !template_lines.contains(line)
+        });
+        if has_all_sections || has_data_row {
+            return Ok(false);
+        }
+        fs::write(&path, template)
+            .with_context(|| format!("não foi possível gravar {}", path.display()))?;
+        Ok(true)
+    }
+
     pub(crate) fn text(&self) -> Result<String> {
         if !self.folder() {
             return read(self.file);

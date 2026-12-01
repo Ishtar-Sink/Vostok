@@ -2051,6 +2051,94 @@ fn create_folder_readme_follows_the_status_and_the_criteria() {
     assert!(!readme.contains("Como comprovar"), "{readme}");
 }
 
+// --- Restauração do registro.md vazio (SPEC-086) ---
+
+const RECORD: &str = "vostok/work/tasks/SPEC-001/TASK-01/registro.md";
+const RESTORED: &str = "TASK-01: registro.md restaurado pelo template";
+
+fn record_template(project: &Project) -> String {
+    read_in(project, "vostok/templates/task/registro.md")
+}
+
+fn detailed_folder_task(record: Option<&str>) -> Project {
+    let project = created_folder_task();
+    fill_folder_task(&project);
+    let path = project.root().join(RECORD);
+    match record {
+        Some(content) => std::fs::write(&path, content).unwrap(),
+        None => std::fs::remove_file(&path).unwrap(),
+    }
+    project
+}
+
+#[test]
+fn record_restore_empty_record_is_restored_by_the_plan_validation() {
+    for record in [Some(""), Some("  \n\n"), None] {
+        let project = detailed_folder_task(record);
+        let stdout = run_ok(&project, &["plan", "approve", "validate", "SPEC-001"]);
+        assert!(stdout.contains(RESTORED), "{record:?}: {stdout}");
+        let restored = read_in(&project, RECORD);
+        assert!(restored.contains("## Registro de execução\n"), "{restored}");
+        assert!(restored.contains("## Histórico de ajustes\n"), "{restored}");
+    }
+}
+
+#[test]
+fn record_restore_one_section_is_restored_whole() {
+    let project = detailed_folder_task(Some(
+        "## Registro de execução\n\n| # | Data | Etapa | Resultado | Detalhe |\n|---|---|---|---|---|\n",
+    ));
+    let stdout = run_ok(&project, &["plan", "approve", "validate", "SPEC-001"]);
+    assert!(stdout.contains(RESTORED), "{stdout}");
+    assert_eq!(read_in(&project, RECORD), record_template(&project));
+}
+
+#[test]
+fn record_restore_mark_planned_restores_the_empty_record() {
+    let project = detailed_folder_task(Some(""));
+    let stdout = run_ok(&project, &["plan", "approve", "mark-planned", "SPEC-001"]);
+    assert!(stdout.contains(RESTORED), "{stdout}");
+    assert_eq!(read_in(&project, RECORD), record_template(&project));
+
+    let project = detailed_folder_task(Some(""));
+    write_file(
+        &project,
+        &format!("{TASK_FOLDER}/execucao.md"),
+        "### Ler\n\n#{TASK_READ}\n",
+    );
+    let stderr =
+        failure_stderr(
+            project
+                .vostok()
+                .args(["plan", "approve", "mark-planned", "SPEC-001"]),
+        );
+    assert!(
+        stderr.contains("só o registro.md restaurado foi gravado"),
+        "{stderr}"
+    );
+    assert!(!stderr.contains("nada foi alterado"), "{stderr}");
+}
+
+#[test]
+fn record_restore_record_with_rows_is_refused_unchanged() {
+    let record = "## Histórico de ajustes\n\n| # | Data | Origem | Resumo |\n|---|---|---|---|\n| 1 | 2026-12-01 | usuário | Ajuste. |\n";
+    let project = detailed_folder_task(Some(record));
+    let output = project
+        .vostok()
+        .args(["plan", "approve", "validate", "SPEC-001"])
+        .output()
+        .unwrap();
+    assert!(!output.status.success());
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(
+        stderr.contains("seção ausente: '## Registro de execução'"),
+        "{stderr}"
+    );
+    assert!(!stdout.contains(RESTORED), "{stdout}");
+    assert_eq!(read_in(&project, RECORD), record);
+}
+
 #[test]
 fn create_folder_refuses_the_spec_when_a_task_exists_in_both_formats() {
     let project = created_folder_task();

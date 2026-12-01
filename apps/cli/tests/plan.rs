@@ -2794,6 +2794,91 @@ fn extend_approve_initial_plan_still_refuses_existing_folder() {
     );
 }
 
+// --- Plano de extensão com os arquivos das tarefas existentes (SPEC-085) ---
+
+/// Spec planejada com a TASK-01 (cria `src/exemplo.rs`) e a TASK-02 (depende da TASK-01), e a
+/// TASK-03 nova, com a dependência dada, detalhada com `src/exemplo.rs (alterar)`.
+fn existing_creator_extension(depends: &str) -> Project {
+    let project = Project::new();
+    planned_with_tasks(
+        &project,
+        EXTEND_SPEC,
+        &[
+            ("TASK-01", "approved", "RF-01, RF-02, CT-01, CT-02", "1"),
+            ("TASK-02", "approved", "RF-01", "1"),
+        ],
+    );
+    let folder = "vostok/work/tasks/SPEC-001";
+    write_file(
+        &project,
+        &format!("{folder}/TASK-02/estado.yml"),
+        "id: TASK-02\nspec: SPEC-001\ntitle: \"Tarefa\"\ndepends_on: [TASK-01]\nwave: 1\ncovers: [RF-01]\nstatus: approved\n",
+    );
+    for (name, content) in [
+        (
+            "execucao.md",
+            "### Mudar\n\n- `src/exemplo.rs` (criar): novo.\n",
+        ),
+        ("verificacao.md", "### Baseline\n"),
+        ("criterios.md", "### Concluída quando\n"),
+        ("registro.md", "## Registro de execução\n"),
+    ] {
+        write_file(&project, &format!("{folder}/TASK-01/{name}"), content);
+    }
+    extension_plan(
+        &project,
+        &extension_row("TASK-03", depends, "RF-03"),
+        &extension_facts(&["TASK-03"]),
+        &extension_components(&["TASK-03"]),
+    );
+    score(&project);
+    run_ok(&project, &["plan", "approve", "create-tasks", "SPEC-001"]);
+    fill_extension_task(&project, "TASK-03", "RF-03");
+    let execution = project.root().join(format!("{folder}/TASK-03/execucao.md"));
+    let text = std::fs::read_to_string(&execution).unwrap().replace(
+        "- `novo.txt` (criar): arquivo novo.",
+        "- `src/exemplo.rs` (alterar): muda o arquivo da TASK-01.",
+    );
+    std::fs::write(&execution, text).unwrap();
+    project
+}
+
+#[test]
+fn extension_existing_paths_direct_dependency_is_accepted() {
+    let project = existing_creator_extension("TASK-01");
+    run_ok(&project, &["plan", "approve", "validate", "SPEC-001"]);
+    let stdout = run_ok(&project, &["plan", "approve", "mark-planned", "SPEC-001"]);
+    assert!(
+        stdout.contains("Tarefas novas de SPEC-001 aprovadas: TASK-03"),
+        "{stdout}"
+    );
+    assert!(!project
+        .root()
+        .join("vostok/work/plans/SPEC-001.md")
+        .exists());
+}
+
+#[test]
+fn extension_existing_paths_indirect_dependency_is_accepted() {
+    let project = existing_creator_extension("TASK-02");
+    run_ok(&project, &["plan", "approve", "validate", "SPEC-001"]);
+}
+
+#[test]
+fn extension_existing_paths_without_dependency_is_refused() {
+    let project = existing_creator_extension("-");
+    let stderr = failure_stderr(
+        project
+            .vostok()
+            .args(["plan", "approve", "validate", "SPEC-001"]),
+    );
+    assert!(
+        stderr
+            .contains("'src/exemplo.rs' não existe nem é criado por uma tarefa de que ela depende"),
+        "{stderr}"
+    );
+}
+
 // --- Trecho e Falha terminados em `=` ou `:` (SPEC-066) ---
 
 fn plan_with_snippets(trecho: &str, falha: &str) -> (bool, String) {

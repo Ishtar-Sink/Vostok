@@ -1503,7 +1503,8 @@ impl Workspace {
         }
         let mut tasks = plan_tasks(plan, &self.profile_legacy());
         let ids: Vec<String> = tasks.iter().map(|task| task.id.clone()).collect();
-        let upstream = self.upstream_paths(&dir, &tasks)?;
+        let extension = self.extension_of(plan)?.is_some();
+        let upstream = self.upstream_paths(&dir, &tasks, extension)?;
         if tasks.is_empty() {
             tasks.push(PlanTask::default());
         }
@@ -1535,11 +1536,13 @@ impl Workspace {
         Ok(errors)
     }
 
-    /// Caminhos criados pelas tarefas de que cada tarefa depende, direta ou indiretamente.
+    /// Caminhos criados pelas tarefas de que cada tarefa depende, direta ou indiretamente. No plano
+    /// de extensão, o grafo leva também as tarefas existentes da spec, fora do plano.
     fn upstream_paths(
         &self,
         dir: &Path,
         tasks: &[PlanTask],
+        extension: bool,
     ) -> Result<HashMap<String, HashSet<String>>> {
         let mut graph = CreatedPaths::default();
         for task in tasks {
@@ -1556,7 +1559,39 @@ impl Workspace {
                 }
             }
         }
+        if extension {
+            self.add_existing_tasks(&mut graph, dir, tasks)?;
+        }
         Ok(graph.resolve())
+    }
+
+    /// Acrescenta ao grafo as tarefas da pasta que não estão no plano. A tarefa cujo texto não se lê
+    /// (falta algum arquivo da pasta) entra só com as dependências.
+    fn add_existing_tasks(
+        &self,
+        graph: &mut CreatedPaths,
+        dir: &Path,
+        tasks: &[PlanTask],
+    ) -> Result<()> {
+        let planned: HashSet<&str> = tasks.iter().map(|task| task.id.as_str()).collect();
+        for file in task_entries(dir)? {
+            let id = file_stem(&file);
+            if planned.contains(id.as_str()) {
+                continue;
+            }
+            for dependency in bracket_ids(&task_field(&file, "depends_on")) {
+                graph.add_dependency(&id, dependency.trim());
+            }
+            let Ok(text) = task_text(&file) else {
+                continue;
+            };
+            for (action, path) in self.change_items(&text)? {
+                if action == "criar" {
+                    graph.add_created(&id, &path);
+                }
+            }
+        }
+        Ok(())
     }
 
     fn execution_subsection(&self, content: &str, key: &str) -> Result<Option<String>> {

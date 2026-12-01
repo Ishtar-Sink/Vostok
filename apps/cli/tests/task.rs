@@ -4501,6 +4501,20 @@ fn folder_started() -> Project {
 }
 
 #[test]
+fn task_record_restore_empty_record_is_restored_by_the_adjust_validation() {
+    let project = folder_task("pending");
+    write(&project, &format!("{FOLDER}/registro.md"), "");
+    let output = success_stdout(&mut nested(&project, "adjust", "validate"));
+    assert!(
+        output.contains("TASK-01: registro.md restaurado pelo template"),
+        "{output}"
+    );
+    let record = read(&project, &format!("{FOLDER}/registro.md"));
+    assert!(record.contains("## Registro de execução\n"), "{record}");
+    assert!(record.contains("## Histórico de ajustes\n"), "{record}");
+}
+
+#[test]
 fn folder_format_keeps_the_state_in_estado_yml() {
     let project = folder_started();
     let state = read(&project, &format!("{FOLDER}/estado.yml"));

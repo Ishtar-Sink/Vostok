@@ -2,6 +2,13 @@
 
 Mudanças de cada versão publicada do vostok. A versão mais recente fica no topo.
 
+## [0.9.5] - 2026-12-01
+
+### Correções
+
+- Num plano de extensão, a aprovação passa a considerar os arquivos que as tarefas já existentes da spec vão criar: a tarefa nova que altera um desses arquivos é aceita quando depende, direta ou indiretamente, da tarefa que o cria, e o `vostok plan approve mark-planned` conclui a aprovação. Sem a dependência, o arquivo continua recusado, e o plano inicial não muda. (SPEC-085, issue #27)
+- O `registro.md` de uma tarefa em pasta que está vazio, ausente ou sem as seções, e ainda não tem nenhuma linha, é recriado pelo template, com o aviso `TASK-NN: registro.md restaurado pelo template`, no `vostok plan approve validate`, no `mark-planned` e no `vostok task adjust validate`, em vez de travar a aprovação com "seção ausente". Um registro com histórico nunca é sobrescrito e continua recusado. A skill `approve-plan` passa a proibir o detalhamento de criar, editar ou regravar `estado.yml`, `registro.md` e `README.md`. (SPEC-086, issue #28)
+
 ## [0.9.4] - 2026-11-30
 
 ### Recursos

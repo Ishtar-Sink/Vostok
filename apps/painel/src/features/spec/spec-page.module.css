@@ -14,3 +14,8 @@
 .asideHeader { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
 .pathRow { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; margin-top: 16px; padding-top: 12px; border-top: 1px solid var(--border); }
 .pathRow .path { margin: 0; }
+.decisions { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.decisions li { display: grid; gap: 2px; padding: 8px; border-radius: 8px; background: var(--surface-hover); font-size: var(--font-size-sm); overflow-wrap: anywhere; }
+.decisionMeta { color: var(--text-muted); font-size: var(--font-size-xs); }
+.checks { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: var(--font-size-xs); color: var(--text-faint); }
+.source { font-size: var(--font-size-xs); color: var(--text-muted); }

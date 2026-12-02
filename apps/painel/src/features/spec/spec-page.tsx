@@ -9,6 +9,7 @@ import { Markdown } from '../../shared/markdown';
 import { onLinkClick } from '../../shared/router';
 import { statusLabel, statusTone } from '../../shared/status';
 import { Badge } from '../../ui/badge/badge';
+import { AutonomyPanel, autonomyState } from './autonomy-panel';
 import { ErrorState } from '../../ui/error-state/error-state';
 import { LoadingState } from '../../ui/loading-state/loading-state';
 import { Card } from '../../ui/card/card';
@@ -83,6 +84,7 @@ export function SpecPage({ id, view, version }: { id: string; view: View; versio
           actions={
             <div className={styles.headerActions}>
               <Badge tone={statusTone(meta.status)}>{statusLabel(meta.status)}</Badge>
+              {spec.data.autonomy && autonomyState(meta.status, spec.data.autonomy) === 'ativa' ? <Badge tone="info">Condução autônoma</Badge> : null}
               {outdated ? <Badge tone="warning">Plano desatualizado</Badge> : null}
               {tasks.length > 0 ? (
                 <Button variant="secondary" onClick={() => navigate(`/tarefas?spec=${meta.id}`)}>Ver o quadro</Button>
@@ -117,6 +119,7 @@ export function SpecPage({ id, view, version }: { id: string; view: View; versio
             {outdated ? <div><dt>Plano</dt><dd>Desatualizado: a spec mudou depois do plano.</dd></div> : null}
             {tasks.length > 0 ? <div><dt>Tarefas</dt><dd>{done} de {tasks.length} concluídas</dd></div> : null}
           </dl>
+          <AutonomyPanel status={meta.status} autonomy={spec.data.autonomy ?? null} decisions={spec.data.decisions ?? []} />
           {tasks.length > 0 ? (
             <section>
               <div className={styles.asideHeader}>

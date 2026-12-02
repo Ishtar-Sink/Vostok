@@ -1,4 +1,4 @@
-//! Configurações das evidências liberadas no painel: lista fechada, leitura, validação e gravação (SPEC-052, DEC-007).
+//! Configurações liberadas no painel, grupo a grupo: lista fechada, leitura, validação e gravação (SPEC-052, SPEC-082, DEC-007).
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
@@ -12,6 +12,9 @@ use crate::support::{sha256_hex, yaml_escape, yaml_unescape};
 
 const TASKS: &str = "tasks.yml";
 const DOCUMENTS: &str = "documents.yml";
+const AUTONOMY: &str = "autonomy.yml";
+const REVIEWERS: [&str; 2] = ["usuario", "coordenador"];
+const EFFECTS: [&str; 5] = ["push", "tag", "release", "issue_comment", "issue_close"];
 
 /// Valor de uma configuração: número inteiro, texto ou lista de textos.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -159,6 +162,8 @@ enum Rule {
     Readme,
     Snippets,
     Extensions,
+    Choice(&'static [&'static str]),
+    Effects,
 }
 
 #[derive(PartialEq)]
@@ -172,8 +177,8 @@ impl Rule {
     fn kind(&self) -> Kind {
         match self {
             Rule::Range(..) => Kind::Int,
-            Rule::PersistDir | Rule::Readme => Kind::Text,
-            Rule::ReviewKinds | Rule::Snippets | Rule::Extensions => Kind::List,
+            Rule::PersistDir | Rule::Readme | Rule::Choice(_) => Kind::Text,
+            Rule::ReviewKinds | Rule::Snippets | Rule::Extensions | Rule::Effects => Kind::List,
         }
     }
 }
@@ -194,7 +199,7 @@ const fn spec(name: &'static str, file: &'static str, key: &'static str, rule: R
     }
 }
 
-const KEYS: [KeySpec; 12] = [
+const KEYS: [KeySpec; 15] = [
     spec(
         "tasks.evidence_review_kinds",
         TASKS,
@@ -261,6 +266,24 @@ const KEYS: [KeySpec; 12] = [
         DOCUMENTS,
         "video_extensions",
         Rule::Extensions,
+    ),
+    spec(
+        "autonomy.evidence_review",
+        AUTONOMY,
+        "evidence_review",
+        Rule::Choice(&REVIEWERS),
+    ),
+    spec(
+        "autonomy.max_decisions",
+        AUTONOMY,
+        "max_decisions",
+        Rule::Range(0, 1000),
+    ),
+    spec(
+        "autonomy.external_effects",
+        AUTONOMY,
+        "external_effects",
+        Rule::Effects,
     ),
 ];
 
@@ -440,8 +463,59 @@ fn empty_value(spec: &KeySpec) -> SettingValue {
     }
 }
 
+/// Linhas de um bloco `external_effects:`: a da chave, a última do bloco e cada efeito (índice, nome, ligado).
+type EffectsBlock = (usize, usize, Vec<(usize, String, bool)>);
+
+/// Bloco `external_effects:`: índice da linha da chave, índice da última linha do bloco e, para cada
+/// linha recuada `nome: valor`, o índice, o nome e se o valor é `true`.
+fn effects_block(lines: &[&str]) -> Option<EffectsBlock> {
+    let start = key_line(lines, "external_effects")?;
+    let mut end = start;
+    let mut items = Vec::new();
+    for (offset, line) in lines.iter().enumerate().skip(start + 1) {
+        let indented = line.starts_with([' ', '\t']);
+        if !(indented || is_blank_or_comment(line)) {
+            break;
+        }
+        end = offset;
+        if line.trim_start().starts_with('#') || !indented {
+            continue;
+        }
+        if let Some((name, rest)) = line.trim_start().split_once(':') {
+            items.push((
+                offset,
+                name.trim().to_string(),
+                split_comment(rest).0 == "true",
+            ));
+        }
+    }
+    while end > start && is_blank_or_comment(lines[end]) && !lines[end].starts_with([' ', '\t']) {
+        end -= 1;
+    }
+    Some((start, end, items))
+}
+
+fn enabled_effects(content: &str) -> Option<Vec<String>> {
+    let lines: Vec<&str> = content.lines().collect();
+    let (_, _, items) = effects_block(&lines)?;
+    Some(
+        EFFECTS
+            .iter()
+            .filter(|name| items.iter().any(|(_, item, on)| item == *name && *on))
+            .map(|name| name.to_string())
+            .collect(),
+    )
+}
+
 /// Valor do projeto; sem a chave, ou com valor que não se lê, o do arquivo embutido.
 fn value_of(spec: &KeySpec, project_content: &str, default_content: &str) -> SettingValue {
+    if matches!(spec.rule, Rule::Effects) {
+        return [project_content, default_content]
+            .iter()
+            .find_map(|content| enabled_effects(content))
+            .map(SettingValue::List)
+            .unwrap_or_else(|| empty_value(spec));
+    }
     [project_content, default_content]
         .iter()
         .find_map(|content| {
@@ -490,6 +564,19 @@ fn read_config(harness: &Harness, name: &str) -> Result<ConfigFile> {
     })
 }
 
+/// Como `read_config`, mas o arquivo ausente vale o padrão: conteúdo e sha256 vazios.
+fn read_config_or_default(harness: &Harness, name: &str) -> Result<ConfigFile> {
+    let path = harness.config_file(name);
+    if path.exists() {
+        return read_config(harness, name);
+    }
+    Ok(ConfigFile {
+        path,
+        content: String::new(),
+        sha: String::new(),
+    })
+}
+
 struct Current {
     files: BTreeMap<&'static str, ConfigFile>,
     values: BTreeMap<String, SettingValue>,
@@ -498,8 +585,13 @@ struct Current {
 fn read_current(harness: &Harness) -> Result<Current> {
     let mut files = BTreeMap::new();
     let mut defaults_by_file = BTreeMap::new();
-    for name in [TASKS, DOCUMENTS] {
-        files.insert(name, read_config(harness, name)?);
+    for name in [TASKS, DOCUMENTS, AUTONOMY] {
+        let file = if name == AUTONOMY {
+            read_config_or_default(harness, name)?
+        } else {
+            read_config(harness, name)?
+        };
+        files.insert(name, file);
         defaults_by_file.insert(name, defaults(name)?);
     }
     let values = KEYS
@@ -516,7 +608,8 @@ fn read_current(harness: &Harness) -> Result<Current> {
     Ok(Current { files, values })
 }
 
-/// Valores das 12 chaves da lista fechada e o sha256 dos dois arquivos.
+/// Valores das 15 chaves da lista fechada e o sha256 dos três arquivos; o da autonomia vem vazio
+/// quando o arquivo não existe.
 pub fn read_evidence_settings(harness: &Harness) -> Result<SettingsSnapshot> {
     let current = read_current(harness)?;
     Ok(SettingsSnapshot {
@@ -629,6 +722,28 @@ fn check(spec: &KeySpec, value: &SettingValue, options: &[String]) -> Result<Set
             } else {
                 Err(format!("o valor deve estar entre {min} e {max}"))
             }
+        }
+        (Rule::Choice(options), SettingValue::Text(choice)) => {
+            if options.contains(&choice.as_str()) {
+                Ok(value.clone())
+            } else {
+                Err(format!("o valor deve ser {}", options.join(" ou ")))
+            }
+        }
+        (Rule::Effects, SettingValue::List(items)) => {
+            if let Some(unknown) = items.iter().find(|item| !EFFECTS.contains(&item.as_str())) {
+                return Err(format!("efeito externo desconhecido: {unknown}"));
+            }
+            if let Some(repeated) = first_repeated(items) {
+                return Err(format!("efeito repetido: {repeated}"));
+            }
+            Ok(SettingValue::List(
+                EFFECTS
+                    .iter()
+                    .filter(|name| items.iter().any(|item| item == *name))
+                    .map(|name| name.to_string())
+                    .collect(),
+            ))
         }
         (Rule::PersistDir, SettingValue::Text(dir)) => {
             check_persist_dir(dir).map(SettingValue::Text)
@@ -803,6 +918,9 @@ fn appended_lines(spec: &KeySpec, value: &SettingValue) -> Vec<String> {
 /// Troca só as linhas da chave, mantendo o fim de linha e a quebra final; a chave ausente vai
 /// para o fim do arquivo.
 fn render(content: &str, spec: &KeySpec, value: &SettingValue) -> String {
+    if let (Rule::Effects, SettingValue::List(enabled)) = (&spec.rule, value) {
+        return render_effects(content, enabled);
+    }
     let eol = if content.contains("\r\n") {
         "\r\n"
     } else {
@@ -824,6 +942,54 @@ fn render(content: &str, spec: &KeySpec, value: &SettingValue) -> String {
                 out.push(String::new());
             }
             out.extend(appended_lines(spec, value));
+            trailing = true;
+        }
+    }
+    let mut rendered = out.join(eol);
+    if trailing {
+        rendered.push_str(eol);
+    }
+    rendered
+}
+
+/// Liga ou desliga cada efeito do bloco `external_effects:`, mantendo o recuo e o comentário da
+/// linha; o efeito sem linha entra no fim do bloco, e sem o bloco ele é acrescentado ao arquivo.
+fn render_effects(content: &str, enabled: &[String]) -> String {
+    let eol = if content.contains("\r\n") {
+        "\r\n"
+    } else {
+        "\n"
+    };
+    let lines: Vec<&str> = content.lines().collect();
+    let mut trailing = content.ends_with('\n');
+    let on = |name: &str| enabled.iter().any(|item| item == name);
+    let mut out: Vec<String>;
+    match effects_block(&lines) {
+        Some((_, end, items)) => {
+            out = lines.iter().map(|l| l.to_string()).collect();
+            for (index, name, _) in &items {
+                let line = lines[*index];
+                let indent = &line[..line.len() - line.trim_start().len()];
+                let rest = line.trim_start().split_once(':').map_or("", |(_, r)| r);
+                let comment = split_comment(rest).1;
+                out[*index] = format!("{indent}{name}: {}{comment}", on(name));
+            }
+            let missing: Vec<String> = EFFECTS
+                .iter()
+                .filter(|name| !items.iter().any(|(_, item, _)| item == *name))
+                .map(|name| format!("  {name}: {}", on(name)))
+                .collect();
+            for (offset, line) in missing.into_iter().enumerate() {
+                out.insert(end + 1 + offset, line);
+            }
+        }
+        None => {
+            out = lines.iter().map(|l| l.to_string()).collect();
+            if out.last().is_some_and(|line| !line.trim().is_empty()) {
+                out.push(String::new());
+            }
+            out.push("external_effects:".to_string());
+            out.extend(EFFECTS.iter().map(|name| format!("  {name}: {}", on(name))));
             trailing = true;
         }
     }
@@ -905,11 +1071,16 @@ pub fn write_evidence_settings(
         .iter()
         .map(|name| {
             let file = &current.files[name];
+            let start = if file.content.is_empty() && *name == AUTONOMY {
+                defaults(AUTONOMY).unwrap_or_default()
+            } else {
+                file.content.clone()
+            };
             let content = changes
                 .iter()
                 .filter_map(|(key, value)| key_spec(key).map(|spec| (spec, value)))
                 .filter(|(spec, _)| spec.file == *name)
-                .fold(file.content.clone(), |content, (spec, value)| {
+                .fold(start, |content, (spec, value)| {
                     render(&content, spec, value)
                 });
             (file, content)

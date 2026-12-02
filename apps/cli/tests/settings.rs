@@ -12,9 +12,25 @@ use vostok::settings::*;
 
 const TASKS: &str = "tasks.yml";
 const DOCUMENTS: &str = "documents.yml";
+const AUTONOMY: &str = "autonomy.yml";
 
 fn project() -> (Project, Harness) {
     let project = Project::new();
+    let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../packages/harness/config");
+    for name in [TASKS, DOCUMENTS, AUTONOMY] {
+        fs::copy(
+            source.join(name),
+            project.harness().join("config").join(name),
+        )
+        .expect("copiar o arquivo de configuração");
+    }
+    let harness = Harness::locate(project.root()).expect("localizar o harness");
+    (project, harness)
+}
+
+fn project_without_autonomy() -> (Project, Harness) {
+    let project = Project::new();
+    let _ = fs::remove_file(project.harness().join("config").join(AUTONOMY));
     let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../packages/harness/config");
     for name in [TASKS, DOCUMENTS] {
         fs::copy(
@@ -164,16 +180,19 @@ fn leitura_traz_as_chaves_da_lista_fechada_e_o_sha256() {
             list(&["png", "jpg", "jpeg", "gif", "webp", "svg"]),
         ),
         ("documents.video_extensions", list(&["mp4", "webm"])),
+        ("autonomy.evidence_review", text("usuario")),
+        ("autonomy.max_decisions", SettingValue::Int(0)),
+        ("autonomy.external_effects", list(&[])),
     ]
     .into_iter()
     .map(|(key, value)| (key.to_string(), value))
     .collect();
     assert_eq!(read.values, expected);
-    for name in [TASKS, DOCUMENTS] {
+    for name in [TASKS, DOCUMENTS, AUTONOMY] {
         let bytes = fs::read(harness.config_file(name)).unwrap();
         assert_eq!(read.files[name], vostok::support::sha256_hex(&bytes));
     }
-    assert_eq!(read.files.len(), 2);
+    assert_eq!(read.files.len(), 3);
 }
 
 #[test]
@@ -848,4 +867,281 @@ fn tudo_ou_nada_grava_os_dois_arquivos_juntos() {
         result.values["documents.embed_max_mb"],
         SettingValue::Int(20)
     );
+}
+
+// --- Autonomia (SPEC-082, TASK-04) ---
+
+#[test]
+fn autonomia_leitura_traz_o_padrao_conferencia_usuario_e_nenhum_efeito() {
+    let (_project, harness) = project();
+    let read = snapshot(&harness);
+    assert_eq!(read.values["autonomy.evidence_review"], text("usuario"));
+    assert_eq!(read.values["autonomy.max_decisions"], SettingValue::Int(0));
+    assert_eq!(read.values["autonomy.external_effects"], list(&[]));
+}
+
+#[test]
+fn autonomia_sem_arquivo_vale_o_padrao_e_sha_vazio() {
+    let (_project, harness) = project_without_autonomy();
+    let read = snapshot(&harness);
+    assert_eq!(read.values["autonomy.evidence_review"], text("usuario"));
+    assert_eq!(read.values["autonomy.max_decisions"], SettingValue::Int(0));
+    assert_eq!(read.values["autonomy.external_effects"], list(&[]));
+    assert_eq!(read.files[AUTONOMY], "");
+}
+
+#[test]
+fn autonomia_grava_quem_confere_e_os_efeitos_ligados() {
+    let (_project, harness) = project();
+    let before = config(&harness, AUTONOMY);
+    let read = write(
+        &harness,
+        &[
+            ("autonomy.evidence_review", text("coordenador")),
+            (
+                "autonomy.external_effects",
+                list(&["push", "issue_comment"]),
+            ),
+        ],
+    );
+    let after = config(&harness, AUTONOMY);
+    assert!(after.contains("evidence_review: coordenador"));
+    assert!(after.contains("  push: true"));
+    assert!(after.contains("  issue_comment: true"));
+    assert!(after.contains("  tag: false"));
+    assert!(after.contains("  release: false"));
+    assert!(after.contains("  issue_close: false"));
+    let pairs: Vec<String> = changed_pairs(&before, &after)
+        .into_iter()
+        .map(|(_, new)| new)
+        .collect();
+    assert_eq!(
+        pairs,
+        [
+            "evidence_review: coordenador",
+            "  push: true",
+            "  issue_comment: true"
+        ]
+    );
+    assert_eq!(
+        read.values["autonomy.external_effects"],
+        list(&["push", "issue_comment"])
+    );
+    assert_eq!(
+        snapshot(&harness).values["autonomy.external_effects"],
+        list(&["push", "issue_comment"])
+    );
+}
+
+#[test]
+fn autonomia_grava_mantendo_comentarios_e_as_checagens() {
+    let (_project, harness) = project();
+    let before = config(&harness, AUTONOMY);
+    write(
+        &harness,
+        &[
+            ("autonomy.evidence_review", text("coordenador")),
+            ("autonomy.external_effects", list(&["tag"])),
+        ],
+    );
+    let after = config(&harness, AUTONOMY);
+    let checks = |content: &str| -> Vec<String> {
+        content
+            .lines()
+            .filter(|line| line.starts_with("  C") || line.trim_start().starts_with('#'))
+            .map(str::to_string)
+            .collect()
+    };
+    assert_eq!(checks(&before), checks(&after));
+    let (old, new) = diff_region(&before, &after);
+    assert!(old.iter().all(|line| !line.trim_start().starts_with("  C")));
+    assert!(new.iter().all(|line| !line.starts_with("  C")));
+}
+
+#[test]
+fn autonomia_desligar_efeito_volta_a_false() {
+    let (_project, harness) = project();
+    let content = config(&harness, AUTONOMY).replace("  push: false", "  push: true");
+    set(&harness, AUTONOMY, &content);
+    assert_eq!(
+        snapshot(&harness).values["autonomy.external_effects"],
+        list(&["push"])
+    );
+    write(&harness, &[("autonomy.external_effects", list(&[]))]);
+    assert!(config(&harness, AUTONOMY).contains("  push: false"));
+}
+
+#[test]
+fn autonomia_recusa_quem_confere_fora_da_lista() {
+    let (_project, harness) = project();
+    let before = config(&harness, AUTONOMY);
+    let current = snapshot(&harness);
+    let errors = invalid(write_evidence_settings(
+        &harness,
+        &request(&current, &[("autonomy.evidence_review", text("agente"))]),
+    ));
+    assert_eq!(
+        errors["autonomy.evidence_review"],
+        "o valor deve ser usuario ou coordenador"
+    );
+    assert_eq!(config(&harness, AUTONOMY), before);
+}
+
+#[test]
+fn autonomia_recusa_efeito_desconhecido_ou_repetido() {
+    let (_project, harness) = project();
+    let before = config(&harness, AUTONOMY);
+    let current = snapshot(&harness);
+    let errors = invalid(write_evidence_settings(
+        &harness,
+        &request(
+            &current,
+            &[("autonomy.external_effects", list(&["deploy"]))],
+        ),
+    ));
+    assert_eq!(
+        errors["autonomy.external_effects"],
+        "efeito externo desconhecido: deploy"
+    );
+    let errors = invalid(write_evidence_settings(
+        &harness,
+        &request(
+            &current,
+            &[("autonomy.external_effects", list(&["push", "push"]))],
+        ),
+    ));
+    assert_eq!(errors["autonomy.external_effects"], "efeito repetido: push");
+    assert_eq!(config(&harness, AUTONOMY), before);
+}
+
+#[test]
+fn autonomia_grava_o_limite_de_decisoes() {
+    let (_project, harness) = project();
+    let before = config(&harness, AUTONOMY);
+    let read = write(
+        &harness,
+        &[("autonomy.max_decisions", SettingValue::Int(5))],
+    );
+    let after = config(&harness, AUTONOMY);
+    assert_eq!(
+        changed_pairs(&before, &after),
+        [(
+            "max_decisions: 0".to_string(),
+            "max_decisions: 5".to_string()
+        )]
+    );
+    assert_eq!(read.values["autonomy.max_decisions"], SettingValue::Int(5));
+    assert_eq!(
+        snapshot(&harness).values["autonomy.max_decisions"],
+        SettingValue::Int(5)
+    );
+}
+
+#[test]
+fn autonomia_recusa_limite_negativo_ou_texto() {
+    let (_project, harness) = project();
+    let before = config(&harness, AUTONOMY);
+    let current = snapshot(&harness);
+    let errors = invalid(write_evidence_settings(
+        &harness,
+        &request(
+            &current,
+            &[("autonomy.max_decisions", SettingValue::Int(-1))],
+        ),
+    ));
+    assert_eq!(
+        errors["autonomy.max_decisions"],
+        "o valor deve estar entre 0 e 1000"
+    );
+    let errors = invalid(write_evidence_settings(
+        &harness,
+        &request(&current, &[("autonomy.max_decisions", text("5"))]),
+    ));
+    assert_eq!(
+        errors["autonomy.max_decisions"],
+        "o valor deve ser um número inteiro"
+    );
+    assert_eq!(config(&harness, AUTONOMY), before);
+}
+
+#[test]
+fn autonomia_recusa_tipo_errado() {
+    let (_project, harness) = project();
+    let current = snapshot(&harness);
+    let errors = invalid(write_evidence_settings(
+        &harness,
+        &request(
+            &current,
+            &[
+                ("autonomy.evidence_review", SettingValue::Int(1)),
+                ("autonomy.external_effects", text("push")),
+            ],
+        ),
+    ));
+    assert_eq!(
+        errors["autonomy.evidence_review"],
+        "o valor deve ser um texto"
+    );
+    assert_eq!(
+        errors["autonomy.external_effects"],
+        "o valor deve ser uma lista de textos"
+    );
+}
+
+#[test]
+fn autonomia_sem_arquivo_a_gravacao_cria_a_partir_do_padrao() {
+    let (_project, harness) = project_without_autonomy();
+    assert!(!harness.config_file(AUTONOMY).exists());
+    write(
+        &harness,
+        &[("autonomy.evidence_review", text("coordenador"))],
+    );
+    let created = config(&harness, AUTONOMY);
+    let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../packages/harness/config");
+    let default = fs::read_to_string(source.join(AUTONOMY)).unwrap();
+    assert_eq!(
+        changed_pairs(&default, &created),
+        [(
+            "evidence_review: usuario".to_string(),
+            "evidence_review: coordenador".to_string()
+        )]
+    );
+}
+
+#[test]
+fn autonomia_conflito_quando_o_arquivo_muda_depois_da_leitura() {
+    let (_project, harness) = project();
+    let current = snapshot(&harness);
+    let changed = config(&harness, AUTONOMY).replace("max_decisions: 0", "max_decisions: 9");
+    set(&harness, AUTONOMY, &changed);
+    match write_evidence_settings(
+        &harness,
+        &request(
+            &current,
+            &[("autonomy.evidence_review", text("coordenador"))],
+        ),
+    ) {
+        Err(SettingsError::Conflict { file }) => assert_eq!(file, AUTONOMY),
+        other => panic!("esperava Conflict, veio {other:?}"),
+    }
+}
+
+#[test]
+fn autonomia_grava_junto_com_as_evidencias() {
+    let (_project, harness) = project();
+    let tasks_before = config(&harness, TASKS);
+    let read = write(
+        &harness,
+        &[
+            ("tasks.evidence_title_max", SettingValue::Int(80)),
+            ("autonomy.evidence_review", text("coordenador")),
+        ],
+    );
+    assert_ne!(config(&harness, TASKS), tasks_before);
+    assert!(config(&harness, AUTONOMY).contains("evidence_review: coordenador"));
+    assert_eq!(
+        read.values["tasks.evidence_title_max"],
+        SettingValue::Int(80)
+    );
+    assert_eq!(read.values["autonomy.evidence_review"], text("coordenador"));
 }

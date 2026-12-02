@@ -1060,7 +1060,10 @@ fn conferencia_post_pagina_entrega_o_token_da_sessao() {
 // --- Configurações das evidências (SPEC-052) ---
 
 const SETTINGS_ROUTE: &str = "/api/configuracoes/evidencias";
-const SETTINGS_KEYS: [&str; 12] = [
+const SETTINGS_KEYS: [&str; 15] = [
+    "autonomy.evidence_review",
+    "autonomy.external_effects",
+    "autonomy.max_decisions",
     "documents.embed_max_mb",
     "documents.image_extensions",
     "documents.text_extensions",
@@ -1135,7 +1138,7 @@ fn configuracoes_get_le_as_chaves_e_os_sha256() {
     let files = settings["arquivos"].as_object().unwrap();
     let mut names: Vec<&str> = files.keys().map(String::as_str).collect();
     names.sort_unstable();
-    assert_eq!(names, ["documents.yml", "tasks.yml"]);
+    assert_eq!(names, ["autonomy.yml", "documents.yml", "tasks.yml"]);
     for name in names {
         assert_eq!(
             files[name],
@@ -1143,6 +1146,12 @@ fn configuracoes_get_le_as_chaves_e_os_sha256() {
             "{name}"
         );
     }
+    fs::remove_file(project.harness().join("config").join("autonomy.yml")).unwrap();
+    let without = settings_get(painel.address);
+    assert_eq!(without["arquivos"]["autonomy.yml"], "");
+    assert_eq!(without["valores"]["autonomy.evidence_review"], "usuario");
+    assert_eq!(without["valores"]["autonomy.max_decisions"], 0);
+    assert_eq!(without["valores"]["autonomy.external_effects"], json!([]));
 }
 
 #[cfg(painel_bundle)]
@@ -1197,6 +1206,81 @@ fn configuracoes_post_grava_so_as_chaves_enviadas() {
         settings_get(painel.address)["valores"]["tasks.evidence_title_max"],
         80
     );
+}
+
+#[cfg(painel_bundle)]
+#[test]
+fn configuracoes_autonomia_post_grava_e_devolve_os_valores() {
+    use serde_json::json;
+    let project = common::Project::new();
+    let painel = start(project.root());
+    let before = settings_get(painel.address);
+    let response = post(
+        painel.address,
+        SETTINGS_ROUTE,
+        &trusted(painel.address, "127.0.0.1", &page_token(painel.address)),
+        &settings_request(
+            json!({
+                "autonomy.evidence_review": "coordenador",
+                "autonomy.max_decisions": 3,
+                "autonomy.external_effects": ["push"]
+            }),
+            &before["arquivos"],
+        ),
+    );
+    assert!(
+        response.status().contains(" 200 "),
+        "{} {}",
+        response.head,
+        body_text(&response)
+    );
+    let saved = settings_json_of(&response);
+    assert_eq!(saved["valores"]["autonomy.evidence_review"], "coordenador");
+    assert_eq!(saved["valores"]["autonomy.max_decisions"], 3);
+    assert_eq!(
+        saved["valores"]["autonomy.external_effects"],
+        json!(["push"])
+    );
+    let autonomy = config_text(&project, "autonomy.yml");
+    assert!(
+        autonomy.contains("evidence_review: coordenador"),
+        "{autonomy}"
+    );
+    assert!(autonomy.contains("max_decisions: 3"), "{autonomy}");
+    assert!(autonomy.contains("  push: true"), "{autonomy}");
+}
+
+#[cfg(painel_bundle)]
+#[test]
+fn configuracoes_autonomia_post_recusa_valor_fora_da_lista() {
+    use serde_json::json;
+    let project = common::Project::new();
+    let painel = start(project.root());
+    let headers = trusted(painel.address, "127.0.0.1", &page_token(painel.address));
+    let files = settings_get(painel.address)["arquivos"].clone();
+    let autonomy = config_text(&project, "autonomy.yml");
+    let cases = [
+        (
+            json!({"autonomy.external_effects": ["deploy"]}),
+            "autonomy.external_effects",
+        ),
+        (
+            json!({"autonomy.max_decisions": -1}),
+            "autonomy.max_decisions",
+        ),
+    ];
+    for (values, key) in cases {
+        let body = settings_request(values, &files);
+        let response = post(painel.address, SETTINGS_ROUTE, &headers, &body);
+        assert!(
+            response.status().contains(" 400 "),
+            "{body} {}",
+            response.head
+        );
+        let errors = &settings_json_of(&response)["erros"];
+        assert!(errors.get(key).is_some(), "{body} {errors}");
+        assert_eq!(config_text(&project, "autonomy.yml"), autonomy, "{body}");
+    }
 }
 
 #[cfg(painel_bundle)]

@@ -109,6 +109,36 @@
   font-size: var(--font-size-sm);
 }
 
+.radios {
+  display: grid;
+  gap: 8px;
+}
+
+.radio {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 10px 12px;
+  cursor: pointer;
+}
+
+.radio:has(input:checked) {
+  border-color: var(--primary);
+}
+
+.radio input:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}
+
+.radio small {
+  display: block;
+  color: var(--text-muted);
+  font-size: var(--font-size-sm);
+}
+
 .warning {
   margin: 0;
   padding: var(--s2) var(--s3);

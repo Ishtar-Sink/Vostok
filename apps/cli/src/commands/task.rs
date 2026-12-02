@@ -166,6 +166,9 @@ pub enum TaskCommand {
         /// Motivo da rejeição ou da retirada (obrigatório) ou aval da conferência (opcional), nas palavras do usuário.
         #[arg(long, value_name = "MOTIVO", allow_hyphen_values = true)]
         motivo: Option<String>,
+        /// Origem da conferência: só autonoma, registrada pelo Coordenador sob o aval da própria spec com evidence_review: coordenador.
+        #[arg(long, value_name = "ORIGEM", requires = "reviewed", conflicts_with_all = ["rejected", "undo", "antecipada"])]
+        origem: Option<String>,
         /// Gera as evidências no fim da execução, sem mudar status nem resultados.
         #[arg(long, conflicts_with_all = ["reviewed", "rejected"])]
         antecipada: bool,
@@ -337,7 +340,7 @@ const CLOSES_AFTER_USAGE: &str =
 const REVIEWS_USAGE: &str = "Uso: vostok task reviews [SPEC_ID] [TASK_ID...]";
 const STATUS_USAGE: &str = "Uso: vostok task status <SPEC_ID>";
 const EXECUTE_USAGE: &str = "Uso: vostok task start|baseline <SPEC_ID> <TASK_ID>";
-const FINISH_USAGE: &str = "Uso: vostok task tests|regression|evidence|finish <SPEC_ID> <TASK_ID> | vostok task evidence <SPEC_ID> <TASK_ID> [--reviewed <ARQUIVO>]... [--rejected <ARQUIVO> --motivo \"motivo\"] | vostok task resume <SPEC_ID> <TASK_ID> [--accept-regression <N[,N...]>] \"decisão\"";
+const FINISH_USAGE: &str = "Uso: vostok task tests|regression|evidence|finish <SPEC_ID> <TASK_ID> | vostok task evidence <SPEC_ID> <TASK_ID> [--reviewed <ARQUIVO>]... [--origem autonoma] [--rejected <ARQUIVO> --motivo \"motivo\"] | vostok task resume <SPEC_ID> <TASK_ID> [--accept-regression <N[,N...]>] \"decisão\"";
 
 /// Aceites de diferença de regressão, em `validation/regression/`: uma linha por aceite, com número,
 /// SHA-256 da saída aceita, data, comando, decisão e código de saída aceito, separados por tabulação.
@@ -532,6 +535,7 @@ pub fn run(command: TaskCommand) -> Result<()> {
             rejected,
             undo,
             motivo,
+            origem,
             antecipada,
             sem_reaproveitar,
         } => {
@@ -546,6 +550,7 @@ pub fn run(command: TaskCommand) -> Result<()> {
                 rejected.as_deref(),
                 undo.as_deref(),
                 motivo.as_deref(),
+                origem.as_deref(),
                 sem_reaproveitar,
             )
         }
@@ -4103,6 +4108,30 @@ impl Tasks {
         bail!("a tarefa {task} ficou bloqueada por regressão. PARE: responda com o template `blocker`, mostrando os comandos, e aguarde a decisão do usuário")
     }
 
+    /// Confere se a conferência autônoma é permitida: a própria spec sob o aval, a conferência das
+    /// evidências entregue ao coordenador e a tarefa em pasta (RF-11, CB-11).
+    fn require_autonomous_review(&self, file: &Path, spec: &str, origem: &str) -> Result<()> {
+        if origem != "autonoma" {
+            bail!("origem inválida: {origem}; a única aceita é autonoma. Nada foi registrado.");
+        }
+        crate::commands::decision::require_autonomy(
+            &self.harness,
+            spec,
+            "a conferência não foi registrada",
+        )?;
+        let review = config_get(&self.harness.config_file("autonomy.yml"), "evidence_review")
+            .ok()
+            .filter(|value| !value.is_empty())
+            .unwrap_or_else(|| "usuario".to_string());
+        if review != "coordenador" {
+            bail!("a conferência autônoma exige evidence_review: coordenador em config/autonomy.yml (hoje: {review}); a conferência não foi registrada.");
+        }
+        if !TaskDoc::at(file).folder() {
+            bail!("a origem autonoma exige a tarefa em pasta; a conferência não foi registrada.");
+        }
+        Ok(())
+    }
+
     #[allow(clippy::too_many_arguments)]
     fn evidence(
         &self,
@@ -4112,10 +4141,19 @@ impl Tasks {
         rejected: Option<&str>,
         undo: Option<&str>,
         motivo: Option<&str>,
+        origem: Option<&str>,
         skip_reuse: bool,
     ) -> Result<()> {
         let file = self.find_task(spec, task)?;
         self.require_running(&file, task)?;
+        if let Some(origem) = origem {
+            self.require_autonomous_review(&file, spec, origem)?;
+        }
+        let review_origin = if origem.is_some() {
+            ReviewOrigin::Autonoma
+        } else {
+            ReviewOrigin::Chat
+        };
         let known = self.evidence_kinds().all();
         for kind in self.unknown_review_kinds() {
             println!("{}", review_kind_warning(&kind, &known));
@@ -4160,7 +4198,7 @@ impl Tasks {
                     evidence: given,
                     action: ReviewAction::Accept,
                     text,
-                    origin: ReviewOrigin::Chat,
+                    origin: review_origin,
                     expected_hash: None,
                 })?;
             }
@@ -5003,10 +5041,15 @@ impl Tasks {
                 None => records.push(record.clone()),
             }
             write_reviews(file, &records)?;
+            let author = if record.origin == ReviewOrigin::Autonoma.as_str() {
+                "coordenador"
+            } else {
+                "usuário"
+            };
             self.record_step(
                 file,
                 "conferência",
-                "usuário",
+                author,
                 &review_line(&record.id, record.mark, &record.origin),
             )?;
         } else {
@@ -7706,6 +7749,42 @@ fn status_of(file: &Path) -> String {
     TaskDoc::at(file).get("status").unwrap_or_default()
 }
 
+/// Conferência C6 da etapa `finish-task` na condução autônoma: a spec tem tarefas e nenhuma está
+/// bloqueada nem com `tests_result`, `regression_result` ou `evidence_result` igual a `failed`.
+pub(crate) fn finish_gate(harness: &Harness, spec: &str) -> Result<()> {
+    let tasks = Tasks::new(Harness {
+        root: harness.root.clone(),
+    })?;
+    let dir = tasks.tasks_root.join(spec);
+    if !dir.is_dir() {
+        bail!("a spec {spec} não tem tarefas");
+    }
+    let mut problems = Vec::new();
+    for file in task_entries(&dir)? {
+        let id = if file.is_dir() {
+            file.file_name()
+        } else {
+            file.file_stem()
+        }
+        .unwrap_or_default()
+        .to_string_lossy()
+        .to_string();
+        let doc = TaskDoc::at(&file);
+        if status_of(&file) == tasks.status.blocked {
+            problems.push(format!("{id} bloqueada"));
+        }
+        for field in ["tests_result", "regression_result", "evidence_result"] {
+            if doc.get(field).unwrap_or_default() == "failed" {
+                problems.push(format!("{id} com {field} failed"));
+            }
+        }
+    }
+    if !problems.is_empty() {
+        bail!("{}", problems.join("; "));
+    }
+    Ok(())
+}
+
 /// Lista de IDs de um campo do estado (`chave: [TASK-01, TASK-02]`).
 fn id_list(file: &Path, key: &str) -> Vec<String> {
     TaskDoc::at(file)
@@ -9251,6 +9330,8 @@ pub(crate) enum ReviewOrigin {
     Painel,
     /// Levada da evidência de origem copiada do índice de reaproveitamento (SPEC-075).
     Reaproveitada,
+    /// Conferida pelo Coordenador sob o aval (SPEC-082).
+    Autonoma,
 }
 
 impl ReviewOrigin {
@@ -9259,6 +9340,7 @@ impl ReviewOrigin {
             Self::Chat => "chat",
             Self::Painel => "painel",
             Self::Reaproveitada => "reaproveitada",
+            Self::Autonoma => "autonoma",
         }
     }
 }
@@ -9629,6 +9711,9 @@ fn write_reviews(task_dir: &Path, records: &[ReviewRecord]) -> Result<()> {
 }
 
 fn review_line(id: &str, mark: ReviewMark, origin: &str) -> String {
+    if origin == "autonoma" {
+        return format!("{id} {} na condução autônoma", mark.as_str());
+    }
     format!("{id} {} no {origin}", mark.as_str())
 }
 
@@ -9657,7 +9742,7 @@ fn parse_review_line(line: &str) -> Option<ReviewRecord> {
         || !is_valid_evidence_name(name)
         || !is_review_hash(hash)
         || !starts_with_date(date)
-        || !(matches!(origin.as_str(), "chat" | "painel")
+        || !(matches!(origin.as_str(), "chat" | "painel" | "autonoma")
             || origin == ReviewOrigin::Reaproveitada.as_str())
     {
         return None;

@@ -14,9 +14,9 @@ use clap::Subcommand;
 
 use crate::harness::Harness;
 use crate::support::{
-    clean_title, config_block, config_get, config_list, config_set, frontmatter_get,
+    clean_title, config_block, config_get, config_list, config_set, exit_failure, frontmatter_get,
     frontmatter_lines, frontmatter_set, markdown_cell, markdown_section, markdown_table_rows,
-    render, sha256_hex, slugify, template_leftovers, yaml_escape,
+    render, sha256_hex, slugify, template_leftovers, yaml_escape, yaml_unescape,
 };
 
 const REFINE_USAGE: &str =
@@ -47,6 +47,32 @@ pub enum SpecCommand {
     /// Aprovação de uma spec refinada.
     #[command(subcommand)]
     Approve(ApproveCommand),
+    /// Aval de condução autônoma de uma spec, que vale só para ela.
+    #[command(subcommand)]
+    Autonomy(AutonomyCommand),
+}
+
+#[derive(Debug, Subcommand)]
+pub enum AutonomyCommand {
+    /// Dá o aval à spec, do status atual até `--ate`, com as palavras do usuário.
+    Grant {
+        spec_id: String,
+        /// Status em que o aval termina (de refined a implemented).
+        #[arg(long)]
+        ate: String,
+        /// Palavras do usuário que deram o aval.
+        #[arg(long, allow_hyphen_values = true)]
+        motivo: String,
+    },
+    /// Revoga o aval, mantendo o bloco com a data e o motivo.
+    Revoke {
+        spec_id: String,
+        /// Palavras do usuário que revogaram o aval.
+        #[arg(long, allow_hyphen_values = true)]
+        motivo: String,
+    },
+    /// Mostra o aval; sai com 0 só quando ele está ativo para esta spec.
+    Status { spec_id: String },
 }
 
 #[derive(Debug, Subcommand)]
@@ -105,6 +131,17 @@ pub fn run(command: SpecCommand) -> Result<()> {
             validate_approval(&specs, &spec_id)
         }
         SpecCommand::Approve(ApproveCommand::Approve { spec_id }) => approve(&specs, &spec_id),
+        SpecCommand::Autonomy(AutonomyCommand::Grant {
+            spec_id,
+            ate,
+            motivo,
+        }) => autonomy_grant(&specs, &spec_id, &ate, &motivo),
+        SpecCommand::Autonomy(AutonomyCommand::Revoke { spec_id, motivo }) => {
+            autonomy_revoke(&specs, &spec_id, &motivo)
+        }
+        SpecCommand::Autonomy(AutonomyCommand::Status { spec_id }) => {
+            autonomy_status(&specs, &spec_id)
+        }
     }
 }
 
@@ -1380,6 +1417,492 @@ pub(crate) fn frontmatter_put(path: &Path, key: &str, value: &str) -> Result<()>
     }
     fs::write(path, out)?;
     Ok(())
+}
+
+// --- autonomy ---
+
+const AUTONOMY_KEY: &str = "autonomy";
+const AUTONOMY_HISTORY_KEY: &str = "autonomy_history";
+const AUTONOMY_CONFIG: &str = "autonomy.yml";
+const DEFAULT_RULE: &str = "padrao";
+const DEFAULT_EVIDENCE_REVIEW: &str = "usuario";
+
+/// Aval de condução autônoma gravado no front-matter da spec (bloco `autonomy`).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub(crate) struct Autonomy {
+    pub(crate) desde: String,
+    pub(crate) ate: String,
+    pub(crate) motivo: String,
+    pub(crate) data: String,
+    pub(crate) regra: String,
+    pub(crate) revogado: Option<String>,
+    pub(crate) revogado_motivo: Option<String>,
+}
+
+/// Estado do aval de uma spec; só `Active` autoriza a condução autônoma.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum AutonomyState {
+    Active,
+    Missing,
+    Revoked,
+    Ended,
+    RuleChanged,
+    LimitReached,
+}
+
+impl Autonomy {
+    fn block_lines(&self) -> Vec<String> {
+        let mut lines = vec![
+            format!("{AUTONOMY_KEY}:"),
+            format!("  desde: {}", self.desde),
+            format!("  ate: {}", self.ate),
+            format!("  motivo: \"{}\"", yaml_escape(&self.motivo)),
+            format!("  data: {}", self.data),
+            format!("  regra: {}", self.regra),
+            format!("  revogado: {}", self.revogado.as_deref().unwrap_or("null")),
+        ];
+        if let Some(motivo) = &self.revogado_motivo {
+            lines.push(format!("  revogado_motivo: \"{}\"", yaml_escape(motivo)));
+        }
+        lines
+    }
+
+    fn history_item(&self) -> String {
+        let revogado_motivo = match &self.revogado_motivo {
+            Some(motivo) => format!("\"{}\"", yaml_escape(motivo)),
+            None => "null".to_string(),
+        };
+        format!(
+            "  - {{desde: {}, ate: {}, motivo: \"{}\", data: {}, regra: {}, revogado: {}, revogado_motivo: {revogado_motivo}}}",
+            self.desde,
+            self.ate,
+            yaml_escape(&self.motivo),
+            self.data,
+            self.regra,
+            self.revogado.as_deref().unwrap_or("null"),
+        )
+    }
+}
+
+/// Lê o bloco `autonomy` do front-matter; `None` sem o bloco.
+fn read_autonomy(file: &Path) -> Option<Autonomy> {
+    let content = fs::read_to_string(file).ok()?;
+    let lines = frontmatter_lines(&content)?;
+    let start = lines
+        .iter()
+        .position(|line| *line == format!("{AUTONOMY_KEY}:"))?;
+    let mut fields: HashMap<&str, String> = HashMap::new();
+    for line in lines[start + 1..]
+        .iter()
+        .take_while(|line| line.starts_with(' '))
+    {
+        if let Some((key, value)) = line.trim_start().split_once(':') {
+            fields.insert(key.trim(), unquoted(value.trim()));
+        }
+    }
+    let field = |key: &str| fields.get(key).cloned().unwrap_or_default();
+    let optional = |key: &str| {
+        fields
+            .get(key)
+            .filter(|value| !value.is_empty() && value.as_str() != "null")
+            .cloned()
+    };
+    Some(Autonomy {
+        desde: field("desde"),
+        ate: field("ate"),
+        motivo: field("motivo"),
+        data: field("data"),
+        regra: field("regra"),
+        revogado: optional("revogado"),
+        revogado_motivo: optional("revogado_motivo"),
+    })
+}
+
+fn unquoted(value: &str) -> String {
+    match value
+        .strip_prefix('"')
+        .and_then(|rest| rest.strip_suffix('"'))
+    {
+        Some(inner) => yaml_unescape(inner),
+        None => value.to_string(),
+    }
+}
+
+/// Troca o bloco `autonomy` (a linha da chave e as recuadas abaixo) pelas linhas novas; sem o
+/// bloco, acrescenta-as no fim do front-matter. O resto do arquivo fica igual byte a byte.
+fn write_autonomy_block(file: &Path, block: &[String]) -> Result<()> {
+    rewrite_front_matter(file, |lines| {
+        let header = format!("{AUTONOMY_KEY}:");
+        match lines.iter().position(|line| *line == header) {
+            Some(start) => {
+                let end = indented_end(lines, start);
+                lines.splice(start..end, block.iter().cloned());
+            }
+            None => lines.extend(block.iter().cloned()),
+        }
+    })
+}
+
+/// Acrescenta o aval anterior à lista `autonomy_history`, criada antes do bloco `autonomy`.
+fn append_autonomy_history(file: &Path, previous: &Autonomy) -> Result<()> {
+    rewrite_front_matter(file, |lines| {
+        let header = format!("{AUTONOMY_HISTORY_KEY}:");
+        match lines.iter().position(|line| *line == header) {
+            Some(start) => {
+                let end = indented_end(lines, start);
+                lines.insert(end, previous.history_item());
+            }
+            None => {
+                let at = lines
+                    .iter()
+                    .position(|line| *line == format!("{AUTONOMY_KEY}:"))
+                    .unwrap_or(lines.len());
+                lines.splice(at..at, [header, previous.history_item()]);
+            }
+        }
+    })
+}
+
+/// Índice logo depois das linhas recuadas que seguem a chave em `start`.
+fn indented_end(lines: &[String], start: usize) -> usize {
+    start
+        + 1
+        + lines[start + 1..]
+            .iter()
+            .take_while(|line| line.starts_with(' '))
+            .count()
+}
+
+/// Reescreve só as linhas do front-matter, mantendo os delimitadores e o corpo como estão.
+fn rewrite_front_matter(file: &Path, edit: impl FnOnce(&mut Vec<String>)) -> Result<()> {
+    let content = fs::read_to_string(file)?;
+    let raw: Vec<&str> = content.split_inclusive('\n').collect();
+    let is_delimiter = |line: &str| line.trim_end_matches(['\n', '\r']) == "---";
+    let closing = match raw.first() {
+        Some(first) if is_delimiter(first) => {
+            raw.iter().skip(1).position(|line| is_delimiter(line))
+        }
+        _ => None,
+    };
+    let Some(closing) = closing.map(|index| index + 1) else {
+        bail!("Front-matter não encontrado em {}", file.display());
+    };
+    let mut lines: Vec<String> = raw[1..closing]
+        .iter()
+        .map(|line| line.trim_end_matches(['\n', '\r']).to_string())
+        .collect();
+    edit(&mut lines);
+    let mut out = String::from(raw[0]);
+    for line in &lines {
+        out.push_str(line);
+        out.push('\n');
+    }
+    raw[closing..].iter().for_each(|line| out.push_str(line));
+    fs::write(file, out)?;
+    Ok(())
+}
+
+/// Status do ciclo de vida da spec, na ordem.
+fn lifecycle(specs: &Specs) -> Result<Vec<String>> {
+    [
+        "draft",
+        "refined",
+        "approved",
+        "planned",
+        "implemented",
+        "archived",
+    ]
+    .iter()
+    .map(|name| specs.status(name))
+    .collect()
+}
+
+/// A spec em andamento: a refinada, se existir, ou o rascunho. O rascunho é removido na
+/// aprovação, e o aval gravado só nele se perderia.
+fn find_spec_any(specs: &Specs, spec_id: &str) -> Result<Option<PathBuf>> {
+    Ok(find_by_id(&specs.refined_dir()?, spec_id).or(find_by_id(&specs.draft_dir()?, spec_id)))
+}
+
+fn archived_spec(specs: &Specs, spec_id: &str) -> Result<Option<PathBuf>> {
+    let file = specs.harness.path("archive")?.join(spec_id).join("spec.md");
+    Ok(file.is_file().then_some(file))
+}
+
+fn autonomy_config(harness: &Harness) -> PathBuf {
+    harness.config_file(AUTONOMY_CONFIG)
+}
+
+/// Impressão da regra de confiança: o SHA-256 de `config/autonomy.yml`, ou `padrao` sem ele.
+fn rule_hash(harness: &Harness) -> String {
+    fs::read(autonomy_config(harness))
+        .map(|content| sha256_hex(&content))
+        .unwrap_or_else(|_| DEFAULT_RULE.to_string())
+}
+
+/// Arquivo das decisões tomadas sob o aval: `<pai de paths.specs>/decisoes/<ID>.md`.
+pub(crate) fn decisions_file(harness: &Harness, spec_id: &str) -> Result<PathBuf> {
+    let specs_dir = harness.path("specs")?;
+    let work = specs_dir.parent().unwrap_or(&specs_dir);
+    Ok(work.join("decisoes").join(format!("{spec_id}.md")))
+}
+
+/// Decisões registradas desde `since` (a data do aval atual): as linhas numeradas da tabela
+/// cuja data, no formato `AAAA-MM-DDTHH:MM:SSZ`, é igual ou posterior. 0 sem o arquivo.
+pub(crate) fn decisions_count(harness: &Harness, spec_id: &str, since: &str) -> usize {
+    let Ok(file) = decisions_file(harness, spec_id) else {
+        return 0;
+    };
+    let content = fs::read_to_string(file).unwrap_or_default();
+    markdown_table_rows(&content)
+        .iter()
+        .filter(|row| markdown_cell(row, 1).parse::<u64>().is_ok())
+        .filter(|row| markdown_cell(row, 2).as_str() >= since)
+        .count()
+}
+
+/// Limite de decisões por aval (`max_decisions`); 0 é sem limite, e vale 0 sem o arquivo ou a chave.
+pub(crate) fn max_decisions(harness: &Harness) -> Result<u64> {
+    let Ok(value) = config_get(&autonomy_config(harness), "max_decisions") else {
+        return Ok(0);
+    };
+    match value.parse::<u64>() {
+        Ok(limit) => Ok(limit),
+        Err(_) => bail!(
+            "max_decisions inválido em config/autonomy.yml: {value}; use um inteiro maior ou igual a 0"
+        ),
+    }
+}
+
+fn evidence_review(harness: &Harness) -> String {
+    config_get(&autonomy_config(harness), "evidence_review")
+        .ok()
+        .filter(|value| !value.is_empty())
+        .unwrap_or_else(|| DEFAULT_EVIDENCE_REVIEW.to_string())
+}
+
+/// Efeitos externos com `true` no grupo `external_effects`.
+fn authorized_effects(harness: &Harness) -> Vec<String> {
+    let content = fs::read_to_string(autonomy_config(harness)).unwrap_or_default();
+    content
+        .lines()
+        .skip_while(|line| line.trim_end() != "external_effects:")
+        .skip(1)
+        .take_while(|line| {
+            line.starts_with(' ') || line.trim().is_empty() || line.trim_start().starts_with('#')
+        })
+        .filter_map(|line| line.trim().split_once(':'))
+        .filter(|(_, value)| value.split('#').next().unwrap_or_default().trim() == "true")
+        .map(|(name, _)| name.trim().to_string())
+        .collect()
+}
+
+/// Estado do aval da spec, o aval (se houver) e o status atual da spec.
+pub(crate) fn autonomy_state(
+    harness: &Harness,
+    spec_id: &str,
+) -> Result<(AutonomyState, Option<Autonomy>, String)> {
+    let specs = Specs {
+        harness: harness.clone(),
+    };
+    let archived_status = specs.status("archived")?;
+    let file = match find_spec_any(&specs, spec_id)? {
+        Some(file) => file,
+        None => match archived_spec(&specs, spec_id)? {
+            Some(archived) => {
+                return Ok((
+                    AutonomyState::Ended,
+                    read_autonomy(&archived),
+                    archived_status,
+                ))
+            }
+            None => bail!("spec {spec_id} não encontrada"),
+        },
+    };
+    let status = frontmatter_get(&file, "status").unwrap_or_default();
+    let Some(autonomy) = read_autonomy(&file) else {
+        return Ok((AutonomyState::Missing, None, status));
+    };
+    let cycle = lifecycle(&specs)?;
+    let position = |value: &str| cycle.iter().position(|item| item == value);
+    let state = if autonomy.revogado.is_some() {
+        AutonomyState::Revoked
+    } else if status == archived_status
+        || matches!((position(&status), position(&autonomy.ate)), (Some(now), Some(end)) if now >= end)
+    {
+        AutonomyState::Ended
+    } else if autonomy.regra != rule_hash(harness) {
+        AutonomyState::RuleChanged
+    } else {
+        let limit = max_decisions(harness)?;
+        if limit > 0 && decisions_count(harness, spec_id, &autonomy.data) as u64 >= limit {
+            AutonomyState::LimitReached
+        } else {
+            AutonomyState::Active
+        }
+    };
+    Ok((state, Some(autonomy), status))
+}
+
+/// Specs de `draft/` e `refined/` com aval ativo, com o número de decisões do aval atual, pelo ID.
+pub(crate) fn active_autonomies(harness: &Harness) -> Vec<(String, Autonomy, usize)> {
+    let specs = Specs {
+        harness: harness.clone(),
+    };
+    let mut ids = BTreeSet::new();
+    for dir in [specs.draft_dir(), specs.refined_dir()]
+        .into_iter()
+        .flatten()
+    {
+        for name in markdown_files(&dir) {
+            if let Ok(id) = frontmatter_get(&dir.join(&name), "id") {
+                ids.insert(id);
+            }
+        }
+    }
+    ids.into_iter()
+        .filter_map(|id| match autonomy_state(harness, &id) {
+            Ok((AutonomyState::Active, Some(autonomy), _)) => {
+                let count = decisions_count(harness, &id, &autonomy.data);
+                Some((id, autonomy, count))
+            }
+            _ => None,
+        })
+        .collect()
+}
+
+fn autonomy_grant(specs: &Specs, spec_id: &str, ate: &str, motivo: &str) -> Result<()> {
+    let motivo = motivo.trim();
+    if motivo.is_empty() {
+        bail!("o aval precisa das palavras do usuário em --motivo");
+    }
+    let archived_status = specs.status("archived")?;
+    let file = find_spec_any(specs, spec_id)?;
+    let status = file
+        .as_deref()
+        .map(|file| frontmatter_get(file, "status").unwrap_or_default());
+    let Some(file) = file.filter(|_| status.as_deref() != Some(archived_status.as_str())) else {
+        if archived_spec(specs, spec_id)?.is_some() || status.is_some() {
+            bail!("a spec {spec_id} já terminou ({archived_status}); o aval vale de draft a implemented");
+        }
+        bail!("spec {spec_id} não encontrada");
+    };
+    let status = status.unwrap_or_default();
+    let cycle = lifecycle(specs)?;
+    let accepted = &cycle[..cycle.len() - 1];
+    let Some(end) = accepted.iter().position(|item| item == ate) else {
+        bail!(
+            "--ate {ate} não é um status aceito; use um destes: {}",
+            accepted.join(", ")
+        );
+    };
+    if cycle
+        .iter()
+        .position(|item| *item == status)
+        .is_none_or(|now| end <= now)
+    {
+        bail!("o --ate {ate} precisa vir depois do status atual; o status atual é {status}");
+    }
+
+    let harness = &specs.harness;
+    let (state, previous, _) = autonomy_state(harness, spec_id)?;
+    if state == AutonomyState::Active {
+        let previous_ate = previous.map(|autonomy| autonomy.ate).unwrap_or_default();
+        bail!("a {spec_id} já está sob o aval até {previous_ate}; revogue antes com vostok spec autonomy revoke {spec_id}");
+    }
+    if let Some(previous) = previous {
+        append_autonomy_history(&file, &previous)?;
+    }
+    let autonomy = Autonomy {
+        desde: status,
+        ate: ate.to_string(),
+        motivo: motivo.to_string(),
+        data: utc_now(),
+        regra: rule_hash(harness),
+        revogado: None,
+        revogado_motivo: None,
+    };
+    write_autonomy_block(&file, &autonomy.block_lines())?;
+    println!(
+        "Aval de condução autônoma gravado na {spec_id}: desde {}, até {ate}. Vale só para a {spec_id}.",
+        autonomy.desde
+    );
+    Ok(())
+}
+
+fn autonomy_revoke(specs: &Specs, spec_id: &str, motivo: &str) -> Result<()> {
+    let motivo = motivo.trim();
+    if motivo.is_empty() {
+        bail!("a revogação precisa das palavras do usuário em --motivo");
+    }
+    let file = find_spec_any(specs, spec_id)?;
+    let current = file.as_deref().and_then(read_autonomy);
+    let (Some(file), Some(mut autonomy)) = (file, current.filter(|aval| aval.revogado.is_none()))
+    else {
+        bail!("a {spec_id} não está sob o aval");
+    };
+    autonomy.revogado = Some(utc_now());
+    autonomy.revogado_motivo = Some(motivo.to_string());
+    write_autonomy_block(&file, &autonomy.block_lines())?;
+    println!("Aval da {spec_id} revogado.");
+    Ok(())
+}
+
+fn autonomy_status(specs: &Specs, spec_id: &str) -> Result<()> {
+    let harness = &specs.harness;
+    let (state, autonomy, status) = autonomy_state(harness, spec_id)?;
+    let autonomy = autonomy.unwrap_or_default();
+    match state {
+        AutonomyState::Active => {
+            let limit = match max_decisions(harness)? {
+                0 => "sem limite".to_string(),
+                limit => limit.to_string(),
+            };
+            let effects = authorized_effects(harness);
+            let effects = if effects.is_empty() {
+                "nenhum".to_string()
+            } else {
+                effects.join(", ")
+            };
+            println!(
+                "A {spec_id} está sob o aval de condução autônoma: desde {}, até {}, dado em {}. Status atual: {status}.",
+                autonomy.desde, autonomy.ate, autonomy.data
+            );
+            println!(
+                "Decisões registradas: {}",
+                decisions_count(harness, spec_id, &autonomy.data)
+            );
+            println!("Limite de decisões: {limit}");
+            println!("Conferência das evidências: {}", evidence_review(harness));
+            println!("Efeitos externos autorizados: {effects}");
+            println!("O aval vale só para a {spec_id}.");
+            return Ok(());
+        }
+        AutonomyState::Missing => {
+            println!("A {spec_id} não está sob o aval de condução autônoma.");
+            for (other, _, _) in active_autonomies(harness) {
+                if other != spec_id {
+                    println!("O aval ativo é da {other} e vale só para ela.");
+                }
+            }
+        }
+        AutonomyState::Revoked => println!(
+            "O aval da {spec_id} foi revogado em {} (\"{}\"); só um novo grant, com as palavras do usuário, devolve a autonomia.",
+            autonomy.revogado.unwrap_or_default(),
+            autonomy.revogado_motivo.unwrap_or_default()
+        ),
+        AutonomyState::Ended => println!(
+            "O aval da {spec_id} terminou: a spec chegou a {status} (até {}).",
+            autonomy.ate
+        ),
+        AutonomyState::RuleChanged => println!(
+            "A regra de confiança mudou desde o aval (config/autonomy.yml); pergunte ao usuário antes de seguir."
+        ),
+        AutonomyState::LimitReached => println!(
+            "O aval da {spec_id} atingiu o limite de {} decisões (max_decisions em config/autonomy.yml); pergunte ao usuário antes de seguir: só um novo grant, com as palavras do usuário, abre outro ciclo.",
+            max_decisions(harness)?
+        ),
+    }
+    exit_failure()
 }
 
 // --- approve ---

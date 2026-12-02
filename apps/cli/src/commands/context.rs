@@ -111,7 +111,23 @@ fn load_required(harness: &Harness, printer: &Printer) -> Result<bool> {
             eprintln!("Aviso: '{source}' não encontrado em {}", printer.root);
         }
     }
+    print_active_autonomies(harness);
     Ok(true)
+}
+
+/// Cada aval ativo, citado pelo ID da spec que o recebeu: ele nunca vale para outra spec.
+fn print_active_autonomies(harness: &Harness) {
+    let autonomies = crate::commands::spec::active_autonomies(harness);
+    if autonomies.is_empty() {
+        return;
+    }
+    println!("\n# Aval de condução autônoma\n");
+    for (spec_id, autonomy, decisions) in autonomies {
+        println!(
+            "- {spec_id}: desde {}, até {}, dado em {}. Decisões registradas: {decisions}. O aval vale só para a {spec_id}; qualquer outra spec segue os portões normais e o agente pergunta antes de agir nela.",
+            autonomy.desde, autonomy.ate, autonomy.data
+        );
+    }
 }
 
 /// Contexto adicional: os caminhos pedidos, mesmo depois de um ausente.

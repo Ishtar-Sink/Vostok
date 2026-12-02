@@ -2,7 +2,7 @@
 //! Reproduzem `create-new-spec.sh`, `list-specs.sh`, `create-refined-spec.sh`, `adjust-spec.sh` e
 //! `approve-spec.sh`, com as mesmas mensagens, recusas e códigos de saída (SPEC-005, RN-03).
 
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fs;
 use std::io::{self, BufRead, IsTerminal, Write};
 use std::path::{Component, Path, PathBuf};
@@ -12,6 +12,9 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use anyhow::{bail, Result};
 use clap::Subcommand;
 
+use crate::changes;
+use crate::commands::task::{task_entries, TaskDoc};
+use crate::commands::{plan, review};
 use crate::harness::Harness;
 use crate::support::{
     clean_title, config_block, config_get, config_list, config_set, exit_failure, frontmatter_get,
@@ -73,6 +76,8 @@ pub enum AutonomyCommand {
     },
     /// Mostra o aval; sai com 0 só quando ele está ativo para esta spec.
     Status { spec_id: String },
+    /// Mostra o próximo portão da spec sob o aval; sai com 1 e o motivo quando não há passo a dar sozinho.
+    Next { spec_id: String },
 }
 
 #[derive(Debug, Subcommand)]
@@ -142,6 +147,7 @@ pub fn run(command: SpecCommand) -> Result<()> {
         SpecCommand::Autonomy(AutonomyCommand::Status { spec_id }) => {
             autonomy_status(&specs, &spec_id)
         }
+        SpecCommand::Autonomy(AutonomyCommand::Next { spec_id }) => autonomy_next(&specs, &spec_id),
     }
 }
 
@@ -1903,6 +1909,273 @@ fn autonomy_status(specs: &Specs, spec_id: &str) -> Result<()> {
         ),
     }
     exit_failure()
+}
+
+/// Próximo passo da condução autônoma: o portão a dar ou a parada com o motivo.
+enum Step {
+    Gate { next: String, reason: String },
+    Stop(String),
+}
+
+/// Uma tarefa da spec, só com o que o `next` precisa para escolher o portão.
+struct TaskGate {
+    id: String,
+    status: String,
+    closes_after: Vec<String>,
+    wave: usize,
+}
+
+fn autonomy_next(specs: &Specs, spec_id: &str) -> Result<()> {
+    match next_gate(specs, spec_id)? {
+        Step::Gate { next, reason } => {
+            println!("Próximo: {next}");
+            println!("Motivo: {reason}");
+            Ok(())
+        }
+        Step::Stop(reason) => {
+            println!("Parar: {reason}");
+            exit_failure()
+        }
+    }
+}
+
+/// Calcula o próximo portão da spec sob o aval, só lendo arquivos.
+fn next_gate(specs: &Specs, spec_id: &str) -> Result<Step> {
+    let harness = &specs.harness;
+    let (state, autonomy, status) = autonomy_state(harness, spec_id)?;
+    let stop = match state {
+        AutonomyState::Active => None,
+        AutonomyState::Missing => {
+            let mut reason = format!("a {spec_id} não está sob o aval");
+            if let Some((other, _, _)) = active_autonomies(harness)
+                .into_iter()
+                .find(|(other, _, _)| other != spec_id)
+            {
+                reason.push_str(&format!("; o aval ativo é da {other} e vale só para ela."));
+            }
+            Some(reason)
+        }
+        AutonomyState::Revoked => Some(format!("o aval da {spec_id} foi revogado")),
+        AutonomyState::Ended => Some(format!(
+            "a {spec_id} chegou ao ate ({})",
+            autonomy.map(|autonomy| autonomy.ate).unwrap_or_default()
+        )),
+        AutonomyState::RuleChanged => Some("a regra de confiança mudou desde o aval".to_string()),
+        AutonomyState::LimitReached => {
+            Some(format!("o aval da {spec_id} atingiu o limite de decisões"))
+        }
+    };
+    if let Some(reason) = stop {
+        return Ok(Step::Stop(reason));
+    }
+
+    let spec_gate = |skill: &str| Step::Gate {
+        next: format!("{skill} {spec_id}"),
+        reason: format!("a spec está em {status}"),
+    };
+    if status == specs.status("draft")? {
+        return Ok(spec_gate("refine-spec"));
+    }
+    if status == specs.status("refined")? {
+        return Ok(spec_gate("approve-spec"));
+    }
+    if status == specs.status("approved")? {
+        let plan = harness.path("plans")?.join(format!("{spec_id}.md"));
+        let skill = if plan.is_file() {
+            "approve-plan"
+        } else {
+            "plan-tasks"
+        };
+        return Ok(spec_gate(skill));
+    }
+    if status == specs.status("planned")? {
+        return task_gate(specs, spec_id);
+    }
+    Ok(Step::Stop(format!(
+        "a {spec_id} está em {status}; nada a avançar sozinho"
+    )))
+}
+
+/// Nome configurado de um status de tarefa (`status.<nome>` de `config/tasks.yml`).
+fn task_status(harness: &Harness, name: &str) -> Result<String> {
+    config_get(&harness.config_file("tasks.yml"), &format!("status.{name}"))
+}
+
+/// IDs de um campo de lista do estado da tarefa (`chave: [TASK-01, TASK-02]`).
+fn task_ids(file: &Path, key: &str) -> Vec<String> {
+    TaskDoc::at(file)
+        .get(key)
+        .unwrap_or_default()
+        .replace(['[', ']'], "")
+        .split(',')
+        .map(str::trim)
+        .filter(|id| !id.is_empty())
+        .map(str::to_string)
+        .collect()
+}
+
+/// Tarefas da spec em ordem de ID, com a onda do estado ou, sem ela, a calculada pelas dependências.
+fn spec_tasks(harness: &Harness, spec_id: &str) -> Result<Vec<TaskGate>> {
+    let dir = harness.path("tasks")?.join(spec_id);
+    if !dir.is_dir() {
+        return Ok(Vec::new());
+    }
+    let entries = task_entries(&dir)?;
+    let ids: Vec<String> = entries
+        .iter()
+        .map(|file| {
+            let name = if file.is_dir() {
+                file.file_name()
+            } else {
+                file.file_stem()
+            };
+            name.unwrap_or_default().to_string_lossy().to_string()
+        })
+        .collect();
+    let computed = plan::waves(
+        &ids.iter()
+            .zip(&entries)
+            .map(|(id, file)| (id.clone(), task_ids(file, "depends_on")))
+            .collect::<Vec<_>>(),
+    );
+    Ok(ids
+        .into_iter()
+        .zip(&entries)
+        .map(|(id, file)| {
+            let doc = TaskDoc::at(file);
+            let wave = doc
+                .get("wave")
+                .ok()
+                .and_then(|wave| wave.parse().ok())
+                .or_else(|| computed.get(&id).copied())
+                .unwrap_or(1);
+            TaskGate {
+                status: doc.get("status").unwrap_or_default(),
+                closes_after: task_ids(file, "closes_after"),
+                wave,
+                id,
+            }
+        })
+        .collect())
+}
+
+/// Próximo portão de uma spec planejada, pela menor onda que ainda tem o que fazer.
+fn task_gate(specs: &Specs, spec_id: &str) -> Result<Step> {
+    let harness = &specs.harness;
+    let tasks = spec_tasks(harness, spec_id)?;
+    let [blocked, done, executed, awaiting, pending, approved] = [
+        "blocked",
+        "done",
+        "executed",
+        "awaiting_review",
+        "pending",
+        "approved",
+    ]
+    .map(|name| task_status(harness, name));
+    let (blocked, done, executed, awaiting, pending, approved) =
+        (blocked?, done?, executed?, awaiting?, pending?, approved?);
+    if let Some(task) = tasks.iter().find(|task| task.status == blocked) {
+        return Ok(Step::Stop(format!(
+            "a {} está bloqueada; a decisão é do usuário",
+            task.id
+        )));
+    }
+
+    let is_done = |id: &String| {
+        tasks
+            .iter()
+            .any(|task| &task.id == id && task.status == done)
+    };
+    let mut waves: BTreeMap<usize, Vec<&TaskGate>> = BTreeMap::new();
+    for task in &tasks {
+        waves.entry(task.wave).or_default().push(task);
+    }
+    let mut dirty: Option<Vec<String>> = None;
+    for (wave, members) in waves {
+        let ids_with = |status: &str| -> Vec<String> {
+            members
+                .iter()
+                .filter(|task| task.status == status)
+                .map(|task| task.id.clone())
+                .collect()
+        };
+        if members.iter().all(|task| task.status == done) {
+            let dirty = match &dirty {
+                Some(dirty) => dirty,
+                None => dirty.insert(
+                    changes::dirty_files(&specs.project_root()?)
+                        .map(|files| files.into_iter().map(|(path, _)| path).collect())
+                        .unwrap_or_default(),
+                ),
+            };
+            let mut uncommitted = BTreeSet::new();
+            for task in &members {
+                for path in review::change_paths_of(harness, spec_id, &task.id)? {
+                    if dirty.contains(&path) {
+                        uncommitted.insert(path);
+                    }
+                }
+            }
+            if !uncommitted.is_empty() {
+                return Ok(Step::Gate {
+                    next: format!("approve-commit {spec_id} onda {wave}"),
+                    reason: format!(
+                        "a onda {wave} terminou com arquivos sem commit: {}",
+                        uncommitted.into_iter().collect::<Vec<_>>().join(", ")
+                    ),
+                });
+            }
+            continue;
+        }
+
+        if let Some(task) = members
+            .iter()
+            .find(|task| task.status == executed && task.closes_after.iter().all(is_done))
+        {
+            return Ok(Step::Gate {
+                next: format!("finish-task {spec_id} {}", task.id),
+                reason: format!("a {} foi executada", task.id),
+            });
+        }
+        let awaiting_ids = ids_with(&awaiting);
+        let by_coordinator = evidence_review(harness) == "coordenador";
+        if let (true, Some(first)) = (by_coordinator, awaiting_ids.first()) {
+            return Ok(Step::Gate {
+                next: format!("finish-task {spec_id} {first}"),
+                reason: format!(
+                    "a {first} aguarda a conferência das evidências, que é do coordenador"
+                ),
+            });
+        }
+        let pending_ids = ids_with(&pending);
+        if !pending_ids.is_empty() {
+            return Ok(Step::Gate {
+                next: format!("approve-task {spec_id} {}", pending_ids.join(" ")),
+                reason: format!("a onda {wave} tem tarefas pendentes de aprovação"),
+            });
+        }
+        if !ids_with(&approved).is_empty() {
+            return Ok(Step::Gate {
+                next: format!("execute-task {spec_id} onda {wave}"),
+                reason: format!("a onda {wave} tem tarefas aprovadas para executar"),
+            });
+        }
+        if !awaiting_ids.is_empty() {
+            return Ok(Step::Stop(format!(
+                "aguardando conferência do usuário: {}",
+                awaiting_ids.join(", ")
+            )));
+        }
+        if let Some(task) = members.iter().find(|task| task.status != done) {
+            return Ok(Step::Stop(format!(
+                "a {} está em {}; nada a avançar sozinho",
+                task.id, task.status
+            )));
+        }
+    }
+    Ok(Step::Stop(format!(
+        "nenhum passo a dar: todas as tarefas da {spec_id} estão done"
+    )))
 }
 
 // --- approve ---

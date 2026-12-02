@@ -118,8 +118,12 @@ fn autonomy_conduct_evidence_review_follows_the_config() {
                 "`evidence_review`",
                 "--reviewed <EV-NN> --origem autonoma",
                 "aceita só sob o aval da própria spec e com `coordenador`",
-                "Com `usuario`, a tarefa fica aguardando conferência e o Coordenador segue com o que não depende dela.",
+                "Com `usuario`, só a evidência de tipo exigido em `evidence_review_kinds` de `config/tasks.yml` deixa a tarefa aguardando conferência; as demais não param a finalização, e o Coordenador segue com o que não depende dela.",
             ],
+        );
+        assert!(
+            !skill(name).contains("Com `usuario`, a tarefa fica aguardando conferência"),
+            "{name}: o texto antigo continua"
         );
     }
 }

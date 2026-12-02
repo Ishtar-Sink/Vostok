@@ -9908,3 +9908,193 @@ fn frases_conclusao_congela_as_frases_no_json() {
         "A última linha muda."
     );
 }
+
+// --- Conferência autônoma (SPEC-082) ---
+
+const AUTONOMY_DEFAULT: &str = include_str!("../../../packages/harness/config/autonomy.yml");
+
+/// Dá o aval à spec `owner` (planned), com a conferência das evidências entregue a `review`.
+fn under_aval(project: &Project, owner: &str, review: &str) {
+    write(
+        project,
+        &format!("vostok/work/specs/refined/{owner}-x.md"),
+        &format!("---\nid: {owner}\ntitle: \"X\"\nstatus: planned\n---\n\n# X\n"),
+    );
+    write(
+        project,
+        "vostok/config/autonomy.yml",
+        &AUTONOMY_DEFAULT.replace(
+            "evidence_review: usuario",
+            &format!("evidence_review: {review}"),
+        ),
+    );
+    project
+        .vostok()
+        .args([
+            "spec",
+            "autonomy",
+            "grant",
+            owner,
+            "--ate",
+            "implemented",
+            "--motivo",
+            "conduz",
+        ])
+        .assert()
+        .success();
+}
+
+/// A spec sem aval, só para existir no disco.
+fn plain_spec(project: &Project, id: &str) {
+    write(
+        project,
+        &format!("vostok/work/specs/refined/{id}-x.md"),
+        &format!("---\nid: {id}\ntitle: \"X\"\nstatus: planned\n---\n\n# X\n"),
+    );
+}
+
+fn no_review_of_ev01(project: &Project) -> bool {
+    !read(project, REVIEWS).contains("| EV-01 |")
+}
+
+#[test]
+fn evidence_origem_autonoma_grava_a_origem_com_aval_e_coordenador() {
+    let project = folder_reviewing(false);
+    under_aval(&project, "SPEC-001", "coordenador");
+    task(
+        &project,
+        &["evidence", "--reviewed", "EV-01", "--origem", "autonoma"],
+    )
+    .assert()
+    .success();
+    let reviews = read(&project, REVIEWS);
+    assert!(
+        reviews.contains("| EV-01 | saida.txt | conferida |"),
+        "{reviews}"
+    );
+    assert!(reviews.contains("| autonoma |"), "{reviews}");
+    let record = read(&project, &format!("{FOLDER}/registro.md"));
+    assert!(
+        record.contains("| conferência | coordenador | EV-01 conferida na condução autônoma |"),
+        "{record}"
+    );
+    let output = task(&project, &["evidence"]).output().unwrap();
+    assert!(output.status.success());
+    let stderr = String::from_utf8(output.stderr).unwrap();
+    assert!(!stderr.contains("linha 3 inválida"), "{stderr}");
+    let stdout = String::from_utf8(output.stdout).unwrap();
+    assert!(
+        !unreviewed_section(&stdout).contains("EV-01 saida.txt"),
+        "{stdout}"
+    );
+}
+
+#[test]
+fn evidence_origem_autonoma_sem_aval_e_recusada_sem_gravar() {
+    let project = folder_reviewing(false);
+    plain_spec(&project, "SPEC-001");
+    let stderr = failure_stderr(&mut task(
+        &project,
+        &["evidence", "--reviewed", "EV-01", "--origem", "autonoma"],
+    ));
+    assert!(
+        stderr.contains(
+            "a SPEC-001 não está sob o aval de condução autônoma; a conferência não foi registrada."
+        ),
+        "{stderr}"
+    );
+    assert!(no_review_of_ev01(&project));
+}
+
+#[test]
+fn evidence_origem_autonoma_com_aval_de_outra_spec_e_recusada() {
+    let project = folder_reviewing(false);
+    plain_spec(&project, "SPEC-001");
+    under_aval(&project, "SPEC-002", "coordenador");
+    let stderr = failure_stderr(&mut task(
+        &project,
+        &["evidence", "--reviewed", "EV-01", "--origem", "autonoma"],
+    ));
+    assert!(
+        stderr.contains("O aval ativo é da SPEC-002 e vale só para ela"),
+        "{stderr}"
+    );
+    assert!(no_review_of_ev01(&project));
+}
+
+#[test]
+fn evidence_origem_autonoma_com_conferencia_do_usuario_e_recusada() {
+    let project = folder_reviewing(false);
+    under_aval(&project, "SPEC-001", "usuario");
+    let stderr = failure_stderr(&mut task(
+        &project,
+        &["evidence", "--reviewed", "EV-01", "--origem", "autonoma"],
+    ));
+    assert!(stderr.contains("evidence_review: coordenador"), "{stderr}");
+    assert!(no_review_of_ev01(&project));
+}
+
+#[test]
+fn evidence_origem_autonoma_depois_do_revoke_e_recusada() {
+    let project = folder_reviewing(false);
+    under_aval(&project, "SPEC-001", "coordenador");
+    project
+        .vostok()
+        .args([
+            "spec", "autonomy", "revoke", "SPEC-001", "--motivo", "parar",
+        ])
+        .assert()
+        .success();
+    let stderr = failure_stderr(&mut task(
+        &project,
+        &["evidence", "--reviewed", "EV-01", "--origem", "autonoma"],
+    ));
+    assert!(stderr.contains("foi revogado"), "{stderr}");
+    assert!(no_review_of_ev01(&project));
+}
+
+#[test]
+fn evidence_origem_autonoma_outro_valor_e_recusado() {
+    let project = folder_reviewing(false);
+    under_aval(&project, "SPEC-001", "coordenador");
+    let stderr = failure_stderr(&mut task(
+        &project,
+        &["evidence", "--reviewed", "EV-01", "--origem", "painel"],
+    ));
+    assert!(stderr.contains("origem inválida: painel"), "{stderr}");
+    assert!(no_review_of_ev01(&project));
+}
+
+#[test]
+fn evidence_origem_autonoma_so_com_reviewed() {
+    let project = folder_reviewing(false);
+    under_aval(&project, "SPEC-001", "coordenador");
+    let stderr = failure_stderr(&mut task(
+        &project,
+        &[
+            "evidence",
+            "--rejected",
+            "EV-01",
+            "--motivo",
+            "x",
+            "--origem",
+            "autonoma",
+        ],
+    ));
+    assert!(stderr.contains("--origem"), "{stderr}");
+    assert!(no_review_of_ev01(&project));
+}
+
+#[test]
+fn evidence_origem_autonoma_em_tarefa_de_arquivo_unico_e_recusada() {
+    let project = running_task(&[("valor.txt", "a\n")]);
+    under_aval(&project, "SPEC-001", "coordenador");
+    let stderr = failure_stderr(&mut task(
+        &project,
+        &["evidence", "--reviewed", "EV-01", "--origem", "autonoma"],
+    ));
+    assert!(
+        stderr.contains("a origem autonoma exige a tarefa em pasta"),
+        "{stderr}"
+    );
+}

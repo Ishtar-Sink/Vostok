@@ -81,6 +81,18 @@ fn conduct_spec_stops_and_reports_progress() {
 }
 
 #[test]
+fn conduct_spec_routes_stop_and_progress_past_the_grant() {
+    assert_contains(
+        "conduct-spec",
+        &skill(),
+        &[
+            "No pedido de parar ou na pergunta de andamento, vá direto para o passo 5, sem os passos 3 e 4.",
+            "Só o pedido de condução passa por este passo.",
+        ],
+    );
+}
+
+#[test]
 fn conduct_spec_resumes_without_a_new_grant() {
     assert_contains(
         "conduct-spec",

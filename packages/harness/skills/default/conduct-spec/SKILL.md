@@ -53,9 +53,11 @@ vostok context load --skill conduct-spec
 
 ### 2. Identificar o pedido
 
-O pedido é de condução, de parar ou de andamento. Sem o ID da spec no pedido, **PARE** e pergunte qual spec conduzir com o template `question`; nunca escolha a spec. Sem o status de destino, use `implemented` e diga isso na resposta.
+O pedido é de condução, de parar ou de andamento. Sem o ID da spec no pedido, **PARE** e pergunte qual spec conduzir com o template `question`; nunca escolha a spec. No pedido de parar ou na pergunta de andamento, vá direto para o passo 5, sem os passos 3 e 4. Sem o status de destino, use `implemented` e diga isso na resposta.
 
 ### 3. Dar o aval
+
+Só o pedido de condução passa por este passo.
 
 Execute:
 

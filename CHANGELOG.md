@@ -2,6 +2,12 @@
 
 Mudanças de cada versão publicada do vostok. A versão mais recente fica no topo.
 
+## [0.11.1] - 2026-12-02
+
+### Correções
+
+- Sob o aval com `evidence_review: usuario`, o Coordenador não para mais para pedir a conferência de evidências cujo tipo o projeto não exige em `evidence_review_kinds`, como logs num projeto que só confere prints: só os tipos exigidos esperam o usuário. O `vostok spec autonomy next` passa a indicar `finish-task` para a tarefa em `validating`, retomando a finalização interrompida em vez de parar a condução. (SPEC-089)
+
 ## [0.11.0] - 2026-12-02
 
 ### Recursos

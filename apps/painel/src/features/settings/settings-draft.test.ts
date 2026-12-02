@@ -3,6 +3,7 @@ import {
   EMPTY_DRAFT,
   changePersist,
   changeValue,
+  discardGroup,
   hasPending,
   localErrors,
   pendingValues,
@@ -63,5 +64,32 @@ describe('settingsDraft', () => {
     const shown = shownValues(base, changeValue(EMPTY_DRAFT, 'tasks.evidence_title_max', 80));
     expect(shown['tasks.evidence_title_max']).toBe(80);
     expect(shown['tasks.evidence_baseline_timeout']).toBe(120);
+  });
+});
+
+describe('pendências por grupo', () => {
+  it('manda só as chaves da autonomia ao salvar o grupo da autonomia', () => {
+    const draft = changeValue(changeValue(EMPTY_DRAFT, 'tasks.evidence_title_max', 80), 'autonomy.evidence_review', 'coordenador');
+    expect(pendingValues(base, draft, 'autonomia')).toEqual({ 'autonomy.evidence_review': 'coordenador' });
+    expect(pendingValues(base, draft, 'evidencias')).toEqual({ 'tasks.evidence_title_max': 80 });
+    expect(hasPending(base, draft, 'autonomia')).toBe(true);
+  });
+
+  it('descartar um grupo mantém as edições do outro', () => {
+    let draft = changeValue(changeValue(EMPTY_DRAFT, 'tasks.evidence_title_max', 80), 'autonomy.max_decisions', 5);
+    draft = changePersist(base, draft, true);
+    const rest = discardGroup(draft, 'autonomia');
+    expect(rest.edits).toEqual({ 'tasks.evidence_title_max': 80 });
+    expect(rest.persist).toBe(true);
+    const other = discardGroup(draft, 'evidencias');
+    expect(other.edits).toEqual({ 'autonomy.max_decisions': 5 });
+    expect(other.persist).toBeNull();
+  });
+
+  it('preenche a autonomia com o padrão quando a chave falta', () => {
+    const values = readValues({});
+    expect(values['autonomy.evidence_review']).toBe('usuario');
+    expect(values['autonomy.max_decisions']).toBe(0);
+    expect(values['autonomy.external_effects']).toEqual([]);
   });
 });

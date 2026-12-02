@@ -13,7 +13,18 @@ export const SETTING_KEYS = [
   'tasks.regression_alert',
 ] as const;
 
-export type SettingKey = (typeof SETTING_KEYS)[number];
+export const AUTONOMY_KEYS = [
+  'autonomy.evidence_review',
+  'autonomy.max_decisions',
+  'autonomy.external_effects',
+] as const;
+
+export const ALL_KEYS = [...SETTING_KEYS, ...AUTONOMY_KEYS] as const;
+
+export type SettingKey = (typeof ALL_KEYS)[number];
+export type SettingsGroup = 'evidencias' | 'autonomia';
+
+export const groupOf = (key: SettingKey): SettingsGroup => (key.startsWith('autonomy.') ? 'autonomia' : 'evidencias');
 export type SettingValue = number | string | string[];
 /** Valor em edição; `null` é o campo numérico esvaziado. */
 export type DraftValue = SettingValue | null;
@@ -193,6 +204,29 @@ export const EVIDENCE_SECTIONS: SettingsSection[] = [
   },
 ];
 
+export const REVIEWERS: Option[] = [
+  { value: 'usuario', label: 'Você', help: 'A tarefa espera a sua conferência; o agente segue com o que não depende dela.' },
+  { value: 'coordenador', label: 'O agente', help: 'O agente confere e registra a conferência como decisão autônoma.' },
+];
+
+export const EXTERNAL_EFFECTS: Option[] = [
+  { value: 'push', label: 'Enviar commits (push)', help: 'Envia os commits da branch para o repositório remoto.' },
+  { value: 'tag', label: 'Criar tag', help: 'Cria e envia uma tag de versão.' },
+  { value: 'release', label: 'Publicar release', help: 'Publica uma release no repositório remoto.' },
+  { value: 'issue_comment', label: 'Comentar em issue', help: 'Escreve um comentário numa issue do repositório.' },
+  { value: 'issue_close', label: 'Fechar issue', help: 'Fecha uma issue do repositório.' },
+];
+
+export const MAX_DECISIONS: Extract<Setting, { kind: 'number' }> = {
+  kind: 'number',
+  key: 'autonomy.max_decisions',
+  label: 'Limite de decisões por aval',
+  help: '0 = sem limite. Ao atingir o limite, o agente para e pergunta; só um novo aval abre outro ciclo.',
+  unit: 'decisões',
+  min: 0,
+  max: 1000,
+};
+
 export const DEFAULTS: Record<SettingKey, SettingValue> = {
   'tasks.evidence_review_kinds': REVIEW_KINDS.map((kind) => kind.value),
   'tasks.evidence_baseline_timeout': 120,
@@ -206,4 +240,7 @@ export const DEFAULTS: Record<SettingKey, SettingValue> = {
   'documents.video_extensions': ['mp4', 'webm'],
   'tasks.regression_ignore': ['Start at', 'Duration', 'finished in', 'Time:'],
   'tasks.regression_alert': ['FAILED', 'error', 'warning', 'panicked'],
+  'autonomy.evidence_review': 'usuario',
+  'autonomy.max_decisions': 0,
+  'autonomy.external_effects': [],
 };

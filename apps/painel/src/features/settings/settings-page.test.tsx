@@ -346,3 +346,131 @@ describe('SettingsPage', () => {
     expect(after.defaultPrevented).toBe(true);
   });
 });
+
+describe('grupo da autonomia', () => {
+  const AUTONOMIA = {
+    ...READ,
+    arquivos: { ...READ.arquivos, 'autonomy.yml': 'sha-autonomia' },
+    valores: {
+      ...READ.valores,
+      'autonomy.evidence_review': 'usuario',
+      'autonomy.max_decisions': 0,
+      'autonomy.external_effects': [] as string[],
+    },
+  };
+  const EFFECT_NAMES = ['Enviar commits (push)', 'Criar tag', 'Publicar release', 'Comentar em issue', 'Fechar issue'];
+  const radio = (name: string) => screen.getByRole('radio', { name }) as HTMLInputElement;
+
+  it('mostra o grupo Autonomia abaixo de Evidências', async () => {
+    mockRead(AUTONOMIA);
+    render(<SettingsPage />);
+    await ready();
+    const headings = screen.getAllByRole('heading', { level: 2 }).map((heading) => heading.textContent);
+    expect(headings.indexOf('Autonomia')).toBeGreaterThan(headings.indexOf('Evidências'));
+    expect(screen.getByText(/Valem só para a spec com o aval do usuário/)).toBeTruthy();
+  });
+
+  it('mostra quem confere marcado e os efeitos externos desligados', async () => {
+    mockRead(AUTONOMIA);
+    render(<SettingsPage />);
+    await ready();
+    expect(radio('Você').checked).toBe(true);
+    expect(radio('O agente').checked).toBe(false);
+    expect((screen.getByLabelText('Limite de decisões por aval') as HTMLInputElement).value).toBe('0');
+    for (const name of EFFECT_NAMES) expect(box(name).checked).toBe(false);
+  });
+
+  it('salva o limite de decisões e mostra o erro da CLI', async () => {
+    mockRead(AUTONOMIA);
+    save.mockResolvedValue({
+      ok: false,
+      status: 400,
+      erros: { 'autonomy.max_decisions': 'o valor deve estar entre 0 e 1000' },
+      message: 'Corrija os campos marcados.',
+    });
+    render(<SettingsPage />);
+    await ready();
+    fireEvent.input(screen.getByLabelText('Limite de decisões por aval'), { target: { value: '3' } });
+    fireEvent.click(button('Salvar a autonomia'));
+    await screen.findByText('o valor deve estar entre 0 e 1000');
+    expect(save).toHaveBeenCalledWith({ 'autonomy.max_decisions': 3 }, AUTONOMIA.arquivos);
+    expect(screen.getByLabelText('Limite de decisões por aval').getAttribute('aria-invalid')).toBe('true');
+  });
+
+  it('salva só as chaves da autonomia com o sha256 lido', async () => {
+    mockRead(AUTONOMIA);
+    save.mockResolvedValue({
+      ok: true,
+      data: {
+        ...AUTONOMIA,
+        valores: { ...AUTONOMIA.valores, 'autonomy.evidence_review': 'coordenador', 'autonomy.external_effects': ['push'] },
+      },
+    });
+    render(<SettingsPage />);
+    await ready();
+    fireEvent.click(radio('O agente'));
+    fireEvent.click(box('Enviar commits (push)'));
+    fireEvent.click(button('Salvar a autonomia'));
+    await screen.findByText('Configurações salvas');
+    expect(save).toHaveBeenCalledWith(
+      { 'autonomy.evidence_review': 'coordenador', 'autonomy.external_effects': ['push'] },
+      AUTONOMIA.arquivos,
+    );
+    expect(radio('O agente').checked).toBe(true);
+    expect(box('Enviar commits (push)').checked).toBe(true);
+  });
+
+  it('avisa que o efeito ligado age fora do projeto', async () => {
+    mockRead(AUTONOMIA);
+    render(<SettingsPage />);
+    await ready();
+    expect(screen.queryByText('Os efeitos marcados agem fora do projeto sem perguntar.')).toBeNull();
+    fireEvent.click(box('Criar tag'));
+    expect(screen.getByText('Os efeitos marcados agem fora do projeto sem perguntar.')).toBeTruthy();
+  });
+
+  it('mostra ao lado do campo o erro devolvido pela CLI', async () => {
+    mockRead(AUTONOMIA);
+    save.mockResolvedValue({
+      ok: false,
+      status: 400,
+      erros: { 'autonomy.external_effects': 'efeito externo desconhecido: deploy' },
+      message: 'Corrija os campos marcados.',
+    });
+    render(<SettingsPage />);
+    await ready();
+    fireEvent.click(box('Criar tag'));
+    fireEvent.click(button('Salvar a autonomia'));
+    const text = await screen.findByText('efeito externo desconhecido: deploy');
+    expect(text.closest('section')?.querySelector('h2')?.textContent).toBe('Autonomia');
+  });
+
+  it('descartar a autonomia mantém a mudança das evidências', async () => {
+    mockRead(AUTONOMIA);
+    render(<SettingsPage />);
+    await ready();
+    fireEvent.input(screen.getByLabelText('Tamanho máximo do título'), { target: { value: '80' } });
+    fireEvent.click(radio('O agente'));
+    fireEvent.click(button('Descartar a autonomia'));
+    expect(radio('Você').checked).toBe(true);
+    expect((screen.getByLabelText('Tamanho máximo do título') as HTMLInputElement).value).toBe('80');
+    expect(button('Salvar').disabled).toBe(false);
+  });
+
+  it('os botões de opção andam pelas setas do teclado', async () => {
+    mockRead(AUTONOMIA);
+    render(<SettingsPage />);
+    await ready();
+    expect(radio('Você').name).not.toBe('');
+    expect(radio('Você').name).toBe(radio('O agente').name);
+  });
+
+  it('avisa antes de salvar que encerra as conduções em curso', async () => {
+    mockRead(AUTONOMIA);
+    render(<SettingsPage />);
+    await ready();
+    const warning = screen.getByText('Salvar este grupo encerra as conduções autônomas em curso até um novo aval do usuário.');
+    expect(warning.id).not.toBe('');
+    expect(button('Salvar a autonomia').getAttribute('aria-describedby')).toBe(warning.id);
+  });
+});

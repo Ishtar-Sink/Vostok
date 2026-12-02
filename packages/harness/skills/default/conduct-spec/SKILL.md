@@ -1,0 +1,113 @@
+---
+name: conduct-spec
+description: "Conduz uma spec sozinha até um status pelo aval do usuário: transforma o pedido em aval com vostok spec autonomy grant, segue o laço do vostok spec autonomy next portão a portão, commita por onda, revoga o aval no pedido de parar e responde à pergunta de andamento sem agir na spec. Use quando o usuário pedir para conduzir uma spec sozinho, como \"conduza a SPEC-NNN até implemented\", para parar a condução ou perguntar como ela está."
+allowed-tools: Read Edit Write Glob Grep Bash
+metadata:
+  version: "1.0.0"
+  author: "Victor Batalha"
+  scripts: "vostok context load, vostok spec autonomy grant, vostok spec autonomy next, vostok spec autonomy status, vostok spec autonomy revoke, vostok commit check"
+  templates: "templates/responses/question.md templates/responses/blocker.md templates/responses/completion.md"
+---
+
+# Conduzir spec
+
+Esta skill é a porta de entrada da condução autônoma da SPEC-082: o pedido do usuário, como "conduza a SPEC-NNN até implemented", vira o aval da spec, e a skill segue de portão em portão até o destino ou até uma parada. Ela só orquestra: cada portão segue os próprios passos e a própria seção "Sob o aval".
+
+## Termos
+
+- **Condução:** o percurso da spec, do status atual até o destino, sob o aval do usuário.
+- **Destino:** o status em que a condução termina, o `--ate` do `grant`.
+- **Portão:** a skill indicada pela linha `Próximo:` do `vostok spec autonomy next`.
+- **Relatório das decisões:** a tabela de `work/decisoes/<SPEC_ID>.md` do aval atual, com a fonte de cada decisão, e o motivo da parada.
+
+## Regras
+
+[conduct-spec-01]: Conduza só a spec citada pelo usuário e nunca escolha a spec (RN-01).
+[conduct-spec-02]: O próximo portão vem só do `next`. Não deduza, não pule e não reordene portões (RN-03).
+[conduct-spec-03]: Cada portão segue a própria seção "Sob o aval", sem dispensar checagens nem registro (RN-04).
+[conduct-spec-04]: O aval nunca passa para outra spec: o `grant`, o `revoke` e o `next` usam sempre o ID da spec citada.
+[conduct-spec-05]: Efeitos externos (push, tag, release, comentário ou fechamento de issue) seguem `[agent/boundaries-05]`.
+
+## Checklist
+
+Copie e marque o progresso:
+
+```
+- [ ] 1. Carregar o contexto
+- [ ] 2. Identificar o pedido
+- [ ] 3. Dar o aval
+- [ ] 4. Seguir o laço do próximo portão
+- [ ] 5. Parar ou responder ao andamento
+- [ ] 6. Responder ao usuário
+```
+
+## Passos
+
+### 1. Carregar o contexto
+
+Execute:
+
+```bash
+vostok context load --skill conduct-spec
+```
+
+### 2. Identificar o pedido
+
+O pedido é de condução, de parar ou de andamento. Sem o ID da spec no pedido, **PARE** e pergunte qual spec conduzir com o template `question`; nunca escolha a spec. Sem o status de destino, use `implemented` e diga isso na resposta.
+
+### 3. Dar o aval
+
+Execute:
+
+```bash
+vostok spec autonomy status <SPEC_ID>
+```
+
+Com o aval ativo, não rode o `grant` de novo: siga para o passo 4 (retomada, inclusive depois da resposta a uma pergunta de um portão). Sem ele, execute, com o texto do pedido do usuário:
+
+```bash
+vostok spec autonomy grant <SPEC_ID> --ate <status> --motivo "<palavras do usuário>"
+```
+
+Com a recusa do `grant` (destino anterior ao status atual ou `archived`), **PARE**, mostre a recusa e pergunte o destino com o template `question`.
+
+### 4. Seguir o laço do próximo portão
+
+Execute:
+
+```bash
+vostok spec autonomy next <SPEC_ID>
+```
+
+- Código 0: leia a linha `Próximo:` e siga os passos da skill indicada na própria sessão, com os argumentos dela. Ao terminar a skill, rode o `next` de novo. O próximo portão vem só do `next`.
+- Linha `Próximo: approve-commit`: commite pela skill `approve-commit` só os arquivos das tarefas da onda.
+- Quando um portão pergunta ao usuário, a condução espera, e a resposta retoma o laço por este passo.
+- Código 1: vá para o passo 6 com a linha `Parar:`.
+
+### 5. Parar ou responder ao andamento
+
+No pedido de parar, execute, da spec em condução, e vá para o passo 6:
+
+```bash
+vostok spec autonomy revoke <SPEC_ID> --motivo "<palavras do usuário>"
+```
+
+Sem aval ativo, informe que não há condução em andamento, sem `revoke`.
+
+Na pergunta sobre o andamento, rode `vostok spec autonomy status <SPEC_ID>` e responda com o relatório das decisões, sem nenhuma ação na spec.
+
+### 6. Responder ao usuário
+
+Execute `vostok commit check` e responda com o template `completion`, com o motivo da linha `Parar:`, o [relatório das decisões](#relatório-das-decisões) e, se a spec chegou ao destino com arquivos da última onda sem commit, a pergunta do commit com o template `question`.
+
+## Formatos de resposta
+
+Respostas ao usuário usam os templates de `templates/responses/`. Formato próprio desta skill:
+
+### Relatório das decisões
+
+```markdown
+| # | Etapa | Decisão | Fonte |
+|---|---|---|---|
+| 1 | approve-plan | plano aprovado | aval da SPEC-NNN |
+```

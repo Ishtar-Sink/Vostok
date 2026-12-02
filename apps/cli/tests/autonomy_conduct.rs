@@ -1,0 +1,134 @@
+//! Execução, commit e finalização sob o aval da própria spec (SPEC-082, TASK-08).
+
+use vostok::embedded;
+
+const SKILLS: [&str; 4] = [
+    "execute-task",
+    "finish-task",
+    "approve-commit",
+    "finalize-spec",
+];
+
+fn text(path: &str) -> String {
+    String::from_utf8(embedded::file(path).unwrap().to_vec()).unwrap()
+}
+
+fn skill(name: &str) -> String {
+    text(&format!("skills/default/{name}/SKILL.md"))
+}
+
+fn boundaries() -> String {
+    text("rules/agent/boundaries.md")
+}
+
+fn assert_contains(owner: &str, content: &str, snippets: &[&str]) {
+    for snippet in snippets {
+        assert!(content.contains(snippet), "{owner}: falta `{snippet}`");
+    }
+}
+
+#[test]
+fn autonomy_conduct_skills_share_the_gate_wording() {
+    for name in SKILLS {
+        let content = skill(name);
+        let aval = content
+            .find("\n## Sob o aval\n")
+            .unwrap_or_else(|| panic!("{name}: sem a seção Sob o aval"));
+        let checklist = content.find("\n## Checklist\n").unwrap();
+        assert!(aval < checklist, "{name}: a seção vem antes do Checklist");
+        let etapa = format!("--etapa {name} ");
+        assert_contains(
+            name,
+            &content,
+            &[
+                "Só o código 0 libera.",
+                "O aval de outra spec nunca conta, nem o da spec que estava em condução.",
+                &etapa,
+                "a spec chegou ao `ate` ou o aval foi revogado: **PARE** e responda com o relatório das decisões",
+                "sem começar nenhuma ação nela: o aval vale só para a spec que o recebeu.",
+                "--fonte \"<fonte>\"",
+                "A recusa do `decision log` (fonte ausente, efeito desligado, validação da etapa falhando ou limite de decisões atingido) vale como checagem falsa: não siga e pergunte.",
+                "Se a saída exigir mudar a spec, **PARE** e pergunte com o template `question`: sob o aval, a spec nunca muda sem o usuário.",
+                "O relatório das decisões lista cada linha de `work/decisoes/<SPEC_ID>.md`, com as checagens, a fonte, os commits feitos sob o aval e o que ficou pendente.",
+            ],
+        );
+    }
+}
+
+#[test]
+fn autonomy_conduct_boundaries_allow_commits_only_under_the_aval() {
+    let content = boundaries();
+    assert_contains(
+        "boundaries",
+        &content,
+        &[
+            "Sob o aval da própria spec (`vostok spec autonomy status` dessa spec com código 0), o Coordenador commita pela skill `approve-commit` só os arquivos dessa spec, sem nova pergunta, e registra a decisão.",
+            "[agent/boundaries-05]:",
+        ],
+    );
+    let rule = content
+        .lines()
+        .find(|line| line.starts_with("[agent/boundaries-05]:"))
+        .unwrap();
+    assert!(
+        rule.contains("external_effects"),
+        "boundaries-05 sem `external_effects`"
+    );
+}
+
+#[test]
+fn autonomy_conduct_external_effects_stop_outside_the_list() {
+    assert_contains(
+        "boundaries",
+        &boundaries(),
+        &[
+            "fora da lista, **PARE** e pergunte com o template `question`",
+            "--efeito <efeito>",
+        ],
+    );
+    assert_contains(
+        "approve-commit",
+        &skill("approve-commit"),
+        &[
+            "push só com `push: true` em `external_effects`",
+            "--efeito push",
+        ],
+    );
+}
+
+#[test]
+fn autonomy_conduct_finalize_reports_the_decisions_with_the_source() {
+    assert_contains(
+        "finalize-spec",
+        &skill("finalize-spec"),
+        &[
+            "o relatório das decisões, com a fonte de cada uma",
+            "o documento técnico leva as decisões com a fonte",
+        ],
+    );
+}
+
+#[test]
+fn autonomy_conduct_evidence_review_follows_the_config() {
+    for name in ["execute-task", "finish-task"] {
+        assert_contains(
+            name,
+            &skill(name),
+            &[
+                "`evidence_review`",
+                "--reviewed <EV-NN> --origem autonoma",
+                "aceita só sob o aval da própria spec e com `coordenador`",
+                "Com `usuario`, a tarefa fica aguardando conferência e o Coordenador segue com o que não depende dela.",
+            ],
+        );
+    }
+}
+
+#[test]
+fn autonomy_conduct_single_task_wave_goes_to_a_subagent() {
+    assert_contains(
+        "execute-task",
+        &skill("execute-task"),
+        &["Sob o aval, a onda de uma tarefa pode ir para um subagente"],
+    );
+}

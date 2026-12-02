@@ -23,7 +23,7 @@ Fecha o ciclo de uma spec implementada: três documentos sintetizados em HTML, a
 
 ## Regras
 
-[finalize-spec-01]: Só finalize a pedido do usuário, com a spec citada ou confirmada por ele (RN-01).
+[finalize-spec-01]: Só finalize a pedido do usuário, com a spec citada ou confirmada por ele (RN-01). Sob o aval com `ate` em `archived`, a finalização segue a seção [Sob o aval](#sob-o-aval).
 [finalize-spec-02]: Os documentos são sintetizados, não cópias: escreva cada seção do conteúdo a partir das fontes, sem colar trechos da spec ou das tarefas (RN-02).
 [finalize-spec-03]: O executivo é para quem decide sem ler código: objetivo, entregas, valor e impacto, ganhos secundários, riscos e próximos passos, em linguagem de negócio, sem caminhos, comandos, nomes de funções nem IDs de requisito, de 400 a 800 palavras.
 [finalize-spec-04]: O técnico é a transferência de conhecimento de quem vai manter: o quê, por quê e como, mais operação e diagnóstico, mapa do código e limites e dívidas, de 1.000 a 2.000 palavras, e "Referências" com o motivo de cada item.
@@ -34,6 +34,18 @@ Fecha o ciclo de uma spec implementada: três documentos sintetizados em HTML, a
 [finalize-spec-09]: A skill é executada no Coordenador, uma spec por vez, sem disparar subagente: ele já tem as fontes no contexto, e um subagente recomeçaria a leitura do zero.
 [finalize-spec-10]: Escreva em prosa por padrão: cada seção abre pela conclusão, e cada parágrafo, de 2 a 5 frases, trata de uma ideia. Lista só para passos em ordem ou para itens curtos e paralelos (até 7, de no máximo duas linhas); tabela para comparar, para números e para os mapas. Nenhum número sem a frase que o explica; cada decisão com o contexto, a alternativa descartada e a consequência. Os tamanhos são faixas de referência, não limites.
 [finalize-spec-11]: Antes de arquivar, confira cada critério de aceite da spec (`CA-NN`) contra as evidências, as tarefas e o código, e registre o resultado de cada um no "Mapa de cobertura" do documento de evidências: "atendido", com a evidência que o sustenta, ou "não atendido", com o motivo. Não marque `[x]` na spec ([finalize-spec-05]).
+
+## Sob o aval
+
+Vale só com o aval da condução autônoma dado pelo usuário à spec (`vostok spec autonomy grant`). Sem o aval, a skill segue como nas regras acima.
+
+1. Antes de seguir sem o pedido ou a resposta do usuário, execute `vostok spec autonomy status <SPEC_ID>` com o ID da spec que esta skill toca, nunca o de outra spec achada na fila ou na lista de candidatas. Só o código 0 libera. Com o código 1 ou com o aviso de que a regra mudou, pergunte como hoje, com o template `question`. O aval de outra spec nunca conta, nem o da spec que estava em condução.
+2. Com o código 0, confira para a decisão cada checagem de `config/autonomy.yml`. Com todas verdadeiras, registre a decisão antes de agir, com `vostok decision log <SPEC_ID> "<decisão>" --checks <checagens> --etapa finalize-spec --fonte "<fonte>"`, e siga sem perguntar. A fonte é o ID da spec, da regra ou da memória que sustenta a decisão, ou a citação da mensagem do usuário (C1). Numa decisão com efeito externo, acrescente `--efeito <efeito>`, com o nome do efeito em `external_effects`. Com alguma falsa, pergunte como hoje, com o template `question`. A recusa do `decision log` (fonte ausente, efeito desligado, validação da etapa falhando ou limite de decisões atingido) vale como checagem falsa: não siga e pergunte.
+3. Depois de mudar o status da spec, execute de novo `vostok spec autonomy status <SPEC_ID>`. Com o código 1, a spec chegou ao `ate` ou o aval foi revogado: **PARE** e responda com o relatório das decisões.
+4. Diante de trabalho de outra spec (uma spec criada durante a condução, a próxima da fila ou uma dependência), **PARE** e pergunte com o template `question`, sem começar nenhuma ação nela: o aval vale só para a spec que o recebeu.
+5. Pedido do usuário para parar: execute `vostok spec autonomy revoke <SPEC_ID> --motivo "<palavras do usuário>"` e siga sem o aval.
+6. Achado do revisor com "Muda o escopo" igual a `sim`: tente cumprir o critério da spec ajustando só as tarefas (ou o plano, antes de elas existirem), nunca a spec, e registre o ajuste como decisão. Se a saída exigir mudar a spec, **PARE** e pergunte com o template `question`: sob o aval, a spec nunca muda sem o usuário.
+7. O relatório das decisões lista cada linha de `work/decisoes/<SPEC_ID>.md`, com as checagens, a fonte, os commits feitos sob o aval e o que ficou pendente.
 
 ## Checklist
 
@@ -78,7 +90,7 @@ vostok finalize sources <SPEC_ID>
 
 Se o comando recusar (spec fora de `implemented` ou tarefa fora de `done`), **PARE** e responda com o template `blocker`, com a mensagem do comando (FA-01).
 
-Leia a saída inteira, a spec, as evidências citadas e o código dos caminhos alterados. Anote, para a síntese: o problema e o resultado; as entregas e o valor de cada uma; o que mudou para quem usa; os números que as fontes comprovam; as decisões, os aprendizados (memória do período, ajustes, bloqueios e retomadas) e os riscos.
+Leia a saída inteira, a spec, as evidências citadas, o código dos caminhos alterados e, quando existir, `work/decisoes/<SPEC_ID>.md`: o documento técnico leva as decisões com a fonte, montadas pelo `vostok finalize` a partir do arquivo de decisões. Anote, para a síntese: o problema e o resultado; as entregas e o valor de cada uma; o que mudou para quem usa; os números que as fontes comprovam; as decisões, os aprendizados (memória do período, ajustes, bloqueios e retomadas) e os riscos.
 
 ### 4. Criar e escrever o conteúdo
 
@@ -136,7 +148,7 @@ Se o comando recusar porque um destino já existe (FA-04), **PARE** e responda c
 
 ### 8. Responder ao usuário
 
-Execute `vostok commit check` e responda com o template `completion`, com os caminhos do arquivo e dos documentos publicados. Em "Próximos passos", sugira o commit dos documentos em `docs/specs/<SPEC_ID>/`.
+Execute `vostok commit check` e responda com o template `completion`, com os caminhos do arquivo e dos documentos publicados. Em "Próximos passos", sugira o commit dos documentos em `docs/specs/<SPEC_ID>/`. Quando a spec esteve sob o aval, a resposta traz o relatório das decisões, com a fonte de cada uma.
 
 ## Formatos de resposta
 

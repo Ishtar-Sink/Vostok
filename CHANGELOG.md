@@ -2,6 +2,13 @@
 
 Mudanças de cada versão publicada do vostok. A versão mais recente fica no topo.
 
+## [0.11.0] - 2026-12-02
+
+### Recursos
+
+- A skill nova `conduct-spec` inicia e encerra a condução autônoma pelo chat: um pedido como "conduza a SPEC-NNN até implemented" vira o aval da spec com as palavras do usuário (até `implemented` quando o destino não é dito), e a condução segue de portão em portão, com um commit por onda pela `approve-commit`. Pedir para parar revoga o aval, e perguntar pelo andamento só mostra as decisões, sem agir na spec. Sem o número da spec, a skill pergunta qual conduzir. (SPEC-087, SPEC-088, issue #26)
+- O comando `vostok spec autonomy next <SPEC_ID>` mostra o próximo portão da spec sob o aval (`Próximo: <skill> <argumentos>` e o motivo), só lendo os arquivos, ou sai com código 1 e a linha `Parar:` com o motivo: sem aval, aval de outra spec, destino alcançado, conferência do usuário pendente ou tarefa bloqueada. (SPEC-087, issue #26)
+
 ## [0.10.0] - 2026-12-02
 
 ### Recursos

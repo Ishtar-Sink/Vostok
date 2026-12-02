@@ -57,6 +57,27 @@ export interface SpecDetail {
   plan_outdated: boolean;
   markdown: string;
   tasks: TaskSummary[];
+  autonomy?: SpecAutonomy | null;
+  decisions?: AutonomyDecision[];
+}
+
+export interface SpecAutonomy {
+  desde: string;
+  ate: string;
+  motivo: string;
+  data: string;
+  regra: string;
+  revogado: string;
+  revogado_motivo?: string;
+}
+
+export interface AutonomyDecision {
+  number: string;
+  date: string;
+  stage: string;
+  decision: string;
+  checks: string;
+  source: string;
 }
 
 export interface PlanDetail {

@@ -15,7 +15,9 @@ use crate::commands::task::{evidence_review_states, ReviewState};
 use crate::harness::Harness;
 use crate::models;
 use crate::settings::{read_evidence_settings, SettingsSnapshot};
-use crate::support::{config_get, frontmatter_get, markdown_table_rows, sha256_hex, yaml_unescape};
+use crate::support::{
+    config_get, frontmatter_get, frontmatter_lines, markdown_table_rows, sha256_hex, yaml_unescape,
+};
 
 /// Arquivos da tarefa em pasta mostrados no painel, na ordem das abas.
 const TASK_FILES: &[&str] = &[
@@ -360,10 +362,17 @@ impl Layout<'_> {
             .iter()
             .map(|dir| task_summary(dir, &harness, &waves))
             .collect();
+        let decisions_file = if archived {
+            self.archive.join(safe_id).join("decisoes.md")
+        } else {
+            crate::commands::spec::decisions_file(&harness, safe_id).map_err(|_| not_found())?
+        };
         Ok(json(format!(
-            "{{\"meta\":{},\"path\":{},\"plan\":{plan},\"plan_outdated\":{plan_outdated},\"archived\":{archived},\"markdown\":{},\"tasks\":[{}]}}",
+            "{{\"meta\":{},\"path\":{},\"plan\":{plan},\"plan_outdated\":{plan_outdated},\"archived\":{archived},\"autonomy\":{},\"decisions\":[{}],\"markdown\":{},\"tasks\":[{}]}}",
             frontmatter_json(&file, SPEC_FIELDS),
             json_string(&self.relative(&file)),
+            autonomy_json(&markdown),
+            decisions_json(&decisions_file).join(","),
             json_string(&strip_frontmatter(&markdown)),
             tasks.join(",")
         )))
@@ -720,6 +729,69 @@ fn yaml_scalar(raw: &str) -> String {
     } else {
         value.split(" #").next().unwrap_or("").trim().to_string()
     }
+}
+
+/// Bloco `autonomy` do front-matter da própria spec (SPEC-082), só com as chaves do primeiro nível; `null` sem o bloco.
+fn autonomy_json(markdown: &str) -> String {
+    let Some(lines) = frontmatter_lines(markdown) else {
+        return "null".to_string();
+    };
+    let mut block = lines.into_iter().skip_while(|line| *line != "autonomy:");
+    block.next();
+    let mut indent: Option<usize> = None;
+    let mut pairs = Vec::new();
+    for line in block {
+        if line.trim().is_empty() {
+            continue;
+        }
+        let width = line.len() - line.trim_start().len();
+        if width == 0 {
+            break;
+        }
+        let level = *indent.get_or_insert(width);
+        if width != level {
+            continue;
+        }
+        let Some((key, value)) = line.trim().split_once(':') else {
+            continue;
+        };
+        let value = yaml_scalar(value);
+        let value = if value == "null" || value == "~" {
+            String::new()
+        } else {
+            value
+        };
+        pairs.push((key.to_string(), value));
+    }
+    if pairs.is_empty() {
+        "null".to_string()
+    } else {
+        json_object(&pairs)
+    }
+}
+
+/// Decisões autônomas da spec (SPEC-082), de `| # | Data | Etapa | Decisão | Checagens | Fonte |`, na ordem do arquivo.
+fn decisions_json(file: &Path) -> Vec<String> {
+    let Ok(content) = fs::read_to_string(file) else {
+        return Vec::new();
+    };
+    markdown_table_rows(&content)
+        .iter()
+        .map(|row| finding_cells(row))
+        .filter(|cells| cells.len() >= 5)
+        .map(|cells| {
+            let source = cells.get(5).map_or("", |cell| cell.as_str());
+            format!(
+                "{{\"number\":{},\"date\":{},\"stage\":{},\"decision\":{},\"checks\":{},\"source\":{}}}",
+                json_string(&cells[0]),
+                json_string(&cells[1]),
+                json_string(&cells[2]),
+                json_string(&cells[3]),
+                json_string(&cells[4]),
+                json_string(source)
+            )
+        })
+        .collect()
 }
 
 /// Pares `chave: valor` de primeiro nível de um YAML plano, como o `estado.yml`.
@@ -1494,6 +1566,119 @@ wave: 1
         assert!(text.contains("# Corpo SPEC-000"));
         let task = body(&get(&painel, "/api/tarefas/SPEC-000/TASK-01"));
         assert!(task.contains("\"archived\":true"));
+    }
+
+    const AUTONOMY_SPEC: &str = "---\nid: SPEC-001\ntitle: \"Título SPEC-001\"\nstatus: planned\nautonomy:\n  desde: planned\n  ate: implemented\n  motivo: \"conduz até a implementação\"\n  data: 2026-12-01T12:00:00Z\n  regra: abc123\n  revogado: null\n---\n\n# Corpo\n\n```yaml\nautonomy:\n  desde: draft\n```\n";
+    const DECISIONS: &str = "| # | Data | Etapa | Decisão | Checagens | Fonte |\n|---|---|---|---|---|---|\n| 1 | 2026-12-01T12:10:00Z | approve-plan | Aprovou o plano | C1,C2,C3,C4,C5,C6 | RF-08 |\n| 2 | 2026-12-01T12:20:00Z | execute-task | Usa \\| no texto | C1,C2,C3,C4,C5,C6 | \"pode seguir\" |\n";
+
+    #[test]
+    fn autonomia_da_spec_vem_do_front_matter() {
+        let (dir, painel) = project();
+        write(
+            dir.path(),
+            "vostok/work/specs/refined/SPEC-001.md",
+            AUTONOMY_SPEC,
+        );
+        let text = body(&get(&painel, "/api/specs/SPEC-001"));
+        assert!(
+            text.contains("\"autonomy\":{\"desde\":\"planned\",\"ate\":\"implemented\",\"motivo\":\"conduz até a implementação\",\"data\":\"2026-12-01T12:00:00Z\",\"regra\":\"abc123\",\"revogado\":\"\"}"),
+            "{text}"
+        );
+    }
+
+    #[test]
+    fn autonomia_ignora_o_bloco_do_corpo() {
+        let (dir, painel) = project();
+        let spec = "---\nid: SPEC-001\ntitle: \"Título SPEC-001\"\nstatus: planned\n---\n\n```yaml\nautonomy:\n  desde: draft\n```\n";
+        write(dir.path(), "vostok/work/specs/refined/SPEC-001.md", spec);
+        let text = body(&get(&painel, "/api/specs/SPEC-001"));
+        assert!(text.contains("\"autonomy\":null"), "{text}");
+        assert!(!text.contains("\"desde\":\"draft\""));
+    }
+
+    #[test]
+    fn autonomia_sem_bloco_vem_null_e_sem_decisoes() {
+        let (_dir, painel) = project();
+        let text = body(&get(&painel, "/api/specs/SPEC-001"));
+        assert!(text.contains("\"autonomy\":null"), "{text}");
+        assert!(text.contains("\"decisions\":[]"), "{text}");
+    }
+
+    #[test]
+    fn autonomia_revogada_traz_o_valor_de_revogado() {
+        let (dir, painel) = project();
+        let spec = AUTONOMY_SPEC.replace(
+            "  revogado: null\n",
+            "  revogado: 2026-12-01T13:00:00Z\n  revogado_motivo: \"pare\"\n",
+        );
+        write(dir.path(), "vostok/work/specs/refined/SPEC-001.md", &spec);
+        let text = body(&get(&painel, "/api/specs/SPEC-001"));
+        assert!(
+            text.contains("\"revogado\":\"2026-12-01T13:00:00Z\""),
+            "{text}"
+        );
+        assert!(text.contains("\"revogado_motivo\":\"pare\""), "{text}");
+        assert!(text.contains("\"motivo\":\"conduz até a implementação\""));
+    }
+
+    #[test]
+    fn autonomia_decisoes_vem_na_ordem_do_arquivo() {
+        let (dir, painel) = project();
+        write(dir.path(), "vostok/work/decisoes/SPEC-001.md", DECISIONS);
+        let text = body(&get(&painel, "/api/specs/SPEC-001"));
+        assert!(
+            text.contains("\"decisions\":[{\"number\":\"1\",\"date\":\"2026-12-01T12:10:00Z\",\"stage\":\"approve-plan\",\"decision\":\"Aprovou o plano\",\"checks\":\"C1,C2,C3,C4,C5,C6\",\"source\":\"RF-08\"}"),
+            "{text}"
+        );
+        assert!(text.contains("\"decision\":\"Usa | no texto\""), "{text}");
+        assert!(
+            text.contains("\"source\":\"\\\"pode seguir\\\"\""),
+            "{text}"
+        );
+    }
+
+    #[test]
+    fn autonomia_decisoes_de_outra_spec_nao_aparecem() {
+        let (dir, painel) = project();
+        write(dir.path(), "vostok/work/decisoes/SPEC-002.md", DECISIONS);
+        let text = body(&get(&painel, "/api/specs/SPEC-001"));
+        assert!(text.contains("\"decisions\":[]"), "{text}");
+    }
+
+    #[test]
+    fn autonomia_linha_incompleta_e_ignorada() {
+        let (dir, painel) = project();
+        let file = format!("{DECISIONS}| 3 | 2026-12-01 |\n");
+        write(dir.path(), "vostok/work/decisoes/SPEC-001.md", &file);
+        let text = body(&get(&painel, "/api/specs/SPEC-001"));
+        assert!(!text.contains("\"number\":\"3\""), "{text}");
+    }
+
+    #[test]
+    fn autonomia_linha_sem_fonte_vem_com_fonte_vazia() {
+        let (dir, painel) = project();
+        let file = format!(
+            "{DECISIONS}| 3 | 2026-12-01T12:30:00Z | finish-task | Sem fonte | C1,C2,C3,C4,C5,C6 |\n"
+        );
+        write(dir.path(), "vostok/work/decisoes/SPEC-001.md", &file);
+        let text = body(&get(&painel, "/api/specs/SPEC-001"));
+        assert!(text.contains("\"number\":\"3\""), "{text}");
+        assert!(
+            text.contains("\"checks\":\"C1,C2,C3,C4,C5,C6\",\"source\":\"\"}"),
+            "{text}"
+        );
+    }
+
+    #[test]
+    fn autonomia_spec_arquivada_le_as_decisoes_do_arquivo_morto() {
+        let (dir, painel) = project();
+        write(
+            dir.path(),
+            "vostok/work/.archive/SPEC-000/decisoes.md",
+            DECISIONS,
+        );
+        let text = body(&get(&painel, "/api/specs/SPEC-000"));
+        assert!(text.contains("\"stage\":\"approve-plan\""), "{text}");
     }
 
     #[test]

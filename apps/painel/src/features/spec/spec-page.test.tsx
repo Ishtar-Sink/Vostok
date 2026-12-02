@@ -159,3 +159,45 @@ describe('SpecPage em abas', () => {
     expect(aside.getByText('1 de 2 concluídas')).toBeTruthy();
   });
 });
+
+describe('condução autônoma', () => {
+  const autonomy = { desde: 'planned', ate: 'implemented', motivo: 'conduz até a implementação', data: '2026-12-01T12:00:00Z', regra: 'abc123', revogado: '' };
+  const decisions = [
+    { number: '1', date: '2026-12-01T12:10:00Z', stage: 'approve-task', decision: 'Aprovou a TASK-01', checks: 'C1,C2,C3,C4,C5,C6', source: 'RF-08' },
+    { number: '2', date: '2026-12-01T12:40:00Z', stage: 'execute-task', decision: 'Executou a TASK-01', checks: 'C1,C2,C3,C4,C5,C6', source: '"pode seguir"' },
+  ];
+  const under = (status: string) => ({ ...detail('vostok/work/specs/refined/SPEC-001.md', status), autonomy, decisions });
+
+  it('mostra o selo no cabeçalho da spec sob o aval', async () => {
+    mockFetch(route('/api/specs/', under('planned')));
+    const { container } = render(<SpecPage id="SPEC-001" view="documento" version={0} />);
+    await screen.findByRole('tablist', { name: 'Partes da spec' });
+    const header = container.querySelector('header') as HTMLElement;
+    expect(within(header).getByText('Condução autônoma')).toBeTruthy();
+  });
+
+  it('sem o aval não mostra o selo nem a seção', async () => {
+    mockFetch(route('/api/specs/', detail('vostok/work/specs/refined/SPEC-001.md')));
+    render(<SpecPage id="SPEC-001" view="documento" version={0} />);
+    await screen.findByRole('tablist', { name: 'Partes da spec' });
+    expect(screen.queryByText('Condução autônoma')).toBeNull();
+  });
+
+  it('com o aval encerrado o cabeçalho não mostra o selo e a lateral mostra encerrada', async () => {
+    mockFetch(route('/api/specs/', under('implemented')));
+    render(<SpecPage id="SPEC-001" view="documento" version={0} />);
+    await screen.findByRole('tablist', { name: 'Partes da spec' });
+    expect(screen.getAllByText('Condução autônoma')).toHaveLength(1);
+    expect(within(screen.getByRole('complementary')).getByText('Encerrada')).toBeTruthy();
+  });
+
+  it('mostra as decisões na lateral do documento', async () => {
+    mockFetch(route('/api/specs/', under('planned')));
+    render(<SpecPage id="SPEC-001" view="documento" version={0} />);
+    await screen.findByRole('tablist', { name: 'Partes da spec' });
+    const list = within(screen.getByRole('complementary')).getByRole('list', { name: 'Decisões registradas' });
+    expect(within(list).getAllByRole('listitem')).toHaveLength(2);
+    expect(within(list).getByText('Fonte: RF-08')).toBeTruthy();
+    expect(within(list).getByText('Fonte: "pode seguir"')).toBeTruthy();
+  });
+});

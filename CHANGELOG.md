@@ -2,6 +2,19 @@
 
 Mudanças de cada versão publicada do vostok. A versão mais recente fica no topo.
 
+## [0.10.0] - 2026-12-02
+
+### Recursos
+
+- Condução autônoma por spec: o comando `vostok spec autonomy grant <SPEC_ID> --ate <status> --motivo "<palavras do usuário>"` dá a uma spec, em qualquer status de `draft` a `implemented`, o aval para o Coordenador seguir pelos portões sem perguntar, até o status escolhido. O `revoke` encerra o aval mantendo o histórico, e o `status` sai com código 0 só quando a própria spec tem aval ativo; o aval nunca vale para outra spec, e o `vostok context load` cita o aval ativo pelo ID. (SPEC-082, issue #26)
+- O arquivo novo `config/autonomy.yml` define as checagens C1 a C6 da regra de confiança, quem confere as evidências sob o aval (`usuario` ou `coordenador`), o limite `max_decisions` e os efeitos externos liberados (`push`, `tag`, `release`, `issue_comment`, `issue_close`), todos desligados por padrão. Mudar o arquivo encerra as conduções em curso até um novo aval. (SPEC-082, issue #26)
+- O comando `vostok decision log` registra cada decisão autônoma em `work/decisoes/<SPEC_ID>.md`, com as checagens e a fonte obrigatória, e recusa sem aval, sem fonte, com efeito externo desligado, com a validação da etapa falhando ou no limite de decisões. O `vostok task evidence --reviewed <EV-NN> --origem autonoma` grava a conferência feita pelo Coordenador, aceita só sob o aval e com `evidence_review: coordenador`. (SPEC-082, issue #26)
+- No painel, a tela de configurações ganha o grupo Autonomia, e a página da spec mostra o selo "Condução autônoma", com o intervalo do aval e as decisões com a fonte, só para leitura. A finalização leva as decisões ao documento técnico e as arquiva com a spec. (SPEC-082, issue #26)
+
+### Melhorias
+
+- As skills `refine-spec`, `approve-spec`, `plan-tasks`, `approve-plan`, `approve-task`, `execute-task`, `finish-task`, `approve-commit` e `finalize-spec` seguem sob o aval da própria spec quando todas as checagens passam e perguntam quando não. Sob o aval, o Coordenador commita só os arquivos da spec, a onda de uma tarefa pode ir para subagente, e um efeito externo fora da lista para e pergunta. (SPEC-082, issue #26)
+
 ## [0.9.5] - 2026-12-01
 
 ### Correções

@@ -242,6 +242,25 @@ fn autonomy_next_stops_with_the_reason() {
 }
 
 #[test]
+fn autonomy_next_resumes_the_finish_of_a_validating_task() {
+    let project = Project::new();
+    write_spec(&project, "refined", "SPEC-001", "planned");
+    grant(&project, "SPEC-001", "implemented");
+    write_task(&project, "SPEC-001", "TASK-01", "validating", 1, &[]);
+    assert_gate(&project, "SPEC-001", "finish-task SPEC-001 TASK-01");
+
+    write_task(&project, "SPEC-001", "TASK-02", "pending", 1, &[]);
+    let state = project
+        .harness()
+        .join("work/tasks/SPEC-001/TASK-01/estado.yml");
+    let text = fs::read_to_string(&state)
+        .unwrap()
+        .replace("closes_after: []", "closes_after: [TASK-02]");
+    fs::write(&state, text).unwrap();
+    assert_gate(&project, "SPEC-001", "approve-task SPEC-001 TASK-02");
+}
+
+#[test]
 fn autonomy_next_at_the_ate_stops() {
     let project = Project::new();
     let spec = write_spec(&project, "refined", "SPEC-001", "planned");

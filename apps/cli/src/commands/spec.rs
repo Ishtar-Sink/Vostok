@@ -2063,17 +2063,25 @@ fn spec_tasks(harness: &Harness, spec_id: &str) -> Result<Vec<TaskGate>> {
 fn task_gate(specs: &Specs, spec_id: &str) -> Result<Step> {
     let harness = &specs.harness;
     let tasks = spec_tasks(harness, spec_id)?;
-    let [blocked, done, executed, awaiting, pending, approved] = [
+    let [blocked, done, executed, validating, awaiting, pending, approved] = [
         "blocked",
         "done",
         "executed",
+        "validating",
         "awaiting_review",
         "pending",
         "approved",
     ]
     .map(|name| task_status(harness, name));
-    let (blocked, done, executed, awaiting, pending, approved) =
-        (blocked?, done?, executed?, awaiting?, pending?, approved?);
+    let (blocked, done, executed, validating, awaiting, pending, approved) = (
+        blocked?,
+        done?,
+        executed?,
+        validating?,
+        awaiting?,
+        pending?,
+        approved?,
+    );
     if let Some(task) = tasks.iter().find(|task| task.status == blocked) {
         return Ok(Step::Stop(format!(
             "a {} está bloqueada; a decisão é do usuário",
@@ -2128,13 +2136,18 @@ fn task_gate(specs: &Specs, spec_id: &str) -> Result<Step> {
             continue;
         }
 
-        if let Some(task) = members
-            .iter()
-            .find(|task| task.status == executed && task.closes_after.iter().all(is_done))
-        {
+        if let Some(task) = members.iter().find(|task| {
+            (task.status == executed || task.status == validating)
+                && task.closes_after.iter().all(is_done)
+        }) {
+            let reason = if task.status == validating {
+                format!("a {} está em validação; a finalização é retomada", task.id)
+            } else {
+                format!("a {} foi executada", task.id)
+            };
             return Ok(Step::Gate {
                 next: format!("finish-task {spec_id} {}", task.id),
-                reason: format!("a {} foi executada", task.id),
+                reason,
             });
         }
         let awaiting_ids = ids_with(&awaiting);

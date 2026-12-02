@@ -663,6 +663,9 @@ fn is_comment_line(line: &str) -> bool {
 
 // --- Fontes ---
 
+const DECISION_HEADER: &str = "| # | Data | Etapa | Decisão | Checagens | Fonte |";
+const DECISION_SEPARATOR: &str = "|---|---|---|---|---|---|";
+
 impl Finalization {
     fn sources(&self) -> Result<()> {
         let mut out = String::new();
@@ -680,12 +683,58 @@ impl Finalization {
         out.push('\n');
         self.sources_memory(&mut out)?;
         out.push('\n');
+        self.sources_decisions(&mut out)?;
         out.push_str("## Commits\n\n");
         for line in self.commit_lines()? {
             push_line(&mut out, &line);
         }
         print!("{out}");
         Ok(())
+    }
+
+    /// Linhas numeradas do arquivo de decisões da própria spec, na ordem do arquivo; sem arquivo, vazio.
+    fn decision_rows(&self) -> Result<Vec<String>> {
+        let path = crate::commands::decision::decisions_path(&self.harness, &self.id)?;
+        if !path.is_file() {
+            return Ok(Vec::new());
+        }
+        let text = fs::read_to_string(&path)
+            .with_context(|| format!("não foi possível ler {}", path.display()))?;
+        Ok(text
+            .lines()
+            .map(strip_cr)
+            .filter(|line| is_numbered_row(line))
+            .map(str::to_string)
+            .collect())
+    }
+
+    fn sources_decisions(&self, out: &mut String) -> Result<()> {
+        let rows = self.decision_rows()?;
+        if rows.is_empty() {
+            return Ok(());
+        }
+        push_line(out, "## Decisões autônomas");
+        push_line(out, "");
+        push_line(out, DECISION_HEADER);
+        push_line(out, DECISION_SEPARATOR);
+        for row in &rows {
+            push_line(out, row);
+        }
+        push_line(out, "");
+        Ok(())
+    }
+
+    fn decisions_html(&self) -> Result<String> {
+        let rows = self.decision_rows()?;
+        if rows.is_empty() {
+            return Ok(String::new());
+        }
+        let mut table = vec![DECISION_HEADER.to_string(), DECISION_SEPARATOR.to_string()];
+        table.extend(rows);
+        Ok(format!(
+            "<h3>Decisões da condução autônoma</h3>\n{}",
+            captured(&markdown_html(&table.join("\n")))
+        ))
     }
 
     fn sources_spec(&self, out: &mut String) -> Result<()> {
@@ -3140,7 +3189,14 @@ impl Finalization {
             ("FILES", captured(&self.files_html()?)),
             ("DIFFS", DIFFS_MARKER.to_string()),
             ("COMMITS", captured(&self.commits_html()?)),
-            ("DECISIONS", section_html(&part, "Decisões")),
+            (
+                "DECISIONS",
+                format!(
+                    "{}{}",
+                    section_html(&part, "Decisões"),
+                    self.decisions_html()?
+                ),
+            ),
             ("LEARNINGS", section_html(&part, "Aprendizados")),
             ("ATTENTION", section_html(&part, "Pontos de atenção")),
             ("REFERENCES", section_html(&part, "Referências")),
@@ -4094,6 +4150,10 @@ impl Finalization {
         }
         remove_path(&self.spec)?;
         remove_path(&self.tasks_dir)?;
+        let decisions = crate::commands::decision::decisions_path(&self.harness, &self.id)?;
+        if decisions.is_file() {
+            remove_path(&decisions)?;
+        }
         remove_path(&self.content_dir()?)?;
         println!(
             "Spec {} arquivada em {}, com status 'archived'.",
@@ -4151,6 +4211,11 @@ impl Finalization {
         copy_file(&self.spec, &archive.join("spec.md"))?;
         copy_file(&content, &archive.join("content.md"))?;
         copy_dir(&self.tasks_dir, &archive.join("tasks"))?;
+        let decisions = crate::commands::decision::decisions_path(&self.harness, &self.id)
+            .map_err(|e| format!("{e}\n"))?;
+        if decisions.is_file() {
+            copy_file(&decisions, &archive.join("decisoes.md"))?;
+        }
         for document in &documents {
             copy_file(document, &archive.join("docs").join(file_name(document)))?;
         }

@@ -1780,3 +1780,158 @@ fn evidence_doc_without_title_falls_back_to_the_file() {
         assert!(!html.contains(label), "{label}: {html}");
     }
 }
+
+// --- Decisões da condução autônoma (SPEC-082) ---
+
+fn write_decisions(project: &Project, spec_id: &str, rows: &str) {
+    let dir = project.harness().join("work/decisoes");
+    fs::create_dir_all(&dir).unwrap();
+    let text = format!(
+        "# Decisões autônomas de {spec_id}\n\n| # | Data | Etapa | Decisão | Checagens | Fonte |\n|---|---|---|---|---|---|\n{rows}"
+    );
+    fs::write(dir.join(format!("{spec_id}.md")), text).unwrap();
+}
+
+#[test]
+fn autonomy_decisions_sources_lists_the_recorded_decisions() {
+    let project = Project::new();
+    write_spec(&project, "implemented");
+    write_folder_task(&project, "TASK-01");
+    write_decisions(
+        &project,
+        "SPEC-001",
+        "| 1 | 2026-12-01T10:00:00Z | approve-plan | Plano aprovado | C1,C2,C3,C4,C5,C6 | RF-02 |\n",
+    );
+    let output = project
+        .vostok()
+        .args(["finalize", "sources", "SPEC-001"])
+        .output()
+        .unwrap();
+    assert!(output.status.success());
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(stdout.contains("## Decisões autônomas"), "{stdout}");
+    assert!(
+        stdout.contains("| # | Data | Etapa | Decisão | Checagens | Fonte |"),
+        "{stdout}"
+    );
+    assert!(
+        stdout.contains(
+            "| 1 | 2026-12-01T10:00:00Z | approve-plan | Plano aprovado | C1,C2,C3,C4,C5,C6 | RF-02 |"
+        ),
+        "{stdout}"
+    );
+}
+
+#[test]
+fn autonomy_decisions_sources_without_file_has_no_block() {
+    let project = Project::new();
+    write_spec(&project, "implemented");
+    write_folder_task(&project, "TASK-01");
+    let output = project
+        .vostok()
+        .args(["finalize", "sources", "SPEC-001"])
+        .output()
+        .unwrap();
+    assert!(output.status.success());
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(!stdout.contains("## Decisões autônomas"), "{stdout}");
+}
+
+#[test]
+fn autonomy_decisions_build_puts_the_table_in_the_technical_document() {
+    let project = filled_folder_project(|_| {});
+    write_decisions(
+        &project,
+        "SPEC-001",
+        "| 1 | 2026-12-01T10:00:00Z | execute-task | Usa <Vec> no leitor | C1,C2,C3,C4,C5,C6 | mensagem do usuário: \"use Vec\" |\n",
+    );
+    project
+        .vostok()
+        .args(["finalize", "build", "SPEC-001"])
+        .assert()
+        .success();
+    let technical = fs::read_to_string(
+        project
+            .harness()
+            .join("work/finalize/SPEC-001/tecnico.html"),
+    )
+    .unwrap();
+    assert!(
+        technical.contains("<h3>Decisões da condução autônoma</h3>"),
+        "{technical}"
+    );
+    assert!(technical.contains("<th>Fonte</th>"), "{technical}");
+    assert!(technical.contains("execute-task"), "{technical}");
+    assert!(
+        technical.contains("Usa &lt;Vec&gt; no leitor"),
+        "{technical}"
+    );
+}
+
+#[test]
+fn autonomy_decisions_build_without_file_keeps_the_technical_document() {
+    let project = built_folder_project();
+    let technical = fs::read_to_string(
+        project
+            .harness()
+            .join("work/finalize/SPEC-001/tecnico.html"),
+    )
+    .unwrap();
+    assert!(
+        !technical.contains("Decisões da condução autônoma"),
+        "{technical}"
+    );
+}
+
+#[test]
+fn autonomy_decisions_of_another_spec_stay_out() {
+    let project = filled_folder_project(|_| {});
+    write_decisions(
+        &project,
+        "SPEC-002",
+        "| 1 | 2026-12-01T10:00:00Z | approve-task | Decisão de outra spec | C1,C2,C3,C4,C5,C6 | RF-02 |\n",
+    );
+    let output = project
+        .vostok()
+        .args(["finalize", "sources", "SPEC-001"])
+        .output()
+        .unwrap();
+    assert!(output.status.success());
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(!stdout.contains("Decisão de outra spec"), "{stdout}");
+    project
+        .vostok()
+        .args(["finalize", "build", "SPEC-001"])
+        .assert()
+        .success();
+    let technical = fs::read_to_string(
+        project
+            .harness()
+            .join("work/finalize/SPEC-001/tecnico.html"),
+    )
+    .unwrap();
+    assert!(!technical.contains("Decisão de outra spec"), "{technical}");
+}
+
+#[test]
+fn autonomy_decisions_archive_moves_the_file() {
+    let project = filled_folder_project(|_| {});
+    let row =
+        "| 1 | 2026-12-01T10:00:00Z | approve-plan | Plano aprovado | C1,C2,C3,C4,C5,C6 | RF-02 |";
+    write_decisions(&project, "SPEC-001", &format!("{row}\n"));
+    project
+        .vostok()
+        .args(["finalize", "build", "SPEC-001"])
+        .assert()
+        .success();
+    project
+        .vostok()
+        .args(["finalize", "archive", "SPEC-001"])
+        .assert()
+        .success();
+    let archived = project.harness().join("work/.archive/SPEC-001/decisoes.md");
+    assert!(archived.is_file());
+    let text = fs::read_to_string(&archived).unwrap();
+    assert!(text.contains(row), "{text}");
+    assert!(!project.harness().join("work/decisoes/SPEC-001.md").exists());
+}

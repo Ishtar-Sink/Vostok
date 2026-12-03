@@ -2098,6 +2098,7 @@ fn task_gate(specs: &Specs, spec_id: &str) -> Result<Step> {
     for task in &tasks {
         waves.entry(task.wave).or_default().push(task);
     }
+    let owners = file_owners(harness, spec_id, &waves, &[&pending, &approved])?;
     let mut dirty: Option<Vec<String>> = None;
     for (wave, members) in waves {
         let ids_with = |status: &str| -> Vec<String> {
@@ -2119,7 +2120,7 @@ fn task_gate(specs: &Specs, spec_id: &str) -> Result<Step> {
             let mut uncommitted = BTreeSet::new();
             for task in &members {
                 for path in review::change_paths_of(harness, spec_id, &task.id)? {
-                    if dirty.contains(&path) {
+                    if dirty.contains(&path) && owners.get(&path) == Some(&wave) {
                         uncommitted.insert(path);
                     }
                 }
@@ -2189,6 +2190,31 @@ fn task_gate(specs: &Specs, spec_id: &str) -> Result<Step> {
     Ok(Step::Stop(format!(
         "nenhum passo a dar: todas as tarefas da {spec_id} estão done"
     )))
+}
+
+/// Onda dona de cada caminho do Mudar: a mais recente que o lista e já começou, para o
+/// arquivo mudado por duas ondas não pedir de novo o commit da primeira.
+fn file_owners(
+    harness: &Harness,
+    spec_id: &str,
+    waves: &BTreeMap<usize, Vec<&TaskGate>>,
+    not_started: &[&String],
+) -> Result<BTreeMap<String, usize>> {
+    let mut owners = BTreeMap::new();
+    for (wave, members) in waves {
+        let started = members
+            .iter()
+            .any(|task| !not_started.contains(&&task.status));
+        if !started {
+            continue;
+        }
+        for task in members {
+            for path in review::change_paths_of(harness, spec_id, &task.id)? {
+                owners.insert(path, *wave);
+            }
+        }
+    }
+    Ok(owners)
 }
 
 // --- approve ---

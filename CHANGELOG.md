@@ -2,6 +2,13 @@
 
 Mudanças de cada versão publicada do vostok. A versão mais recente fica no topo.
 
+## [0.11.2] - 2026-12-03
+
+### Correções
+
+- O `vostok commit commit` repassa ao `git commit` as opções escritas depois de `--`, como `vostok commit commit <caminhos> -- --no-verify`, e recusa antes do commit as que conflitam com ele, como `--amend`, `-m` e `-a`. A skill `approve-commit` documenta o uso e só repassa uma opção pedida pelo usuário. (SPEC-090)
+- Na condução autônoma, o `vostok spec autonomy next` não pede mais de novo o commit de uma onda já commitada quando uma onda seguinte muda o mesmo arquivo: o arquivo sem commit conta para a onda mais recente que o lista e já começou, e o motivo do portão lista só os arquivos da onda. (SPEC-091)
+
 ## [0.11.1] - 2026-12-02
 
 ### Correções

@@ -416,6 +416,140 @@ fn first_commit_of_an_empty_repository_is_released() {
     );
 }
 
+fn git_output(root: &Path, args: &[&str]) -> String {
+    let output = Process::new("git")
+        .arg("-C")
+        .arg(root)
+        .args(args)
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "git {args:?}");
+    String::from_utf8(output.stdout).unwrap()
+}
+
+#[cfg(unix)]
+fn failing_hook(project: &Project) {
+    use std::os::unix::fs::PermissionsExt;
+
+    let hook = project.root().join(".git/hooks/pre-commit");
+    write(&hook, "#!/bin/sh\nexit 1\n");
+    fs::set_permissions(&hook, fs::Permissions::from_mode(0o755)).unwrap();
+}
+
+fn commit_with(project: &Project, args: &[&str], message: &str) -> String {
+    let mut full = vec!["commit"];
+    full.extend_from_slice(args);
+    stdout(commit_cmd(project, &full).write_stdin(format!("{message}\n")))
+}
+
+fn released_project() -> Project {
+    let project = git_project();
+    stdout(&mut commit_cmd(&project, &["check"]));
+    write(&project.root().join("base.txt"), "base\n");
+    commit_with(&project, &["base.txt", "--", "--no-verify"], "feat: base");
+    project
+}
+
+#[cfg(unix)]
+#[test]
+fn commit_options_pass_no_verify_past_a_failing_hook() {
+    let project = git_project();
+    stdout(&mut commit_cmd(&project, &["check"]));
+    failing_hook(&project);
+    write(&project.root().join("a.txt"), "a\n");
+
+    let out = commit_with(&project, &["a.txt", "--", "--no-verify"], "fix: a");
+
+    assert!(out.starts_with("Commit feito e liberado: "), "{out}");
+    assert!(out.ends_with(" fix: a\n"), "{out}");
+    assert_eq!(
+        stdout(&mut commit_cmd(&project, &["check"])),
+        "Nenhum commit sem liberação.\n"
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn commit_options_failing_hook_without_option_releases_nothing() {
+    let project = released_project();
+    failing_hook(&project);
+    let head = git_output(project.root(), &["rev-parse", "HEAD"]);
+    write(&project.root().join("b.txt"), "b\n");
+
+    let err = failure_stderr(commit_cmd(&project, &["commit", "b.txt"]).write_stdin("fix: b\n"));
+
+    assert!(
+        err.ends_with("Erro: o commit falhou; nada foi liberado\n"),
+        "{err}"
+    );
+    assert_eq!(git_output(project.root(), &["rev-parse", "HEAD"]), head);
+}
+
+#[test]
+fn commit_options_refuse_conflicting_options() {
+    let project = released_project();
+    let head = git_output(project.root(), &["rev-parse", "HEAD"]);
+    write(&project.root().join("c.txt"), "c\n");
+    let refused: [&[&str]; 10] = [
+        &["--amend"],
+        &["--message=x"],
+        &["-mx"],
+        &["-a"],
+        &["-sa"],
+        &["--amen"],
+        &["--only"],
+        &["--include"],
+        &["--"],
+        &["--author", "X"],
+    ];
+
+    for options in refused {
+        let mut args = vec!["commit", "c.txt", "--"];
+        args.extend_from_slice(options);
+        let err = failure_stderr(commit_cmd(&project, &args).write_stdin("fix: c\n"));
+
+        assert!(
+            err.starts_with("Erro: opção do git recusada: "),
+            "{options:?}: {err}"
+        );
+        assert!(err.contains("nada foi commitado"), "{options:?}: {err}");
+        assert_eq!(git_output(project.root(), &["rev-parse", "HEAD"]), head);
+        assert_eq!(
+            git_output(project.root(), &["diff", "--cached", "--name-only"]),
+            ""
+        );
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn commit_options_apply_to_the_staged_commit() {
+    let project = released_project();
+    failing_hook(&project);
+    write(&project.root().join("d.txt"), "d\n");
+    git(project.root(), &["add", "d.txt"]);
+
+    let out = commit_with(&project, &["--", "--no-verify"], "fix: d");
+
+    assert!(out.starts_with("Commit feito e liberado: "), "{out}");
+    assert!(git_output(
+        project.root(),
+        &["show", "--name-only", "--format=", "HEAD"]
+    )
+    .lines()
+    .any(|line| line == "d.txt"));
+}
+
+#[test]
+fn commit_options_empty_after_separator() {
+    let project = released_project();
+    write(&project.root().join("e.txt"), "e\n");
+
+    let out = commit_with(&project, &["e.txt", "--"], "fix: e");
+
+    assert!(out.starts_with("Commit feito e liberado: "), "{out}");
+}
+
 #[test]
 fn chat_aval_commit_without_pedido_even_with_the_old_lock() {
     let project = git_project();

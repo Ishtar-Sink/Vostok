@@ -36,7 +36,12 @@ pub enum CommitCommand {
     /// Desfaz os commits novos da branch atual.
     Revert { code: Option<String> },
     /// Faz um commit já liberado, com a mensagem pela entrada padrão.
-    Commit { paths: Vec<String> },
+    Commit {
+        paths: Vec<String>,
+        /// Opções repassadas ao `git commit`, escritas depois de `--`.
+        #[arg(last = true)]
+        options: Vec<String>,
+    },
 }
 
 pub fn run(command: CommitCommand) -> Result<()> {
@@ -55,9 +60,9 @@ pub fn run(command: CommitCommand) -> Result<()> {
         CommitCommand::Revert { code } => repo
             .require_reference()
             .and_then(|()| revert(&repo, code.as_deref())),
-        CommitCommand::Commit { paths } => repo
+        CommitCommand::Commit { paths, options } => repo
             .require_reference()
-            .and_then(|()| commit(&repo, &paths)),
+            .and_then(|()| commit(&repo, &paths, &options)),
     }
 }
 
@@ -134,14 +139,17 @@ fn approve(repo: &Repo, code: Option<&str>) -> Result<()> {
     Ok(())
 }
 
-fn commit(repo: &Repo, paths: &[String]) -> Result<()> {
+fn commit(repo: &Repo, paths: &[String], options: &[String]) -> Result<()> {
+    if let Some(option) = refused_option(options) {
+        bail!("opção do git recusada: {option}; ela conflita com o vostok commit commit (mensagem pela entrada padrão, só os caminhos citados, um commit novo) ou é um valor solto, que vai na forma --opção=valor; nada foi commitado");
+    }
     if !repo.checked_changes()?.is_empty() {
         bail!("já há commits sem liberação; mostre-os ao usuário e libere ou desfaça antes de um commit novo");
     }
     let message = read_message()?;
     let before = repo.query(&["rev-parse", "-q", "--verify", "HEAD"])?;
     if paths.is_empty() {
-        repo.commit(&message, &[])?;
+        repo.commit(&message, &[], options)?;
     } else {
         // O `add` antes inclui arquivos novos e removidos; o commit com caminhos deixa o resto do stage como está.
         let mut add = vec!["add", "-A", "--"];
@@ -149,7 +157,7 @@ fn commit(repo: &Repo, paths: &[String]) -> Result<()> {
         if !repo.run(&add)? {
             bail!("caminho inválido; nada foi commitado");
         }
-        repo.commit(&message, paths)?;
+        repo.commit(&message, paths, options)?;
     }
     let head = repo.query(&["rev-parse", "HEAD"])?;
     let parent = repo.query(&["rev-parse", "-q", "--verify", "HEAD^"])?;
@@ -163,6 +171,56 @@ fn commit(repo: &Repo, paths: &[String]) -> Result<()> {
         repo.query(&["log", "-1", "--format=%h %s"])?
     );
     Ok(())
+}
+
+const FORBIDDEN_LONG: [&str; 14] = [
+    "message",
+    "file",
+    "reuse-message",
+    "reedit-message",
+    "amend",
+    "all",
+    "fixup",
+    "squash",
+    "patch",
+    "interactive",
+    "edit",
+    "pathspec-from-file",
+    "only",
+    "include",
+];
+const FORBIDDEN_SHORT: &str = "mFCcapeoi";
+const VALUE_SHORT: &str = "Sut";
+
+/// A primeira opção que quebraria o commit liberado: valor solto (o git o leria como caminho),
+/// opção longa proibida ou abreviada (o git aceita prefixos únicos) e opção curta proibida num grupo.
+fn refused_option(options: &[String]) -> Option<&str> {
+    options
+        .iter()
+        .find(|option| is_refused(option))
+        .map(String::as_str)
+}
+
+fn is_refused(option: &str) -> bool {
+    if option == "-" || option == "--" || !option.starts_with('-') {
+        return true;
+    }
+    if let Some(long) = option.strip_prefix("--") {
+        let name = long.split('=').next().unwrap_or_default();
+        return !name.is_empty()
+            && FORBIDDEN_LONG
+                .iter()
+                .any(|forbidden| forbidden.starts_with(name));
+    }
+    for letter in option[1..].chars() {
+        if FORBIDDEN_SHORT.contains(letter) {
+            return true;
+        }
+        if VALUE_SHORT.contains(letter) {
+            return false;
+        }
+    }
+    false
 }
 
 fn read_message() -> Result<String> {
@@ -356,8 +414,9 @@ impl Repo {
         Ok(status.success())
     }
 
-    fn commit(&self, message: &str, paths: &[String]) -> Result<()> {
+    fn commit(&self, message: &str, paths: &[String], options: &[String]) -> Result<()> {
         let mut args = vec!["commit", "-q", "-F", "-"];
+        args.extend(options.iter().map(String::as_str));
         if !paths.is_empty() {
             args.push("--");
             args.extend(paths.iter().map(String::as_str));

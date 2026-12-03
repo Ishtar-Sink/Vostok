@@ -658,3 +658,21 @@ fn golden_normalization_hides_letter_only_commit_hashes() {
         "sem hash: abcdef ou decade\n"
     );
 }
+
+#[test]
+fn approve_commit_documents_git_options() {
+    let skill = String::from_utf8(
+        vostok::embedded::file("skills/default/approve-commit/SKILL.md")
+            .unwrap()
+            .to_vec(),
+    )
+    .unwrap();
+
+    for snippet in [
+        "vostok commit commit <caminhos> -- <opções>",
+        "--opção=valor",
+        "Só repasse uma opção que o usuário pediu, inclusive sob o aval",
+    ] {
+        assert!(skill.contains(snippet), "approve-commit: falta `{snippet}`");
+    }
+}

@@ -109,4 +109,6 @@ MSG
 
 Com caminhos, relativos à raiz do projeto, o comando commita só eles, com o conteúdo atual da pasta de trabalho, inclusive arquivos novos e removidos. Sem caminhos, commita o que está em stage, para quando um arquivo precisa ser dividido entre commits. O comando recusa se já houver commits sem liberação: nesse caso, siga os passos 2 a 5 antes. Se ele recusar por outro motivo, **PARE** e responda com o template `blocker`.
 
+Para repassar opções ao `git commit`, escreva-as depois de `--`: `vostok commit commit <caminhos> -- <opções>`, como `vostok commit commit caminho/a -- --no-verify`. Uma opção com valor vai na forma `--opção=valor`. O comando recusa, antes do commit, as opções que conflitam com ele, como `--amend`, `-m` e `-a`. Só repasse uma opção que o usuário pediu, inclusive sob o aval: um hook que falha é uma parada, nunca motivo para usar `--no-verify` por conta própria.
+
 Depois do último commit, execute `vostok commit check` e responda com o template `completion`, com os commits feitos (hash e mensagem).

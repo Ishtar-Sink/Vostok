@@ -305,3 +305,91 @@ fn autonomy_next_with_awaiting_review_by_the_coordinator_finishes() {
 
     assert_gate(&project, "SPEC-001", "finish-task SPEC-001 TASK-01");
 }
+
+fn shared_project() -> Project {
+    let project = Project::new();
+    write_spec(&project, "refined", "SPEC-001", "planned");
+    grant(&project, "SPEC-001", "implemented");
+    let src = project.root().join("src");
+    fs::create_dir_all(&src).unwrap();
+    fs::write(src.join("a.rs"), "base\n").unwrap();
+    fs::write(src.join("b.rs"), "base\n").unwrap();
+    git_init(&project);
+    project
+}
+
+#[test]
+fn autonomy_next_shared_file_goes_to_the_started_later_wave() {
+    let project = shared_project();
+    write_task(&project, "SPEC-001", "TASK-01", "done", 1, &["src/a.rs"]);
+    write_task(
+        &project,
+        "SPEC-001",
+        "TASK-02",
+        "executed",
+        2,
+        &["src/a.rs"],
+    );
+    fs::write(project.root().join("src/a.rs"), "onda 2\n").unwrap();
+
+    assert_gate(&project, "SPEC-001", "finish-task SPEC-001 TASK-02");
+}
+
+#[test]
+fn autonomy_next_shared_file_stays_before_the_later_wave_starts() {
+    let project = shared_project();
+    write_task(&project, "SPEC-001", "TASK-01", "done", 1, &["src/a.rs"]);
+    write_task(
+        &project,
+        "SPEC-001",
+        "TASK-02",
+        "approved",
+        2,
+        &["src/a.rs"],
+    );
+    fs::write(project.root().join("src/a.rs"), "onda 1\n").unwrap();
+
+    assert_gate(&project, "SPEC-001", "approve-commit SPEC-001 onda 1");
+}
+
+#[test]
+fn autonomy_next_shared_file_leaves_the_earlier_reason() {
+    let project = shared_project();
+    write_task(
+        &project,
+        "SPEC-001",
+        "TASK-01",
+        "done",
+        1,
+        &["src/a.rs", "src/b.rs"],
+    );
+    write_task(
+        &project,
+        "SPEC-001",
+        "TASK-02",
+        "executed",
+        2,
+        &["src/a.rs"],
+    );
+    fs::write(project.root().join("src/a.rs"), "mudou\n").unwrap();
+    fs::write(project.root().join("src/b.rs"), "mudou\n").unwrap();
+
+    let (code, out) = next(&project, "SPEC-001");
+    assert_eq!(code, 0, "{out}");
+    assert!(
+        out.contains("Próximo: approve-commit SPEC-001 onda 1\n"),
+        "{out}"
+    );
+    assert!(out.contains("src/b.rs"), "{out}");
+    assert!(!out.contains("src/a.rs"), "{out}");
+}
+
+#[test]
+fn autonomy_next_shared_file_with_both_waves_done() {
+    let project = shared_project();
+    write_task(&project, "SPEC-001", "TASK-01", "done", 1, &["src/a.rs"]);
+    write_task(&project, "SPEC-001", "TASK-02", "done", 2, &["src/a.rs"]);
+    fs::write(project.root().join("src/a.rs"), "mudou\n").unwrap();
+
+    assert_gate(&project, "SPEC-001", "approve-commit SPEC-001 onda 2");
+}

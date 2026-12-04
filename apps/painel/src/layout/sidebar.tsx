@@ -38,6 +38,7 @@ const ICONS = {
 function section(route: Route): string {
   if (route.page === 'spec') return 'specs';
   if (route.page === 'task') return 'tasks';
+  if (route.page === 'settingsPilot') return 'settings';
   return route.page;
 }
 

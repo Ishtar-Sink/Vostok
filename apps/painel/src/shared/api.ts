@@ -287,7 +287,10 @@ export const withdrawReview = (spec: string, task: string, id: string, sha256: s
   postReview('retirar', spec, task, id, sha256, texto);
 
 // Todas as configurações (SPEC-092).
-export type SettingKind = 'numero' | 'texto' | 'booleano' | 'lista' | 'opcoes' | 'bloco' | 'yaml';
+export type SettingKind = 'numero' | 'texto' | 'booleano' | 'lista' | 'opcoes' | 'bloco' | 'yaml' | 'caminho' | 'cor';
+
+/** Como um caminho se escolhe: a base em que o valor é gravado e se é pasta ou arquivo. */
+export interface PathSpec { base: 'harness' | 'projeto'; alvo: 'pasta' | 'arquivo' }
 
 export interface SettingSkill { nome: string; pedido: string }
 
@@ -304,10 +307,15 @@ export interface CatalogSetting {
   aviso?: string;
   skill?: SettingSkill;
   opcoes?: string[];
+  caminho?: PathSpec;
+  /** Só `false`, nas chaves fora do catálogo do harness. */
+  catalogo?: boolean;
   valor: CatalogValue;
 }
 
-export interface AllSettings { arquivos: Record<string, string>; chaves: CatalogSetting[] }
+export interface SettingsGroup { nome: string; ancora: string }
+
+export interface AllSettings { arquivos: Record<string, string>; chaves: CatalogSetting[]; grupos?: SettingsGroup[] }
 
 export const ALL_SETTINGS_URL = '/api/configuracoes';
 
@@ -334,6 +342,25 @@ export async function saveAllSettings(arquivos: Record<string, string>, valores:
     if (response.status === 409) return { ok: false, status: 409, arquivo: String(body.arquivo ?? '') };
     if (response.status === 422) return { ok: false, status: 422, erros: body.erros ?? {} };
     return { ok: false, status: response.status, message: SAVE_ERRORS[response.status] ?? `Erro ${response.status}.` };
+  } catch {
+    return { ok: false, status: 0, message: 'Sem conexão com o painel.' };
+  }
+}
+
+export interface FolderListing { caminho: string; pai: string | null; harness: string; pastas: string[]; arquivos: string[] }
+
+export type FolderResult =
+  | { ok: true; data: FolderListing }
+  | { ok: false; status: number; message: string };
+
+/** Lista uma pasta do projeto pela CLI; o caminho vazio pede a pasta do harness. */
+export async function fetchFolder(caminho: string): Promise<FolderResult> {
+  try {
+    const response = await fetch('/api/pastas?caminho=' + encodeURIComponent(caminho));
+    const body = await response.json().catch(() => ({}));
+    if (response.ok) return { ok: true, data: body };
+    const message = typeof body?.erro === 'string' && body.erro ? body.erro : `Erro ${response.status}.`;
+    return { ok: false, status: response.status, message };
   } catch {
     return { ok: false, status: 0, message: 'Sem conexão com o painel.' };
   }

@@ -44,6 +44,21 @@ fn context_load_rejects_an_empty_skill_name() {
 }
 
 #[test]
+fn context_load_brings_the_config_lock_rule() {
+    let project = Project::new();
+    let output = project
+        .vostok()
+        .args(["context", "load"])
+        .assert()
+        .success()
+        .get_output()
+        .clone();
+    let stdout = String::from_utf8(output.stdout).unwrap();
+    assert!(stdout.contains("[agent/boundaries-06]:"));
+    assert!(stdout.contains("Configurações › grupo › campo"));
+}
+
+#[test]
 fn context_load_keeps_loading_after_a_missing_path() {
     let project = Project::new();
     let output = project

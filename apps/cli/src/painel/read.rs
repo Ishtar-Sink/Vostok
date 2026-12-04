@@ -35,6 +35,13 @@ const TASK_FILES: &[&str] = &[
 const FINAL_DOCUMENTS: &[&str] = &["executivo.html", "tecnico.html", "evidencias.html"];
 const FINAL_DOCUMENT_POLICY: &str = "sandbox allow-scripts allow-downloads";
 
+/// Motivos das recusas do navegador de pastas (`GET /api/pastas`).
+const FOLDER_OUTSIDE: &str = "caminho fora da raiz do projeto";
+const FOLDER_ABSOLUTE: &str = "caminho absoluto não é aceito";
+const FOLDER_MISSING: &str = "pasta inexistente";
+const FOLDER_NOT_DIR: &str = "o caminho não é uma pasta";
+const FOLDER_UNREADABLE: &str = "não foi possível ler a pasta";
+
 /// Campos do front-matter da spec que o painel mostra.
 const SPEC_FIELDS: &[&str] = &[
     "id",
@@ -157,6 +164,7 @@ pub fn route(painel: &Painel, parts: &[&str], query: &str) -> Option<Reply> {
         ["api", "tarefas", spec, task, "mudancas"] => layout.task_changes(spec, task),
         ["api", "configuracoes"] => layout.all_settings(),
         ["api", "configuracoes", "evidencias"] => layout.evidence_settings(),
+        ["api", "pastas"] => layout.folder(&query_value(query, "caminho")),
         ["api", "arquivo"] => layout.file(&query_value(query, "caminho")),
         ["api", "fonte"] => layout.source(&query_value(query, "caminho")),
         // Documentos HTML abertos por caminho, para que os links relativos (assets/) funcionem.
@@ -167,6 +175,126 @@ pub fn route(painel: &Painel, parts: &[&str], query: &str) -> Option<Reply> {
         _ => return None,
     };
     Some(reply.unwrap_or_else(|reply| reply))
+}
+
+impl Layout<'_> {
+    /// Pastas e arquivos de uma pasta do projeto; sem pedido, abre na pasta do harness.
+    fn folder(&self, requested: &str) -> Result<Reply, Reply> {
+        let project = &self.painel.project;
+        let harness_dir = self
+            .painel
+            .root
+            .strip_prefix(project)
+            .unwrap_or(Path::new(""));
+        let relative = if requested.is_empty() {
+            harness_dir.to_path_buf()
+        } else {
+            project_relative(requested).map_err(|message| folder_error(400, message))?
+        };
+        let canonical = fs::canonicalize(project.join(&relative))
+            .map_err(|_| folder_error(400, FOLDER_MISSING))?;
+        if !canonical.starts_with(project) {
+            return Err(folder_error(400, FOLDER_OUTSIDE));
+        }
+        if !canonical.is_dir() {
+            return Err(folder_error(400, FOLDER_NOT_DIR));
+        }
+        let (folders, files) = folder_entries(&canonical, project)
+            .map_err(|_| folder_error(500, FOLDER_UNREADABLE))?;
+        let path = slash_joined(canonical.strip_prefix(project).unwrap_or(Path::new("")));
+        let parent = if path.is_empty() {
+            serde_json::Value::Null
+        } else {
+            let parent = Path::new(&path).parent().unwrap_or(Path::new(""));
+            serde_json::Value::String(slash_joined(parent))
+        };
+        Ok(json(
+            serde_json::json!({
+                "caminho": path,
+                "pai": parent,
+                "harness": slash_joined(harness_dir),
+                "pastas": folders,
+                "arquivos": files,
+            })
+            .to_string(),
+        ))
+    }
+}
+
+/// O pedido como caminho relativo à raiz, resolvido só pelo texto: o `..` que subiria acima da
+/// raiz é recusado aqui, e os links simbólicos ficam para a conferência canônica.
+fn project_relative(requested: &str) -> Result<PathBuf, &'static str> {
+    let mut relative = PathBuf::new();
+    for component in Path::new(requested).components() {
+        match component {
+            Component::RootDir | Component::Prefix(_) => return Err(FOLDER_ABSOLUTE),
+            Component::CurDir => {}
+            Component::ParentDir => {
+                if !relative.pop() {
+                    return Err(FOLDER_OUTSIDE);
+                }
+            }
+            Component::Normal(name) => relative.push(name),
+        }
+    }
+    Ok(relative)
+}
+
+fn slash_joined(path: &Path) -> String {
+    path.components()
+        .map(|component| component.as_os_str().to_string_lossy())
+        .collect::<Vec<_>>()
+        .join("/")
+}
+
+fn folder_error(status: u16, message: &str) -> Reply {
+    Reply {
+        status,
+        content_type: "application/json; charset=utf-8",
+        body: serde_json::json!({ "erro": message })
+            .to_string()
+            .into_bytes(),
+        headers: Vec::new(),
+    }
+}
+
+fn sorted_names(mut names: Vec<String>) -> Vec<String> {
+    names.sort_by(|a, b| {
+        a.to_lowercase()
+            .cmp(&b.to_lowercase())
+            .then_with(|| a.cmp(b))
+    });
+    names
+}
+
+/// As pastas e os arquivos de `dir`; um link simbólico entra pelo tipo do alvo e some quando o
+/// alvo está quebrado ou fora do projeto, para nada de fora aparecer nem pelo nome (RNF-05).
+fn folder_entries(dir: &Path, project: &Path) -> std::io::Result<(Vec<String>, Vec<String>)> {
+    let mut folders = Vec::new();
+    let mut files = Vec::new();
+    for entry in fs::read_dir(dir)?.flatten() {
+        // Nome fora de UTF-8 não poderia ser pedido de volta nem gravado como caminho.
+        let Ok(name) = entry.file_name().into_string() else {
+            continue;
+        };
+        let Ok(file_type) = entry.file_type() else {
+            continue;
+        };
+        let is_dir = if file_type.is_symlink() {
+            match fs::canonicalize(entry.path()) {
+                Ok(target) if target.starts_with(project) => target.is_dir(),
+                _ => continue,
+            }
+        } else {
+            file_type.is_dir()
+        };
+        if is_dir {
+            folders.push(name);
+        } else {
+            files.push(name);
+        }
+    }
+    Ok((sorted_names(folders), sorted_names(files)))
 }
 
 /// `{"arquivos": ..., "valores": ...}` das configurações das evidências, no GET e no 200 do POST.
@@ -2178,6 +2306,182 @@ wave: 1
             settings_json(&snapshot),
             r#"{"arquivos":{"documents.yml":"d","tasks.yml":"t"},"valores":{"tasks.evidence_baseline_timeout":120,"tasks.persist_dir":"","tasks.regression_alert":["FAILED","error"]}}"#
         );
+    }
+
+    fn folder(painel: &Painel, caminho: &str) -> (u16, serde_json::Value) {
+        let reply = get(painel, &format!("/api/pastas?caminho={caminho}"));
+        assert!(reply.content_type.starts_with("application/json"));
+        (reply.status, serde_json::from_str(&body(&reply)).unwrap())
+    }
+
+    fn names(value: &serde_json::Value, field: &str) -> Vec<String> {
+        value[field]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|name| name.as_str().unwrap().to_string())
+            .collect()
+    }
+
+    #[test]
+    fn pastas_sem_caminho_abre_na_pasta_do_harness() {
+        let (_dir, painel) = project();
+        let reply = get(&painel, "/api/pastas");
+        assert_eq!(reply.status, 200);
+        let without_query: serde_json::Value = serde_json::from_str(&body(&reply)).unwrap();
+        let (status, empty) = folder(&painel, "");
+        assert_eq!(status, 200);
+        for value in [&without_query, &empty] {
+            assert_eq!(value["caminho"], "vostok");
+            assert_eq!(value["pai"], "");
+            assert_eq!(value["harness"], "vostok");
+            let folders = names(value, "pastas");
+            assert!(folders.contains(&"config".to_string()));
+            assert!(folders.contains(&"work".to_string()));
+        }
+    }
+
+    #[test]
+    fn pastas_lista_em_ordem_alfabetica_com_ocultos_e_sem_caminho() {
+        let (dir, painel) = project();
+        for name in ["outro/beta", "outro/Alfa", "outro/.oculta"] {
+            fs::create_dir_all(dir.path().join(name)).unwrap();
+        }
+        for name in ["outro/z.txt", "outro/A.md", "outro/.env"] {
+            write(dir.path(), name, "x");
+        }
+        let (status, value) = folder(&painel, "outro");
+        assert_eq!(status, 200);
+        assert_eq!(names(&value, "pastas"), [".oculta", "Alfa", "beta"]);
+        assert_eq!(
+            names(&value, "arquivos"),
+            [".env", "A.md", "segredo.txt", "z.txt"]
+        );
+        assert_eq!(value["pai"], "");
+    }
+
+    #[test]
+    fn pastas_raiz_pedida_com_ponto() {
+        let (_dir, painel) = project();
+        let (status, value) = folder(&painel, ".");
+        assert_eq!(status, 200);
+        assert_eq!(value["caminho"], "");
+        assert_eq!(value["pai"], serde_json::Value::Null);
+        let folders = names(&value, "pastas");
+        assert!(folders.contains(&"outro".to_string()));
+        assert!(folders.contains(&"vostok".to_string()));
+    }
+
+    #[test]
+    fn pastas_ponto_ponto_que_fica_na_raiz_e_aceito() {
+        let (_dir, painel) = project();
+        let (status, value) = folder(&painel, "vostok/../outro");
+        assert_eq!(status, 200);
+        assert_eq!(value["caminho"], "outro");
+        let (status, value) = folder(&painel, "./vostok/./config/..");
+        assert_eq!(status, 200);
+        assert_eq!(value["caminho"], "vostok");
+        let (status, value) = folder(&painel, "vostok/work/tasks");
+        assert_eq!(status, 200);
+        assert_eq!(value["pai"], "vostok/work");
+    }
+
+    #[test]
+    fn pastas_recusa_ponto_ponto_que_sai_da_raiz() {
+        let (_dir, painel) = project();
+        for caminho in [
+            "..",
+            "../",
+            "vostok/../..",
+            "vostok/../../outro",
+            "%2E%2E%2F%2E%2E",
+        ] {
+            let (status, value) = folder(&painel, caminho);
+            assert_eq!(status, 400, "{caminho}");
+            assert_eq!(
+                value["erro"], "caminho fora da raiz do projeto",
+                "{caminho}"
+            );
+        }
+    }
+
+    #[test]
+    fn pastas_recusa_caminho_absoluto() {
+        let (_dir, painel) = project();
+        let own_root = painel.project.to_string_lossy().into_owned();
+        for caminho in ["/etc", own_root.as_str()] {
+            let (status, value) = folder(&painel, caminho);
+            assert_eq!(status, 400, "{caminho}");
+            assert_eq!(value["erro"], "caminho absoluto não é aceito", "{caminho}");
+        }
+    }
+
+    #[test]
+    fn pastas_recusa_pasta_inexistente_e_arquivo() {
+        let (_dir, painel) = project();
+        let (status, value) = folder(&painel, "nada");
+        assert_eq!(status, 400);
+        assert_eq!(value["erro"], "pasta inexistente");
+        let (status, value) = folder(&painel, "outro/segredo.txt");
+        assert_eq!(status, 400);
+        assert_eq!(value["erro"], "o caminho não é uma pasta");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn pastas_link_simbolico_para_fora_da_raiz_e_recusado_e_omitido() {
+        use std::os::unix::fs::symlink;
+
+        let (_dir, painel) = project();
+        let fora = TempDir::new().unwrap();
+        fs::create_dir_all(fora.path().join("dentro")).unwrap();
+        fs::write(fora.path().join("segredo-externo.txt"), "fora").unwrap();
+        let outro = painel.project.join("outro");
+        symlink(fora.path(), outro.join("saida")).unwrap();
+        symlink(
+            fora.path().join("segredo-externo.txt"),
+            outro.join("saida-arquivo"),
+        )
+        .unwrap();
+        symlink(painel.project.join("vostok/config"), outro.join("atalho")).unwrap();
+        symlink(painel.project.join("nao-existe"), outro.join("quebrado")).unwrap();
+        symlink(
+            painel.project.join("outro/segredo.txt"),
+            outro.join("arquivo-dentro"),
+        )
+        .unwrap();
+
+        let mut bodies = Vec::new();
+        for caminho in ["outro/saida", "outro/saida/dentro"] {
+            let (status, value) = folder(&painel, caminho);
+            assert_eq!(status, 400, "{caminho}");
+            assert_eq!(
+                value["erro"], "caminho fora da raiz do projeto",
+                "{caminho}"
+            );
+            bodies.push(value.to_string());
+        }
+
+        let (status, value) = folder(&painel, "outro");
+        assert_eq!(status, 200);
+        let folders = names(&value, "pastas");
+        let files = names(&value, "arquivos");
+        assert!(folders.contains(&"atalho".to_string()));
+        assert!(files.contains(&"arquivo-dentro".to_string()));
+        for hidden in ["saida", "saida-arquivo", "quebrado"] {
+            assert!(!folders.contains(&hidden.to_string()), "{hidden}");
+            assert!(!files.contains(&hidden.to_string()), "{hidden}");
+        }
+        bodies.push(value.to_string());
+
+        let (status, value) = folder(&painel, "outro/atalho");
+        assert_eq!(status, 200);
+        assert_eq!(value["caminho"], "vostok/config");
+        bodies.push(value.to_string());
+
+        for listed in bodies {
+            assert!(!listed.contains("segredo-externo"), "{listed}");
+        }
     }
 
     const REVISAO: &str = "---\npersona: performance-mobile\nrodada: 2\ndiff_hash: abc123\ndata: 2026-11-30T15:00:00Z\n---\n\n| # | Severidade | Onde | Problema | Sugestão | Decisão |\n|---|---|---|---|---|---|\n| 1 | bloqueia | `src/a.cpp:42` | Leitura síncrona | Mover a leitura | - |\n| 2 | recomenda | `src/b.kt:7` | Lista recriada | Guardar a lista | aceitar: só 3 itens |\n";

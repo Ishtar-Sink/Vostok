@@ -1,95 +1,54 @@
 import { describe, expect, it } from 'vitest';
-import {
-  EMPTY_DRAFT,
-  changePersist,
-  changeValue,
-  discardGroup,
-  hasPending,
-  localErrors,
-  pendingValues,
-  persistOn,
-  readValues,
-  shownValues,
-} from './settings-draft';
-import { DEFAULTS } from './settings-fields';
+import type { CatalogSetting } from '../../shared/api';
+import { changedValues, filesFor, localErrors, shownValue, structuralChanges } from './settings-draft';
+import { SETTINGS_FIXTURE } from './settings-fixture';
 
-const base = readValues({ ...DEFAULTS });
+const keyOf = (chave: string) => SETTINGS_FIXTURE.chaves.find((key) => key.chave === chave) as CatalogSetting;
 
 describe('settingsDraft', () => {
-  it('preenche com o padrão a chave ausente ou de tipo errado', () => {
-    const values = readValues({ 'tasks.evidence_title_max': 80, 'tasks.regression_alert': 'FAILED', 'outra.chave': 1 });
-    expect(values['tasks.evidence_review_kinds']).toEqual(['automática', 'automática, da verificação', 'diff', 'manual', 'print']);
-    expect(values['tasks.evidence_title_max']).toBe(80);
-    expect(values['tasks.regression_alert']).toEqual(DEFAULTS['tasks.regression_alert']);
-    expect('outra.chave' in values).toBe(false);
+  it('mostra o valor do rascunho ou o lido', () => {
+    expect(shownValue(keyOf('autonomy.max_decisions'), {})).toBe(0);
+    expect(shownValue(keyOf('autonomy.max_decisions'), { 'autonomy.max_decisions': 7 })).toBe(7);
   });
 
-  it('manda só as chaves que mudaram', () => {
-    const extensions = [...(DEFAULTS['documents.text_extensions'] as string[]), 'ndjson'];
-    const draft = changeValue(changeValue(EMPTY_DRAFT, 'tasks.evidence_title_max', 80), 'documents.text_extensions', extensions);
-    expect(pendingValues(base, draft)).toEqual({ 'tasks.evidence_title_max': 80, 'documents.text_extensions': extensions });
-    expect(hasPending(base, draft)).toBe(true);
-  });
-
-  it('não tem pendência quando o valor volta ao lido', () => {
-    const draft = changeValue(changeValue(EMPTY_DRAFT, 'tasks.evidence_title_max', 80), 'tasks.evidence_title_max', 60);
-    expect(pendingValues(base, draft)).toEqual({});
-    expect(hasPending(base, draft)).toBe(false);
-  });
-
-  it('desligar a persistência esvazia a pasta', () => {
-    const withDir = readValues({ ...DEFAULTS, 'tasks.persist_dir': 'docs/evidencias/<SPEC>/<TASK>' });
-    expect(persistOn(withDir, EMPTY_DRAFT)).toBe(true);
-    const off = changePersist(withDir, EMPTY_DRAFT, false);
-    expect(persistOn(withDir, off)).toBe(false);
-    expect(pendingValues(withDir, off)).toEqual({ 'tasks.persist_dir': '' });
-  });
-
-  it('ligar a persistência sem a pasta pede a pasta', () => {
-    const on = changePersist(base, EMPTY_DRAFT, true);
-    expect(hasPending(base, on)).toBe(true);
-    expect(pendingValues(base, on)).toEqual({});
-    expect(localErrors(base, on)).toEqual({ 'tasks.persist_dir': 'Preencha a pasta de destino.' });
-    const filled = changeValue(on, 'tasks.persist_dir', 'docs/evidencias/<SPEC>/<TASK>');
-    expect(localErrors(base, filled)).toEqual({});
-  });
-
-  it('campo numérico vazio pede um número', () => {
-    expect(localErrors(base, changeValue(EMPTY_DRAFT, 'tasks.persist_max_mb', null))).toEqual({
-      'tasks.persist_max_mb': 'Preencha um número.',
+  it('lista só as chaves com valor diferente do lido', () => {
+    const draft = {
+      'autonomy.max_decisions': 0,
+      'tasks.regression_alert': ['FAILED', 'error'],
+      'main.review.task': false,
+      'memory.search_max_results': 9,
+    };
+    expect(changedValues(SETTINGS_FIXTURE, draft)).toEqual({ 'main.review.task': false, 'memory.search_max_results': 9 });
+    expect(changedValues(SETTINGS_FIXTURE, { 'tasks.regression_alert': ['error', 'FAILED'] })).toEqual({
+      'tasks.regression_alert': ['error', 'FAILED'],
     });
   });
 
-  it('mostra as edições sobre os valores lidos', () => {
-    const shown = shownValues(base, changeValue(EMPTY_DRAFT, 'tasks.evidence_title_max', 80));
-    expect(shown['tasks.evidence_title_max']).toBe(80);
-    expect(shown['tasks.evidence_baseline_timeout']).toBe(120);
-  });
-});
-
-describe('pendências por grupo', () => {
-  it('manda só as chaves da autonomia ao salvar o grupo da autonomia', () => {
-    const draft = changeValue(changeValue(EMPTY_DRAFT, 'tasks.evidence_title_max', 80), 'autonomy.evidence_review', 'coordenador');
-    expect(pendingValues(base, draft, 'autonomia')).toEqual({ 'autonomy.evidence_review': 'coordenador' });
-    expect(pendingValues(base, draft, 'evidencias')).toEqual({ 'tasks.evidence_title_max': 80 });
-    expect(hasPending(base, draft, 'autonomia')).toBe(true);
+  it('lista as estruturais mudadas com o aviso', () => {
+    const draft = { 'tasks.change_subsection': 'Alterar', 'autonomy.max_decisions': 3 };
+    const changes = structuralChanges(SETTINGS_FIXTURE, draft);
+    expect(changes.map((key) => key.chave)).toEqual(['tasks.change_subsection']);
+    expect(changes[0].aviso).toBe('Mudar isto quebra as tarefas existentes.');
+    expect(structuralChanges(SETTINGS_FIXTURE, { 'tasks.change_subsection': 'Mudar' })).toEqual([]);
   });
 
-  it('descartar um grupo mantém as edições do outro', () => {
-    let draft = changeValue(changeValue(EMPTY_DRAFT, 'tasks.evidence_title_max', 80), 'autonomy.max_decisions', 5);
-    draft = changePersist(base, draft, true);
-    const rest = discardGroup(draft, 'autonomia');
-    expect(rest.edits).toEqual({ 'tasks.evidence_title_max': 80 });
-    expect(rest.persist).toBe(true);
-    const other = discardGroup(draft, 'evidencias');
-    expect(other.edits).toEqual({ 'autonomy.max_decisions': 5 });
-    expect(other.persist).toBeNull();
+  it('envia o sha256 só dos arquivos das chaves mudadas', () => {
+    expect(filesFor(SETTINGS_FIXTURE, ['autonomy.max_decisions', 'autonomy.evidence_review', 'memory.search_max_results'])).toEqual({
+      'autonomy.yml': SETTINGS_FIXTURE.arquivos['autonomy.yml'],
+      'memory.yml': SETTINGS_FIXTURE.arquivos['memory.yml'],
+    });
+    expect(filesFor(SETTINGS_FIXTURE, [])).toEqual({});
   });
 
-  it('preenche a autonomia com o padrão quando a chave falta', () => {
-    const values = readValues({});
-    expect(values['autonomy.evidence_review']).toBe('usuario');
-    expect(values['autonomy.max_decisions']).toBe(0);
-    expect(values['autonomy.external_effects']).toEqual([]);
+  it('recusa número que não é inteiro sem chamar a gravação', () => {
+    expect(localErrors(SETTINGS_FIXTURE, { 'autonomy.max_decisions': '' })).toEqual({ 'autonomy.max_decisions': 'Informe um número inteiro.' });
+    expect(localErrors(SETTINGS_FIXTURE, { 'autonomy.max_decisions': 2.5 })).toEqual({ 'autonomy.max_decisions': 'Informe um número inteiro.' });
+    expect(localErrors(SETTINGS_FIXTURE, { 'autonomy.max_decisions': 4, 'tasks.change_subsection': '' })).toEqual({});
+  });
+
+  it('descartar volta aos valores lidos', () => {
+    expect(changedValues(SETTINGS_FIXTURE, {})).toEqual({});
+    expect(localErrors(SETTINGS_FIXTURE, {})).toEqual({});
+    expect(shownValue(keyOf('tasks.change_subsection'), {})).toBe('Mudar');
   });
 });

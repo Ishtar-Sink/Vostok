@@ -16,9 +16,6 @@ describe('parseRoute', () => {
     ['/atividades', { page: 'missing' }],
     ['/perguntas', { page: 'missing' }],
     ['/configuracoes', { page: 'settings' }],
-    ['/configuracoes/pilotos/1', { page: 'settingsPilot', pilot: 1 }],
-    ['/configuracoes/pilotos/2', { page: 'settingsPilot', pilot: 2 }],
-    ['/configuracoes/pilotos/3', { page: 'settingsPilot', pilot: 3 }],
   ])('maps %s to the right page', (path, route) => {
     expect(parseRoute(path)).toEqual(route);
   });
@@ -33,7 +30,7 @@ describe('parseRoute', () => {
     expect(parseRoute('/specs/SPEC-029/outra')).toEqual({ page: 'spec', id: 'SPEC-029', view: 'documento' });
   });
 
-  it.each(['/nada', '/tarefas/SPEC-029', '/pendencias/x', '/planos', '/specs/a/b/c', '/configuracoes/evidencias', '/configuracoes/pilotos', '/configuracoes/pilotos/0', '/configuracoes/pilotos/4', '/configuracoes/pilotos/x'])('treats %s as missing', (path) => {
+  it.each(['/nada', '/tarefas/SPEC-029', '/pendencias/x', '/planos', '/specs/a/b/c', '/configuracoes/evidencias', '/configuracoes/pilotos', '/configuracoes/pilotos/0', '/configuracoes/pilotos/1', '/configuracoes/pilotos/2', '/configuracoes/pilotos/3', '/configuracoes/pilotos/4', '/configuracoes/pilotos/x'])('treats %s as missing', (path) => {
     expect(parseRoute(path)).toEqual({ page: 'missing' });
   });
 

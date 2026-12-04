@@ -1,4 +1,4 @@
-//! Servidor HTTP do painel: escuta só em `127.0.0.1`, serve o bundle de `apps/painel` com o token da sessão, despacha os GET para a leitura e o aviso ao vivo e aceita POST só nas três rotas de conferência de evidências (DEC-006) e na de configurações das evidências (DEC-007); os demais métodos e rotas respondem 405.
+//! Servidor HTTP do painel: escuta só em `127.0.0.1`, serve o bundle de `apps/painel` com o token da sessão, despacha os GET para a leitura e o aviso ao vivo e aceita POST só nas três rotas de conferência de evidências (DEC-006), na de configurações das evidências (DEC-007) e na de todas as configurações (SPEC-092); os demais métodos e rotas respondem 405.
 
 use std::fs::File;
 use std::io::{self, Read, Seek, SeekFrom};
@@ -14,7 +14,9 @@ use crate::commands::task::{
     ReviewRequest,
 };
 use crate::harness::Harness;
-use crate::settings::{write_evidence_settings, SettingsError, SettingsRequest};
+use crate::settings::{
+    write_all_settings, write_evidence_settings, GeneralRequest, SettingsError, SettingsRequest,
+};
 
 /// Se o bundle de `apps/painel` foi embutido neste binário.
 pub const HAS_BUNDLE: bool = cfg!(painel_bundle);
@@ -147,8 +149,8 @@ impl PostHeaders {
     }
 }
 
-/// Despacha um POST: a rota de configurações das evidências (DEC-007) ou as três de conferência
-/// (DEC-006); o resto responde 405 em `review_post`.
+/// Despacha um POST: a rota de todas as configurações (SPEC-092), a de configurações das
+/// evidências (DEC-007) ou as três de conferência (DEC-006); o resto responde 405 em `review_post`.
 pub fn post_route(
     painel: &Painel,
     session: &Session,
@@ -157,10 +159,10 @@ pub fn post_route(
     body: &[u8],
 ) -> Reply {
     let path = url.split('?').next().unwrap_or_default();
-    if path.trim_matches('/') == "api/configuracoes/evidencias" {
-        settings_post(painel, session, headers, body)
-    } else {
-        review_post(painel, session, url, headers, body)
+    match path.trim_matches('/') {
+        "api/configuracoes" => all_settings_post(painel, session, headers, body),
+        "api/configuracoes/evidencias" => settings_post(painel, session, headers, body),
+        _ => review_post(painel, session, url, headers, body),
     }
 }
 
@@ -206,6 +208,56 @@ pub fn settings_post(
 fn settings_error(error: SettingsError) -> Reply {
     match error {
         SettingsError::Invalid(errors) => json_reply(400, serde_json::json!({"erros": errors})),
+        SettingsError::Conflict { file } => json_reply(409, serde_json::json!({"arquivo": file})),
+        SettingsError::Io(error) => text(
+            500,
+            &format!("não foi possível gravar as configurações: {error}"),
+        ),
+    }
+}
+
+/// POST de todas as configurações, com o token da sessão e `Host` e `Origin` do próprio painel;
+/// grava pela validação da CLI, tudo ou nada, e responde no formato do GET.
+pub fn all_settings_post(
+    painel: &Painel,
+    session: &Session,
+    headers: &PostHeaders,
+    body: &[u8],
+) -> Reply {
+    if !trusted_request(session, headers) {
+        return text(403, "token ou origem recusados; nada foi gravado");
+    }
+    let Ok(value) = serde_json::from_slice::<serde_json::Value>(body) else {
+        return json_reply(
+            422,
+            serde_json::json!({"erros": {"corpo": SETTINGS_BODY_HINT}}),
+        );
+    };
+    let request = match GeneralRequest::from_json(&value) {
+        Ok(request) => request,
+        Err(error) => return all_settings_error(error),
+    };
+    let result = {
+        let _guard = WRITE_LOCK
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        write_all_settings(
+            &Harness {
+                root: painel.root.clone(),
+            },
+            &request,
+        )
+    };
+    match result {
+        Ok(reading) => json(read::all_settings_json(&reading)),
+        Err(error) => all_settings_error(error),
+    }
+}
+
+/// Traduz o erro da gravação geral: 422 com os erros por chave, 409 com o arquivo mudado.
+fn all_settings_error(error: SettingsError) -> Reply {
+    match error {
+        SettingsError::Invalid(errors) => json_reply(422, serde_json::json!({"erros": errors})),
         SettingsError::Conflict { file } => json_reply(409, serde_json::json!({"arquivo": file})),
         SettingsError::Io(error) => text(
             500,
@@ -623,14 +675,36 @@ mod tests {
             b"{}",
         );
         assert_eq!(protected.status, 403);
-        let other = post_route(
+        let general = post_route(
             &painel(),
             &session(),
             "/api/configuracoes",
             &untrusted,
             b"{}",
         );
+        assert_eq!(general.status, 403);
+        let other = post_route(
+            &painel(),
+            &session(),
+            "/api/configuracoes/geral",
+            &untrusted,
+            b"{}",
+        );
         assert_eq!(other.status, 405);
+    }
+
+    #[test]
+    fn configuracoes_gerais_post_corpo_ilegivel_e_422_em_corpo() {
+        let cases = [
+            (b"nao e json".as_slice(), "\"corpo\""),
+            (br#"{"valores":5,"arquivos":{}}"#.as_slice(), "\"valores\""),
+        ];
+        for (body, key) in cases {
+            let reply = all_settings_post(&painel(), &session(), &trusted_headers(), body);
+            assert_eq!(reply.status, 422, "{body:?}");
+            assert!(reply.content_type.contains("application/json"));
+            assert!(String::from_utf8(reply.body).unwrap().contains(key));
+        }
     }
 
     #[test]

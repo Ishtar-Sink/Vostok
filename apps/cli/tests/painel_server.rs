@@ -1434,7 +1434,6 @@ fn configuracoes_somente_get_e_post_na_rota() {
         );
     }
     for route in [
-        "/api/configuracoes",
         "/api/configuracoes/geral",
         "/api/configuracoes/evidencias/extra",
     ] {
@@ -1449,6 +1448,153 @@ fn configuracoes_somente_get_e_post_na_rota() {
     assert!(protected.status().contains(" 403 "), "{}", protected.head);
     let unknown = get_raw(painel.address, "/api/configuracoes/geral", None);
     assert!(unknown.status().contains(" 404 "), "{}", unknown.head);
+}
+
+const GENERAL_ROUTE: &str = "/api/configuracoes";
+
+/// JSON do corpo, juntando os pedaços quando a resposta vem com `Transfer-Encoding: chunked`.
+fn general_json(raw: &Raw) -> serde_json::Value {
+    let chunked = raw
+        .header("Transfer-Encoding")
+        .is_some_and(|value| value.eq_ignore_ascii_case("chunked"));
+    if !chunked {
+        return settings_json_of(raw);
+    }
+    let mut body = Vec::new();
+    let mut rest = raw.body.as_slice();
+    loop {
+        let line_end = rest
+            .windows(2)
+            .position(|window| window == b"\r\n")
+            .expect("tamanho do pedaço");
+        let size_text = String::from_utf8_lossy(&rest[..line_end]).into_owned();
+        let size = usize::from_str_radix(size_text.trim(), 16).expect("tamanho em hexadecimal");
+        if size == 0 {
+            break;
+        }
+        let start = line_end + 2;
+        body.extend_from_slice(&rest[start..start + size]);
+        rest = &rest[start + size + 2..];
+    }
+    serde_json::from_slice(&body).expect("corpo em JSON")
+}
+
+fn general_get(address: SocketAddr) -> serde_json::Value {
+    let raw = get_raw(address, GENERAL_ROUTE, None);
+    assert!(raw.status().contains(" 200 "), "{}", raw.head);
+    general_json(&raw)
+}
+
+#[test]
+fn configuracoes_gerais_post_sem_token_e_recusado() {
+    let project = common::Project::new();
+    let painel = start(project.root());
+    let memory = config_text(&project, "memory.yml");
+    let body = settings_request(
+        serde_json::json!({"memory.search_max_results": 9}),
+        &serde_json::json!({}),
+    );
+    let without_token: Vec<_> = trusted(painel.address, "127.0.0.1", "x")
+        .into_iter()
+        .filter(|(name, _)| name != "X-Vostok-Token")
+        .collect();
+    let wrong_token = trusted(painel.address, "127.0.0.1", "errado");
+    for headers in [without_token, wrong_token] {
+        let response = post(painel.address, GENERAL_ROUTE, &headers, &body);
+        assert!(
+            response.status().contains(" 403 "),
+            "{headers:?} {}",
+            response.head
+        );
+        assert_eq!(config_text(&project, "memory.yml"), memory);
+    }
+}
+
+#[cfg(painel_bundle)]
+#[test]
+fn configuracoes_gerais_post_grava_e_devolve_o_get() {
+    use serde_json::json;
+    let project = common::Project::new();
+    let painel = start(project.root());
+    let headers = trusted(painel.address, "127.0.0.1", &page_token(painel.address));
+    let before = general_get(painel.address);
+    let lines = config_text(&project, "memory.yml").lines().count();
+    let response = post(
+        painel.address,
+        GENERAL_ROUTE,
+        &headers,
+        &settings_request(json!({"memory.search_max_results": 9}), &before["arquivos"]),
+    );
+    assert!(
+        response.status().contains(" 200 "),
+        "{} {}",
+        response.head,
+        body_text(&response)
+    );
+    let reading = general_json(&response);
+    let key = reading["chaves"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|item| item["chave"] == "memory.search_max_results")
+        .expect("chave na resposta");
+    assert_eq!(key["valor"], json!(9));
+    let memory = config_text(&project, "memory.yml");
+    let sha = reading["arquivos"]["memory.yml"].as_str().unwrap();
+    assert_ne!(sha, before["arquivos"]["memory.yml"].as_str().unwrap());
+    assert_eq!(sha, vostok::support::sha256_hex(memory.as_bytes()));
+    assert!(memory.lines().any(|line| line == "search_max_results: 9"));
+    assert_eq!(memory.lines().count(), lines);
+}
+
+#[cfg(painel_bundle)]
+#[test]
+fn configuracoes_gerais_post_invalida_e_422_sem_gravar() {
+    use serde_json::json;
+    let project = common::Project::new();
+    let painel = start(project.root());
+    let headers = trusted(painel.address, "127.0.0.1", &page_token(painel.address));
+    let memory = config_text(&project, "memory.yml");
+    let tasks = config_text(&project, "tasks.yml");
+    let response = post(
+        painel.address,
+        GENERAL_ROUTE,
+        &headers,
+        &settings_request(
+            json!({"memory.search_max_results": 9, "tasks.max_attempts": "muitas"}),
+            &general_get(painel.address)["arquivos"],
+        ),
+    );
+    assert!(response.status().contains(" 422 "), "{}", response.head);
+    let errors = settings_json_of(&response)["erros"].clone();
+    let keys: Vec<&String> = errors.as_object().unwrap().keys().collect();
+    assert_eq!(keys, vec!["tasks.max_attempts"], "{errors}");
+    assert_eq!(config_text(&project, "memory.yml"), memory);
+    assert_eq!(config_text(&project, "tasks.yml"), tasks);
+}
+
+#[cfg(painel_bundle)]
+#[test]
+fn configuracoes_gerais_post_arquivo_alterado_e_409() {
+    use serde_json::json;
+    let project = common::Project::new();
+    let painel = start(project.root());
+    let headers = trusted(painel.address, "127.0.0.1", &page_token(painel.address));
+    let before = general_get(painel.address);
+    let edited = format!("{}# editado à mão\n", config_text(&project, "memory.yml"));
+    fs::write(project.harness().join("config").join("memory.yml"), &edited).unwrap();
+    let response = post(
+        painel.address,
+        GENERAL_ROUTE,
+        &headers,
+        &settings_request(json!({"memory.search_max_results": 9}), &before["arquivos"]),
+    );
+    assert!(response.status().contains(" 409 "), "{}", response.head);
+    assert_eq!(
+        settings_json_of(&response),
+        json!({"arquivo": "memory.yml"})
+    );
+    assert_eq!(config_text(&project, "memory.yml"), edited);
 }
 
 // --- Evidências a conferir no resumo (SPEC-054) ---

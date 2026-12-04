@@ -1413,3 +1413,349 @@ fn catalog_reading_value_with_another_shape_comes_as_yaml() {
     assert_eq!(attempts.kind, EntryKind::Yaml);
     assert_eq!(attempts.value, json!("- 2"));
 }
+
+// --- Gravação geral (SPEC-092) ---
+
+fn general_request(reading: &CatalogReading, values: serde_json::Value) -> GeneralRequest {
+    GeneralRequest {
+        values: values
+            .as_object()
+            .expect("valores como objeto")
+            .iter()
+            .map(|(key, value)| (key.clone(), value.clone()))
+            .collect(),
+        files: reading.files.clone(),
+    }
+}
+
+fn general_write(
+    harness: &Harness,
+    values: serde_json::Value,
+) -> Result<CatalogReading, SettingsError> {
+    let reading = read_all(harness);
+    write_all_settings(harness, &general_request(&reading, values))
+}
+
+fn general_invalid(result: Result<CatalogReading, SettingsError>) -> BTreeMap<String, String> {
+    match result {
+        Err(SettingsError::Invalid(errors)) => errors,
+        other => panic!("esperava Invalid, veio {other:?}"),
+    }
+}
+
+/// Conteúdo dos 11 arquivos de `config/`, para conferir o que mudou.
+fn all_files(harness: &Harness) -> BTreeMap<String, String> {
+    settings_catalog::FILES
+        .iter()
+        .map(|(file, _)| (file.to_string(), config(harness, file)))
+        .collect()
+}
+
+#[test]
+fn general_write_changes_only_the_key_line() {
+    let (_project, harness) = full_project();
+    let before = all_files(&harness);
+    let reading =
+        general_write(&harness, json!({"memory.search_max_results": 9})).expect("gravar a chave");
+    let after = all_files(&harness);
+    assert_eq!(
+        changed_pairs(&before["memory.yml"], &after["memory.yml"]),
+        vec![(
+            "search_max_results: 5".to_string(),
+            "search_max_results: 9".to_string()
+        )]
+    );
+    for (file, content) in &before {
+        if file != "memory.yml" {
+            assert_eq!(&after[file], content, "{file} mudou");
+        }
+    }
+    assert_eq!(key(&reading, "memory.search_max_results").value, json!(9));
+}
+
+#[test]
+fn general_write_keeps_comments_and_order_of_nested_keys() {
+    let (_project, harness) = full_project();
+    let before = all_files(&harness);
+    general_write(
+        &harness,
+        json!({
+            "tasks.id.prefix": "TAREFA",
+            "main.review.spec": true,
+            "autonomy.external_effects.push": true
+        }),
+    )
+    .expect("gravar as chaves");
+    let after = all_files(&harness);
+    let pair = |old: &str, new: &str| vec![(old.to_string(), new.to_string())];
+    assert_eq!(
+        changed_pairs(&before["tasks.yml"], &after["tasks.yml"]),
+        pair("  prefix: TASK", "  prefix: TAREFA")
+    );
+    assert_eq!(
+        changed_pairs(&before["main.yml"], &after["main.yml"]),
+        pair("  spec: false", "  spec: true")
+    );
+    assert!(after["main.yml"].contains("review:\n  spec: true\n  plan: false\n"));
+    assert_eq!(
+        changed_pairs(&before["autonomy.yml"], &after["autonomy.yml"]),
+        pair("  push: false", "  push: true")
+    );
+}
+
+#[test]
+fn general_write_list_keeps_its_style() {
+    let (_project, harness) = full_project();
+    let before = config(&harness, TASKS);
+    general_write(
+        &harness,
+        json!({
+            "tasks.evidence_review_kinds": ["diff", "manual"],
+            "tasks.regression_alert": ["FAILED", "panic"]
+        }),
+    )
+    .expect("gravar as listas");
+    let after = config(&harness, TASKS);
+    let old_kinds = before
+        .lines()
+        .find(|line| line.starts_with("evidence_review_kinds:"))
+        .expect("linha da lista na linha");
+    let new_kinds = "evidence_review_kinds: [diff, manual]";
+    assert!(after.lines().any(|line| line == new_kinds));
+    assert!(after.contains("regression_alert:\n  - FAILED\n  - panic\n"));
+    let only_block = before.replace(old_kinds, new_kinds);
+    let (old, new) = diff_region(&only_block, &after);
+    assert_eq!(old, vec!["  - error", "  - warning", "  - panicked"]);
+    assert_eq!(new, vec!["  - panic"]);
+}
+
+#[test]
+fn general_write_literal_block_stays_literal() {
+    let (_project, harness) = full_project();
+    let current = key(&read_all(&harness), "specs.front_matter")
+        .value
+        .as_str()
+        .expect("texto")
+        .to_string();
+    let wanted = format!("{current}\nowner: ninguém");
+    let reading =
+        general_write(&harness, json!({"specs.front_matter": wanted})).expect("gravar o bloco");
+    let content = config(&harness, "specs.yml");
+    let indented: String = wanted.lines().map(|line| format!("  {line}\n")).collect();
+    assert!(
+        content.contains(&format!("front_matter: |\n{indented}")),
+        "{content}"
+    );
+    assert!(content.contains("  owner: ninguém\n"));
+    assert_eq!(key(&reading, "specs.front_matter").value, json!(wanted));
+    assert_eq!(key(&reading, "specs.front_matter").kind, EntryKind::Block);
+}
+
+#[test]
+fn general_write_yaml_value_is_validated_and_written() {
+    let (_project, harness) = full_project();
+    let text = "julgamento:\n  claude-code: sonnet";
+    let reading =
+        general_write(&harness, json!({"models.overrides": text})).expect("gravar o YAML");
+    let content = config(&harness, "models.yml");
+    assert!(
+        content.contains("overrides:\n  julgamento:\n    claude-code: sonnet\n"),
+        "{content}"
+    );
+    assert_eq!(key(&reading, "models.overrides").value, json!(text));
+    for invalid in ["julgamento:\n\tclaude-code: sonnet", "- a\nb: 1\n   c"] {
+        let before = config(&harness, "models.yml");
+        let errors = general_invalid(general_write(
+            &harness,
+            json!({"models.overrides": invalid}),
+        ));
+        let message = errors.get("models.overrides").expect("erro da chave");
+        assert!(message.starts_with("YAML inválido na linha"), "{message}");
+        assert_eq!(config(&harness, "models.yml"), before);
+    }
+}
+
+#[test]
+fn general_write_unknown_key_of_the_project_is_writable() {
+    let (_project, harness) = full_project();
+    let content = format!("{}extra_do_usuario:\n  a: 1\n", config(&harness, TASKS));
+    set(&harness, TASKS, &content);
+    general_write(&harness, json!({"tasks.extra_do_usuario": "a: 2"}))
+        .expect("gravar a chave do projeto");
+    assert_eq!(
+        changed_pairs(&content, &config(&harness, TASKS)),
+        vec![("  a: 1".to_string(), "  a: 2".to_string())]
+    );
+}
+
+#[test]
+fn general_write_is_all_or_nothing() {
+    let (_project, harness) = full_project();
+    let before = all_files(&harness);
+    let errors = general_invalid(general_write(
+        &harness,
+        json!({"memory.search_max_results": 9, "tasks.max_attempts": "muitas"}),
+    ));
+    assert_eq!(
+        errors,
+        BTreeMap::from([(
+            "tasks.max_attempts".to_string(),
+            "o valor deve ser um número inteiro maior ou igual a 0".to_string()
+        )])
+    );
+    assert_eq!(all_files(&harness), before);
+}
+
+#[test]
+fn general_write_reports_every_invalid_key() {
+    let (_project, harness) = full_project();
+    let before = all_files(&harness);
+    let errors = general_invalid(general_write(
+        &harness,
+        json!({
+            "tasks.max_attempts": -1,
+            "main.review.spec": "sim",
+            "autonomy.evidence_review": "ninguém",
+            "tasks.task_types": ["bug", "bug"],
+            "nao.existe": 1
+        }),
+    ));
+    assert_eq!(errors.len(), 5, "{errors:?}");
+    assert_eq!(
+        errors["tasks.max_attempts"],
+        "o valor deve ser um número inteiro maior ou igual a 0"
+    );
+    assert_eq!(
+        errors["main.review.spec"],
+        "o valor deve ser verdadeiro ou falso"
+    );
+    assert_eq!(
+        errors["autonomy.evidence_review"],
+        "o valor deve ser usuario ou coordenador"
+    );
+    assert_eq!(errors["tasks.task_types"], "item repetido: bug");
+    assert_eq!(errors["nao.existe"], "chave inexistente nas configurações");
+    assert_eq!(all_files(&harness), before);
+}
+
+#[test]
+fn general_write_keeps_the_rules_of_the_evidence_keys() {
+    let (_project, harness) = full_project();
+    let evidence = invalid(write_evidence_settings(
+        &harness,
+        &request(
+            &snapshot(&harness),
+            &[("tasks.evidence_title_max", SettingValue::Int(10))],
+        ),
+    ));
+    let general = general_invalid(general_write(
+        &harness,
+        json!({"tasks.evidence_title_max": 10}),
+    ));
+    assert_eq!(
+        general["tasks.evidence_title_max"],
+        evidence["tasks.evidence_title_max"]
+    );
+}
+
+#[test]
+fn general_write_counter_not_above_the_greatest_id_is_refused() {
+    let (project, harness) = full_project();
+    let refined = project.harness().join("work/specs/refined");
+    fs::create_dir_all(&refined).expect("criar a pasta das refinadas");
+    fs::write(refined.join("SPEC-007-exemplo.md"), "spec\n").expect("gravar a spec");
+    let archived = project.harness().join("work/.archive/SPEC-012");
+    fs::create_dir_all(&archived).expect("criar a pasta do arquivo");
+    fs::write(archived.join("spec.md"), "spec\n").expect("gravar a spec arquivada");
+    let before = config(&harness, "sequences.yml");
+    for low in [11, 12] {
+        let errors = general_invalid(general_write(&harness, json!({"sequences.specs": low})));
+        assert_eq!(
+            errors["sequences.specs"],
+            "o menor valor aceito é 13: SPEC-012 já existe"
+        );
+        assert_eq!(config(&harness, "sequences.yml"), before);
+    }
+    for accepted in [13, 30] {
+        let reading = general_write(&harness, json!({"sequences.specs": accepted}))
+            .expect("gravar o contador");
+        assert_eq!(key(&reading, "sequences.specs").value, json!(accepted));
+    }
+}
+
+#[test]
+fn general_write_memory_counter_reads_the_memory_entries() {
+    let (project, harness) = full_project();
+    let memory = project.harness().join("memory");
+    fs::create_dir_all(&memory).expect("criar a pasta da memória");
+    fs::write(
+        memory.join("decisions.md"),
+        "# Decisões\n\n## DEC-004: Exemplo\n\nTexto.\n",
+    )
+    .expect("gravar as decisões");
+    let errors = general_invalid(general_write(&harness, json!({"sequences.decisions": 4})));
+    assert_eq!(
+        errors["sequences.decisions"],
+        "o menor valor aceito é 5: DEC-004 já existe"
+    );
+}
+
+#[test]
+fn general_write_conflict_when_the_file_changed() {
+    let (_project, harness) = full_project();
+    let reading = read_all(&harness);
+    let edited = format!("{}# editado à mão\n", config(&harness, "memory.yml"));
+    set(&harness, "memory.yml", &edited);
+    let result = write_all_settings(
+        &harness,
+        &general_request(&reading, json!({"memory.search_max_results": 9})),
+    );
+    match result {
+        Err(SettingsError::Conflict { file }) => assert_eq!(file, "memory.yml"),
+        other => panic!("esperava Conflict, veio {other:?}"),
+    }
+    assert_eq!(config(&harness, "memory.yml"), edited);
+    assert!(edited.contains("search_max_results: 5\n"));
+}
+
+#[test]
+fn general_write_requires_the_sha_of_the_changed_file() {
+    let (_project, harness) = full_project();
+    let reading = read_all(&harness);
+    let mut request = general_request(&reading, json!({"memory.search_max_results": 9}));
+    request.files.remove("memory.yml");
+    let errors = general_invalid(write_all_settings(&harness, &request));
+    assert_eq!(
+        errors,
+        BTreeMap::from([(
+            "arquivos.memory.yml".to_string(),
+            "falta o sha256 lido do arquivo".to_string()
+        )])
+    );
+}
+
+#[test]
+fn general_write_same_value_does_not_touch_the_file() {
+    let (_project, harness) = full_project();
+    let before = config(&harness, AUTONOMY);
+    let sha = read_all(&harness).files[AUTONOMY].clone();
+    let reading = general_write(&harness, json!({"autonomy.max_decisions": 0}))
+        .expect("gravar o mesmo valor");
+    assert_eq!(config(&harness, AUTONOMY), before);
+    assert_eq!(reading.files[AUTONOMY], sha);
+    let reading =
+        general_write(&harness, json!({"autonomy.max_decisions": 3})).expect("gravar outro valor");
+    assert_ne!(reading.files[AUTONOMY], sha);
+}
+
+#[test]
+fn general_write_missing_key_is_added_under_its_parent() {
+    let (_project, harness) = full_project();
+    let content =
+        config(&harness, "main.yml").replacen("rehearsal:\n  task: true\n", "rehearsal:\n", 1);
+    assert!(content.contains("rehearsal:\n"));
+    assert!(!content.contains("rehearsal:\n  task"));
+    set(&harness, "main.yml", &content);
+    general_write(&harness, json!({"main.rehearsal.task": false})).expect("gravar a chave");
+    assert!(config(&harness, "main.yml").contains("rehearsal:\n  task: false\n"));
+}

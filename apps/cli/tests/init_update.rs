@@ -1456,6 +1456,17 @@ fn claude_hooks_init_writes_both_hooks() {
 }
 
 #[test]
+fn claude_hooks_init_writes_the_pre_edit_hook() {
+    let workspace = Workspace::new();
+    workspace.init(&["--yes"]);
+    let value = settings(&workspace);
+
+    let edit = entry_with(&value, "PreToolUse", "vostok hook pre-edit");
+    assert_eq!(edit["matcher"], "Edit|Write|MultiEdit|NotebookEdit");
+    assert_eq!(edit["hooks"][0]["type"], "command");
+}
+
+#[test]
 fn claude_hooks_init_keeps_the_user_settings() {
     let workspace = Workspace::new();
     workspace.write(
@@ -1473,7 +1484,7 @@ fn claude_hooks_init_keeps_the_user_settings() {
     assert_eq!(keys, ["permissions", "hooks"]);
     assert_eq!(
         harness_commands(&value, "PreToolUse"),
-        ["meu-lint", "vostok hook pre-bash"]
+        ["meu-lint", "vostok hook pre-bash", "vostok hook pre-edit"]
     );
     assert_eq!(value["hooks"]["PreToolUse"][0]["matcher"], "Edit");
 }
@@ -1515,7 +1526,7 @@ fn claude_hooks_update_restores_a_removed_hook() {
     let output = workspace.update();
     assert_eq!(
         harness_commands(&settings(&workspace), "PreToolUse"),
-        ["vostok hook pre-bash"]
+        ["vostok hook pre-bash", "vostok hook pre-edit"]
     );
     assert!(
         output.contains("Hooks de Claude Code atualizados: .claude/settings.json"),
@@ -1641,7 +1652,7 @@ fn tool_hooks_codex_keeps_the_user_settings() {
     );
     assert_eq!(
         harness_commands(&value, "PreToolUse"),
-        ["vostok hook pre-bash"]
+        ["vostok hook pre-bash", "vostok hook pre-edit"]
     );
 }
 
@@ -1672,7 +1683,7 @@ fn tool_hooks_claude_code_is_unchanged() {
     );
     assert_eq!(
         harness_commands(&value, "PreToolUse"),
-        ["vostok hook pre-bash"]
+        ["vostok hook pre-bash", "vostok hook pre-edit"]
     );
     assert!(
         output.contains("Hooks de Claude Code: .claude/settings.json"),

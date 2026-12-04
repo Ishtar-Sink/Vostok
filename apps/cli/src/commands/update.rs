@@ -710,7 +710,7 @@ const TOOL_HOOKS: &[(&str, &str, Option<&str>)] = &[
 ];
 
 /// Hooks que o harness mantém no formato do Claude Code, que o Codex também usa: evento, matcher
-/// e comando (SPEC-050).
+/// e comando (SPEC-050); o `pre-edit` trava a edição da configuração do harness (SPEC-092).
 const CLAUDE_HOOKS: &[(&str, &str, &str)] = &[
     (
         "SessionStart",
@@ -718,6 +718,11 @@ const CLAUDE_HOOKS: &[(&str, &str, &str)] = &[
         "vostok hook session-start",
     ),
     ("PreToolUse", "Bash", "vostok hook pre-bash"),
+    (
+        "PreToolUse",
+        "Edit|Write|MultiEdit|NotebookEdit",
+        "vostok hook pre-edit",
+    ),
 ];
 
 pub(crate) enum ToolHooks {

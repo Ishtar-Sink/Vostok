@@ -292,3 +292,260 @@ fn pre_bash_allows_unknown_input() {
         assert_silent(run_pre_bash(&project, input), input);
     }
 }
+
+// --- Trava da configuração (SPEC-092) ---
+
+fn run_pre_edit(project: &Project, stdin: &str) -> std::process::Output {
+    project
+        .vostok()
+        .args(["hook", "pre-edit"])
+        .write_stdin(stdin.to_string())
+        .output()
+        .expect("rodar vostok hook pre-edit")
+}
+
+fn pre_edit(project: &Project, tool: &str, input: serde_json::Value) -> std::process::Output {
+    let input = serde_json::json!({
+        "session_id": "s",
+        "hook_event_name": "PreToolUse",
+        "cwd": project.root(),
+        "tool_name": tool,
+        "tool_input": input
+    });
+    run_pre_edit(project, &input.to_string())
+}
+
+fn denial(output: std::process::Output) -> String {
+    assert_eq!(output.status.code(), Some(0));
+    let stdout = String::from_utf8(output.stdout).expect("stdout em UTF-8");
+    let value: serde_json::Value = serde_json::from_str(&stdout)
+        .unwrap_or_else(|error| panic!("stdout sem JSON ({error}): {stdout}"));
+    let specific = &value["hookSpecificOutput"];
+    assert_eq!(specific["permissionDecision"], "deny", "{stdout}");
+    specific["permissionDecisionReason"]
+        .as_str()
+        .unwrap_or_else(|| panic!("sem motivo: {stdout}"))
+        .to_string()
+}
+
+fn config_path(project: &Project, file: &str) -> String {
+    project
+        .root()
+        .join("vostok/config")
+        .join(file)
+        .to_string_lossy()
+        .into_owned()
+}
+
+#[test]
+fn pre_edit_denies_an_edit_of_one_key_with_the_field() {
+    let project = Project::new();
+    let reason = denial(pre_edit(
+        &project,
+        "Edit",
+        serde_json::json!({
+            "file_path": config_path(&project, "autonomy.yml"),
+            "old_string": "max_decisions: 0",
+            "new_string": "max_decisions: 5"
+        }),
+    ));
+    assert_eq!(
+        reason,
+        "Recusado pelo harness: a configuração do harness só muda pelo painel. Abra o painel \
+         (vostok painel) em Configurações › Autonomia › Limite de decisões \
+         (/configuracoes#autonomy.max_decisions)."
+    );
+}
+
+#[test]
+fn pre_edit_finds_the_key_of_a_value_or_list_item() {
+    let project = Project::new();
+    let path = config_path(&project, "tasks.yml");
+    let reason = denial(pre_edit(
+        &project,
+        "Edit",
+        serde_json::json!({"file_path": path, "old_string": "  - panicked", "new_string": "x"}),
+    ));
+    assert!(reason.contains("Configurações › Tarefas › "), "{reason}");
+    assert!(
+        reason.contains("(/configuracoes#tasks.regression_alert)"),
+        "{reason}"
+    );
+    let reason = denial(pre_edit(
+        &project,
+        "Edit",
+        serde_json::json!({"file_path": path, "old_string": "  prefix: TASK", "new_string": "x"}),
+    ));
+    assert!(
+        reason.contains("(/configuracoes#tasks.id.prefix)"),
+        "{reason}"
+    );
+}
+
+#[test]
+fn pre_edit_points_to_the_group_when_it_touches_many_keys() {
+    let project = Project::new();
+    let path = config_path(&project, "autonomy.yml");
+    let content = fs::read_to_string(&path).expect("ler autonomy.yml");
+    let start = content
+        .find("evidence_review: usuario")
+        .expect("evidence_review");
+    let end = content.find("max_decisions: 0").expect("max_decisions") + "max_decisions: 0".len();
+    let group = "Configurações › Autonomia (/configuracoes#autonomy).";
+    let reason = denial(pre_edit(
+        &project,
+        "Edit",
+        serde_json::json!({
+            "file_path": path,
+            "old_string": &content[start..end],
+            "new_string": "x"
+        }),
+    ));
+    assert!(reason.contains(group), "{reason}");
+    let reason = denial(pre_edit(
+        &project,
+        "Write",
+        serde_json::json!({"file_path": path, "content": "checks: {}\n"}),
+    ));
+    assert!(reason.contains(group), "{reason}");
+    let reason = denial(pre_edit(
+        &project,
+        "MultiEdit",
+        serde_json::json!({"file_path": path, "edits": [
+            {"old_string": "max_decisions: 0", "new_string": "max_decisions: 1"},
+            {"old_string": "evidence_review: usuario", "new_string": "evidence_review: coordenador"}
+        ]}),
+    ));
+    assert!(reason.contains(group), "{reason}");
+}
+
+#[test]
+fn pre_edit_points_to_the_group_when_the_text_is_not_found() {
+    let project = Project::new();
+    let reason = denial(pre_edit(
+        &project,
+        "Edit",
+        serde_json::json!({
+            "file_path": config_path(&project, "tasks.yml"),
+            "old_string": "nao existe no arquivo",
+            "new_string": "x"
+        }),
+    ));
+    assert!(reason.contains("(/configuracoes#tasks)."), "{reason}");
+}
+
+#[test]
+fn pre_edit_denies_any_file_of_the_config_folder() {
+    let project = Project::new();
+    let reason = denial(pre_edit(
+        &project,
+        "Write",
+        serde_json::json!({"file_path": config_path(&project, "novo.yml"), "content": "a: 1\n"}),
+    ));
+    assert!(
+        reason.contains("Configurações (/configuracoes)."),
+        "{reason}"
+    );
+    let reason = denial(pre_edit(
+        &project,
+        "Edit",
+        serde_json::json!({
+            "file_path": "vostok/config/tasks.yml",
+            "old_string": "nao existe no arquivo",
+            "new_string": "x"
+        }),
+    ));
+    assert!(reason.contains("(/configuracoes#tasks)."), "{reason}");
+}
+
+#[test]
+fn pre_edit_allows_files_outside_the_config_folder() {
+    let project = Project::new();
+    for path in [
+        "packages/harness/config/tasks.yml",
+        "vostok/work/specs/x.md",
+        "vostok/configuracao.md",
+        "README.md",
+    ] {
+        let full = project.root().join(path).to_string_lossy().into_owned();
+        assert_silent(
+            pre_edit(
+                &project,
+                "Edit",
+                serde_json::json!({"file_path": full, "old_string": "a", "new_string": "b"}),
+            ),
+            path,
+        );
+    }
+}
+
+#[test]
+fn pre_edit_allows_unknown_input() {
+    let project = Project::new();
+    for input in [
+        "",
+        "não é json",
+        r#"{"tool_name": "Bash", "tool_input": {"command": "ls"}}"#,
+        r#"{"tool_name": "Edit"}"#,
+        r#"{"tool_name": "Edit", "tool_input": {}}"#,
+    ] {
+        assert_silent(run_pre_edit(&project, input), input);
+    }
+}
+
+#[test]
+fn pre_bash_config_denies_writes_with_the_group() {
+    let project = Project::new();
+    let file = "vostok/config/tasks.yml";
+    for command in [
+        format!("sed -i 's/a/b/' {file}"),
+        format!("sed -i.bak -e 's/a/b/' {file}"),
+        format!("echo x > {file}"),
+        format!("echo x >> {file}"),
+        format!("printf x | tee {file}"),
+        format!("tee -a {file} < /dev/null"),
+        format!("cp /tmp/x {file}"),
+        format!("mv {file} /tmp/x"),
+        format!("rm {file}"),
+        format!("rm -f ./{file}"),
+        "cd vostok && sed -i 's/a/b/' config/tasks.yml".to_string(),
+    ] {
+        assert_denied(
+            &project,
+            &command,
+            "Configurações › Tarefas (/configuracoes#tasks).",
+        );
+    }
+}
+
+#[test]
+fn pre_bash_config_allows_reads() {
+    let project = Project::new();
+    for command in [
+        "cat vostok/config/tasks.yml",
+        "grep -n max vostok/config/tasks.yml",
+        "cp vostok/config/tasks.yml /tmp/copia.yml",
+        "sed -n 1,5p vostok/config/tasks.yml",
+        "echo vostok/config/tasks.yml > /tmp/nome.txt",
+        "diff vostok/config/tasks.yml packages/harness/config/tasks.yml",
+    ] {
+        assert_allowed(&project, command);
+    }
+}
+
+#[test]
+fn pre_bash_config_allows_the_harness_source() {
+    let project = Project::new();
+    for command in [
+        "sed -i 's/a/b/' packages/harness/config/tasks.yml",
+        "rm packages/harness/config/x.yml",
+    ] {
+        assert_allowed(&project, command);
+    }
+}
+
+#[test]
+fn pre_bash_config_keeps_the_load_rule() {
+    let project = Project::new();
+    assert_denied(&project, "vostok context load | head", "pipe");
+}

@@ -2,11 +2,13 @@
 
 use std::fs;
 use std::io::Read;
+use std::path::{Path, PathBuf};
 
 use anyhow::Result;
 use clap::Subcommand;
 
 use crate::harness::Harness;
+use crate::settings_catalog::{locate, Location};
 
 /// Regras que precisam valer antes do primeiro comando do agente, relativas à raiz do harness.
 const CORE_FILES: [&str; 2] = ["rules/agent/boundaries.md", "rules/project/security.md"];
@@ -20,8 +22,11 @@ pub enum HookCommand {
     /// `vostok context load`) para o hook de início de sessão.
     SessionStart,
     /// Lê o JSON do hook PreToolUse no stdin e recusa `vostok context load` com a saída
-    /// redirecionada, num pipe ou capturada.
+    /// redirecionada, num pipe ou capturada, e a escrita em `config/` do harness (SPEC-092).
     PreBash,
+    /// Lê o JSON do hook PreToolUse das ferramentas de edição no stdin e recusa a edição dos
+    /// arquivos de config/ do harness, com o local no painel (SPEC-092).
+    PreEdit,
 }
 
 pub fn run(command: HookCommand) -> Result<()> {
@@ -43,31 +48,64 @@ pub fn run(command: HookCommand) -> Result<()> {
         HookCommand::PreBash => {
             let mut input = String::new();
             std::io::stdin().read_to_string(&mut input)?;
-            if let Some(discard) = bash_command(&input).and_then(|command| discarded_load(&command))
-            {
-                println!("{}", deny(discard));
+            if let Some((command, cwd)) = bash_command(&input) {
+                if let Some(discard) = discarded_load(&command) {
+                    println!("{}", deny(discard));
+                } else if let Some(file) = config_write(&command, &cwd) {
+                    println!("{}", config_deny(&locate(&file, None)));
+                }
+            }
+            Ok(())
+        }
+        HookCommand::PreEdit => {
+            let mut input = String::new();
+            std::io::stdin().read_to_string(&mut input)?;
+            if let Some(denial) = edit_denial(&input) {
+                println!("{denial}");
             }
             Ok(())
         }
     }
 }
 
-/// Comando de shell do PreToolUse do Bash; qualquer outra entrada é ignorada sem erro, para que
-/// o hook nunca bloqueie a ferramenta por uma entrada que não entende.
-fn bash_command(input: &str) -> Option<String> {
+/// Comando de shell do PreToolUse do Bash e o diretório dele; qualquer outra entrada é ignorada
+/// sem erro, para que o hook nunca bloqueie a ferramenta por uma entrada que não entende.
+fn bash_command(input: &str) -> Option<(String, PathBuf)> {
     let value: serde_json::Value = serde_json::from_str(input).ok()?;
     if value["tool_name"] != "Bash" {
         return None;
     }
-    value["tool_input"]["command"].as_str().map(str::to_owned)
+    let command = value["tool_input"]["command"].as_str()?.to_owned();
+    Some((command, input_cwd(&value)?))
+}
+
+fn input_cwd(value: &serde_json::Value) -> Option<PathBuf> {
+    match value["cwd"].as_str() {
+        Some(cwd) => Some(PathBuf::from(cwd)),
+        None => crate::support::current_dir().ok(),
+    }
 }
 
 fn deny(discard: Discard) -> serde_json::Value {
-    let reason = format!(
+    deny_with(format!(
         "Recusado pelo harness: `vostok context load` com a saída {}. Execute-o sem \
          redirecionamento, pipe ou captura e leia a saída inteira (SPEC-050 RF-03).",
         discard.reason()
-    );
+    ))
+}
+
+const CONFIG_DENIAL: &str =
+    "Recusado pelo harness: a configuração do harness só muda pelo painel. Abra o painel \
+     (vostok painel) em";
+
+fn config_deny(location: &Location) -> serde_json::Value {
+    deny_with(format!(
+        "{CONFIG_DENIAL} {} ({}).",
+        location.panel_path, location.url
+    ))
+}
+
+fn deny_with(reason: String) -> serde_json::Value {
     serde_json::json!({
         "hookSpecificOutput": {
             "hookEventName": "PreToolUse",
@@ -75,6 +113,247 @@ fn deny(discard: Discard) -> serde_json::Value {
             "permissionDecisionReason": reason
         }
     })
+}
+
+/// Arquivo de `config/` do harness do projeto que `path` aponta, relativo a `config/`; a fonte do
+/// harness em `packages/harness` não conta (CB-05).
+fn config_file_of(path: &str, cwd: &Path) -> Option<String> {
+    let joined = if Path::new(path).is_absolute() {
+        PathBuf::from(path)
+    } else {
+        cwd.join(path)
+    };
+    let file = crate::support::lexical(&joined);
+    let harness = Harness::locate(&crate::support::lexical(cwd)).ok()?;
+    if harness.root.ends_with("packages/harness") {
+        return None;
+    }
+    let relative = file.strip_prefix(harness.root.join("config")).ok()?;
+    let name = relative.to_string_lossy().into_owned();
+    (!name.is_empty()).then_some(name)
+}
+
+/// Chave única que o texto `old` cobre no conteúdo; `None` quando cobre várias ou não se acha.
+fn edited_key(content: &str, old: &str) -> Option<String> {
+    let index = content.find(old)?;
+    let first = content[..index].matches('\n').count();
+    let last = first + old.trim_end_matches('\n').matches('\n').count();
+    let nodes = crate::settings::key_nodes(content);
+    let lines: Vec<&str> = content.lines().collect();
+    let mut found: Option<String> = None;
+    for line in first..=last {
+        let text = lines.get(line)?.trim();
+        if text.is_empty() || text.starts_with('#') {
+            continue;
+        }
+        let owner = nodes
+            .iter()
+            .filter(|node| node.start <= line && line <= node.end)
+            .max_by_key(|node| node.indent)?;
+        match &found {
+            Some(path) if *path != owner.path => return None,
+            _ => found = Some(owner.path.clone()),
+        }
+    }
+    found
+}
+
+fn edit_denial(input: &str) -> Option<serde_json::Value> {
+    let value: serde_json::Value = serde_json::from_str(input).ok()?;
+    let tool = value["tool_name"].as_str()?;
+    if !matches!(tool, "Edit" | "Write" | "MultiEdit" | "NotebookEdit") {
+        return None;
+    }
+    let path = value["tool_input"]["file_path"]
+        .as_str()
+        .or_else(|| value["tool_input"]["notebook_path"].as_str())?;
+    let cwd = input_cwd(&value)?;
+    let name = config_file_of(path, &cwd)?;
+    let content = fs::read_to_string(
+        Harness::locate(&crate::support::lexical(&cwd))
+            .ok()?
+            .root
+            .join("config")
+            .join(&name),
+    )
+    .unwrap_or_default();
+    let key_of = |item: &serde_json::Value| {
+        item["old_string"]
+            .as_str()
+            .and_then(|old| edited_key(&content, old))
+    };
+    let key = match tool {
+        "Edit" => key_of(&value["tool_input"]),
+        "MultiEdit" => {
+            let keys: Vec<Option<String>> = value["tool_input"]["edits"]
+                .as_array()
+                .map(|edits| edits.iter().map(key_of).collect())
+                .unwrap_or_default();
+            match keys.first() {
+                Some(first) if keys.iter().all(|key| key == first) => first.clone(),
+                _ => None,
+            }
+        }
+        _ => None,
+    };
+    Some(config_deny(&locate(&name, key.as_deref())))
+}
+
+/// Palavras do comando de shell por comando simples, com os alvos de redirecionamento de saída
+/// em `redirects`; aspas e `\` agrupam sem expandir variáveis.
+#[derive(Default)]
+struct Simple {
+    words: Vec<String>,
+    redirects: Vec<String>,
+}
+
+fn flush(word: &mut String, started: &mut bool, mode: &mut u8, current: &mut Simple) {
+    if *started {
+        let text = std::mem::take(word);
+        match *mode {
+            1 => current.redirects.push(text),
+            2 => {}
+            _ => current.words.push(text),
+        }
+        *mode = 0;
+        *started = false;
+    }
+}
+
+fn simple_commands(command: &str) -> Vec<Simple> {
+    let chars: Vec<char> = command.chars().collect();
+    let mut out = Vec::new();
+    let mut current = Simple::default();
+    let mut word = String::new();
+    let mut started = false;
+    // 0 = palavra comum, 1 = alvo de saída, 2 = origem de entrada (descartada)
+    let mut mode: u8 = 0;
+    let mut i = 0;
+    while i < chars.len() {
+        let c = chars[i];
+        i += 1;
+        match c {
+            '\'' => {
+                started = true;
+                while i < chars.len() && chars[i] != '\'' {
+                    word.push(chars[i]);
+                    i += 1;
+                }
+                i += 1;
+            }
+            '"' => {
+                started = true;
+                while i < chars.len() && chars[i] != '"' {
+                    if chars[i] == '\\' && i + 1 < chars.len() {
+                        i += 1;
+                    }
+                    word.push(chars[i]);
+                    i += 1;
+                }
+                i += 1;
+            }
+            '\\' => {
+                started = true;
+                if i < chars.len() {
+                    if chars[i] != '\n' {
+                        word.push(chars[i]);
+                    }
+                    i += 1;
+                }
+            }
+            '>' | '<' => {
+                if c == '>' && started && word.chars().all(|d| d.is_ascii_digit()) {
+                    word.clear();
+                    started = false;
+                } else {
+                    flush(&mut word, &mut started, &mut mode, &mut current);
+                }
+                if c == '<' {
+                    mode = 2;
+                } else if chars.get(i) == Some(&'&') {
+                    i += 1;
+                    while chars
+                        .get(i)
+                        .is_some_and(|d| d.is_ascii_digit() || *d == '-')
+                    {
+                        i += 1;
+                    }
+                } else {
+                    if chars.get(i) == Some(&'>') {
+                        i += 1;
+                    }
+                    mode = 1;
+                }
+            }
+            '&' if chars.get(i) == Some(&'>') => {
+                flush(&mut word, &mut started, &mut mode, &mut current);
+                i += 1;
+                if chars.get(i) == Some(&'>') {
+                    i += 1;
+                }
+                mode = 1;
+            }
+            ';' | '&' | '|' | '\n' => {
+                flush(&mut word, &mut started, &mut mode, &mut current);
+                if matches!(chars.get(i), Some('&' | '|')) && c != ';' && c != '\n' {
+                    i += 1;
+                }
+                mode = 0;
+                out.push(std::mem::take(&mut current));
+            }
+            c if c.is_whitespace() => flush(&mut word, &mut started, &mut mode, &mut current),
+            c => {
+                started = true;
+                word.push(c);
+            }
+        }
+    }
+    flush(&mut word, &mut started, &mut mode, &mut current);
+    out.push(current);
+    out
+}
+
+/// Arquivo de `config/` do harness em que `command` escreve, quando escreve (CB-04: leitura passa).
+fn config_write(command: &str, cwd: &Path) -> Option<String> {
+    let mut cwd = cwd.to_path_buf();
+    for simple in simple_commands(command) {
+        let hit = |path: &String| config_file_of(path, &cwd);
+        if let Some(file) = simple.redirects.iter().find_map(hit) {
+            return Some(file);
+        }
+        let Some((name, args)) = simple.words.split_first() else {
+            continue;
+        };
+        let name = name.rsplit('/').next().unwrap_or(name);
+        let plain = || args.iter().filter(|arg| !arg.starts_with('-'));
+        let written = match name {
+            "cd" => {
+                if let Some(dir) = args.first() {
+                    cwd = crate::support::lexical(&cwd.join(dir));
+                }
+                None
+            }
+            "tee" | "mv" | "rm" => plain().find_map(hit),
+            "cp" => plain().next_back().and_then(hit),
+            "sed"
+                if args.iter().any(|arg| {
+                    arg == "--in-place" || arg.starts_with("--in-place=") || is_inplace(arg)
+                }) =>
+            {
+                plain().next_back().and_then(hit)
+            }
+            _ => None,
+        };
+        if written.is_some() {
+            return written;
+        }
+    }
+    None
+}
+
+/// `-i` ou `-i<sufixo>` do `sed`, sem confundir com outras opções curtas.
+fn is_inplace(arg: &str) -> bool {
+    arg.starts_with("-i") && !arg.starts_with("--")
 }
 
 fn core(harness: &Harness) -> String {

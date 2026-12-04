@@ -1,5 +1,5 @@
-//! Leitura dos arquivos de `vostok/` para o painel: visão, specs, planos, tarefas, documentos e
-//! configurações das evidências.
+//! Leitura dos arquivos de `vostok/` para o painel: visão, specs, planos, tarefas, documentos,
+//! todas as configurações e as configurações das evidências.
 
 use std::collections::BTreeMap;
 use std::fs;
@@ -14,7 +14,9 @@ use crate::commands::review::finding_cells;
 use crate::commands::task::{evidence_review_states, ReviewState};
 use crate::harness::Harness;
 use crate::models;
-use crate::settings::{read_evidence_settings, SettingsSnapshot};
+use crate::settings::{
+    read_all_settings, read_evidence_settings, CatalogReading, SettingsSnapshot,
+};
 use crate::support::{
     config_get, frontmatter_get, frontmatter_lines, markdown_table_rows, sha256_hex, yaml_unescape,
 };
@@ -153,6 +155,7 @@ pub fn route(painel: &Painel, parts: &[&str], query: &str) -> Option<Reply> {
         ["api", "planos", id] => layout.plan(id),
         ["api", "tarefas", spec, task] => layout.task(spec, task),
         ["api", "tarefas", spec, task, "mudancas"] => layout.task_changes(spec, task),
+        ["api", "configuracoes"] => layout.all_settings(),
         ["api", "configuracoes", "evidencias"] => layout.evidence_settings(),
         ["api", "arquivo"] => layout.file(&query_value(query, "caminho")),
         ["api", "fonte"] => layout.source(&query_value(query, "caminho")),
@@ -169,6 +172,11 @@ pub fn route(painel: &Painel, parts: &[&str], query: &str) -> Option<Reply> {
 /// `{"arquivos": ..., "valores": ...}` das configurações das evidências, no GET e no 200 do POST.
 pub fn settings_json(snapshot: &SettingsSnapshot) -> String {
     snapshot.to_json().to_string()
+}
+
+/// `{"arquivos": ..., "chaves": [...]}` de todas as configurações, no `GET /api/configuracoes`.
+pub fn all_settings_json(reading: &CatalogReading) -> String {
+    reading.to_json().to_string()
 }
 
 /// A decisão de `Layout::file` sem ler o arquivo, para o servidor entregá-lo por partes.
@@ -190,6 +198,17 @@ pub fn file_delivery(
 }
 
 impl Layout<'_> {
+    fn all_settings(&self) -> Result<Reply, Reply> {
+        read_all_settings(&self.harness())
+            .map(|reading| json(all_settings_json(&reading)))
+            .map_err(|error| {
+                text(
+                    500,
+                    &format!("não foi possível ler as configurações: {error}"),
+                )
+            })
+    }
+
     fn evidence_settings(&self) -> Result<Reply, Reply> {
         read_evidence_settings(&self.harness())
             .map(|snapshot| json(settings_json(&snapshot)))
@@ -2100,6 +2119,37 @@ wave: 1
                 &format!("\"sha256\":\"{}\"", h("c")),
             ],
         );
+    }
+
+    #[test]
+    fn configuracoes_gerais_get_traz_todas_as_chaves_do_projeto_novo() {
+        let dir = TempDir::new().unwrap();
+        crate::embedded::extract_to(&dir.path().join("vostok")).unwrap();
+        let painel = Painel::new(&Harness {
+            root: dir.path().join("vostok"),
+        })
+        .unwrap();
+        let reply = get(&painel, "/api/configuracoes");
+        assert_eq!(reply.status, 200);
+        assert!(reply.content_type.starts_with("application/json"));
+        let value: serde_json::Value = serde_json::from_str(&body(&reply)).unwrap();
+        assert_eq!(value["arquivos"].as_object().unwrap().len(), 11);
+        let keys = value["chaves"].as_array().unwrap();
+        for entry in crate::settings_catalog::catalog() {
+            let item = keys
+                .iter()
+                .find(|item| item["chave"] == entry.key)
+                .unwrap_or_else(|| panic!("chave ausente: {}", entry.key));
+            for field in ["tipo", "rotulo", "grupo", "valor"] {
+                assert!(item.get(field).is_some(), "{} sem {field}", entry.key);
+            }
+        }
+        let max = keys
+            .iter()
+            .find(|item| item["chave"] == "autonomy.max_decisions")
+            .unwrap();
+        assert_eq!(max["rotulo"], "Limite de decisões");
+        assert_eq!(get(&painel, "/api/configuracoes/evidencias").status, 200);
     }
 
     #[test]

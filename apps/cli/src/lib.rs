@@ -12,4 +12,5 @@ pub mod models;
 pub mod painel;
 pub mod routing;
 pub mod settings;
+pub mod settings_catalog;
 pub mod support;

@@ -78,7 +78,6 @@ impl SettingsRequest {
     pub fn from_json(body: &Value) -> Result<SettingsRequest, SettingsError> {
         let mut errors = BTreeMap::new();
         let mut values = BTreeMap::new();
-        let mut files = BTreeMap::new();
         match body.get("valores").and_then(Value::as_object) {
             Some(object) => {
                 for (key, value) in object {
@@ -99,36 +98,42 @@ impl SettingsRequest {
                 );
             }
         }
-        match body.get("arquivos").and_then(Value::as_object) {
-            Some(object) => {
-                for (name, sha) in object {
-                    match sha.as_str() {
-                        Some(sha) => {
-                            files.insert(name.clone(), sha.to_string());
-                        }
-                        None => {
-                            errors.insert(
-                                format!("arquivos.{name}"),
-                                "o sha256 deve ser um texto".to_string(),
-                            );
-                        }
-                    }
-                }
-            }
-            None => {
-                errors.insert(
-                    "arquivos".to_string(),
-                    "o corpo deve ter o objeto arquivos com o sha256 de cada arquivo lido"
-                        .to_string(),
-                );
-            }
-        }
+        let files = request_files(body, &mut errors);
         if errors.is_empty() {
             Ok(SettingsRequest { values, files })
         } else {
             Err(SettingsError::Invalid(errors))
         }
     }
+}
+
+/// O objeto `arquivos` do corpo: o sha256 lido de cada arquivo, com os erros por chave.
+fn request_files(body: &Value, errors: &mut BTreeMap<String, String>) -> BTreeMap<String, String> {
+    let mut files = BTreeMap::new();
+    match body.get("arquivos").and_then(Value::as_object) {
+        Some(object) => {
+            for (name, sha) in object {
+                match sha.as_str() {
+                    Some(sha) => {
+                        files.insert(name.clone(), sha.to_string());
+                    }
+                    None => {
+                        errors.insert(
+                            format!("arquivos.{name}"),
+                            "o sha256 deve ser um texto".to_string(),
+                        );
+                    }
+                }
+            }
+        }
+        None => {
+            errors.insert(
+                "arquivos".to_string(),
+                "o corpo deve ter o objeto arquivos com o sha256 de cada arquivo lido".to_string(),
+            );
+        }
+    }
+    files
 }
 
 #[derive(Debug)]
@@ -1461,4 +1466,626 @@ pub fn write_evidence_settings(
         .collect();
     commit_files(&writes)?;
     Ok(read_evidence_settings(harness)?)
+}
+
+// --- Gravação geral (SPEC-092) ---
+
+const MAIN: &str = "main.yml";
+const SPECS: &str = "specs.yml";
+const MEMORY: &str = "memory.yml";
+const NUMBER_ERROR: &str = "o valor deve ser um número inteiro maior ou igual a 0";
+const READ_BACK_ERROR: &str = "YAML inválido na linha 1: o texto não se lê de volta igual";
+
+/// Pedido de gravação geral: o valor JSON de cada chave e o sha256 lido de cada arquivo.
+#[derive(Debug, Clone, PartialEq)]
+pub struct GeneralRequest {
+    pub values: BTreeMap<String, Value>,
+    pub files: BTreeMap<String, String>,
+}
+
+impl GeneralRequest {
+    pub fn from_json(body: &Value) -> Result<GeneralRequest, SettingsError> {
+        let mut errors = BTreeMap::new();
+        let values = match body.get("valores").and_then(Value::as_object) {
+            Some(object) => object
+                .iter()
+                .map(|(key, value)| (key.clone(), value.clone()))
+                .collect(),
+            None => {
+                errors.insert(
+                    "valores".to_string(),
+                    "o corpo deve ter o objeto valores".to_string(),
+                );
+                BTreeMap::new()
+            }
+        };
+        let files = request_files(body, &mut errors);
+        if errors.is_empty() {
+            Ok(GeneralRequest { values, files })
+        } else {
+            Err(SettingsError::Invalid(errors))
+        }
+    }
+}
+
+/// O que a validação de uma chave precisa além do valor: os tipos de evidência aceitos e o maior
+/// ID existente de cada contador do pedido.
+struct CheckContext {
+    review_options: Vec<String>,
+    greatest_ids: BTreeMap<String, (String, u64)>,
+}
+
+/// Chave da lista fechada validada pelas regras de `check`; `autonomy.external_effects` não é
+/// chave da leitura geral, que traz cada efeito como booleano.
+fn closed_spec(key: &str) -> Option<&'static KeySpec> {
+    key_spec(key).filter(|spec| !matches!(spec.rule, Rule::Effects))
+}
+
+fn check_general(
+    reading: &KeyReading,
+    value: &Value,
+    context: &CheckContext,
+) -> Result<Value, String> {
+    if let Some(spec) = closed_spec(&reading.key) {
+        let setting = SettingValue::from_json(value).ok_or_else(|| type_error(spec.rule.kind()))?;
+        return check(spec, &setting, &context.review_options).map(|value| value.to_json());
+    }
+    match reading.kind {
+        EntryKind::Number => check_number(&reading.key, value, context),
+        EntryKind::Text => value
+            .as_str()
+            .filter(|text| !text.contains(['\n', '\r']))
+            .map(|text| json!(text))
+            .ok_or_else(|| "o valor deve ser um texto de uma linha".to_string()),
+        EntryKind::Options => {
+            let options = reading.entry.map_or(&[][..], |entry| entry.options);
+            value
+                .as_str()
+                .filter(|choice| options.contains(choice))
+                .map(|choice| json!(choice))
+                .ok_or_else(|| format!("o valor deve ser uma das opções: {}", options.join(", ")))
+        }
+        EntryKind::Bool => value
+            .as_bool()
+            .map(Value::Bool)
+            .ok_or_else(|| "o valor deve ser verdadeiro ou falso".to_string()),
+        EntryKind::List => check_list(value).map(|items| json!(items)),
+        EntryKind::Block => value
+            .as_str()
+            .map(|text| json!(text))
+            .ok_or_else(|| "o valor deve ser um texto".to_string()),
+        EntryKind::Yaml => {
+            let text = value
+                .as_str()
+                .ok_or_else(|| "o valor deve ser um texto".to_string())?;
+            if !is_scalar_line(text) {
+                check_yaml(text)?;
+            }
+            Ok(json!(text))
+        }
+    }
+}
+
+/// Inteiro maior ou igual a 0; num contador de `sequences`, acima do maior ID existente (RF-08).
+fn check_number(key: &str, value: &Value, context: &CheckContext) -> Result<Value, String> {
+    let number = value
+        .as_i64()
+        .filter(|number| *number >= 0)
+        .ok_or_else(|| NUMBER_ERROR.to_string())?;
+    let greatest = key
+        .strip_prefix("sequences.")
+        .and_then(|counter| context.greatest_ids.get(counter));
+    if let Some((id, greatest)) = greatest {
+        if number as u64 <= *greatest {
+            return Err(format!(
+                "o menor valor aceito é {}: {id} já existe",
+                greatest + 1
+            ));
+        }
+    }
+    Ok(json!(number))
+}
+
+/// Lista de textos sem itens vazios nem repetidos, com os espaços das pontas retirados.
+fn check_list(value: &Value) -> Result<Vec<String>, String> {
+    let type_error = || "o valor deve ser uma lista de textos".to_string();
+    let items: Vec<String> = value
+        .as_array()
+        .ok_or_else(type_error)?
+        .iter()
+        .map(|item| item.as_str().map(|text| text.trim().to_string()))
+        .collect::<Option<_>>()
+        .ok_or_else(type_error)?;
+    if items.iter().any(String::is_empty) {
+        return Err("item vazio".to_string());
+    }
+    if let Some(repeated) = first_repeated(&items) {
+        return Err(format!("item repetido: {repeated}"));
+    }
+    Ok(items)
+}
+
+/// Linha de YAML no formato `- item`, `chave: valor` ou `chave:`, sem o comentário.
+fn is_yaml_line(content: &str) -> bool {
+    let body = split_comment(content).0;
+    if body.starts_with("- ") {
+        return true;
+    }
+    let key = match body.strip_suffix(':') {
+        Some(key) => key,
+        None => match body.split_once(": ") {
+            Some((key, _)) => key,
+            None => return false,
+        },
+    };
+    !key.trim().is_empty() && !key.starts_with(['[', '{', ' '])
+}
+
+/// Texto de uma linha que não é chave nem item: um valor escalar, gravado como `chave: valor`.
+fn is_scalar_line(text: &str) -> bool {
+    !text.trim().is_empty() && !text.contains('\n') && !is_yaml_line(text.trim())
+}
+
+/// Confere o recuo e o formato de cada linha do subconjunto de YAML lido pelo vostok.
+fn check_yaml(text: &str) -> Result<(), String> {
+    let mut previous: Option<(usize, bool)> = None;
+    for (index, line) in text.split('\n').enumerate() {
+        let line = line.strip_suffix('\r').unwrap_or(line);
+        if is_blank_or_comment(line) {
+            continue;
+        }
+        let invalid = |reason: &str| Err(format!("YAML inválido na linha {}: {reason}", index + 1));
+        let leading = &line[..line.len() - line.trim_start().len()];
+        if leading.chars().any(|character| character != ' ') {
+            return invalid("use espaços no recuo");
+        }
+        let indent = leading.len();
+        let expected = match previous {
+            None => indent == 0,
+            Some((last, opens)) => {
+                indent % 2 == 0 && (indent <= last || (opens && indent == last + 2))
+            }
+        };
+        if !expected {
+            return invalid("recuo inesperado");
+        }
+        let content = line.trim();
+        if !is_yaml_line(content) {
+            return invalid("esperava chave: valor ou - item");
+        }
+        previous = Some((indent, split_comment(content).0.ends_with(':')));
+    }
+    Ok(())
+}
+
+/// Valor escalar de uma chave do arquivo do projeto ou, sem ela, do arquivo embutido.
+fn config_scalar(harness: &Harness, file: &str, path: &str) -> Result<String> {
+    let project = read_config_or_default(harness, file)?.content;
+    let default = defaults(file)?;
+    [project, default]
+        .iter()
+        .find_map(|content| {
+            key_nodes(content)
+                .into_iter()
+                .find(|node| node.path == path)
+                .and_then(|node| match node.value {
+                    NodeValue::Scalar { text, .. } => Some(text),
+                    _ => None,
+                })
+        })
+        .ok_or_else(|| anyhow!("Configuração '{path}' não encontrada em {file}"))
+}
+
+/// Número de `<prefixo>-<dígitos>` no começo de `name`, com os dígitos por extenso, quando o
+/// que vem depois passa em `follows`.
+fn id_number<'a>(
+    name: &'a str,
+    prefix: &str,
+    follows: impl Fn(&str) -> bool,
+) -> Option<(&'a str, u64)> {
+    let rest = name.strip_prefix(prefix)?.strip_prefix('-')?;
+    let digits_len = rest.bytes().take_while(u8::is_ascii_digit).count();
+    let (digits, after) = rest.split_at(digits_len);
+    if digits.is_empty() || !follows(after) {
+        return None;
+    }
+    let id_len = prefix.len() + 1 + digits_len;
+    digits.parse().ok().map(|number| (&name[..id_len], number))
+}
+
+fn keep_greatest(found: &mut Option<(String, u64)>, id: &str, number: u64) {
+    if found
+        .as_ref()
+        .is_none_or(|(_, greatest)| number > *greatest)
+    {
+        *found = Some((id.to_string(), number));
+    }
+}
+
+/// IDs nos nomes dos arquivos e pastas de `dir` (e das subpastas, com `recursive`).
+fn collect_ids(dir: &Path, prefix: &str, recursive: bool, found: &mut Option<(String, u64)>) {
+    let Ok(entries) = fs::read_dir(dir) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let name = entry.file_name().to_string_lossy().into_owned();
+        let follows = |after: &str| after.is_empty() || after.starts_with(['-', '.']);
+        if let Some((id, number)) = id_number(&name, prefix, follows) {
+            keep_greatest(found, id, number);
+        }
+        if recursive && entry.path().is_dir() {
+            collect_ids(&entry.path(), prefix, recursive, found);
+        }
+    }
+}
+
+/// Maior ID já criado para o contador de `sequences.yml`: as specs pelas pastas do trabalho e
+/// do arquivo; as entradas da memória pelas linhas `## <ID>: ` do arquivo do tipo.
+fn greatest_id(harness: &Harness, counter: &str) -> Result<Option<(String, u64)>> {
+    let path_of = |key: &str| -> Result<PathBuf> {
+        Ok(harness.resolve(&config_scalar(harness, MAIN, &format!("paths.{key}"))?))
+    };
+    let mut found = None;
+    if counter == "specs" {
+        let prefix = config_scalar(harness, SPECS, "id.prefix")?;
+        for (key, recursive) in [
+            ("specs", true),
+            ("archive", false),
+            ("tasks", false),
+            ("plans", false),
+        ] {
+            collect_ids(&path_of(key)?, &prefix, recursive, &mut found);
+        }
+        return Ok(found);
+    }
+    let memory = read_config_or_default(harness, MEMORY)?.content;
+    let memory = if memory.is_empty() {
+        defaults(MEMORY)?
+    } else {
+        memory
+    };
+    let memory_type = key_nodes(&memory).into_iter().find_map(|node| {
+        let kind = node.path.strip_suffix(".sequence")?;
+        match &node.value {
+            NodeValue::Scalar { text, .. } if text == counter => Some(kind.to_string()),
+            _ => None,
+        }
+    });
+    let Some(memory_type) = memory_type else {
+        return Ok(None);
+    };
+    let prefix = config_scalar(harness, MEMORY, &format!("{memory_type}.prefix"))?;
+    let file = config_scalar(harness, MEMORY, &format!("{memory_type}.file"))?;
+    let content = fs::read_to_string(path_of("agent_memory")?.join(file)).unwrap_or_default();
+    for line in content.lines() {
+        let Some(heading) = line.strip_prefix("## ") else {
+            continue;
+        };
+        if let Some((id, number)) = id_number(heading, &prefix, |after| after.starts_with(':')) {
+            keep_greatest(&mut found, id, number);
+        }
+    }
+    Ok(found)
+}
+
+fn check_context(harness: &Harness, request: &GeneralRequest) -> Result<CheckContext> {
+    let tasks = read_config_or_default(harness, TASKS)?.content;
+    let mut greatest_ids = BTreeMap::new();
+    for counter in request
+        .values
+        .keys()
+        .filter_map(|key| key.strip_prefix("sequences."))
+    {
+        if let Some(found) = greatest_id(harness, counter)? {
+            greatest_ids.insert(counter.to_string(), found);
+        }
+    }
+    Ok(CheckContext {
+        review_options: review_kind_options(&tasks),
+        greatest_ids,
+    })
+}
+
+/// Como a chave está escrita no arquivo: recuo, nome, comentário da linha, aspas e, numa lista
+/// em bloco, o recuo dos itens e os comentários entre eles.
+struct KeyLayout {
+    indent: String,
+    name: String,
+    comment: String,
+    quoted: bool,
+    block_items: Option<(usize, Vec<String>)>,
+}
+
+impl KeyLayout {
+    fn of(lines: &[&str], node: &KeyNode) -> KeyLayout {
+        let line = lines[node.start];
+        let (name, rest) = line[node.indent..].split_once(':').unwrap_or((line, ""));
+        let block_items = match node.value {
+            NodeValue::Items(_) => {
+                let body = &lines[node.start + 1..=node.end];
+                let item_indent = body
+                    .iter()
+                    .find(|row| block_item(row).is_some())
+                    .map_or(node.indent + 2, |row| indent_of(row));
+                let comments = body
+                    .iter()
+                    .filter(|row| row.trim_start().starts_with('#'))
+                    .map(|row| row.to_string())
+                    .collect();
+                Some((item_indent, comments))
+            }
+            _ => None,
+        };
+        KeyLayout {
+            indent: line[..node.indent].to_string(),
+            name: name.trim_end().to_string(),
+            comment: split_comment(rest).1.to_string(),
+            quoted: matches!(node.value, NodeValue::Scalar { quoted: true, .. }),
+            block_items,
+        }
+    }
+
+    fn fresh(indent: usize, name: &str) -> KeyLayout {
+        KeyLayout {
+            indent: " ".repeat(indent),
+            name: name.to_string(),
+            comment: String::new(),
+            quoted: false,
+            block_items: None,
+        }
+    }
+
+    fn lines(&self, kind: EntryKind, value: &Value) -> Vec<String> {
+        let Self {
+            indent,
+            name,
+            comment,
+            ..
+        } = self;
+        let nested = |text: &str| -> Vec<String> {
+            let pad = format!("{indent}  ");
+            text.split('\n')
+                .map(|row| row.strip_suffix('\r').unwrap_or(row))
+                .map(|row| {
+                    if row.trim().is_empty() {
+                        String::new()
+                    } else {
+                        format!("{pad}{row}")
+                    }
+                })
+                .collect()
+        };
+        let text = value.as_str().unwrap_or_default();
+        match kind {
+            EntryKind::Number | EntryKind::Text | EntryKind::Options | EntryKind::Bool => {
+                let scalar = match value {
+                    Value::String(text) if self.quoted || needs_quotes(text) => quoted(text),
+                    Value::String(text) => text.clone(),
+                    other => other.to_string(),
+                };
+                vec![format!("{indent}{name}: {scalar}{comment}")]
+            }
+            EntryKind::List => {
+                let items: Vec<String> = value
+                    .as_array()
+                    .map(|items| {
+                        items
+                            .iter()
+                            .filter_map(Value::as_str)
+                            .map(list_item)
+                            .collect()
+                    })
+                    .unwrap_or_default();
+                match &self.block_items {
+                    Some((item_indent, comments)) if !items.is_empty() => {
+                        let pad = " ".repeat(*item_indent);
+                        std::iter::once(format!("{indent}{name}:{comment}"))
+                            .chain(comments.iter().cloned())
+                            .chain(items.iter().map(|item| format!("{pad}- {item}")))
+                            .collect()
+                    }
+                    _ => vec![format!("{indent}{name}: [{}]{comment}", items.join(", "))],
+                }
+            }
+            EntryKind::Block => std::iter::once(format!("{indent}{name}: |{comment}"))
+                .chain(if text.is_empty() {
+                    Vec::new()
+                } else {
+                    nested(text)
+                })
+                .collect(),
+            EntryKind::Yaml if is_scalar_line(text) => {
+                vec![format!("{indent}{name}: {}{comment}", text.trim())]
+            }
+            EntryKind::Yaml => std::iter::once(format!("{indent}{name}:{comment}"))
+                .chain(if text.trim().is_empty() {
+                    Vec::new()
+                } else {
+                    nested(text)
+                })
+                .collect(),
+        }
+    }
+}
+
+/// Troca só as linhas da chave `path`, mantendo o fim de linha e a quebra final; a chave ausente
+/// entra depois do pai, ou no fim do arquivo com os pais que faltam.
+fn render_key(content: &str, path: &str, kind: EntryKind, value: &Value) -> String {
+    let eol = if content.contains("\r\n") {
+        "\r\n"
+    } else {
+        "\n"
+    };
+    let lines: Vec<&str> = content.lines().collect();
+    let nodes = key_nodes(content);
+    let mut out: Vec<String> = lines.iter().map(|line| line.to_string()).collect();
+    let mut trailing = content.ends_with('\n');
+    if let Some(node) = nodes.iter().find(|node| node.path == path) {
+        let new_lines = KeyLayout::of(&lines, node).lines(kind, value);
+        out.splice(node.start..=node.end, new_lines);
+    } else {
+        let segments: Vec<&str> = path.split('.').collect();
+        let parent = (1..segments.len()).rev().find_map(|depth| {
+            let ancestor = segments[..depth].join(".");
+            nodes
+                .iter()
+                .find(|node| node.path == ancestor)
+                .map(|node| (depth, node))
+        });
+        let (depth, base, at) = match parent {
+            Some((depth, node)) => (depth, node.indent + 2, Some(node.end + 1)),
+            None => (0, 0, None),
+        };
+        let mut added: Vec<String> = Vec::new();
+        for (offset, segment) in segments[depth..segments.len() - 1].iter().enumerate() {
+            added.push(format!("{}{segment}:", " ".repeat(base + 2 * offset)));
+        }
+        let indent = base + 2 * (segments.len() - 1 - depth);
+        added.extend(KeyLayout::fresh(indent, segments[segments.len() - 1]).lines(kind, value));
+        match at {
+            Some(at) => {
+                out.splice(at..at, added);
+            }
+            None => {
+                if out.last().is_some_and(|line| !line.trim().is_empty()) {
+                    out.push(String::new());
+                }
+                out.extend(added);
+                trailing = true;
+            }
+        }
+    }
+    let mut rendered = out.join(eol);
+    if trailing {
+        rendered.push_str(eol);
+    }
+    rendered
+}
+
+/// Valor de um bloco ou de um texto YAML lido de volta do conteúdo gravado.
+fn read_back(content: &str, path: &str, kind: EntryKind) -> Option<String> {
+    let lines: Vec<&str> = content.lines().collect();
+    let node = key_nodes(content)
+        .into_iter()
+        .find(|node| node.path == path)?;
+    match (kind, &node.value) {
+        (EntryKind::Block, NodeValue::Literal(text)) => Some(text.clone()),
+        (EntryKind::Block, _) => None,
+        _ => Some(yaml_text(&lines, &node)),
+    }
+}
+
+/// Tipo com que a chave é gravada: o do catálogo nas chaves da lista fechada, validadas pelas
+/// regras de `check`; nas demais, o da leitura.
+fn write_kind(reading: &KeyReading) -> EntryKind {
+    match (closed_spec(&reading.key), reading.entry) {
+        (Some(_), Some(entry)) => entry.kind,
+        _ => reading.kind,
+    }
+}
+
+/// Grava as chaves do pedido em qualquer dos 11 arquivos, tudo ou nada, só sobre o conteúdo
+/// lido (sha256 do pedido), trocando só as linhas de cada chave (RF-06, RF-08, RNF-02).
+pub fn write_all_settings(
+    harness: &Harness,
+    request: &GeneralRequest,
+) -> Result<CatalogReading, SettingsError> {
+    let reading = read_all_settings(harness)?;
+    let context = check_context(harness, request)?;
+    let mut errors = BTreeMap::new();
+    let mut accepted: Vec<(&KeyReading, Value)> = Vec::new();
+    for (key, value) in &request.values {
+        let Some(current) = reading.keys.iter().find(|item| &item.key == key) else {
+            errors.insert(
+                key.clone(),
+                "chave inexistente nas configurações".to_string(),
+            );
+            continue;
+        };
+        match check_general(current, value, &context) {
+            Ok(value) => accepted.push((current, value)),
+            Err(message) => {
+                errors.insert(key.clone(), message);
+            }
+        }
+    }
+    let closed_values = |pairs: &mut dyn Iterator<Item = (&KeyReading, &Value)>| {
+        pairs
+            .filter(|(reading, _)| closed_spec(&reading.key).is_some())
+            .filter_map(|(reading, value)| {
+                SettingValue::from_json(value).map(|value| (reading.key.clone(), value))
+            })
+            .collect::<BTreeMap<_, _>>()
+    };
+    let normalized = closed_values(&mut accepted.iter().map(|(reading, value)| (*reading, value)));
+    let current = closed_values(&mut reading.keys.iter().map(|item| (item, &item.value)));
+    check_cross_extensions(&normalized, &current, &mut errors);
+    if !errors.is_empty() {
+        return Err(SettingsError::Invalid(errors));
+    }
+    let changes: Vec<(&KeyReading, Value)> = accepted
+        .into_iter()
+        .filter(|(reading, value)| reading.value != *value)
+        .collect();
+    let changed_files: BTreeSet<&str> = changes
+        .iter()
+        .map(|(reading, _)| reading.file.as_str())
+        .collect();
+    let missing: BTreeMap<String, String> = changed_files
+        .iter()
+        .filter(|file| !request.files.contains_key(**file))
+        .map(|file| {
+            (
+                format!("arquivos.{file}"),
+                "falta o sha256 lido do arquivo".to_string(),
+            )
+        })
+        .collect();
+    if !missing.is_empty() {
+        return Err(SettingsError::Invalid(missing));
+    }
+    if changes.is_empty() {
+        return Ok(reading);
+    }
+    let mut files = Vec::new();
+    for name in &changed_files {
+        let file = read_config_or_default(harness, name)?;
+        if request.files[*name] != file.sha {
+            return Err(SettingsError::Conflict {
+                file: name.to_string(),
+            });
+        }
+        files.push((*name, file));
+    }
+    let mut writes: Vec<(&ConfigFile, String)> = Vec::new();
+    for (name, file) in &files {
+        let start = if file.sha.is_empty() {
+            defaults(name)?
+        } else {
+            file.content.clone()
+        };
+        let in_file: Vec<(&str, EntryKind, &Value)> = changes
+            .iter()
+            .filter(|(reading, _)| reading.file == *name)
+            .map(|(reading, value)| {
+                let (_, path) = reading.key.split_once('.').unwrap_or(("", &reading.key));
+                (path, write_kind(reading), value)
+            })
+            .collect();
+        let content = in_file.iter().fold(start, |content, (path, kind, value)| {
+            render_key(&content, path, *kind, value)
+        });
+        for (path, kind, value) in &in_file {
+            let literal = matches!(kind, EntryKind::Block | EntryKind::Yaml);
+            if literal && read_back(&content, path, *kind).as_deref() != value.as_str() {
+                errors.insert(format!("{}.{path}", stem_of(name)), READ_BACK_ERROR.into());
+            }
+        }
+        writes.push((file, content));
+    }
+    if !errors.is_empty() {
+        return Err(SettingsError::Invalid(errors));
+    }
+    commit_files(&writes)?;
+    Ok(read_all_settings(harness)?)
 }

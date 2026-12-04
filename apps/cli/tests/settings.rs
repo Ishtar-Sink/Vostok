@@ -10,7 +10,7 @@ use common::Project;
 use serde_json::json;
 use vostok::harness::Harness;
 use vostok::settings::*;
-use vostok::settings_catalog::{self, EntryKind, Location};
+use vostok::settings_catalog::{self, EntryKind, Location, PathBase, PathSpec, PathTarget};
 
 const TASKS: &str = "tasks.yml";
 const DOCUMENTS: &str = "documents.yml";
@@ -1758,4 +1758,340 @@ fn general_write_missing_key_is_added_under_its_parent() {
     set(&harness, "main.yml", &content);
     general_write(&harness, json!({"main.rehearsal.task": false})).expect("gravar a chave");
     assert!(config(&harness, "main.yml").contains("rehearsal:\n  task: false\n"));
+}
+
+// --- Tema e tipos caminho e cor (SPEC-092, TASK-07) ---
+
+const COLOR_ERROR: &str = "a cor deve estar no formato #rrggbb";
+
+#[test]
+fn theme_catalog_puts_colors_fonts_and_brand_in_the_theme_group() {
+    for entry in settings_catalog::catalog() {
+        let in_theme = entry.file == DOCUMENTS
+            && (entry.key == "documents.light"
+                || entry.key == "documents.dark"
+                || entry.key.starts_with("documents.font.")
+                || entry.key.starts_with("documents.brand."));
+        let expected = if in_theme {
+            "Tema"
+        } else if entry.file == DOCUMENTS {
+            "Documentos"
+        } else {
+            assert_ne!(entry.group, "Tema", "{} fora de documents.yml", entry.key);
+            entry.group
+        };
+        assert_eq!(entry.group, expected, "grupo de {}", entry.key);
+        assert!(
+            settings_catalog::GROUPS
+                .iter()
+                .any(|(name, _)| *name == entry.group),
+            "grupo desconhecido em {}",
+            entry.key
+        );
+    }
+}
+
+#[test]
+fn theme_groups_follow_the_screens_with_theme_after_documents() {
+    assert_eq!(
+        settings_catalog::GROUPS,
+        [
+            ("Geral", "main"),
+            ("Specs", "specs"),
+            ("Tarefas", "tasks"),
+            ("Documentos", "documents"),
+            ("Tema", "tema"),
+            ("Autonomia", "autonomy"),
+            ("Revisões", "reviews"),
+            ("Modelos", "models"),
+            ("Memória", "memory"),
+            ("Contexto", "context"),
+            ("Skills", "skills"),
+            ("Numeração", "sequences"),
+        ]
+    );
+}
+
+#[test]
+fn theme_catalog_marks_paths_and_colors() {
+    let find = |key: &str| settings_catalog::find(key).unwrap_or_else(|| panic!("sem {key}"));
+    for entry in settings_catalog::catalog() {
+        if entry.key.starts_with("main.paths.") || entry.key.starts_with("skills.dirs.") {
+            assert_eq!(entry.kind, EntryKind::Path, "{}", entry.key);
+            assert_eq!(
+                entry.path,
+                Some(PathSpec {
+                    base: PathBase::Harness,
+                    target: PathTarget::Folder
+                }),
+                "{}",
+                entry.key
+            );
+            assert!(entry.structural, "{}", entry.key);
+        }
+        if entry.kind != EntryKind::Path {
+            assert_eq!(entry.path, None, "{}", entry.key);
+        }
+    }
+    let icon = find("documents.brand.icon");
+    assert_eq!(icon.kind, EntryKind::Path);
+    assert_eq!(
+        icon.path,
+        Some(PathSpec {
+            base: PathBase::Project,
+            target: PathTarget::File
+        })
+    );
+    for key in ["documents.brand.primary", "documents.brand.secondary"] {
+        assert_eq!(find(key).kind, EntryKind::Color, "{key}");
+    }
+    for key in [
+        "specs.file_name",
+        "specs.draft_dir",
+        "specs.refined_dir",
+        "skills.template",
+        "tasks.task_files.state",
+    ] {
+        assert_eq!(find(key).kind, EntryKind::Text, "{key}");
+    }
+    for key in ["documents.light", "documents.dark"] {
+        assert_eq!(find(key).kind, EntryKind::Yaml, "{key}");
+    }
+    assert_eq!(EntryKind::Path.tipo(), "caminho");
+    assert_eq!(EntryKind::Color.tipo(), "cor");
+}
+
+#[test]
+fn theme_locate_points_theme_keys_to_the_theme_group() {
+    let at = |key: Option<&str>| settings_catalog::locate("documents.yml", key);
+    assert_eq!(
+        at(Some("light.bg")),
+        Location {
+            panel_path: "Configurações › Tema › Cores do tema claro".into(),
+            url: "/configuracoes#documents.light".into()
+        }
+    );
+    let primary = at(Some("brand.primary"));
+    assert_eq!(primary.panel_path, "Configurações › Tema › Cor principal");
+    assert_eq!(primary.url, "/configuracoes#documents.brand.primary");
+    let embed = at(Some("embed_max_mb"));
+    assert_eq!(embed.panel_path, "Configurações › Documentos › Embutir até");
+    assert_eq!(embed.url, "/configuracoes#documents.embed_max_mb");
+    let whole = at(None);
+    assert_eq!(whole.panel_path, "Configurações › Documentos");
+    assert_eq!(whole.url, "/configuracoes#documents");
+}
+
+#[test]
+fn theme_reading_json_has_groups_path_and_color_kinds() {
+    let (_project, harness) = full_project();
+    let json = read_all(&harness).to_json();
+    let groups: Vec<_> = settings_catalog::GROUPS
+        .iter()
+        .map(|(nome, ancora)| json!({"nome": nome, "ancora": ancora}))
+        .collect();
+    assert_eq!(json["grupos"], json!(groups));
+    let item = |name: &str| {
+        json["chaves"]
+            .as_array()
+            .expect("chaves")
+            .iter()
+            .find(|item| item["chave"] == name)
+            .unwrap_or_else(|| panic!("sem {name}"))
+            .clone()
+    };
+    let docs = item("main.paths.docs");
+    assert_eq!(docs["tipo"], "caminho");
+    assert_eq!(docs["grupo"], "Geral");
+    assert_eq!(docs["caminho"], json!({"base": "harness", "alvo": "pasta"}));
+    let icon = item("documents.brand.icon");
+    assert_eq!(icon["tipo"], "caminho");
+    assert_eq!(icon["grupo"], "Tema");
+    assert_eq!(
+        icon["caminho"],
+        json!({"base": "projeto", "alvo": "arquivo"})
+    );
+    let primary = item("documents.brand.primary");
+    assert_eq!(primary["tipo"], "cor");
+    assert_eq!(primary["grupo"], "Tema");
+    assert_eq!(primary["valor"], "");
+    let light = item("documents.light");
+    assert_eq!(light["tipo"], "yaml");
+    assert_eq!(light["grupo"], "Tema");
+    assert_eq!(item("documents.embed_max_mb")["grupo"], "Documentos");
+    let file_name = item("specs.file_name");
+    assert_eq!(file_name["tipo"], "texto");
+    assert!(file_name.get("caminho").is_none());
+    for chave in json["chaves"].as_array().expect("chaves") {
+        let name = chave["chave"].as_str().expect("nome");
+        if settings_catalog::find(name).is_some() {
+            assert!(chave.get("catalogo").is_none(), "{name} traz catalogo");
+        }
+    }
+}
+
+#[test]
+fn theme_reading_json_marks_keys_outside_the_catalog() {
+    let (_project, harness) = full_project();
+    set(
+        &harness,
+        TASKS,
+        &format!("{}extra_do_usuario:\n  a: 1\n", config(&harness, TASKS)),
+    );
+    let json = read_all(&harness).to_json();
+    let item = |name: &str| {
+        json["chaves"]
+            .as_array()
+            .expect("chaves")
+            .iter()
+            .find(|item| item["chave"] == name)
+            .unwrap_or_else(|| panic!("sem {name}"))
+            .clone()
+    };
+    let extra = item("tasks.extra_do_usuario");
+    assert_eq!(extra["catalogo"], json!(false));
+    assert_eq!(extra["tipo"], "yaml");
+    assert_eq!(
+        extra["ajuda"],
+        "Chave fora do catálogo do harness: edite o texto YAML."
+    );
+    assert!(item("tasks.max_attempts").get("catalogo").is_none());
+}
+
+#[test]
+fn theme_write_color_accepts_rrggbb_or_empty() {
+    let (_project, harness) = full_project();
+    let reading = general_write(&harness, json!({"documents.brand.primary": "#1A2b3c"}))
+        .expect("gravar a cor");
+    assert!(config(&harness, DOCUMENTS).contains("\n  primary: \"#1A2b3c\"\n"));
+    assert_eq!(
+        key(&reading, "documents.brand.primary").value,
+        json!("#1A2b3c")
+    );
+    general_write(&harness, json!({"documents.brand.primary": ""})).expect("limpar a cor");
+    assert!(config(&harness, DOCUMENTS).contains("\n  primary: \"\"\n"));
+}
+
+#[test]
+fn theme_write_color_out_of_format_is_refused() {
+    let (_project, harness) = full_project();
+    let before = config(&harness, DOCUMENTS);
+    for value in [
+        json!("#abc"),
+        json!("1a2b3c"),
+        json!("#1a2b3g"),
+        json!("#1a2b3c4"),
+        json!("azul"),
+        json!(5),
+    ] {
+        let errors = general_invalid(general_write(
+            &harness,
+            json!({"documents.brand.secondary": value}),
+        ));
+        assert_eq!(errors["documents.brand.secondary"], COLOR_ERROR, "{value}");
+        assert_eq!(config(&harness, DOCUMENTS), before);
+    }
+}
+
+#[test]
+fn theme_write_token_map_checks_the_colors() {
+    let (_project, harness) = full_project();
+    let before = config(&harness, DOCUMENTS);
+    let light = key(&read_all(&harness), "documents.light")
+        .value
+        .as_str()
+        .expect("texto")
+        .to_string();
+    assert!(light.contains("bg: \"#f3f0fa\""));
+    general_write(
+        &harness,
+        json!({"documents.light": light.replace("bg: \"#f3f0fa\"", "bg: \"#ffffff\"")}),
+    )
+    .expect("gravar o token");
+    assert_eq!(
+        changed_pairs(&before, &config(&harness, DOCUMENTS)),
+        vec![(
+            "  bg: \"#f3f0fa\"".to_string(),
+            "  bg: \"#ffffff\"".to_string()
+        )]
+    );
+    let before = config(&harness, DOCUMENTS);
+    let errors = general_invalid(general_write(
+        &harness,
+        json!({"documents.light": light.replace("bg: \"#f3f0fa\"", "bg: \"#fff\"")}),
+    ));
+    assert_eq!(errors["documents.light"], COLOR_ERROR);
+    let errors = general_invalid(general_write(
+        &harness,
+        json!({"documents.light": light.replace("bg: \"#f3f0fa\"", "bg: #ffffff")}),
+    ));
+    assert_eq!(
+        errors["documents.light"],
+        "a cor deve ficar entre aspas, como \"#rrggbb\""
+    );
+    let dark = key(&read_all(&harness), "documents.dark")
+        .value
+        .as_str()
+        .expect("texto")
+        .to_string();
+    assert!(dark.contains("bg: \"#0b0816\""));
+    let errors = general_invalid(general_write(
+        &harness,
+        json!({"documents.dark": dark.replace("bg: \"#0b0816\"", "bg: \"#12\"")}),
+    ));
+    assert_eq!(errors["documents.dark"], COLOR_ERROR);
+    assert!(dark.contains("shadow_sm") && dark.contains("shadow_md"));
+    assert_eq!(config(&harness, DOCUMENTS), before);
+}
+
+#[test]
+fn theme_write_path_keys_keep_the_text_rules() {
+    let (_project, harness) = full_project();
+    let before = config(&harness, "main.yml");
+    general_write(&harness, json!({"main.paths.docs": "./docs-novos"})).expect("gravar o caminho");
+    assert_eq!(
+        changed_pairs(&before, &config(&harness, "main.yml")),
+        vec![(
+            "  docs: ../docs".to_string(),
+            "  docs: ./docs-novos".to_string()
+        )]
+    );
+    let errors = general_invalid(general_write(&harness, json!({"main.paths.docs": "a\nb"})));
+    assert_eq!(
+        errors["main.paths.docs"],
+        "o valor deve ser um texto de uma linha"
+    );
+}
+
+#[test]
+fn theme_write_composite_values_of_lists_and_maps() {
+    let (_project, harness) = full_project();
+    let map = "performance:\n  quando: [\"*.kt\", \"*.swift\"]\n  momento: after_check\n  bloqueia: true\nseguranca:\n  quando: [\"*.rs\"]\n  momento: before_done";
+    let reading =
+        general_write(&harness, json!({"reviews.diff_reviewers": map})).expect("gravar o mapa");
+    assert!(config(&harness, "reviews.yml").contains(
+        "diff_reviewers:\n  performance:\n    quando: [\"*.kt\", \"*.swift\"]\n    momento: after_check\n    bloqueia: true\n  seguranca:\n    quando: [\"*.rs\"]\n    momento: before_done\n"
+    ));
+    assert_eq!(key(&reading, "reviews.diff_reviewers").value, json!(map));
+    let before = config(&harness, "reviews.yml");
+    let bad = "performance:\n  quando: [\"*.kt\"]\n   momento: after_check";
+    let errors = general_invalid(general_write(
+        &harness,
+        json!({"reviews.diff_reviewers": bad}),
+    ));
+    assert!(errors["reviews.diff_reviewers"].starts_with("YAML inválido na linha 3"));
+    assert_eq!(config(&harness, "reviews.yml"), before);
+
+    let items = "- nome: a\n  etapas:\n    - approve-plan\n- nome: b\n  etapas: [execute-task]";
+    let reading =
+        general_write(&harness, json!({"reviews.load_personas": items})).expect("gravar a lista");
+    assert_eq!(key(&reading, "reviews.load_personas").value, json!(items));
+    let before = config(&harness, "reviews.yml");
+    let bad = "- nome: a\n   quando: x";
+    let errors = general_invalid(general_write(
+        &harness,
+        json!({"reviews.load_personas": bad}),
+    ));
+    assert!(errors["reviews.load_personas"].starts_with("YAML inválido na linha 2"));
+    assert_eq!(config(&harness, "reviews.yml"), before);
 }

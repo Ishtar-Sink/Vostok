@@ -2,6 +2,14 @@
 
 Mudanças de cada versão publicada do vostok. A versão mais recente fica no topo.
 
+## [0.12.0] - 2026-12-04
+
+### Recursos
+
+- A tela Configurações do painel passa a ajustar todas as chaves dos arquivos de `vostok/config/`, e não só as 15 de antes, organizadas por grupo, com um campo por tipo: número com botões de passo, interruptor, seleção, lista, cor com seletor e prévia, caminho com navegador de pastas e valores compostos editados item a item. As mudanças de vários grupos são gravadas de uma vez, tudo ou nada, preservando os comentários; chave estrutural pede confirmação com o aviso de impacto, contador de `sequences.yml` igual ou abaixo do maior ID é recusado, e as chaves gravadas por uma skill mostram o pedido pronto para o chat. (SPEC-092)
+- O grupo novo Tema reúne as cores do tema claro e do escuro, as fontes e a marca dos documentos, separado de Documentos, e a CLI recusa cor fora de `#rrggbb`. (SPEC-092)
+- O agente não altera mais a configuração do harness: o hook novo `vostok hook pre-edit`, instalado pelo `vostok update`, e o `vostok hook pre-bash` recusam a edição e a escrita em `vostok/config/`, e a recusa indica o local no painel (Configurações › grupo › campo) com o link `/configuracoes#<chave>`, que abre o campo destacado. A regra `[agent/boundaries-06]` cobre as ferramentas sem hook. (SPEC-092)
+
 ## [0.11.2] - 2026-12-03
 
 ### Correções

@@ -341,6 +341,31 @@ export async function saveEvidenceSettings(
   }
 }
 
+// Todas as configurações (SPEC-092): os pilotos só leem.
+export type SettingKind = 'numero' | 'texto' | 'booleano' | 'lista' | 'opcoes' | 'bloco' | 'yaml';
+
+export interface SettingSkill { nome: string; pedido: string }
+
+export type CatalogValue = number | string | boolean | string[];
+
+export interface CatalogSetting {
+  chave: string;
+  arquivo: string;
+  tipo: SettingKind;
+  rotulo: string;
+  ajuda: string;
+  grupo: string;
+  estrutural: boolean;
+  aviso?: string;
+  skill?: SettingSkill;
+  opcoes?: string[];
+  valor: CatalogValue;
+}
+
+export interface AllSettings { arquivos: Record<string, string>; chaves: CatalogSetting[] }
+
+export const ALL_SETTINGS_URL = '/api/configuracoes';
+
 export function listOf(value: string): string[] {
   return value.replace(/[[\]]/g, '').split(',').map((item) => item.trim()).filter(Boolean);
 }

@@ -8,6 +8,7 @@ export type Route =
   | { page: 'task'; spec: string; task: string }
   | { page: 'documents' }
   | { page: 'settings' }
+  | { page: 'settingsPilot'; pilot: 1 | 2 | 3 }
   | { page: 'missing' };
 
 const SPEC_VIEWS = ['documento', 'plano'] as const;
@@ -18,6 +19,8 @@ export function parseRoute(pathname: string): Route {
   if (parts.length === 0) return { page: 'dashboard' };
   if (first === 'documentos' && parts.length === 1) return { page: 'documents' };
   if (first === 'configuracoes' && parts.length === 1) return { page: 'settings' };
+  // Pilotos de exibição das configurações (SPEC-092); saem depois da escolha.
+  if (first === 'configuracoes' && second === 'pilotos' && parts.length === 3 && ['1', '2', '3'].includes(third)) return { page: 'settingsPilot', pilot: Number(third) as 1 | 2 | 3 };
   if (first === 'specs' && parts.length === 1) return { page: 'specs' };
   if (first === 'specs' && third === 'quadro' && parts.length === 3) return { page: 'tasks' };
   if (first === 'specs' && parts.length <= 3) {

@@ -1,4 +1,7 @@
 import type { AllSettings, CatalogValue } from '../../shared/api';
+import page from '../../shared/page.module.css';
+import { Card } from '../../ui/card/card';
+import { SelectInput } from './fields/select-input';
 import { SettingField } from './setting-field';
 import { shownValue, type Draft } from './settings-draft';
 import { groupsOf } from './settings-fields';
@@ -18,22 +21,27 @@ export function SettingsLayout({ data, values, errors, group, highlighted, onGro
   if (!current) return null;
   return (
     <div className={styles.split}>
-      <nav aria-label="Grupos de configuração" className={styles.groupList}>
-        {groups.map((item) => (
-          <button key={item.name} type="button" aria-current={item.name === current.name ? 'true' : undefined} onClick={() => onGroupChange(item.name)}>
-            <span>{item.name}</span>
-            <span className={styles.count}>{item.keys.length}</span>
-          </button>
-        ))}
-      </nav>
-      <div className={styles.groupPick}>
-        <label htmlFor="grupo-atual" className={styles.label}>Grupo</label>
-        <select id="grupo-atual" className={styles.input} value={current.name} onChange={(event) => onGroupChange(event.currentTarget.value)}>
-          {groups.map((item) => <option key={item.name} value={item.name}>{item.name}</option>)}
-        </select>
+      <div className={styles.groupColumn}>
+        <p className={page.asideTitle} aria-hidden="true">Grupos</p>
+        <nav aria-label="Grupos de configuração" className={styles.groupList}>
+          {groups.map((item) => (
+            <button key={item.name} type="button" aria-current={item.name === current.name ? 'true' : undefined} onClick={() => onGroupChange(item.name)}>
+              {item.name}
+            </button>
+          ))}
+        </nav>
       </div>
-      <section id={current.anchor} className={styles.group} data-destaque={highlighted === current.anchor ? 'true' : undefined}>
-        <h2>{current.name}</h2>
+      <div className={styles.groupPick}>
+        <SelectInput label="Grupo" value={current.name} options={groups.map((item) => item.name)} onChange={onGroupChange} />
+      </div>
+      <Card
+        as="section"
+        id={current.anchor}
+        aria-labelledby={`grupo-${current.anchor}`}
+        className={styles.group}
+        data-destaque={highlighted === current.anchor ? 'true' : undefined}
+      >
+        <h2 id={`grupo-${current.anchor}`}>{current.name}</h2>
         <p className={styles.help}><code>{current.file}</code></p>
         {current.keys.map((key) => (
           <SettingField
@@ -45,7 +53,7 @@ export function SettingsLayout({ data, values, errors, group, highlighted, onGro
             onChange={(valor) => onChange(key.chave, valor)}
           />
         ))}
-      </section>
+      </Card>
     </div>
   );
 }

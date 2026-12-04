@@ -24,6 +24,15 @@ describe('settingsDraft', () => {
     });
   });
 
+  it('compara listas pelo conteúdo', () => {
+    const data = {
+      ...SETTINGS_FIXTURE,
+      chaves: SETTINGS_FIXTURE.chaves.map((key) => (key.chave === 'tasks.regression_alert' ? { ...key, valor: ['a', 'b'] } : key)),
+    };
+    expect(changedValues(data, { 'tasks.regression_alert': ['a', 'b'] })).toEqual({});
+    expect(changedValues(data, { 'tasks.regression_alert': ['b', 'a'] })).toEqual({ 'tasks.regression_alert': ['b', 'a'] });
+  });
+
   it('lista as estruturais mudadas com o aviso', () => {
     const draft = { 'tasks.change_subsection': 'Alterar', 'autonomy.max_decisions': 3 };
     const changes = structuralChanges(SETTINGS_FIXTURE, draft);

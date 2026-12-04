@@ -7,15 +7,8 @@ export function shownValue(key: CatalogSetting, draft: Draft): CatalogValue {
   return key.chave in draft ? draft[key.chave] : key.valor;
 }
 
-function sameValue(left: CatalogValue, right: CatalogValue): boolean {
-  if (Array.isArray(left) || Array.isArray(right)) {
-    return Array.isArray(left) && Array.isArray(right) && left.length === right.length && left.every((item, index) => item === right[index]);
-  }
-  return left === right;
-}
-
 function changedKeys(data: AllSettings, draft: Draft): CatalogSetting[] {
-  return data.chaves.filter((key) => key.chave in draft && !sameValue(draft[key.chave], key.valor));
+  return data.chaves.filter((key) => key.chave in draft && JSON.stringify(draft[key.chave]) !== JSON.stringify(key.valor));
 }
 
 export function changedValues(data: AllSettings, draft: Draft): Record<string, CatalogValue> {

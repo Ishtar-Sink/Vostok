@@ -1,68 +1,8 @@
 import type { CatalogSetting, CatalogValue } from '../../shared/api';
 import { Badge } from '../../ui/badge/badge';
 import { CopyButton } from '../../ui/copy-button/copy-button';
-import { NumberField } from '../../ui/number-field/number-field';
-import { Switch } from '../../ui/switch/switch';
-import { TagField } from '../../ui/tag-field/tag-field';
+import { SettingInput } from './fields/setting-input';
 import styles from './settings-page.module.css';
-
-function rowsOf(text: string): number {
-  return Math.min(12, Math.max(3, text.split('\n').length));
-}
-
-function Control({ setting, value, error, onChange }: { setting: CatalogSetting; value: CatalogValue; error?: string; onChange: (valor: CatalogValue) => void }) {
-  const inputId = `campo-${setting.chave}`;
-  const invalid = error ? { 'aria-invalid': 'true' as const, 'aria-describedby': `erro-${setting.chave}` } : {};
-  switch (setting.tipo) {
-    case 'numero':
-      return (
-        <NumberField
-          label={setting.rotulo}
-          value={typeof value === 'number' ? value : null}
-          error={error}
-          onChange={(next) => onChange(next ?? '')}
-        />
-      );
-    case 'booleano':
-      return <Switch label={setting.rotulo} checked={value === true} onChange={onChange} />;
-    case 'lista':
-      return <TagField label={setting.rotulo} values={Array.isArray(value) ? value : []} onChange={onChange} />;
-    case 'opcoes':
-      return (
-        <div className={styles.control}>
-          <label htmlFor={inputId} className={styles.label}>{setting.rotulo}</label>
-          <select id={inputId} className={styles.input} value={String(value)} onChange={(event) => onChange(event.currentTarget.value)} {...invalid}>
-            {(setting.opcoes ?? []).map((option) => <option key={option} value={option}>{option}</option>)}
-          </select>
-        </div>
-      );
-    case 'bloco':
-    case 'yaml': {
-      const text = String(value);
-      return (
-        <div className={styles.control}>
-          <label htmlFor={inputId} className={styles.label}>{setting.rotulo}</label>
-          <textarea
-            id={inputId}
-            className={`${styles.input} ${styles.mono}`}
-            rows={rowsOf(text)}
-            value={text}
-            spellCheck={false}
-            onInput={(event) => onChange(event.currentTarget.value)}
-            {...invalid}
-          />
-        </div>
-      );
-    }
-    default:
-      return (
-        <div className={styles.control}>
-          <label htmlFor={inputId} className={styles.label}>{setting.rotulo}</label>
-          <input id={inputId} type="text" className={styles.input} value={String(value)} onInput={(event) => onChange(event.currentTarget.value)} {...invalid} />
-        </div>
-      );
-  }
-}
 
 function Warning({ text }: { text: string }) {
   return (
@@ -86,8 +26,7 @@ export function SettingField({ setting, value, error, highlighted, onChange }: {
   return (
     <div id={setting.chave} className={styles.field} data-destaque={highlighted ? 'true' : undefined}>
       {setting.estrutural ? <Badge tone="warning">Estrutural</Badge> : null}
-      <Control setting={setting} value={value} error={error} onChange={onChange} />
-      {error && setting.tipo !== 'numero' ? <p id={`erro-${setting.chave}`} className={styles.error}>{error}</p> : null}
+      <SettingInput setting={setting} value={value} error={error} onChange={onChange} />
       {setting.ajuda ? <p className={styles.help}>{setting.ajuda}</p> : null}
       {setting.estrutural && setting.aviso ? <Warning text={setting.aviso} /> : null}
       <code className={styles.key}>{setting.chave}</code>

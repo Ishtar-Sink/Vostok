@@ -7,15 +7,12 @@ export interface SettingsGroupView {
   keys: CatalogSetting[];
 }
 
-/** Agrupa as chaves na ordem em que cada grupo aparece primeiro no catálogo. */
+/** Os grupos da API, na ordem dela, com as chaves na ordem do catálogo; grupo sem chave fica fora. */
 export function groupsOf(data: AllSettings): SettingsGroupView[] {
-  const groups = new Map<string, SettingsGroupView>();
-  for (const key of data.chaves) {
-    const found = groups.get(key.grupo);
-    if (found) found.keys.push(key);
-    else groups.set(key.grupo, { name: key.grupo, file: key.arquivo, anchor: key.arquivo.replace(/\.yml$/, ''), keys: [key] });
-  }
-  return [...groups.values()];
+  return (data.grupos ?? []).flatMap((grupo) => {
+    const keys = data.chaves.filter((key) => key.grupo === grupo.nome);
+    return keys.length > 0 ? [{ name: grupo.nome, file: keys[0].arquivo, anchor: grupo.ancora, keys }] : [];
+  });
 }
 
 export interface SettingsAnchor {

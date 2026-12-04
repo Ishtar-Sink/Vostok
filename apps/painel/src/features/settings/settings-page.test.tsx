@@ -54,7 +54,7 @@ describe('SettingsPage', () => {
     render(<SettingsPage />);
     expect(screen.getByText('Carregando as configurações')).toBeTruthy();
     await ready();
-    const names = ['Autonomia', 'Revisões', 'Tarefas', 'Documentos', 'Specs', 'Modelos', 'Memória'];
+    const names = ['Autonomia', 'Revisões', 'Tarefas', 'Documentos', 'Tema', 'Specs', 'Modelos', 'Memória'];
     expect(within(nav()).getAllByRole('button').map((item) => item.textContent?.replace(/\d+$/, ''))).toEqual(names);
     for (const name of names) {
       openGroup(name);
@@ -123,11 +123,23 @@ describe('SettingsPage', () => {
     mockRead(SETTINGS_FIXTURE);
     render(<SettingsPage />);
     await ready();
-    openGroup('Documentos');
+    openGroup('Tema');
     const brand = document.getElementById('documents.brand.name') as HTMLElement;
     expect(within(brand).getByLabelText('Nome da marca')).toBeTruthy();
     expect(within(brand).getByText('customize a marca dos documentos')).toBeTruthy();
     expect(within(brand).getByRole('button', { name: 'Copiar o pedido' })).toBeTruthy();
+  });
+
+  it('o grupo Tema tem as cores, as fontes e a marca, e Documentos não', async () => {
+    mockRead(SETTINGS_FIXTURE);
+    render(<SettingsPage />);
+    await ready();
+    const theme = ['Nome da marca', 'Cor principal da marca', 'Fonte dos títulos'];
+    openGroup('Tema');
+    for (const label of theme) expect(screen.getAllByText(label).length).toBeGreaterThan(0);
+    openGroup('Documentos');
+    expect(screen.getAllByText('Tamanho máximo para embutir').length).toBeGreaterThan(0);
+    for (const label of theme) expect(screen.queryByText(label)).toBeNull();
   });
 
   it('mostra os erros por chave do 422 no grupo da chave', async () => {
@@ -202,6 +214,28 @@ describe('SettingsPage', () => {
     const section = document.getElementById('documents') as HTMLElement;
     expect(section.tagName).toBe('SECTION');
     await waitFor(() => expect(scroll.mock.contexts).toContain(section));
+  });
+
+  it('a âncora do Tema abre o grupo Tema', async () => {
+    const scroll = vi.fn();
+    Element.prototype.scrollIntoView = scroll;
+    window.location.hash = '#tema';
+    mockRead(SETTINGS_FIXTURE);
+    render(<SettingsPage />);
+    await screen.findByRole('heading', { name: 'Tema' });
+    const section = document.getElementById('tema') as HTMLElement;
+    expect(section.tagName).toBe('SECTION');
+    await waitFor(() => expect(scroll.mock.contexts).toContain(section));
+  });
+
+  it('a âncora de uma chave do Tema abre o Tema', async () => {
+    Element.prototype.scrollIntoView = vi.fn();
+    window.location.hash = '#documents.brand.primary';
+    mockRead(SETTINGS_FIXTURE);
+    render(<SettingsPage />);
+    await screen.findByRole('heading', { name: 'Tema' });
+    const target = document.getElementById('documents.brand.primary') as HTMLElement;
+    expect(target.getAttribute('data-destaque')).toBe('true');
   });
 
   it('pede confirmação ao sair com mudança pendente e fica ao cancelar', async () => {

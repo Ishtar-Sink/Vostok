@@ -1,80 +1,41 @@
-import {
-  ALL_KEYS,
-  DEFAULTS,
-  groupOf,
-  type DraftValue,
-  type SettingKey,
-  type SettingsGroup,
-  type SettingValue,
-} from './settings-fields';
+import type { AllSettings, CatalogSetting, CatalogValue } from '../../shared/api';
 
-export type SettingValues = Record<SettingKey, SettingValue>;
+/** Valores mudados na tela, por chave do catálogo, ainda não gravados. */
+export type Draft = Record<string, CatalogValue>;
 
-export interface Draft {
-  edits: Partial<Record<SettingKey, DraftValue>>;
-  /** `null` até o interruptor ser tocado: vale o que o arquivo tem. */
-  persist: boolean | null;
+export function shownValue(key: CatalogSetting, draft: Draft): CatalogValue {
+  return key.chave in draft ? draft[key.chave] : key.valor;
 }
 
-export const EMPTY_DRAFT: Draft = { edits: {}, persist: null };
-
-const sameType = (a: SettingValue, b: SettingValue) => (Array.isArray(a) ? Array.isArray(b) : typeof a === typeof b);
-
-export function readValues(valores: Record<string, SettingValue>): SettingValues {
-  const values = {} as SettingValues;
-  for (const key of ALL_KEYS) {
-    const read = valores[key];
-    values[key] = read !== undefined && sameType(read, DEFAULTS[key]) ? read : DEFAULTS[key];
+function sameValue(left: CatalogValue, right: CatalogValue): boolean {
+  if (Array.isArray(left) || Array.isArray(right)) {
+    return Array.isArray(left) && Array.isArray(right) && left.length === right.length && left.every((item, index) => item === right[index]);
   }
-  return values;
+  return left === right;
 }
 
-export const shownValues = (base: SettingValues, draft: Draft): Record<SettingKey, DraftValue> => ({
-  ...base,
-  ...draft.edits,
-});
-
-export const persistOn = (base: SettingValues, draft: Draft): boolean =>
-  draft.persist ?? base['tasks.persist_dir'] !== '';
-
-export const changeValue = (draft: Draft, key: SettingKey, value: DraftValue): Draft => ({
-  ...draft,
-  edits: { ...draft.edits, [key]: value },
-});
-
-export const changePersist = (_base: SettingValues, draft: Draft, on: boolean): Draft =>
-  on ? { ...draft, persist: true } : { edits: { ...draft.edits, 'tasks.persist_dir': '' }, persist: false };
-
-export function pendingValues(
-  base: SettingValues,
-  draft: Draft,
-  group?: SettingsGroup,
-): Partial<Record<SettingKey, DraftValue>> {
-  const changed: Partial<Record<SettingKey, DraftValue>> = {};
-  for (const key of ALL_KEYS) {
-    if (group && groupOf(key) !== group) continue;
-    const value = draft.edits[key];
-    if (value !== undefined && JSON.stringify(value) !== JSON.stringify(base[key])) changed[key] = value;
-  }
-  return changed;
+function changedKeys(data: AllSettings, draft: Draft): CatalogSetting[] {
+  return data.chaves.filter((key) => key.chave in draft && !sameValue(draft[key.chave], key.valor));
 }
 
-export const hasPending = (base: SettingValues, draft: Draft, group?: SettingsGroup): boolean =>
-  Object.keys(pendingValues(base, draft, group)).length > 0 ||
-  ((!group || group === 'evidencias') && persistOn(base, draft) !== (base['tasks.persist_dir'] !== ''));
-
-export function discardGroup(draft: Draft, group: SettingsGroup): Draft {
-  const edits = Object.fromEntries(
-    Object.entries(draft.edits).filter(([key]) => groupOf(key as SettingKey) !== group),
-  ) as Draft['edits'];
-  return { edits, persist: group === 'evidencias' ? null : draft.persist };
+export function changedValues(data: AllSettings, draft: Draft): Record<string, CatalogValue> {
+  return Object.fromEntries(changedKeys(data, draft).map((key) => [key.chave, draft[key.chave]]));
 }
 
-export function localErrors(base: SettingValues, draft: Draft): Partial<Record<SettingKey, string>> {
-  const errors: Partial<Record<SettingKey, string>> = {};
-  const pending = pendingValues(base, draft);
-  for (const key of ALL_KEYS) if (pending[key] === null) errors[key] = 'Preencha um número.';
-  const dir = shownValues(base, draft)['tasks.persist_dir'];
-  if (persistOn(base, draft) && String(dir ?? '').trim() === '') errors['tasks.persist_dir'] = 'Preencha a pasta de destino.';
-  return errors;
+export function structuralChanges(data: AllSettings, draft: Draft): CatalogSetting[] {
+  return changedKeys(data, draft).filter((key) => key.estrutural);
+}
+
+/** O sha256 lido só dos arquivos das chaves citadas, para a CLI recusar o arquivo que mudou depois. */
+export function filesFor(data: AllSettings, chaves: string[]): Record<string, string> {
+  const files = new Set(data.chaves.filter((key) => chaves.includes(key.chave)).map((key) => key.arquivo));
+  return Object.fromEntries([...files].filter((file) => file in data.arquivos).map((file) => [file, data.arquivos[file]]));
+}
+
+export function localErrors(data: AllSettings, draft: Draft): Record<string, string> {
+  return Object.fromEntries(
+    changedKeys(data, draft)
+      .filter((key) => key.tipo === 'numero' && !Number.isInteger(draft[key.chave]))
+      .map((key) => [key.chave, 'Informe um número inteiro.']),
+  );
 }

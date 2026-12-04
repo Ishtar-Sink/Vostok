@@ -26,10 +26,4 @@ describe('Topbar', () => {
     expect(trail.textContent).toBe('Configurações');
     expect(trail.textContent).not.toContain('Não encontrada');
   });
-
-  it('mostra a migalha do piloto com o link para Configurações', () => {
-    render(<Topbar route={{ page: 'settingsPilot', pilot: 2 }} connected drawer={false} open={false} onToggle={() => {}} />);
-    expect(screen.getByRole('link', { name: 'Configurações' }).getAttribute('href')).toBe('/configuracoes');
-    expect(screen.getByRole('navigation', { name: 'Trilha' }).textContent).toContain('Piloto 2');
-  });
 });

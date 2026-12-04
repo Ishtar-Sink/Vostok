@@ -1,7 +1,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { saveEvidenceSettings } from '../../shared/api';
+import { saveAllSettings } from '../../shared/api';
+import { SETTINGS_FIXTURE } from './settings-fixture';
 
-describe('saveEvidenceSettings', () => {
+describe('saveAllSettings', () => {
   afterEach(() => {
     vi.unstubAllGlobals();
     document.head.innerHTML = '';
@@ -15,43 +16,36 @@ describe('saveEvidenceSettings', () => {
 
   const json = (body: unknown, status: number) => new Response(JSON.stringify(body), { status });
 
-  it('salva com o token da página, os valores e o sha256 lidos', async () => {
+  it('salva com o token da página, os valores e o sha256 dos arquivos', async () => {
     document.head.innerHTML = '<meta name="vostok-token" content="abc123">';
-    const body = { arquivos: { 'tasks.yml': 'novo' }, valores: { 'tasks.evidence_title_max': 80 } };
-    const fake = stubFetch(json(body, 200));
-    await expect(saveEvidenceSettings({ 'tasks.evidence_title_max': 80 }, { 'tasks.yml': 'lido' })).resolves.toEqual({
-      ok: true,
-      data: body,
-    });
-    expect(fake).toHaveBeenCalledWith('/api/configuracoes/evidencias', {
+    const fake = stubFetch(json(SETTINGS_FIXTURE, 200));
+    await saveAllSettings({ 'autonomy.yml': 'lido' }, { 'autonomy.max_decisions': 5 });
+    expect(fake).toHaveBeenCalledWith('/api/configuracoes', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'X-Vostok-Token': 'abc123' },
-      body: '{"valores":{"tasks.evidence_title_max":80},"arquivos":{"tasks.yml":"lido"}}',
+      body: '{"arquivos":{"autonomy.yml":"lido"},"valores":{"autonomy.max_decisions":5}}',
     });
   });
 
-  it('devolve os erros por chave no 400', async () => {
-    const erros = { 'tasks.evidence_title_max': 'Use um número de 20 a 200.' };
-    stubFetch(json({ erros }, 400));
-    await expect(saveEvidenceSettings({}, {})).resolves.toEqual({
-      ok: false,
-      status: 400,
-      erros,
-      message: 'Corrija os campos marcados.',
-    });
+  it('devolve as configurações novas no 200', async () => {
+    stubFetch(json(SETTINGS_FIXTURE, 200));
+    await expect(saveAllSettings({}, {})).resolves.toEqual({ ok: true, data: SETTINGS_FIXTURE });
   });
 
   it('devolve o arquivo que mudou no 409', async () => {
     stubFetch(json({ arquivo: 'tasks.yml' }, 409));
-    const result = await saveEvidenceSettings({}, {});
-    expect(result).toMatchObject({ ok: false, status: 409, arquivo: 'tasks.yml' });
-    expect(result.ok ? '' : result.message).toContain('tasks.yml');
-    expect(result.ok ? '' : result.message).toContain('Recarregue');
+    await expect(saveAllSettings({}, {})).resolves.toEqual({ ok: false, status: 409, arquivo: 'tasks.yml' });
+  });
+
+  it('devolve os erros por chave no 422', async () => {
+    const erros = { 'autonomy.max_decisions': 'o valor deve ser um número inteiro de 0 em diante' };
+    stubFetch(json({ erros }, 422));
+    await expect(saveAllSettings({}, {})).resolves.toEqual({ ok: false, status: 422, erros });
   });
 
   it('explica o 403 do painel aberto sem o token', async () => {
     stubFetch(new Response('', { status: 403 }));
-    await expect(saveEvidenceSettings({}, {})).resolves.toMatchObject({
+    await expect(saveAllSettings({}, {})).resolves.toEqual({
       ok: false,
       status: 403,
       message: 'O painel recusou a gravação: abra o painel pelo vostok painel e recarregue a página.',
@@ -60,6 +54,6 @@ describe('saveEvidenceSettings', () => {
 
   it('avisa quando o painel não responde', async () => {
     stubFetch(new Error('offline'));
-    await expect(saveEvidenceSettings({}, {})).resolves.toEqual({ ok: false, status: 0, message: 'Sem conexão com o painel.' });
+    await expect(saveAllSettings({}, {})).resolves.toEqual({ ok: false, status: 0, message: 'Sem conexão com o painel.' });
   });
 });

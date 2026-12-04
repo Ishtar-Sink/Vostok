@@ -24,8 +24,6 @@ function crumbs(route: Route): Crumb[] {
       return [{ label: 'Documentos' }];
     case 'settings':
       return [{ label: 'Configurações' }];
-    case 'settingsPilot':
-      return [{ label: 'Configurações', href: '/configuracoes' }, { label: `Piloto ${route.pilot}` }];
     default:
       return [{ label: 'Painel', href: '/' }, { label: 'Não encontrada' }];
   }

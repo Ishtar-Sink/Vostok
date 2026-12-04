@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { acceptEvidence, formatDatesIn, formatDateTime, rejectEvidence, withdrawReview } from './api';
+import { acceptEvidence, fetchFolder, formatDatesIn, formatDateTime, rejectEvidence, withdrawReview } from './api';
 
 const now = new Date(2026, 10, 3, 18, 0);
 const at = (day: number, hours: number, minutes: number) => new Date(2026, 10, day, hours, minutes).toISOString();
@@ -110,5 +110,54 @@ describe('Chamadas de conferência', () => {
       status: 0,
       message: 'Sem conexão com o painel.',
     });
+  });
+});
+
+describe('fetchFolder', () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  function stubFetch(response: Response | Error) {
+    const fake = vi.fn(() => (response instanceof Error ? Promise.reject(response) : Promise.resolve(response)));
+    vi.stubGlobal('fetch', fake);
+    return fake;
+  }
+
+  const listing = { caminho: 'vostok', pai: '', harness: 'vostok', pastas: ['config', 'work'], arquivos: ['AGENTS.md'] };
+
+  it('pede a pasta do harness com o caminho vazio', async () => {
+    const fake = stubFetch(new Response(JSON.stringify(listing), { status: 200 }));
+    await fetchFolder('');
+    expect(fake).toHaveBeenCalledWith('/api/pastas?caminho=');
+  });
+
+  it('codifica o caminho pedido', async () => {
+    const fake = stubFetch(new Response(JSON.stringify(listing), { status: 200 }));
+    await fetchFolder('vostok/work docs');
+    expect(fake).toHaveBeenCalledWith('/api/pastas?caminho=vostok%2Fwork%20docs');
+  });
+
+  it('devolve a listagem no 200', async () => {
+    stubFetch(new Response(JSON.stringify(listing), { status: 200 }));
+    await expect(fetchFolder('')).resolves.toEqual({ ok: true, data: listing });
+  });
+
+  it('devolve o erro da CLI no 400 como recebido', async () => {
+    stubFetch(new Response(JSON.stringify({ erro: 'caminho fora da raiz do projeto' }), { status: 400 }));
+    await expect(fetchFolder('../x')).resolves.toEqual({ ok: false, status: 400, message: 'caminho fora da raiz do projeto' });
+  });
+
+  it('devolve o erro da CLI no 500', async () => {
+    stubFetch(new Response(JSON.stringify({ erro: 'não foi possível ler a pasta' }), { status: 500 }));
+    await expect(fetchFolder('x')).resolves.toEqual({ ok: false, status: 500, message: 'não foi possível ler a pasta' });
+  });
+
+  it('usa o código quando o corpo não é legível', async () => {
+    stubFetch(new Response('falhou', { status: 502 }));
+    await expect(fetchFolder('x')).resolves.toEqual({ ok: false, status: 502, message: 'Erro 502.' });
+  });
+
+  it('avisa quando o painel não responde', async () => {
+    stubFetch(new TypeError('rede'));
+    await expect(fetchFolder('')).resolves.toEqual({ ok: false, status: 0, message: 'Sem conexão com o painel.' });
   });
 });

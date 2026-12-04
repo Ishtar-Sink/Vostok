@@ -20,6 +20,11 @@
   gap: var(--s2);
 }
 
+.stepper {
+  display: inline-flex;
+  gap: var(--space);
+}
+
 .control {
   box-sizing: border-box;
   width: calc(var(--space) * 28);

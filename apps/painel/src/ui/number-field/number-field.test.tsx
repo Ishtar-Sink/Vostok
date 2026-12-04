@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { cleanup, fireEvent, render, screen } from '@testing-library/preact';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { NumberField } from './number-field';
@@ -91,5 +92,46 @@ describe('NumberField', () => {
     const root = screen.getByTestId('campo');
     expect(root.classList.contains('extra')).toBe(true);
     expect(root.contains(screen.getByRole('spinbutton'))).toBe(true);
+  });
+
+  describe('passos', () => {
+    function Stateful(props: { start: number | null; min?: number; max?: number; step?: number }) {
+      const [value, setValue] = useState<number | null>(props.start);
+      return <NumberField label="Limite" value={value} min={props.min} max={props.max} step={props.step} onChange={setValue} />;
+    }
+    const field = () => screen.getByRole('spinbutton') as HTMLInputElement;
+
+    it('não mostra os botões de passo sem step', () => {
+      render(<Stateful start={1} />);
+      expect(screen.queryByRole('button', { name: 'Aumentar Limite' })).toBeNull();
+      expect(screen.queryByRole('button', { name: 'Diminuir Limite' })).toBeNull();
+    });
+
+    it('o passo aumenta e diminui a partir do valor digitado', () => {
+      render(<Stateful start={1} step={1} />);
+      fireEvent.input(field(), { target: { value: '7' } });
+      fireEvent.click(screen.getByRole('button', { name: 'Aumentar Limite' }));
+      expect(field().value).toBe('8');
+      fireEvent.click(screen.getByRole('button', { name: 'Diminuir Limite' }));
+      expect(field().value).toBe('7');
+    });
+
+    it('o passo respeita min e max', () => {
+      const { unmount } = render(<Stateful start={0} min={0} step={1} />);
+      expect((screen.getByRole('button', { name: 'Diminuir Limite' }) as HTMLButtonElement).disabled).toBe(true);
+      unmount();
+      render(<Stateful start={3} max={3} step={1} />);
+      expect((screen.getByRole('button', { name: 'Aumentar Limite' }) as HTMLButtonElement).disabled).toBe(true);
+    });
+
+    it('o passo a partir do campo vazio começa em min ou em 0', () => {
+      const { unmount } = render(<Stateful start={null} min={5} step={1} />);
+      fireEvent.click(screen.getByRole('button', { name: 'Aumentar Limite' }));
+      expect(field().value).toBe('6');
+      unmount();
+      render(<Stateful start={null} step={2} />);
+      fireEvent.click(screen.getByRole('button', { name: 'Aumentar Limite' }));
+      expect(field().value).toBe('2');
+    });
   });
 });

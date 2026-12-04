@@ -1,5 +1,6 @@
 import { useId } from 'react';
 import type { ComponentPropsWithoutRef } from 'react';
+import { Button } from '../button/button';
 import styles from './number-field.module.css';
 
 export interface NumberFieldProps extends Omit<
@@ -18,6 +19,8 @@ export interface NumberFieldProps extends Omit<
   min?: number;
   /** Limite superior repassado ao campo; o componente não corrige o valor. */
   max?: number;
+  /** Mostra os botões de diminuir e aumentar, que somam este passo ao valor, dentro de min e max. */
+  step?: number;
   /** Mensagem de erro, vinda de fora; marca o campo como inválido. */
   error?: string;
   /** Recebe o número digitado, ou `null` com o campo vazio ou sem número. */
@@ -29,6 +32,10 @@ function parse(raw: string): number | null {
   return Number(raw);
 }
 
+function clamp(value: number, min?: number, max?: number): number {
+  return Math.min(max ?? Infinity, Math.max(min ?? -Infinity, value));
+}
+
 export function NumberField({
   label,
   help,
@@ -36,6 +43,7 @@ export function NumberField({
   unit,
   min,
   max,
+  step,
   error,
   onChange,
   className,
@@ -60,7 +68,7 @@ export function NumberField({
           id={inputId}
           type="number"
           inputMode="numeric"
-          step={1}
+          step={step ?? 1}
           min={min}
           max={max}
           className={styles.control}
@@ -69,6 +77,28 @@ export function NumberField({
           aria-describedby={describedBy || undefined}
           onInput={(event) => onChange(parse(event.currentTarget.value))}
         />
+        {step ? (
+          <span className={styles.stepper}>
+            <Button
+              variant="secondary"
+              size="small"
+              aria-label={`Diminuir ${label}`}
+              disabled={min !== undefined && (value ?? min) <= min}
+              onClick={() => onChange(clamp((value ?? min ?? 0) - step, min, max))}
+            >
+              −
+            </Button>
+            <Button
+              variant="secondary"
+              size="small"
+              aria-label={`Aumentar ${label}`}
+              disabled={max !== undefined && (value ?? 0) >= max}
+              onClick={() => onChange(clamp((value ?? min ?? 0) + step, min, max))}
+            >
+              +
+            </Button>
+          </span>
+        ) : null}
         {unit ? (
           <span id={unitId} className={styles.unit}>
             {unit}

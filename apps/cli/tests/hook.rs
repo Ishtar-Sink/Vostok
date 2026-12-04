@@ -549,3 +549,52 @@ fn pre_bash_config_keeps_the_load_rule() {
     let project = Project::new();
     assert_denied(&project, "vostok context load | head", "pipe");
 }
+
+#[test]
+fn pre_edit_theme_key_points_to_the_theme_group() {
+    let project = Project::new();
+    let path = config_path(&project, "documents.yml");
+    for (old, expected) in [
+        (
+            "  bg: \"#f3f0fa\"",
+            "Configurações › Tema › Cores do tema claro (/configuracoes#documents.light).",
+        ),
+        (
+            "  primary: \"\"",
+            "Configurações › Tema › Cor principal (/configuracoes#documents.brand.primary).",
+        ),
+    ] {
+        let reason = denial(pre_edit(
+            &project,
+            "Edit",
+            serde_json::json!({"file_path": path, "old_string": old, "new_string": "x"}),
+        ));
+        assert!(reason.contains(expected), "{reason}");
+    }
+}
+
+#[test]
+fn pre_edit_theme_whole_documents_file_points_to_documents() {
+    let project = Project::new();
+    let path = config_path(&project, "documents.yml");
+    let reason = denial(pre_edit(
+        &project,
+        "Write",
+        serde_json::json!({"file_path": path, "content": "embed_max_mb: 5\n"}),
+    ));
+    assert!(
+        reason.contains("Configurações › Documentos (/configuracoes#documents)."),
+        "{reason}"
+    );
+    let reason = denial(pre_edit(
+        &project,
+        "Edit",
+        serde_json::json!({"file_path": path, "old_string": "embed_max_mb: 10", "new_string": "x"}),
+    ));
+    assert!(
+        reason.contains(
+            "Configurações › Documentos › Embutir até (/configuracoes#documents.embed_max_mb)."
+        ),
+        "{reason}"
+    );
+}

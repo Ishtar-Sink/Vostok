@@ -8,7 +8,7 @@ use anyhow::{anyhow, Context, Result};
 use serde_json::{json, Map, Value};
 
 use crate::harness::Harness;
-use crate::settings_catalog::{catalog, group_of, CatalogEntry, EntryKind, FILES};
+use crate::settings_catalog::{catalog, group_of, CatalogEntry, EntryKind, FILES, GROUPS};
 use crate::support::{sha256_hex, yaml_escape, yaml_unescape};
 
 const TASKS: &str = "tasks.yml";
@@ -877,8 +877,14 @@ fn catalog_value(entry: &CatalogEntry, lines: &[&str], node: &KeyNode) -> Option
         (EntryKind::Number, NodeValue::Scalar { text, .. }) => {
             text.parse::<i64>().ok().map(Value::from)
         }
-        (EntryKind::Text | EntryKind::Options, NodeValue::Scalar { text, .. }) => Some(json!(text)),
-        (EntryKind::Text | EntryKind::Options, NodeValue::Empty) => Some(json!("")),
+        (
+            EntryKind::Text | EntryKind::Options | EntryKind::Path | EntryKind::Color,
+            NodeValue::Scalar { text, .. },
+        ) => Some(json!(text)),
+        (
+            EntryKind::Text | EntryKind::Options | EntryKind::Path | EntryKind::Color,
+            NodeValue::Empty,
+        ) => Some(json!("")),
         (EntryKind::Bool, NodeValue::Scalar { text, .. }) => match text.as_str() {
             "true" => Some(json!(true)),
             "false" => Some(json!(false)),
@@ -974,6 +980,12 @@ impl CatalogReading {
                         if reading.kind == EntryKind::Options {
                             object.insert("opcoes".into(), json!(entry.options));
                         }
+                        if let (EntryKind::Path, Some(spec)) = (reading.kind, entry.path) {
+                            object.insert(
+                                "caminho".into(),
+                                json!({"base": spec.base.nome(), "alvo": spec.target.nome()}),
+                            );
+                        }
                     }
                     None => {
                         let label = reading
@@ -990,13 +1002,18 @@ impl CatalogReading {
                             json!(group_of(&reading.file).unwrap_or_default()),
                         );
                         object.insert("estrutural".into(), json!(false));
+                        object.insert("catalogo".into(), json!(false));
                     }
                 }
                 object.insert("valor".into(), reading.value.clone());
                 Value::Object(object)
             })
             .collect();
-        json!({"arquivos": self.files, "chaves": keys})
+        let groups: Vec<Value> = GROUPS
+            .iter()
+            .map(|(name, anchor)| json!({"nome": name, "ancora": anchor}))
+            .collect();
+        json!({"grupos": groups, "arquivos": self.files, "chaves": keys})
     }
 }
 
@@ -1474,6 +1491,9 @@ const MAIN: &str = "main.yml";
 const SPECS: &str = "specs.yml";
 const MEMORY: &str = "memory.yml";
 const NUMBER_ERROR: &str = "o valor deve ser um número inteiro maior ou igual a 0";
+const COLOR_ERROR: &str = "a cor deve estar no formato #rrggbb";
+const COLOR_QUOTE_ERROR: &str = "a cor deve ficar entre aspas, como \"#rrggbb\"";
+const THEME_MAPS: [&str; 2] = ["documents.light", "documents.dark"];
 const READ_BACK_ERROR: &str = "YAML inválido na linha 1: o texto não se lê de volta igual";
 
 /// Pedido de gravação geral: o valor JSON de cada chave e o sha256 lido de cada arquivo.
@@ -1532,11 +1552,12 @@ fn check_general(
     }
     match reading.kind {
         EntryKind::Number => check_number(&reading.key, value, context),
-        EntryKind::Text => value
+        EntryKind::Text | EntryKind::Path => value
             .as_str()
             .filter(|text| !text.contains(['\n', '\r']))
             .map(|text| json!(text))
             .ok_or_else(|| "o valor deve ser um texto de uma linha".to_string()),
+        EntryKind::Color => check_color(value),
         EntryKind::Options => {
             let options = reading.entry.map_or(&[][..], |entry| entry.options);
             value
@@ -1561,9 +1582,49 @@ fn check_general(
             if !is_scalar_line(text) {
                 check_yaml(text)?;
             }
+            if THEME_MAPS.contains(&reading.key.as_str()) {
+                check_theme_colors(text)?;
+            }
             Ok(json!(text))
         }
     }
+}
+
+/// `#` seguido de seis dígitos hexadecimais.
+fn is_hex_color(text: &str) -> bool {
+    text.len() == 7
+        && text.starts_with('#')
+        && text[1..].chars().all(|digit| digit.is_ascii_hexdigit())
+}
+
+/// Cor vazia (usa a do harness) ou no formato `#rrggbb`.
+fn check_color(value: &Value) -> Result<Value, String> {
+    value
+        .as_str()
+        .filter(|text| text.is_empty() || is_hex_color(text))
+        .map(|text| json!(text))
+        .ok_or_else(|| COLOR_ERROR.to_string())
+}
+
+/// Confere os valores que começam por `#` num mapa de tokens de cor: entre aspas e no formato `#rrggbb`.
+fn check_theme_colors(text: &str) -> Result<(), String> {
+    for line in text
+        .lines()
+        .filter(|line| !line.trim_start().starts_with('#'))
+    {
+        let Some((_, rest)) = line.split_once(':') else {
+            continue;
+        };
+        let rest = rest.trim();
+        if rest.starts_with('#') {
+            return Err(COLOR_QUOTE_ERROR.to_string());
+        }
+        let value = unquote(split_comment(rest).0).0;
+        if value.starts_with('#') && !is_hex_color(&value) {
+            return Err(COLOR_ERROR.to_string());
+        }
+    }
+    Ok(())
 }
 
 /// Inteiro maior ou igual a 0; num contador de `sequences`, acima do maior ID existente (RF-08).
@@ -1653,7 +1714,13 @@ fn check_yaml(text: &str) -> Result<(), String> {
         if !is_yaml_line(content) {
             return invalid("esperava chave: valor ou - item");
         }
-        previous = Some((indent, split_comment(content).0.ends_with(':')));
+        let item_map = content
+            .strip_prefix("- ")
+            .filter(|rest| is_yaml_line(rest) && !rest.starts_with(['-', '[']));
+        previous = Some(match item_map {
+            Some(rest) => (indent + 2, split_comment(rest).0.ends_with(':')),
+            None => (indent, split_comment(content).0.ends_with(':')),
+        });
     }
     Ok(())
 }
@@ -1857,7 +1924,12 @@ impl KeyLayout {
         };
         let text = value.as_str().unwrap_or_default();
         match kind {
-            EntryKind::Number | EntryKind::Text | EntryKind::Options | EntryKind::Bool => {
+            EntryKind::Number
+            | EntryKind::Text
+            | EntryKind::Options
+            | EntryKind::Bool
+            | EntryKind::Path
+            | EntryKind::Color => {
                 let scalar = match value {
                     Value::String(text) if self.quoted || needs_quotes(text) => quoted(text),
                     Value::String(text) => text.clone(),

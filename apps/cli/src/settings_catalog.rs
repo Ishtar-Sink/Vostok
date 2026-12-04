@@ -33,6 +33,8 @@ pub enum EntryKind {
     Options,
     Block,
     Yaml,
+    Path,
+    Color,
 }
 
 impl EntryKind {
@@ -46,8 +48,51 @@ impl EntryKind {
             EntryKind::Options => "opcoes",
             EntryKind::Block => "bloco",
             EntryKind::Yaml => "yaml",
+            EntryKind::Path => "caminho",
+            EntryKind::Color => "cor",
         }
     }
+}
+
+/// Base de onde um caminho é resolvido: a pasta do harness ou a raiz do projeto.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PathBase {
+    Harness,
+    Project,
+}
+
+impl PathBase {
+    /// Nome da base no JSON do painel.
+    pub fn nome(self) -> &'static str {
+        match self {
+            PathBase::Harness => "harness",
+            PathBase::Project => "projeto",
+        }
+    }
+}
+
+/// O que o caminho aponta: uma pasta ou um arquivo.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PathTarget {
+    Folder,
+    File,
+}
+
+impl PathTarget {
+    /// Nome do alvo no JSON do painel.
+    pub fn nome(self) -> &'static str {
+        match self {
+            PathTarget::Folder => "pasta",
+            PathTarget::File => "arquivo",
+        }
+    }
+}
+
+/// Base e alvo de uma chave do tipo caminho.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PathSpec {
+    pub base: PathBase,
+    pub target: PathTarget,
 }
 
 /// Skill que também grava a chave, com o pedido a fazer no chat.
@@ -70,6 +115,7 @@ pub struct CatalogEntry {
     pub warning: Option<&'static str>,
     pub skill: Option<SkillHint>,
     pub options: &'static [&'static str],
+    pub path: Option<PathSpec>,
 }
 
 /// Local de uma chave no painel: o caminho legível e o endereço com a âncora.
@@ -92,6 +138,24 @@ pub const FILES: [(&str, &str); 11] = [
     (CONTEXT, "Contexto"),
     (SKILLS, "Skills"),
     (SEQUENCES, "Numeração"),
+];
+
+const THEME: &str = "Tema";
+
+/// Nome e âncora de cada grupo do painel, na ordem das telas.
+pub const GROUPS: [(&str, &str); 12] = [
+    ("Geral", "main"),
+    ("Specs", "specs"),
+    ("Tarefas", "tasks"),
+    ("Documentos", "documents"),
+    ("Tema", "tema"),
+    ("Autonomia", "autonomy"),
+    ("Revisões", "reviews"),
+    ("Modelos", "models"),
+    ("Memória", "memory"),
+    ("Contexto", "context"),
+    ("Skills", "skills"),
+    ("Numeração", "sequences"),
 ];
 
 /// Grupo do arquivo no painel; `None` fora dos 11 arquivos.
@@ -146,6 +210,7 @@ const fn entry(
         warning: None,
         skill: None,
         options: &[],
+        path: None,
     }
 }
 
@@ -244,6 +309,41 @@ const fn path(
     structural(text(key, file, label, help), WARN_PATHS)
 }
 
+const fn theme(entry: CatalogEntry) -> CatalogEntry {
+    CatalogEntry {
+        group: THEME,
+        ..entry
+    }
+}
+
+const fn path_kind(entry: CatalogEntry, base: PathBase, target: PathTarget) -> CatalogEntry {
+    CatalogEntry {
+        kind: EntryKind::Path,
+        path: Some(PathSpec { base, target }),
+        ..entry
+    }
+}
+
+const fn color(entry: CatalogEntry) -> CatalogEntry {
+    CatalogEntry {
+        kind: EntryKind::Color,
+        ..entry
+    }
+}
+
+const fn harness_dir(
+    key: &'static str,
+    file: &'static str,
+    label: &'static str,
+    help: &'static str,
+) -> CatalogEntry {
+    path_kind(
+        path(key, file, label, help),
+        PathBase::Harness,
+        PathTarget::Folder,
+    )
+}
+
 const fn name(
     key: &'static str,
     file: &'static str,
@@ -272,27 +372,27 @@ const fn status(
 }
 
 const fn brand(key: &'static str, label: &'static str, help: &'static str) -> CatalogEntry {
-    with_skill(
+    theme(with_skill(
         text(key, DOCUMENTS, label, help),
         BRAND_SKILL,
         BRAND_REQUEST,
-    )
+    ))
 }
 
 const CATALOG: &[CatalogEntry] = &[
     // --- main.yml ---
-    path("main.paths.root", MAIN, "Raiz do projeto", "Raiz do projeto, relativa à pasta do harness."),
-    path("main.paths.specs", MAIN, "Pasta das specs", "Onde ficam os rascunhos e as specs refinadas."),
-    path("main.paths.plans", MAIN, "Pasta dos planos", "Onde ficam os planos de tarefas em revisão."),
-    path("main.paths.tasks", MAIN, "Pasta das tarefas", "Onde ficam as tarefas de cada spec."),
-    path("main.paths.templates", MAIN, "Pasta dos templates", "Onde ficam os templates usados pelo vostok."),
-    path("main.paths.docs", MAIN, "Pasta da documentação", "Pasta de documentação do projeto."),
-    path("main.paths.agent_memory", MAIN, "Pasta da memória", "Onde ficam as decisões, os problemas e os conhecimentos do agente."),
-    path("main.paths.state", MAIN, "Pasta do estado local", "Estado local de cada clone, fora do git."),
-    path("main.paths.archive", MAIN, "Pasta do arquivo", "Specs finalizadas, com tarefas e evidências, fora do git."),
-    path("main.paths.finalize", MAIN, "Pasta da finalização", "Conteúdo e documentos de uma spec antes do arquivamento."),
-    path("main.paths.spec_docs", MAIN, "Pasta dos documentos publicados", "Documentos executivo e técnico de cada spec finalizada."),
-    path("main.paths.bugs", MAIN, "Pasta dos relatos de defeito", "Relatos de defeitos do próprio harness (report-harness-bug)."),
+    harness_dir("main.paths.root", MAIN, "Raiz do projeto", "Raiz do projeto, relativa à pasta do harness."),
+    harness_dir("main.paths.specs", MAIN, "Pasta das specs", "Onde ficam os rascunhos e as specs refinadas."),
+    harness_dir("main.paths.plans", MAIN, "Pasta dos planos", "Onde ficam os planos de tarefas em revisão."),
+    harness_dir("main.paths.tasks", MAIN, "Pasta das tarefas", "Onde ficam as tarefas de cada spec."),
+    harness_dir("main.paths.templates", MAIN, "Pasta dos templates", "Onde ficam os templates usados pelo vostok."),
+    harness_dir("main.paths.docs", MAIN, "Pasta da documentação", "Pasta de documentação do projeto."),
+    harness_dir("main.paths.agent_memory", MAIN, "Pasta da memória", "Onde ficam as decisões, os problemas e os conhecimentos do agente."),
+    harness_dir("main.paths.state", MAIN, "Pasta do estado local", "Estado local de cada clone, fora do git."),
+    harness_dir("main.paths.archive", MAIN, "Pasta do arquivo", "Specs finalizadas, com tarefas e evidências, fora do git."),
+    harness_dir("main.paths.finalize", MAIN, "Pasta da finalização", "Conteúdo e documentos de uma spec antes do arquivamento."),
+    harness_dir("main.paths.spec_docs", MAIN, "Pasta dos documentos publicados", "Documentos executivo e técnico de cada spec finalizada."),
+    harness_dir("main.paths.bugs", MAIN, "Pasta dos relatos de defeito", "Relatos de defeitos do próprio harness (report-harness-bug)."),
     text("main.harness.repository", MAIN, "Repositório do harness", "Repositório das issues do harness, no formato dono/nome."),
     options(
         "main.harness.tool",
@@ -444,15 +544,15 @@ const CATALOG: &[CatalogEntry] = &[
     list("documents.text_extensions", DOCUMENTS, "Extensões de texto", "Aparecem como bloco de código. Sem o ponto; cada extensão numa só lista."),
     list("documents.image_extensions", DOCUMENTS, "Extensões de imagem", "Embutidas até o limite; acima dele, por link."),
     list("documents.video_extensions", DOCUMENTS, "Extensões de vídeo", "Embutidas até o limite; acima dele, por link."),
-    yaml("documents.light", DOCUMENTS, "Cores do tema claro", "Tokens de cor do tema claro; cada chave vira uma variável CSS."),
-    yaml("documents.dark", DOCUMENTS, "Cores do tema escuro", "Tokens de cor do tema escuro; cada chave vira uma variável CSS."),
-    text("documents.font.text", DOCUMENTS, "Fonte do texto", "Pilha de fontes do texto dos documentos."),
-    text("documents.font.display", DOCUMENTS, "Fonte dos títulos", "Pilha de fontes dos títulos dos documentos."),
-    text("documents.font.mono", DOCUMENTS, "Fonte do código", "Pilha de fontes monoespaçadas dos documentos."),
+    theme(yaml("documents.light", DOCUMENTS, "Cores do tema claro", "Tokens de cor do tema claro; cada chave vira uma variável CSS.")),
+    theme(yaml("documents.dark", DOCUMENTS, "Cores do tema escuro", "Tokens de cor do tema escuro; cada chave vira uma variável CSS.")),
+    theme(text("documents.font.text", DOCUMENTS, "Fonte do texto", "Pilha de fontes do texto dos documentos.")),
+    theme(text("documents.font.display", DOCUMENTS, "Fonte dos títulos", "Pilha de fontes dos títulos dos documentos.")),
+    theme(text("documents.font.mono", DOCUMENTS, "Fonte do código", "Pilha de fontes monoespaçadas dos documentos.")),
     brand("documents.brand.name", "Nome do repositório", "Nome nos documentos finais. Vazio usa o do harness."),
-    brand("documents.brand.icon", "Ícone do repositório", "Caminho do ícone a partir da raiz do projeto: .svg, .png ou .webp, até 256 KB."),
-    brand("documents.brand.primary", "Cor principal", "Cor principal dos documentos finais. Vazio usa a do harness."),
-    brand("documents.brand.secondary", "Cor secundária", "Cor secundária dos documentos finais. Vazio usa a do harness."),
+    path_kind(brand("documents.brand.icon", "Ícone do repositório", "Caminho do ícone a partir da raiz do projeto: .svg, .png ou .webp, até 256 KB."), PathBase::Project, PathTarget::File),
+    color(brand("documents.brand.primary", "Cor principal", "Cor principal dos documentos finais. Vazio usa a do harness.")),
+    color(brand("documents.brand.secondary", "Cor secundária", "Cor secundária dos documentos finais. Vazio usa a do harness.")),
     // --- autonomy.yml ---
     yaml("autonomy.checks", AUTONOMY, "Checagens das decisões", "Checagens que toda decisão tomada sob o aval precisa passar."),
     options(
@@ -515,8 +615,8 @@ const CATALOG: &[CatalogEntry] = &[
         RULES_REQUEST,
     ),
     // --- skills.yml ---
-    path("skills.dirs.default", SKILLS, "Pasta das skills padrão", "Pasta das skills que vêm com o harness."),
-    path("skills.dirs.custom", SKILLS, "Pasta das skills do projeto", "Pasta das skills criadas pelo usuário."),
+    harness_dir("skills.dirs.default", SKILLS, "Pasta das skills padrão", "Pasta das skills que vêm com o harness."),
+    harness_dir("skills.dirs.custom", SKILLS, "Pasta das skills do projeto", "Pasta das skills criadas pelo usuário."),
     text("skills.template", SKILLS, "Template da skill", "Template do SKILL.md, relativo à pasta dos templates."),
     text("skills.redirect_template", SKILLS, "Template do redirecionamento", "Template do redirecionamento de cada ferramenta."),
     structural(list("skills.redirect_dirs", SKILLS, "Pastas dos redirecionamentos", "Pastas onde o redirecionamento de cada ferramenta é criado."), WARN_PATHS),
@@ -555,7 +655,7 @@ pub fn locate(file: &str, yaml_key_path: Option<&str>) -> Location {
     while let Some(current) = path {
         if let Some(entry) = find(&format!("{stem}.{current}")) {
             return Location {
-                panel_path: format!("Configurações › {group} › {}", entry.label),
+                panel_path: format!("Configurações › {} › {}", entry.group, entry.label),
                 url: format!("/configuracoes#{}", entry.key),
             };
         }

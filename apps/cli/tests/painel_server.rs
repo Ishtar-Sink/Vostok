@@ -1510,6 +1510,39 @@ fn configuracoes_gerais_post_sem_token_e_recusado() {
     }
 }
 
+#[test]
+fn configuracoes_gerais_get_traz_os_grupos_e_o_tema() {
+    let project = common::Project::new();
+    let painel = start(project.root());
+    let reading = general_get(painel.address);
+    let groups = reading["grupos"].as_array().expect("grupos");
+    assert_eq!(groups.len(), 12);
+    assert_eq!(
+        groups[3],
+        serde_json::json!({"nome": "Documentos", "ancora": "documents"})
+    );
+    assert_eq!(
+        groups[4],
+        serde_json::json!({"nome": "Tema", "ancora": "tema"})
+    );
+    let item = |name: &str| {
+        reading["chaves"]
+            .as_array()
+            .expect("chaves")
+            .iter()
+            .find(|item| item["chave"] == name)
+            .unwrap_or_else(|| panic!("sem {name}"))
+            .clone()
+    };
+    let primary = item("documents.brand.primary");
+    assert_eq!(primary["tipo"], "cor");
+    assert_eq!(primary["grupo"], "Tema");
+    assert_eq!(
+        item("main.paths.docs")["caminho"],
+        serde_json::json!({"base": "harness", "alvo": "pasta"})
+    );
+}
+
 #[cfg(painel_bundle)]
 #[test]
 fn configuracoes_gerais_post_grava_e_devolve_o_get() {

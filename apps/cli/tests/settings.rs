@@ -7,8 +7,10 @@ use std::fs;
 use std::path::Path;
 
 use common::Project;
+use serde_json::json;
 use vostok::harness::Harness;
 use vostok::settings::*;
+use vostok::settings_catalog::{self, EntryKind, Location};
 
 const TASKS: &str = "tasks.yml";
 const DOCUMENTS: &str = "documents.yml";
@@ -1144,4 +1146,270 @@ fn autonomia_grava_junto_com_as_evidencias() {
         SettingValue::Int(80)
     );
     assert_eq!(read.values["autonomy.evidence_review"], text("coordenador"));
+}
+
+// --- Catálogo e leitura geral (SPEC-092) ---
+
+fn full_project() -> (Project, Harness) {
+    let project = Project::new();
+    let harness = Harness::locate(project.root()).expect("localizar o harness");
+    (project, harness)
+}
+
+fn source(name: &str) -> String {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../packages/harness/config")
+        .join(name);
+    fs::read_to_string(path).expect("ler a configuração do harness")
+}
+
+fn key<'a>(reading: &'a CatalogReading, name: &str) -> &'a KeyReading {
+    reading
+        .keys
+        .iter()
+        .find(|item| item.key == name)
+        .unwrap_or_else(|| panic!("chave ausente da leitura: {name}"))
+}
+
+fn read_all(harness: &Harness) -> CatalogReading {
+    read_all_settings(harness).expect("ler todas as configurações")
+}
+
+#[test]
+fn catalog_covers_every_key_of_the_harness_config() {
+    let missing: Vec<String> = settings_catalog::FILES
+        .iter()
+        .flat_map(|(file, _)| unknown_keys(file, &source(file)))
+        .map(|key| format!("chave sem entrada no catálogo: {key}"))
+        .collect();
+    assert!(missing.is_empty(), "{}", missing.join("\n"));
+}
+
+#[test]
+fn catalog_entries_exist_in_the_harness_config() {
+    for entry in settings_catalog::catalog() {
+        let (_, path) = entry.key.split_once('.').expect("chave com o arquivo");
+        let nodes = key_nodes(&source(entry.file));
+        assert!(
+            nodes.iter().any(|node| node.path == path),
+            "entrada sem chave no arquivo do harness: {}",
+            entry.key
+        );
+    }
+}
+
+#[test]
+fn catalog_keys_are_unique_and_belong_to_the_eleven_files() {
+    assert_eq!(settings_catalog::FILES.len(), 11);
+    let mut seen = std::collections::BTreeSet::new();
+    for entry in settings_catalog::catalog() {
+        assert!(seen.insert(entry.key), "chave repetida: {}", entry.key);
+        assert!(
+            settings_catalog::FILES
+                .iter()
+                .any(|(file, _)| *file == entry.file),
+            "arquivo fora da lista: {}",
+            entry.file
+        );
+        let stem = entry.file.trim_end_matches(".yml");
+        assert!(
+            entry.key.starts_with(&format!("{stem}.")),
+            "chave fora do arquivo: {}",
+            entry.key
+        );
+        if entry.kind == EntryKind::Options {
+            assert!(!entry.options.is_empty(), "opções vazias: {}", entry.key);
+        } else {
+            assert!(
+                entry.options.is_empty(),
+                "opções fora de Options: {}",
+                entry.key
+            );
+        }
+    }
+}
+
+#[test]
+fn catalog_locate_known_key_gives_the_field() {
+    assert_eq!(
+        settings_catalog::locate("autonomy.yml", Some("max_decisions")),
+        Location {
+            panel_path: "Configurações › Autonomia › Limite de decisões".into(),
+            url: "/configuracoes#autonomy.max_decisions".into(),
+        }
+    );
+    assert_eq!(
+        settings_catalog::locate("tasks.yml", Some("id.prefix")).url,
+        "/configuracoes#tasks.id.prefix"
+    );
+}
+
+#[test]
+fn catalog_locate_nested_path_uses_the_nearest_entry() {
+    assert_eq!(
+        settings_catalog::locate("autonomy.yml", Some("checks.C1")).url,
+        "/configuracoes#autonomy.checks"
+    );
+}
+
+#[test]
+fn catalog_locate_unknown_key_or_whole_file_gives_the_group() {
+    let group = Location {
+        panel_path: "Configurações › Autonomia".into(),
+        url: "/configuracoes#autonomy".into(),
+    };
+    assert_eq!(
+        settings_catalog::locate("autonomy.yml", Some("nao_existe")),
+        group
+    );
+    assert_eq!(settings_catalog::locate("autonomy.yml", None), group);
+    assert_eq!(
+        settings_catalog::locate("outro.yml", None),
+        Location {
+            panel_path: "Configurações".into(),
+            url: "/configuracoes".into(),
+        }
+    );
+}
+
+#[test]
+fn catalog_reading_lists_every_key_with_value_and_sha() {
+    let (_project, harness) = full_project();
+    let reading = read_all(&harness);
+    let names: Vec<&str> = settings_catalog::FILES
+        .iter()
+        .map(|(file, _)| *file)
+        .collect();
+    assert_eq!(reading.files.len(), 11);
+    for name in names {
+        let bytes = fs::read(harness.config_file(name)).expect("ler o arquivo do projeto");
+        assert_eq!(
+            reading.files[name],
+            vostok::support::sha256_hex(&bytes),
+            "sha256 de {name}"
+        );
+    }
+    for entry in settings_catalog::catalog() {
+        let count = reading
+            .keys
+            .iter()
+            .filter(|item| item.key == entry.key)
+            .count();
+        assert_eq!(count, 1, "a chave {} aparece {count} vez(es)", entry.key);
+    }
+    let max = key(&reading, "autonomy.max_decisions");
+    assert_eq!(max.value, json!(0));
+    assert_eq!(max.kind, EntryKind::Number);
+    assert_eq!(key(&reading, "tasks.id.prefix").value, json!("TASK"));
+    let review = key(&reading, "main.review.task");
+    assert_eq!(review.value, json!(true));
+    assert_eq!(review.kind, EntryKind::Bool);
+    let reviewer = key(&reading, "autonomy.evidence_review");
+    assert_eq!(reviewer.kind, EntryKind::Options);
+    assert_eq!(reviewer.value, json!("usuario"));
+    let brand = key(&reading, "documents.brand.name");
+    assert_eq!(brand.value, json!(""));
+    assert_eq!(
+        brand
+            .entry
+            .and_then(|entry| entry.skill)
+            .map(|skill| skill.name),
+        Some("customize-documents")
+    );
+    let change = key(&reading, "tasks.change_subsection")
+        .entry
+        .expect("entrada do catálogo");
+    assert!(change.structural);
+    assert!(change.warning.is_some_and(|warning| !warning.is_empty()));
+    assert_eq!(
+        key(&reading, "tasks.regression_alert").value,
+        json!(["FAILED", "error", "warning", "panicked"])
+    );
+}
+
+#[test]
+fn catalog_reading_shows_unknown_keys_as_yaml() {
+    let (_project, harness) = full_project();
+    let content =
+        config(&harness, TASKS).replacen("  digits: 2\n", "  digits: 2\n  separador: \"-\"\n", 1);
+    set(
+        &harness,
+        TASKS,
+        &format!("{content}extra_do_usuario:\n  a: 1\n  b: [x, y]\n"),
+    );
+    let reading = read_all(&harness);
+    let extra = key(&reading, "tasks.extra_do_usuario");
+    assert_eq!(extra.kind, EntryKind::Yaml);
+    assert!(extra.entry.is_none());
+    assert_eq!(extra.value, json!("a: 1\nb: [x, y]"));
+    let separator = key(&reading, "tasks.id.separador");
+    assert_eq!(separator.kind, EntryKind::Yaml);
+    assert_eq!(separator.value, json!("\"-\""));
+}
+
+#[test]
+fn catalog_reading_shows_composite_values_as_yaml() {
+    let (_project, harness) = full_project();
+    let reading = read_all(&harness);
+    let profiles = key(&reading, "models.profiles");
+    assert_eq!(profiles.kind, EntryKind::Yaml);
+    assert!(profiles
+        .value
+        .as_str()
+        .expect("texto")
+        .starts_with("mecanica:\n  fallback:\n    claude-code: haiku"));
+    let skills = key(&reading, "context.skills");
+    assert_eq!(skills.kind, EntryKind::Yaml);
+    assert!(skills
+        .value
+        .as_str()
+        .expect("texto")
+        .contains("approve-plan:\n  - rules/agent/writing.md"));
+}
+
+#[test]
+fn catalog_reading_shows_literal_blocks_as_text() {
+    let (_project, harness) = full_project();
+    let reading = read_all(&harness);
+    let specs = source("specs.yml");
+    let lines: Vec<&str> = specs.lines().collect();
+    let start = lines
+        .iter()
+        .position(|line| *line == "front_matter: |")
+        .expect("bloco front_matter");
+    let block: Vec<&str> = lines[start + 1..]
+        .iter()
+        .take_while(|line| line.starts_with("  "))
+        .map(|line| &line[2..])
+        .collect();
+    let expected = block.join("\n");
+    assert!(expected.starts_with("id: "));
+    let front = key(&reading, "specs.front_matter");
+    assert_eq!(front.kind, EntryKind::Block);
+    assert_eq!(front.value, json!(expected));
+    assert_eq!(
+        key(&reading, "memory.file_front_matter").kind,
+        EntryKind::Block
+    );
+}
+
+#[test]
+fn catalog_reading_missing_file_uses_default_and_empty_sha() {
+    let (_project, harness) = full_project();
+    fs::remove_file(harness.config_file("sequences.yml")).expect("apagar sequences.yml");
+    let reading = read_all(&harness);
+    assert_eq!(reading.files["sequences.yml"], "");
+    assert_eq!(key(&reading, "sequences.specs").value, json!(1));
+}
+
+#[test]
+fn catalog_reading_value_with_another_shape_comes_as_yaml() {
+    let (_project, harness) = full_project();
+    let content =
+        config(&harness, TASKS).replacen("max_attempts: 2\n", "max_attempts:\n  - 2\n", 1);
+    set(&harness, TASKS, &content);
+    let reading = read_all(&harness);
+    let attempts = key(&reading, "tasks.max_attempts");
+    assert_eq!(attempts.kind, EntryKind::Yaml);
+    assert_eq!(attempts.value, json!("- 2"));
 }

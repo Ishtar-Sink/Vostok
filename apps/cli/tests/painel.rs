@@ -702,7 +702,6 @@ fn leitura_rotas_de_comunicacao_sao_404() {
         "/api/pedidos/anexos/limites",
         "/api/perguntas-livres",
         "/api/commits",
-        "/api/configuracoes",
     ] {
         assert_status(&get(running.address, target), "404");
     }

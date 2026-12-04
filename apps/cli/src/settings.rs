@@ -8,6 +8,7 @@ use anyhow::{anyhow, Context, Result};
 use serde_json::{json, Map, Value};
 
 use crate::harness::Harness;
+use crate::settings_catalog::{catalog, group_of, CatalogEntry, EntryKind, FILES};
 use crate::support::{sha256_hex, yaml_escape, yaml_unescape};
 
 const TASKS: &str = "tasks.yml";
@@ -620,6 +621,378 @@ pub fn read_evidence_settings(harness: &Harness) -> Result<SettingsSnapshot> {
             .collect(),
         values: current.values,
     })
+}
+
+// --- Leitura geral (SPEC-092) ---
+
+/// Valor de uma chave no subconjunto de YAML lido pelo vostok.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum NodeValue {
+    Scalar { text: String, quoted: bool },
+    Inline(Vec<String>),
+    Items(Vec<String>),
+    Literal(String),
+    Map,
+    Empty,
+}
+
+/// Uma chave do arquivo: o caminho `pai.filho`, o recuo, a linha da chave e a última linha do valor.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct KeyNode {
+    pub path: String,
+    pub indent: usize,
+    pub start: usize,
+    pub end: usize,
+    pub value: NodeValue,
+}
+
+fn indent_of(line: &str) -> usize {
+    line.len() - line.trim_start().len()
+}
+
+/// Próxima linha com conteúdo (nem vazia nem comentário) a partir de `from`.
+fn next_content(lines: &[&str], from: usize) -> Option<usize> {
+    (from..lines.len()).find(|&index| !is_blank_or_comment(lines[index]))
+}
+
+/// Chaves de `lines` a partir de `index` com recuo maior que `parent` (todas, sem `parent`),
+/// gravadas em `out` com o prefixo `prefix`. Devolve o índice da primeira linha fora do nível e a
+/// última linha usada.
+fn parse_level(
+    lines: &[&str],
+    mut index: usize,
+    parent: Option<usize>,
+    prefix: &str,
+    out: &mut Vec<KeyNode>,
+) -> (usize, Option<usize>) {
+    let mut last = None;
+    while let Some(current) = next_content(lines, index) {
+        let line = lines[current];
+        let indent = indent_of(line);
+        if parent.is_some_and(|parent| indent <= parent) {
+            break;
+        }
+        index = current + 1;
+        let Some((name, rest)) = line.trim_start().split_once(':') else {
+            last = Some(current);
+            continue;
+        };
+        if block_item(line).is_some() || line.trim_start() == "-" {
+            last = Some(current);
+            continue;
+        }
+        let path = if prefix.is_empty() {
+            name.trim().to_string()
+        } else {
+            format!("{prefix}.{}", name.trim())
+        };
+        let (value, _) = split_comment(rest);
+        let mut node = KeyNode {
+            path,
+            indent,
+            start: current,
+            end: current,
+            value: NodeValue::Empty,
+        };
+        if value.starts_with('|') {
+            let mut body = Vec::new();
+            let mut cursor = current + 1;
+            while cursor < lines.len()
+                && (lines[cursor].trim().is_empty() || indent_of(lines[cursor]) > indent)
+            {
+                body.push(cursor);
+                cursor += 1;
+            }
+            while body.last().is_some_and(|&row| lines[row].trim().is_empty()) {
+                body.pop();
+            }
+            if let Some(&row) = body.last() {
+                node.end = row;
+            }
+            index = node.end + 1;
+            node.value = NodeValue::Literal(strip_indent(lines, current + 1, node.end));
+            last = Some(node.end);
+            out.push(node);
+            continue;
+        }
+        if value.starts_with('[') {
+            node.value = NodeValue::Inline(inline_items(value));
+        } else if !value.is_empty() {
+            let (text, quoted) = unquote(value);
+            node.value = NodeValue::Scalar { text, quoted };
+        } else if let Some(next) = next_content(lines, current + 1) {
+            let next_indent = indent_of(lines[next]);
+            if block_item(lines[next]).is_some() && next_indent >= indent {
+                let mut items = Vec::new();
+                let mut cursor = next;
+                while let Some(row) = next_content(lines, cursor) {
+                    let row_indent = indent_of(lines[row]);
+                    match block_item(lines[row]) {
+                        Some(item) if row_indent == next_indent => {
+                            items.push(unquote(split_comment(item).0).0)
+                        }
+                        _ if row_indent > next_indent => {}
+                        _ => break,
+                    }
+                    node.end = row;
+                    cursor = row + 1;
+                }
+                index = node.end + 1;
+                node.value = NodeValue::Items(items);
+            } else if next_indent > indent {
+                node.value = NodeValue::Map;
+                let position = out.len();
+                let path = node.path.clone();
+                out.push(node);
+                let (next_index, child_last) =
+                    parse_level(lines, current + 1, Some(indent), &path, out);
+                index = next_index;
+                if let Some(child_last) = child_last {
+                    out[position].end = child_last;
+                }
+                last = Some(out[position].end);
+                continue;
+            }
+        }
+        last = Some(node.end);
+        out.push(node);
+    }
+    (index, last)
+}
+
+/// Linhas `from..=to` sem o recuo da primeira linha não vazia, unidas por `\n`.
+fn strip_indent(lines: &[&str], from: usize, to: usize) -> String {
+    if from > to {
+        return String::new();
+    }
+    let rows = &lines[from..=to];
+    let base = rows
+        .iter()
+        .find(|line| !line.trim().is_empty())
+        .map_or(0, |line| indent_of(line));
+    rows.iter()
+        .map(|line| {
+            if indent_of(line) >= base {
+                &line[base..]
+            } else {
+                line.trim_start()
+            }
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+/// Todas as chaves do arquivo, na ordem; os filhos de um mapa vêm depois do pai.
+pub fn key_nodes(content: &str) -> Vec<KeyNode> {
+    let lines: Vec<&str> = content.lines().collect();
+    let mut out = Vec::new();
+    parse_level(&lines, 0, None, "", &mut out);
+    out
+}
+
+/// Valor cru de um nó, como texto YAML: num escalar ou numa lista na linha, o texto depois de
+/// `chave:` sem o comentário; nos demais, as linhas do valor sem o recuo da primeira.
+fn yaml_text(lines: &[&str], node: &KeyNode) -> String {
+    match node.value {
+        NodeValue::Scalar { .. } | NodeValue::Inline(_) => {
+            let rest = lines[node.start]
+                .split_once(':')
+                .map_or("", |(_, rest)| rest);
+            split_comment(rest).0.to_string()
+        }
+        _ => strip_indent(lines, node.start + 1, node.end),
+    }
+}
+
+fn stem_of(file: &str) -> &str {
+    file.strip_suffix(".yml").unwrap_or(file)
+}
+
+/// Nós do arquivo fora do catálogo, com a chave completa: um nó é coberto quando ele ou um ancestral
+/// está no catálogo; um ancestral de alguma entrada é aberto; os demais ficam fora, sem os filhos.
+fn unknown_nodes<'a>(file: &str, nodes: &'a [KeyNode]) -> Vec<(String, &'a KeyNode)> {
+    let stem = stem_of(file);
+    let entries: Vec<&str> = catalog()
+        .iter()
+        .filter(|entry| entry.file == file)
+        .map(|entry| entry.key)
+        .collect();
+    let mut closed: Vec<String> = Vec::new();
+    let mut unknown = Vec::new();
+    for node in nodes {
+        let key = format!("{stem}.{}", node.path);
+        if closed
+            .iter()
+            .any(|prefix| key.starts_with(&format!("{prefix}.")))
+        {
+            continue;
+        }
+        if entries.contains(&key.as_str()) {
+            closed.push(key);
+            continue;
+        }
+        let opened = format!("{key}.");
+        if entries.iter().any(|entry| entry.starts_with(&opened)) {
+            continue;
+        }
+        closed.push(key.clone());
+        unknown.push((key, node));
+    }
+    unknown
+}
+
+/// Chaves (`<arquivo>.<caminho>`) que a leitura geral mostra como fora do catálogo.
+pub fn unknown_keys(file: &str, content: &str) -> Vec<String> {
+    let nodes = key_nodes(content);
+    unknown_nodes(file, &nodes)
+        .into_iter()
+        .map(|(key, _)| key)
+        .collect()
+}
+
+/// Uma chave lida: a entrada do catálogo (sem ela, fora do catálogo), o tipo e o valor.
+#[derive(Debug, Clone, PartialEq)]
+pub struct KeyReading {
+    pub key: String,
+    pub file: String,
+    pub kind: EntryKind,
+    pub entry: Option<&'static CatalogEntry>,
+    pub value: Value,
+}
+
+/// Leitura de todas as chaves: o sha256 de cada arquivo (vazio quando ausente) e as chaves.
+#[derive(Debug, Clone, PartialEq)]
+pub struct CatalogReading {
+    pub files: BTreeMap<String, String>,
+    pub keys: Vec<KeyReading>,
+}
+
+fn catalog_value(entry: &CatalogEntry, lines: &[&str], node: &KeyNode) -> Option<Value> {
+    match (entry.kind, &node.value) {
+        (EntryKind::Number, NodeValue::Scalar { text, .. }) => {
+            text.parse::<i64>().ok().map(Value::from)
+        }
+        (EntryKind::Text | EntryKind::Options, NodeValue::Scalar { text, .. }) => Some(json!(text)),
+        (EntryKind::Text | EntryKind::Options, NodeValue::Empty) => Some(json!("")),
+        (EntryKind::Bool, NodeValue::Scalar { text, .. }) => match text.as_str() {
+            "true" => Some(json!(true)),
+            "false" => Some(json!(false)),
+            _ => None,
+        },
+        (EntryKind::List, NodeValue::Inline(items) | NodeValue::Items(items)) => Some(json!(items)),
+        (EntryKind::List, NodeValue::Empty) => Some(json!([])),
+        (EntryKind::Block, NodeValue::Literal(text)) => Some(json!(text)),
+        (EntryKind::Yaml, _) => Some(json!(yaml_text(lines, node))),
+        _ => None,
+    }
+}
+
+/// Todas as chaves dos 11 arquivos de `config/`: o valor do projeto ou, sem a chave, o do arquivo
+/// embutido; as chaves fora do catálogo vêm como texto YAML, na ordem do arquivo do projeto.
+pub fn read_all_settings(harness: &Harness) -> Result<CatalogReading> {
+    let mut files = BTreeMap::new();
+    let mut keys = Vec::new();
+    for (file, _) in FILES {
+        let project = read_config_or_default(harness, file)?;
+        let default = defaults(file)?;
+        let project_lines: Vec<&str> = project.content.lines().collect();
+        let default_lines: Vec<&str> = default.lines().collect();
+        let project_nodes = key_nodes(&project.content);
+        let default_nodes = key_nodes(&default);
+        for entry in catalog().iter().filter(|entry| entry.file == file) {
+            let (_, path) = entry.key.split_once('.').unwrap_or((entry.key, ""));
+            let found = project_nodes
+                .iter()
+                .find(|node| node.path == path)
+                .map(|node| (project_lines.as_slice(), node))
+                .or_else(|| {
+                    default_nodes
+                        .iter()
+                        .find(|node| node.path == path)
+                        .map(|node| (default_lines.as_slice(), node))
+                });
+            let Some((lines, node)) = found else {
+                continue;
+            };
+            let (kind, value) = match catalog_value(entry, lines, node) {
+                Some(value) => (entry.kind, value),
+                None => (EntryKind::Yaml, json!(yaml_text(lines, node))),
+            };
+            keys.push(KeyReading {
+                key: entry.key.to_string(),
+                file: file.to_string(),
+                kind,
+                entry: Some(entry),
+                value,
+            });
+        }
+        for (key, node) in unknown_nodes(file, &project_nodes) {
+            keys.push(KeyReading {
+                key,
+                file: file.to_string(),
+                kind: EntryKind::Yaml,
+                entry: None,
+                value: json!(yaml_text(&project_lines, node)),
+            });
+        }
+        files.insert(file.to_string(), project.sha);
+    }
+    Ok(CatalogReading { files, keys })
+}
+
+impl CatalogReading {
+    /// `{"arquivos": {...}, "chaves": [...]}` do `GET /api/configuracoes`.
+    pub fn to_json(&self) -> Value {
+        let keys: Vec<Value> = self
+            .keys
+            .iter()
+            .map(|reading| {
+                let mut object = Map::new();
+                object.insert("chave".into(), json!(reading.key));
+                object.insert("arquivo".into(), json!(reading.file));
+                object.insert("tipo".into(), json!(reading.kind.tipo()));
+                match reading.entry {
+                    Some(entry) => {
+                        object.insert("rotulo".into(), json!(entry.label));
+                        object.insert("ajuda".into(), json!(entry.help));
+                        object.insert("grupo".into(), json!(entry.group));
+                        object.insert("estrutural".into(), json!(entry.structural));
+                        if let Some(warning) = entry.warning {
+                            object.insert("aviso".into(), json!(warning));
+                        }
+                        if let Some(skill) = entry.skill {
+                            object.insert(
+                                "skill".into(),
+                                json!({"nome": skill.name, "pedido": skill.request}),
+                            );
+                        }
+                        if reading.kind == EntryKind::Options {
+                            object.insert("opcoes".into(), json!(entry.options));
+                        }
+                    }
+                    None => {
+                        let label = reading
+                            .key
+                            .split_once('.')
+                            .map_or(reading.key.as_str(), |(_, path)| path);
+                        object.insert("rotulo".into(), json!(label));
+                        object.insert(
+                            "ajuda".into(),
+                            json!("Chave fora do catálogo do harness: edite o texto YAML."),
+                        );
+                        object.insert(
+                            "grupo".into(),
+                            json!(group_of(&reading.file).unwrap_or_default()),
+                        );
+                        object.insert("estrutural".into(), json!(false));
+                    }
+                }
+                object.insert("valor".into(), reading.value.clone());
+                Value::Object(object)
+            })
+            .collect();
+        json!({"arquivos": self.files, "chaves": keys})
+    }
 }
 
 // --- Validação ---

@@ -620,6 +620,7 @@ fn get_routes() -> Vec<String> {
         "/api/versao".to_string(),
         "/api/marca".to_string(),
         "/api/documentos".to_string(),
+        "/api/pastas?caminho=vostok".to_string(),
         "/api/specs/SPEC-001".to_string(),
         "/api/planos/SPEC-001".to_string(),
         "/api/tarefas/SPEC-001/TASK-01".to_string(),
@@ -1054,4 +1055,71 @@ fn frases_arquivo_ausente_ou_invalido_deixa_todas_nulas() {
         write(&project, &format!("{FOLDER}/frases.json"), content);
         assert_eq!(notes(), serde_json::json!([null, null]), "{content}");
     }
+}
+
+fn folder_names(value: &serde_json::Value, field: &str) -> Vec<String> {
+    value[field]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|name| name.as_str().unwrap().to_string())
+        .collect()
+}
+
+#[test]
+fn pastas_rota_lista_a_pasta_e_recusa_o_que_sai_da_raiz() {
+    let project = reading_project();
+    let before = vostok_hashes(&project);
+    let running = start(project.root());
+
+    let response = get(running.address, "/api/pastas?caminho=vostok");
+    assert_status(&response, "200");
+    let value = body(&response);
+    assert_eq!(value["caminho"], "vostok");
+    assert_eq!(value["harness"], "vostok");
+    let folders = folder_names(&value, "pastas");
+    assert!(folders.contains(&"config".to_string()), "{response}");
+    assert!(folders.contains(&"work".to_string()), "{response}");
+
+    let response = get(running.address, "/api/pastas");
+    assert_status(&response, "200");
+    assert_eq!(body(&response)["caminho"], "vostok");
+
+    for target in [
+        "/api/pastas?caminho=../",
+        "/api/pastas?caminho=%2E%2E%2F%2E%2E",
+    ] {
+        let response = get(running.address, target);
+        assert_status(&response, "400");
+        assert_eq!(body(&response)["erro"], "caminho fora da raiz do projeto");
+    }
+
+    let response = get(running.address, "/api/pastas?caminho=nada");
+    assert_status(&response, "400");
+    assert_eq!(body(&response)["erro"], "pasta inexistente");
+
+    assert_eq!(vostok_hashes(&project), before);
+}
+
+#[cfg(unix)]
+#[test]
+fn pastas_link_simbolico_para_fora_da_raiz_e_recusado() {
+    let project = Project::new();
+    let fora = tempfile::TempDir::new().unwrap();
+    fs::write(fora.path().join("segredo-externo.txt"), "fora").unwrap();
+    let work = project.root().join("vostok/work");
+    fs::create_dir_all(&work).unwrap();
+    std::os::unix::fs::symlink(fora.path(), work.join("fora")).unwrap();
+    let running = start(project.root());
+
+    let response = get(running.address, "/api/pastas?caminho=vostok/work/fora");
+    assert_status(&response, "400");
+    assert_eq!(body(&response)["erro"], "caminho fora da raiz do projeto");
+    assert!(!response.contains("segredo-externo"), "{response}");
+
+    let response = get(running.address, "/api/pastas?caminho=vostok/work");
+    assert_status(&response, "200");
+    let value = body(&response);
+    assert!(!folder_names(&value, "pastas").contains(&"fora".to_string()));
+    assert!(!folder_names(&value, "arquivos").contains(&"fora".to_string()));
 }

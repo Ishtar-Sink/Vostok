@@ -22,8 +22,10 @@ SPEC-008
 
 @stdout 0
 
-@stderr 1867
+@stderr 1939
 Erro: as tarefas de SPEC-008 têm problemas:
+Em detalhamento: nenhuma tarefa
+Malformadas: 2 tarefas com outros erros
 TASK-01: a subseção 'Verificação' está vazia
 TASK-01: 'nao/existe.md' não existe nem é criado por uma tarefa de que ela depende; use a ação 'criar' ou corrija o caminho
 TASK-01: 'AGENTS.md' já existe; use a ação 'alterar'

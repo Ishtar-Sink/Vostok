@@ -24,9 +24,12 @@ TASK-02
 <OUTSIDE>
 @stdin 0
 
-@stdout 170
+@stdout 310
 Ajuste manual 7 registrado em TASK-02: Edição manual
 Ajuste em execução: TASK-02 voltou para 'in_progress', com tentativas e resultados zerados e o baseline mantido.
+## Voltas detectadas
+- ajustes-tarefa em TASK-02: 7 de 4 (por origem: agente 6, manual 1)
+Proposta: dividir TASK-02 pela skill adjust-plan.
 
 @stderr 0
 

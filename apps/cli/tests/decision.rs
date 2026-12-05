@@ -7,6 +7,7 @@ use std::fs;
 use std::path::PathBuf;
 
 use common::{failure_stderr, vostok_at, Project};
+use vostok::commands::loops;
 
 const ALL: &str = "C1,C2,C3,C4,C5,C6";
 const HEADER: &str = "| # | Data | Etapa | Decisão | Checagens | Fonte |";
@@ -58,6 +59,68 @@ fn log(project: &Project, id: &str, text: &str, checks: &str, etapa: &str) -> as
         "decision", "log", id, text, "--checks", checks, "--etapa", etapa, "--fonte", "RF-02",
     ]);
     command
+}
+
+fn answer(project: &Project, id: &str, pergunta: &str, resposta: &str) -> assert_cmd::Command {
+    let mut command = project.vostok();
+    command.args([
+        "decision",
+        "answer",
+        id,
+        "--pergunta",
+        pergunta,
+        "--resposta",
+        resposta,
+    ]);
+    command
+}
+
+fn answer_replacing(
+    project: &Project,
+    id: &str,
+    pergunta: &str,
+    resposta: &str,
+    number: &str,
+) -> assert_cmd::Command {
+    let mut command = answer(project, id, pergunta, resposta);
+    command.args(["--substitui", number]);
+    command
+}
+
+fn stdout_of(mut command: assert_cmd::Command) -> String {
+    let output = command.assert().success().get_output().stdout.clone();
+    String::from_utf8(output).expect("stdout em UTF-8")
+}
+
+fn voltas(project: &Project, id: &str) -> String {
+    fs::read_to_string(
+        project
+            .harness()
+            .join("work/voltas")
+            .join(format!("{id}.md")),
+    )
+    .unwrap_or_default()
+}
+
+fn sig(text: &str) -> String {
+    loops::signature(&[text])
+}
+
+fn set_loops(project: &Project, from: &str, to: &str) {
+    let file = project.harness().join("config/loops.yml");
+    let text = fs::read_to_string(&file).unwrap();
+    assert!(text.contains(from), "{from} não está em loops.yml");
+    fs::write(file, text.replacen(from, to, 1)).unwrap();
+}
+
+fn report(project: &Project, id: &str) -> assert_cmd::Command {
+    let mut command = project.vostok();
+    command.args(["decision", "report", id]);
+    command
+}
+
+fn pause() {
+    std::thread::sleep(std::time::Duration::from_millis(1100));
 }
 
 #[test]
@@ -390,4 +453,326 @@ fn decision_group_is_in_the_help() {
     let output = vostok_at(project.root()).arg("--help").output().unwrap();
     let text = String::from_utf8(output.stdout).unwrap();
     assert!(text.contains("  decision "), "{text}");
+}
+
+fn spec_new(project: &Project, title: &str) {
+    project
+        .vostok()
+        .args(["spec", "new", title])
+        .assert()
+        .success();
+}
+
+#[test]
+fn decision_answer_without_aval_appends_a_row_without_loop() {
+    let project = Project::new();
+    spec_new(&project, "Refinada");
+    let out = stdout_of(answer(&project, "SPEC-001", "Qual o teto?", "Quatro"));
+    assert!(
+        out.contains("Resposta 1 registrada em work/decisoes/SPEC-001.md."),
+        "{out}"
+    );
+    assert!(!out.contains("## Voltas detectadas"), "{out}");
+    let file = fs::read_to_string(decisions(&project, "SPEC-001")).unwrap();
+    assert!(file.contains("# Decisões autônomas: SPEC-001"), "{file}");
+    assert!(file.contains(HEADER), "{file}");
+    let tail = format!(
+        "| resposta | Qual o teto? → Quatro | - | usuário, assinatura {} |",
+        sig("Qual o teto?")
+    );
+    assert!(file.lines().any(|l| l.ends_with(&tail)), "{file}");
+    assert_eq!(voltas(&project, "SPEC-001"), "");
+}
+
+#[test]
+fn decision_answer_repeated_question_counts_a_loop_and_prints_the_current_answer() {
+    let project = Project::new();
+    spec_new(&project, "Refinada");
+    answer(&project, "SPEC-001", "Qual o teto?", "Quatro")
+        .assert()
+        .success();
+    let out = stdout_of(answer(&project, "SPEC-001", "qual o  TETO", "Cinco"));
+    let expected = [
+        "Resposta 2 registrada em work/decisoes/SPEC-001.md.",
+        "Já respondida na resposta 1: Qual o teto? → Quatro",
+        "## Voltas detectadas",
+        "- pergunta-repetida em SPEC-001: 2 de 1 (resposta vigente 1: Qual o teto? → Quatro)",
+    ];
+    let mut at = 0;
+    for part in expected {
+        let found = out[at..]
+            .find(part)
+            .unwrap_or_else(|| panic!("falta {part}: {out}"));
+        at += found + part.len();
+    }
+    assert!(!out.contains("Freio:"), "{out}");
+    let v = voltas(&project, "SPEC-001");
+    assert!(
+        v.contains(&format!(
+            "| pergunta-repetida | SPEC-001 | {} | 2 | 1 | não |",
+            sig("Qual o teto?")
+        )),
+        "{v}"
+    );
+}
+
+#[test]
+fn decision_answer_substitui_replaces_without_counting_a_loop() {
+    let project = Project::new();
+    spec_new(&project, "Refinada");
+    answer(&project, "SPEC-001", "Qual o teto?", "Quatro")
+        .assert()
+        .success();
+    answer(&project, "SPEC-001", "qual o  TETO", "Cinco")
+        .assert()
+        .success();
+    let out = stdout_of(answer_replacing(
+        &project,
+        "SPEC-001",
+        "Qual o teto?",
+        "Seis",
+        "1",
+    ));
+    assert!(
+        out.contains("Resposta 3 registrada em work/decisoes/SPEC-001.md (substitui a 1)."),
+        "{out}"
+    );
+    assert!(!out.contains("Já respondida"), "{out}");
+    assert!(!out.contains("## Voltas detectadas"), "{out}");
+    let file = fs::read_to_string(decisions(&project, "SPEC-001")).unwrap();
+    let line3 = file.lines().find(|l| l.starts_with("| 3 |")).unwrap();
+    assert!(
+        line3.ends_with(&format!(
+            "| usuário, assinatura {}, substitui 1 |",
+            sig("Qual o teto?")
+        )),
+        "{line3}"
+    );
+    let v = voltas(&project, "SPEC-001");
+    assert!(v.contains("| 1 |"), "{v}");
+    assert!(!v.lines().any(|l| l.starts_with("| 2 |")), "{v}");
+    let out = stdout_of(answer(&project, "SPEC-001", "Qual o teto?", "Sete"));
+    assert!(
+        out.contains("Já respondida na resposta 3: Qual o teto? → Seis"),
+        "{out}"
+    );
+    assert!(
+        out.contains(
+            "- pergunta-repetida em SPEC-001: 3 de 1 (resposta vigente 3: Qual o teto? → Seis)"
+        ),
+        "{out}"
+    );
+}
+
+#[test]
+fn decision_answer_same_question_in_another_spec_counts_nothing() {
+    let project = Project::new();
+    spec_new(&project, "Uma");
+    spec_new(&project, "Outra");
+    let first = stdout_of(answer(&project, "SPEC-001", "Qual o teto?", "Quatro"));
+    let second = stdout_of(answer(&project, "SPEC-002", "Qual o teto?", "Quatro"));
+    assert!(!first.contains("## Voltas detectadas"), "{first}");
+    assert!(!second.contains("## Voltas detectadas"), "{second}");
+    assert!(
+        second.contains("Resposta 1 registrada em work/decisoes/SPEC-002.md."),
+        "{second}"
+    );
+    assert_eq!(voltas(&project, "SPEC-001"), "");
+    assert_eq!(voltas(&project, "SPEC-002"), "");
+}
+
+#[test]
+fn decision_answer_substitui_of_a_missing_or_replaced_answer_is_refused() {
+    let project = Project::new();
+    spec_new(&project, "Refinada");
+    answer(&project, "SPEC-001", "Qual o teto?", "Quatro")
+        .assert()
+        .success();
+    let path = decisions(&project, "SPEC-001");
+    let before = fs::read_to_string(&path).unwrap();
+    let err = failure_stderr(&mut answer_replacing(
+        &project,
+        "SPEC-001",
+        "Qual o teto?",
+        "Cinco",
+        "7",
+    ));
+    assert!(err.contains("a SPEC-001 não tem a resposta 7"), "{err}");
+    assert_eq!(fs::read_to_string(&path).unwrap(), before);
+    answer_replacing(&project, "SPEC-001", "Qual o teto?", "Cinco", "1")
+        .assert()
+        .success();
+    let before = fs::read_to_string(&path).unwrap();
+    let err = failure_stderr(&mut answer_replacing(
+        &project,
+        "SPEC-001",
+        "Qual o teto?",
+        "Seis",
+        "1",
+    ));
+    assert!(
+        err.contains("a resposta 1 já foi substituída pela 2"),
+        "{err}"
+    );
+    assert_eq!(fs::read_to_string(&path).unwrap(), before);
+}
+
+#[test]
+fn decision_answer_with_empty_text_or_unknown_spec_is_refused() {
+    let project = Project::new();
+    spec_new(&project, "Refinada");
+    let err = failure_stderr(&mut answer(&project, "SPEC-001", "  ", "Quatro"));
+    assert!(err.contains("a pergunta não pode ficar vazia"), "{err}");
+    let err = failure_stderr(&mut answer(&project, "SPEC-001", "Qual o teto?", " "));
+    assert!(err.contains("a resposta não pode ficar vazia"), "{err}");
+    let err = failure_stderr(&mut answer(&project, "SPEC-009", "Qual o teto?", "Quatro"));
+    assert!(err.contains("spec SPEC-009 não encontrada"), "{err}");
+    assert!(!decisions(&project, "SPEC-001").exists());
+}
+
+#[test]
+fn decision_answer_escapes_pipes_and_shares_the_numbering_with_decision_log() {
+    let project = granted();
+    log(&project, "SPEC-001", "Primeira", ALL, "refine-spec")
+        .assert()
+        .success();
+    let out = stdout_of(answer(&project, "SPEC-001", "A | B?", "linha1\nlinha2"));
+    assert!(out.contains("Resposta 2 registrada"), "{out}");
+    let file = fs::read_to_string(decisions(&project, "SPEC-001")).unwrap();
+    let tail = format!(
+        "| resposta | A \\| B? → linha1 linha2 | - | usuário, assinatura {} |",
+        sig("A | B?")
+    );
+    assert!(file.lines().any(|l| l.ends_with(&tail)), "{file}");
+    let out = stdout_of(answer(&project, "SPEC-001", "A | B?", "outra"));
+    assert!(
+        out.contains("Já respondida na resposta 2: A | B? → linha1 linha2"),
+        "{out}"
+    );
+    assert!(!out.contains("Freio:"), "{out}");
+    let out = stdout_of(log(&project, "SPEC-001", "Segunda", ALL, "refine-spec"));
+    assert!(out.contains("Decisão 4 registrada"), "{out}");
+}
+
+#[test]
+fn decision_answer_with_zero_limit_prints_the_answer_without_loop() {
+    let project = Project::new();
+    set_loops(&project, "pergunta-repetida: 1", "pergunta-repetida: 0");
+    spec_new(&project, "Refinada");
+    answer(&project, "SPEC-001", "Qual o teto?", "Quatro")
+        .assert()
+        .success();
+    let out = stdout_of(answer(&project, "SPEC-001", "Qual o teto?", "Cinco"));
+    assert!(out.contains("Já respondida na resposta 1"), "{out}");
+    assert!(!out.contains("## Voltas detectadas"), "{out}");
+    assert_eq!(voltas(&project, "SPEC-001"), "");
+}
+
+#[test]
+fn decision_report_lists_only_the_loops_of_the_aval() {
+    let project = granted();
+    answer(&project, "SPEC-001", "Antes", "a")
+        .assert()
+        .success();
+    answer(&project, "SPEC-001", "Antes", "b")
+        .assert()
+        .success();
+    pause();
+    project
+        .vostok()
+        .args(["spec", "autonomy", "revoke", "SPEC-001", "--motivo", "pare"])
+        .assert()
+        .success();
+    pause();
+    answer(&project, "SPEC-001", "Depois", "c")
+        .assert()
+        .success();
+    answer(&project, "SPEC-001", "Depois", "d")
+        .assert()
+        .success();
+    let v = voltas(&project, "SPEC-001");
+    assert!(
+        v.contains(&sig("Antes")) && v.contains(&sig("Depois")),
+        "{v}"
+    );
+    let out = stdout_of(report(&project, "SPEC-001"));
+    assert!(out.contains("# Relatório da condução: SPEC-001"), "{out}");
+    assert!(out.contains("Revogado em"), "{out}");
+    assert!(
+        out.contains(&format!(
+            "| 1 | resposta | Antes → a | usuário, assinatura {} |",
+            sig("Antes")
+        )),
+        "{out}"
+    );
+    assert!(
+        out.contains(&format!(
+            "| pergunta-repetida | SPEC-001 | {} | 2 | 1 | não |",
+            sig("Antes")
+        )),
+        "{out}"
+    );
+    assert!(
+        out.contains("Voltas no aval: 1 de 2 registradas na spec."),
+        "{out}"
+    );
+    assert!(!out.contains("Depois → c"), "{out}");
+    assert!(!out.contains(&sig("Depois")), "{out}");
+}
+
+#[test]
+fn decision_report_with_active_aval_lists_decisions_and_loops() {
+    let project = granted();
+    log(
+        &project,
+        "SPEC-001",
+        "Seguir o refinamento",
+        ALL,
+        "refine-spec",
+    )
+    .assert()
+    .success();
+    answer(&project, "SPEC-001", "Qual o teto?", "Quatro")
+        .assert()
+        .success();
+    answer(&project, "SPEC-001", "Qual o teto?", "Quatro")
+        .assert()
+        .success();
+    let out = stdout_of(report(&project, "SPEC-001"));
+    for part in [
+        "Aval: desde draft, até approved, dado em",
+        "| # | Etapa | Decisão | Fonte |",
+        "| 1 | refine-spec | Seguir o refinamento | RF-02 |",
+        "| # | Data | Sinal | Alvo | Assinatura | Contagem | Teto | Freio |",
+        "| pergunta-repetida | SPEC-001 |",
+        "Voltas no aval: 1 de 1 registradas na spec.",
+    ] {
+        assert!(out.contains(part), "falta {part}: {out}");
+    }
+    assert!(!out.contains("Revogado em"), "{out}");
+}
+
+#[test]
+fn decision_report_without_loops_or_decisions_says_none() {
+    let project = granted();
+    let out = stdout_of(report(&project, "SPEC-001"));
+    assert!(out.contains("Nenhuma decisão registrada no aval."), "{out}");
+    assert!(out.contains("Nenhuma volta registrada no aval."), "{out}");
+    assert!(
+        out.contains("Voltas no aval: 0 de 0 registradas na spec."),
+        "{out}"
+    );
+}
+
+#[test]
+fn decision_report_without_aval_is_refused() {
+    let project = Project::new();
+    spec_new(&project, "Refinada");
+    let err = failure_stderr(&mut report(&project, "SPEC-001"));
+    assert!(
+        err.contains("a SPEC-001 não teve aval de condução autônoma"),
+        "{err}"
+    );
+    let err = failure_stderr(&mut report(&project, "SPEC-009"));
+    assert!(err.contains("spec SPEC-009 não encontrada"), "{err}");
 }

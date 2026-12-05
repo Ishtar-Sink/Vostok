@@ -560,6 +560,7 @@ fn is_cli_only_file(path: &str) -> bool {
         || path.ends_with("/validation/run.yml")
         || path.contains("/evidence-index/")
         || path.contains(".state/loops/")
+        || path.contains("/work/voltas/")
 }
 
 // --- Reprodução ---

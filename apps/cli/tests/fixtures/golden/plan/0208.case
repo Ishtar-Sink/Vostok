@@ -22,8 +22,10 @@ SPEC-008
 
 @stdout 0
 
-@stderr 179
+@stderr 250
 Erro: as tarefas de SPEC-008 têm problemas:
+Em detalhamento: nenhuma tarefa
+Malformadas: 1 tarefa com outros erros
 TASK-01: 'nao/existe/outro.sh' não existe nem é criado por uma tarefa de que ela depende; use a ação 'criar' ou corrija o caminho
 
 @exit 1

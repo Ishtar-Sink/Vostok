@@ -9,6 +9,7 @@ use super::{
     json, json_string, live, not_found, percent_decode, query_value, safe_segment, text, Painel,
     Reply,
 };
+use crate::commands::loops::{self, Loop};
 use crate::commands::plan::{plan_outdated, waves};
 use crate::commands::review::finding_cells;
 use crate::commands::task::{evidence_review_states, ReviewState};
@@ -515,13 +516,14 @@ impl Layout<'_> {
             crate::commands::spec::decisions_file(&harness, safe_id).map_err(|_| not_found())?
         };
         Ok(json(format!(
-            "{{\"meta\":{},\"path\":{},\"plan\":{plan},\"plan_outdated\":{plan_outdated},\"archived\":{archived},\"autonomy\":{},\"decisions\":[{}],\"markdown\":{},\"tasks\":[{}]}}",
+            "{{\"meta\":{},\"path\":{},\"plan\":{plan},\"plan_outdated\":{plan_outdated},\"archived\":{archived},\"autonomy\":{},\"decisions\":[{}],\"markdown\":{},\"tasks\":[{}],\"loops\":{}}}",
             frontmatter_json(&file, SPEC_FIELDS),
             json_string(&self.relative(&file)),
             autonomy_json(&markdown),
             decisions_json(&decisions_file).join(","),
             json_string(&strip_frontmatter(&markdown)),
-            tasks.join(",")
+            tasks.join(","),
+            loops_json(&loops::list(&harness, &loops::Scope::Spec(safe_id.to_string())))
         )))
     }
 
@@ -611,7 +613,7 @@ impl Layout<'_> {
             })
             .collect();
         Ok(json(format!(
-            "{{\"spec\":{},\"archived\":{archived},\"state\":{},\"files\":{{{}}},\"evidence\":[{}],\"reviews\":[{}],\"diff_reviews\":[{}]}}",
+            "{{\"spec\":{},\"archived\":{archived},\"state\":{},\"files\":{{{}}},\"evidence\":[{}],\"reviews\":[{}],\"diff_reviews\":[{}],\"loops\":{}}}",
             json_string(spec),
             json_object(&with_task_facts(
                 estado_pairs(&dir.join("estado.yml")),
@@ -622,7 +624,8 @@ impl Layout<'_> {
             files.join(","),
             evidence.join(","),
             reviews.join(","),
-            diff_reviews(&dir).join(",")
+            diff_reviews(&dir).join(","),
+            loops_json(&loops::list_for_task(&self.harness(), spec, task))
         )))
     }
 
@@ -915,6 +918,27 @@ fn autonomy_json(markdown: &str) -> String {
     } else {
         json_object(&pairs)
     }
+}
+
+/// Voltas registradas (SPEC-097), no formato lido pela tela da spec e da tarefa.
+fn loops_json(loops: &[Loop]) -> String {
+    let items: Vec<serde_json::Value> = loops
+        .iter()
+        .map(|volta| {
+            serde_json::json!({
+                "number": volta.number,
+                "date": volta.date,
+                "signal": volta.signal.key(),
+                "target": volta.target.to_string(),
+                "task": volta.target.task(),
+                "signature": volta.signature,
+                "count": volta.count,
+                "limit": volta.limit,
+                "brake": volta.brake,
+            })
+        })
+        .collect();
+    serde_json::Value::Array(items).to_string()
 }
 
 /// Decisões autônomas da spec (SPEC-082), de `| # | Data | Etapa | Decisão | Checagens | Fonte |`, na ordem do arquivo.
@@ -2261,7 +2285,7 @@ wave: 1
         assert_eq!(reply.status, 200);
         assert!(reply.content_type.starts_with("application/json"));
         let value: serde_json::Value = serde_json::from_str(&body(&reply)).unwrap();
-        assert_eq!(value["arquivos"].as_object().unwrap().len(), 11);
+        assert_eq!(value["arquivos"].as_object().unwrap().len(), 12);
         let keys = value["chaves"].as_array().unwrap();
         for entry in crate::settings_catalog::catalog() {
             let item = keys
@@ -2630,5 +2654,62 @@ wave: 1
         );
         let text = body(&get(&painel, "/api/tarefas/SPEC-000/TASK-01"));
         assert!(text.contains("\"persona\":\"performance-mobile\""));
+    }
+
+    const VOLTAS: &str = "# Voltas: SPEC-001\n\n| # | Data | Sinal | Alvo | Assinatura | Contagem | Teto | Freio |\n|---|---|---|---|---|---|---|---|\n| 1 | 2026-12-01T10:00:00Z | ajustes-tarefa | TASK-01 | 3f2a9c1b7d4e | 5 | 4 | não |\n| 2 | 2026-12-02T11:30:00Z | validacao-recusada | SPEC-001 | 9a8b7c6d5e4f | 4 | 3 | não |\n| 3 | 2026-12-03T09:15:00Z | ajustes-tarefa | TASK-02 | 0a1b2c3d4e5f | 12 | 4 | sim |\n| 4 | 2026-12-03T09:20:00Z | ciclo-reaberto | portão create-tasks | 5e5e5e5e5e5e | 3 | 2 | não |\n";
+
+    fn loops_of(painel: &Painel, target: &str) -> serde_json::Value {
+        let value: serde_json::Value = serde_json::from_str(&body(&get(painel, target))).unwrap();
+        value["loops"].clone()
+    }
+
+    #[test]
+    fn loops_api_spec_lists_every_loop_in_file_order() {
+        let (dir, painel) = project();
+        write(dir.path(), "vostok/work/voltas/SPEC-001.md", VOLTAS);
+        let loops = loops_of(&painel, "/api/specs/SPEC-001");
+        assert_eq!(
+            loops,
+            serde_json::json!([
+                {"number": 1, "date": "2026-12-01T10:00:00Z", "signal": "ajustes-tarefa", "target": "TASK-01", "task": "TASK-01", "signature": "3f2a9c1b7d4e", "count": 5, "limit": 4, "brake": false},
+                {"number": 2, "date": "2026-12-02T11:30:00Z", "signal": "validacao-recusada", "target": "SPEC-001", "task": null, "signature": "9a8b7c6d5e4f", "count": 4, "limit": 3, "brake": false},
+                {"number": 3, "date": "2026-12-03T09:15:00Z", "signal": "ajustes-tarefa", "target": "TASK-02", "task": "TASK-02", "signature": "0a1b2c3d4e5f", "count": 12, "limit": 4, "brake": true},
+                {"number": 4, "date": "2026-12-03T09:20:00Z", "signal": "ciclo-reaberto", "target": "portão create-tasks", "task": null, "signature": "5e5e5e5e5e5e", "count": 3, "limit": 2, "brake": false}
+            ])
+        );
+    }
+
+    #[test]
+    fn loops_api_task_lists_only_the_loops_of_the_task() {
+        let (dir, painel) = project();
+        write(dir.path(), "vostok/work/voltas/SPEC-001.md", VOLTAS);
+        let loops = loops_of(&painel, "/api/tarefas/SPEC-001/TASK-01");
+        let list = loops.as_array().unwrap();
+        assert_eq!(list.len(), 1);
+        assert_eq!(list[0]["number"], 1);
+    }
+
+    #[test]
+    fn loops_api_without_the_file_comes_empty() {
+        let (_dir, painel) = project();
+        assert_eq!(
+            loops_of(&painel, "/api/specs/SPEC-001"),
+            serde_json::json!([])
+        );
+        assert_eq!(
+            loops_of(&painel, "/api/tarefas/SPEC-001/TASK-01"),
+            serde_json::json!([])
+        );
+    }
+
+    #[test]
+    fn loops_api_brake_comes_true() {
+        let (dir, painel) = project();
+        write(dir.path(), "vostok/work/voltas/SPEC-001.md", VOLTAS);
+        let loops = loops_of(&painel, "/api/specs/SPEC-001");
+        let third = &loops.as_array().unwrap()[2];
+        assert_eq!(third["number"], 3);
+        assert_eq!(third["brake"], true);
+        assert_eq!(third["task"], "TASK-02");
     }
 }

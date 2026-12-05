@@ -59,6 +59,7 @@ export interface SpecDetail {
   tasks: TaskSummary[];
   autonomy?: SpecAutonomy | null;
   decisions?: AutonomyDecision[];
+  loops?: LoopItem[];
 }
 
 export interface SpecAutonomy {
@@ -79,6 +80,9 @@ export interface AutonomyDecision {
   checks: string;
   source: string;
 }
+
+/** Volta registrada pela CLI (SPEC-097), na ordem do registro. */
+export interface LoopItem { number: number; date: string; signal: string; target: string; task: string | null; signature: string; count: number; limit: number; brake: boolean }
 
 export interface PlanDetail {
   id: string;
@@ -134,6 +138,7 @@ export interface TaskDetail {
   manual_evidence?: ManualEvidence[];
   reviews?: EvidenceReview[];
   diff_reviews?: DiffReviewData[];
+  loops?: LoopItem[];
 }
 
 export interface DiffFinding { number: string; severity: string; location: string; problem: string; suggestion: string; decision: string; }

@@ -201,3 +201,46 @@ describe('condução autônoma', () => {
     expect(within(list).getByText('Fonte: "pode seguir"')).toBeTruthy();
   });
 });
+
+describe('voltas', () => {
+  const loop = (over: object = {}) => ({ number: 1, date: '2026-12-01T10:00:00Z', signal: 'ajustes-tarefa', target: 'TASK-01', task: 'TASK-01', signature: '3f2a9c1b7d4e', count: 5, limit: 4, brake: false, ...over });
+  const base = () => detail('vostok/work/specs/refined/SPEC-001.md');
+
+  it('mostra o selo no cabeçalho e a lista de voltas na lateral', async () => {
+    const loops = [loop(), loop({ number: 2, date: '2026-12-02T11:30:00Z', signal: 'validacao-recusada', target: 'SPEC-001', task: null, count: 4, limit: 3 })];
+    mockFetch(route('/api/specs/', { ...base(), loops }));
+    const { container } = render(<SpecPage id="SPEC-001" view="documento" version={0} />);
+    await screen.findByRole('tablist', { name: 'Partes da spec' });
+    expect(within(container.querySelector('header') as HTMLElement).getByText('2 voltas')).toBeTruthy();
+    const list = within(screen.getByRole('complementary')).getByRole('list', { name: 'Voltas registradas' });
+    const items = within(list).getAllByRole('listitem');
+    expect(items).toHaveLength(2);
+    expect(within(items[0]).getByText('ajustes-tarefa')).toBeTruthy();
+    expect(within(items[0]).getByText('5 de 4')).toBeTruthy();
+    expect(within(items[0]).getByText('#1 · 01/12/2026')).toBeTruthy();
+    expect(within(items[0]).getByRole('link', { name: 'TASK-01' }).getAttribute('href')).toBe('/tarefas/SPEC-001/TASK-01');
+    expect(within(items[1]).getByText('SPEC-001')).toBeTruthy();
+    expect(within(items[1]).queryByRole('link')).toBeNull();
+  });
+
+  it('com freio o selo avisa o freio e a volta mostra o freio', async () => {
+    mockFetch(route('/api/specs/', { ...base(), loops: [loop({ count: 12, brake: true })] }));
+    const { container } = render(<SpecPage id="SPEC-001" view="documento" version={0} />);
+    await screen.findByRole('tablist', { name: 'Partes da spec' });
+    expect(within(container.querySelector('header') as HTMLElement).getByText('1 volta · freio')).toBeTruthy();
+    const list = within(screen.getByRole('complementary')).getByRole('list', { name: 'Voltas registradas' });
+    expect(within(within(list).getAllByRole('listitem')[0]).getByText('Freio')).toBeTruthy();
+  });
+
+  it('sem voltas não mostra o selo nem a seção', async () => {
+    for (const body of [base(), { ...base(), loops: [] }]) {
+      mockFetch(route('/api/specs/', body));
+      render(<SpecPage id="SPEC-001" view="documento" version={0} />);
+      await screen.findByRole('tablist', { name: 'Partes da spec' });
+      expect(screen.queryByText(/\d+ voltas?/)).toBeNull();
+      expect(screen.queryByText('Voltas detectadas')).toBeNull();
+      expect(screen.queryByRole('list', { name: 'Voltas registradas' })).toBeNull();
+      cleanup();
+    }
+  });
+});

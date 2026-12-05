@@ -1,0 +1,85 @@
+# Contexto carregado para o agente.
+
+# Carregado por `vostok context load` no início do trabalho, sempre.
+# Pastas (carregadas por inteiro) e arquivos específicos, relativos à raiz do harness,
+# na ordem em que aparecem aqui.
+required:
+  - context
+  - rules/agent
+  - rules/project/language.md
+  - templates/responses
+  # Persona do chat fora das skills (RF-25); o vostok update a acrescenta se faltar.
+  - personas/coordenador.md
+
+# Carregado sob demanda por `vostok context load --skill <nome>`, no passo 1 de cada skill.
+# Cada entrada lista os arquivos que a skill carrega além de `required`, na ordem em que aparecem aqui.
+# Skills sem entrada carregam só o contexto obrigatório.
+skills:
+  adjust-plan:
+    - rules/agent/writing.md
+    - context/glossario.md
+    - config/tasks.yml
+    - skills/default/plan-tasks/SKILL.md
+  adjust-spec:
+    - rules/agent/writing.md
+    - context/glossario.md
+    - rules/project/naming-convention.md
+    - skills/default/refine-spec/references/sections.md
+  adjust-task:
+    - rules/agent/writing.md
+    - context/glossario.md
+    - config/tasks.yml
+    - skills/default/approve-plan/SKILL.md
+  approve-plan:
+    - rules/agent/writing.md
+    - context/glossario.md
+    - config/tasks.yml
+    - rules/project/naming-convention.md
+  approve-task:
+    - config/tasks.yml
+  create-skill:
+    - rules/project/naming-convention.md
+    - templates/skill/skill.md
+  execute-task:
+    - config/tasks.yml
+    - rules/project/naming-convention.md
+  finalize-spec:
+    - rules/agent/writing.md
+    - context/glossario.md
+    - config/specs.yml
+    - config/documents.yml
+  finish-task:
+    - rules/agent/writing.md
+    - context/glossario.md
+    - config/tasks.yml
+  plan-tasks:
+    - rules/agent/writing.md
+    - context/glossario.md
+    - config/tasks.yml
+  refine-spec:
+    - rules/agent/writing.md
+    - context/glossario.md
+    - rules/project/naming-convention.md
+  review-evidence:
+    - rules/agent/writing.md
+    - context/glossario.md
+    - config/tasks.yml
+  init-harness:
+    - rules/project/naming-convention.md
+    - templates/rules/category.md
+  adjust-rules:
+    - rules/project/naming-convention.md
+    - templates/rules/category.md
+  report-harness-bug:
+    - config/main.yml
+    - templates/bug/report.md
+  validate-harness-bug:
+    - config/main.yml
+  suggest-harness-improvement:
+    - config/main.yml
+    - templates/suggestion/improvement.md
+  suggest-harness-feature:
+    - config/main.yml
+    - templates/suggestion/feature.md
+  customize-documents:
+    - config/documents.yml

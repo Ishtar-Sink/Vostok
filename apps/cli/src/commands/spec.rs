@@ -15,7 +15,7 @@ use clap::Subcommand;
 use crate::changes;
 use crate::commands::loops::{self, Counters, Loop, Observation, Scope, Signal, Target};
 use crate::commands::task::{task_entries, TaskDoc};
-use crate::commands::{plan, review};
+use crate::commands::{plan, project, review};
 use crate::harness::Harness;
 use crate::support::{
     clean_title, config_block, config_get, config_list, config_set, exit_failure, frontmatter_get,
@@ -632,12 +632,46 @@ fn find_by_id(dir: &Path, spec_id: &str) -> Option<PathBuf> {
 // --- Validação da refinada ---
 
 /// Um problema por item. Vazio quando a refinada está válida.
+/// Confere o campo `parent` pelo mapa de níveis e pela existência do projeto.
+fn parent_errors(harness: &Harness, content: &str) -> Vec<String> {
+    let Some(parent) = project::spec_parent(content) else {
+        return Vec::new();
+    };
+    let map = project::hierarchy(harness);
+    let Some(expected) = map.parent_level("spec") else {
+        return Vec::new();
+    };
+    let Some(level) = map.level_of_id(&parent) else {
+        return vec![format!(
+            "o campo 'parent' aponta para {parent}, de nível desconhecido; o pai de uma spec precisa ser do nível '{}'",
+            expected.kind
+        )];
+    };
+    if level.kind != expected.kind {
+        return vec![format!(
+            "o campo 'parent' aponta para {parent}, do nível '{}'; o pai de uma spec precisa ser do nível '{}'",
+            level.kind, expected.kind
+        )];
+    }
+    let live = project::project_dir(harness, &parent).join(project::STATE_FILE);
+    let archived = harness
+        .path("archive")
+        .map(|dir| dir.join(&parent).join(project::STATE_FILE));
+    if live.is_file() || archived.map(|file| file.is_file()).unwrap_or(false) {
+        return Vec::new();
+    }
+    vec![format!(
+        "o campo 'parent' aponta para {parent}, que não existe"
+    )]
+}
+
 fn refined_errors(specs: &Specs, file: &Path) -> Result<Vec<String>> {
     let content = fs::read_to_string(file)?;
     let mut errors: Vec<String> = template_leftovers(&content)
         .into_iter()
         .map(|(line, text)| format!("variável sem preencher: {line}:{text}"))
         .collect();
+    errors.extend(parent_errors(&specs.harness, &content));
 
     let kind = frontmatter_get(file, "type").unwrap_or_default();
     if !config_list(&specs.config(), "types")?.contains(&kind) {

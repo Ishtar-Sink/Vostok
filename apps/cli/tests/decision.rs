@@ -776,3 +776,205 @@ fn decision_report_without_aval_is_refused() {
     let err = failure_stderr(&mut report(&project, "SPEC-009"));
     assert!(err.contains("spec SPEC-009 não encontrada"), "{err}");
 }
+
+// --- Respostas do projeto (SPEC-098) ---
+
+fn project_new(project: &Project, title: &str) {
+    project
+        .vostok()
+        .args(["project", "new", title])
+        .assert()
+        .success();
+}
+
+fn child_of(project: &Project, title: &str, parent: &str) {
+    let out = stdout_of({
+        let mut command = project.vostok();
+        command.args(["spec", "new", title]);
+        command
+    });
+    let id = out
+        .split_whitespace()
+        .find(|word| word.starts_with("SPEC-"))
+        .map(|word| word.trim_matches(|c: char| !c.is_ascii_alphanumeric() && c != '-'))
+        .unwrap_or_else(|| panic!("sem ID na saída: {out}"))
+        .to_string();
+    let draft = project.harness().join("work/specs/draft");
+    let file = fs::read_dir(&draft)
+        .unwrap()
+        .map(|entry| entry.unwrap().path())
+        .find(|path| {
+            path.file_name()
+                .and_then(|name| name.to_str())
+                .is_some_and(|name| name.starts_with(&id))
+        })
+        .unwrap_or_else(|| panic!("rascunho de {id} não encontrado"));
+    let text = fs::read_to_string(&file).unwrap();
+    assert!(text.contains("\nstatus: draft\n"), "{text}");
+    fs::write(
+        &file,
+        text.replacen(
+            "\nstatus: draft\n",
+            &format!("\nstatus: draft\nparent: {parent}\n"),
+            1,
+        ),
+    )
+    .unwrap();
+}
+
+fn in_order(out: &str, expected: &[&str]) {
+    let mut at = 0;
+    for part in expected {
+        let found = out[at..]
+            .find(part)
+            .unwrap_or_else(|| panic!("falta {part}: {out}"));
+        at += found + part.len();
+    }
+}
+
+#[test]
+fn project_answer_is_recorded_in_the_project_file() {
+    let project = Project::new();
+    project_new(&project, "Loja");
+    let out = stdout_of(answer(&project, "PRJ-001", "Qual o teto?", "Quatro"));
+    assert!(
+        out.contains("Resposta 1 registrada em work/decisoes/PRJ-001.md."),
+        "{out}"
+    );
+    let text = fs::read_to_string(decisions(&project, "PRJ-001")).unwrap();
+    assert!(
+        text.contains(&format!(
+            "| resposta | Qual o teto? → Quatro | - | usuário, assinatura {} |",
+            sig("Qual o teto?")
+        )),
+        "{text}"
+    );
+    assert!(voltas(&project, "PRJ-001").is_empty());
+}
+
+#[test]
+fn project_answer_repeated_in_the_project_counts_a_loop() {
+    let project = Project::new();
+    project_new(&project, "Loja");
+    answer(&project, "PRJ-001", "Qual o teto?", "Quatro")
+        .assert()
+        .success();
+    let out = stdout_of(answer(&project, "PRJ-001", "qual o  TETO", "Cinco"));
+    assert!(
+        out.contains("Já respondida na resposta 1: Qual o teto? → Quatro"),
+        "{out}"
+    );
+    assert!(
+        out.contains("- pergunta-repetida em PRJ-001: 2 de 1"),
+        "{out}"
+    );
+    let v = voltas(&project, "PRJ-001");
+    assert!(
+        v.contains(&format!(
+            "| pergunta-repetida | PRJ-001 | {} | 2 | 1 | não |",
+            sig("Qual o teto?")
+        )),
+        "{v}"
+    );
+}
+
+#[test]
+fn project_answer_repeated_in_a_child_spec_warns_and_counts() {
+    let project = Project::new();
+    project_new(&project, "Loja");
+    child_of(&project, "Filha", "PRJ-001");
+    answer(&project, "PRJ-001", "Qual o teto?", "Quatro")
+        .assert()
+        .success();
+    let out = stdout_of(answer(&project, "SPEC-001", "qual o  TETO", "Cinco"));
+    in_order(
+        &out,
+        &[
+            "Resposta 1 registrada em work/decisoes/SPEC-001.md.",
+            "Já respondida no PRJ-001, resposta 1: Qual o teto? → Quatro",
+            "## Voltas detectadas",
+            "- pergunta-repetida em SPEC-001: 2 de 1 (resposta vigente do PRJ-001, 1: Qual o teto? → Quatro)",
+        ],
+    );
+    let v = voltas(&project, "PRJ-001");
+    assert!(
+        v.contains(&format!(
+            "| pergunta-repetida | SPEC-001 | {} | 2 | 1 | não |",
+            sig("Qual o teto?")
+        )),
+        "{v}"
+    );
+    assert!(voltas(&project, "SPEC-001").is_empty());
+    let status = stdout_of({
+        let mut command = project.vostok();
+        command.args(["loops", "status", "PRJ-001"]);
+        command
+    });
+    assert!(
+        status.contains("| pergunta-repetida | SPEC-001 | 1 | 2 | 1 | não |"),
+        "{status}"
+    );
+}
+
+#[test]
+fn project_answer_follows_the_replacement_in_the_project() {
+    let project = Project::new();
+    project_new(&project, "Loja");
+    child_of(&project, "Filha", "PRJ-001");
+    answer(&project, "PRJ-001", "Qual o teto?", "Quatro")
+        .assert()
+        .success();
+    answer_replacing(&project, "PRJ-001", "Qual o teto?", "Seis", "1")
+        .assert()
+        .success();
+    let out = stdout_of(answer(&project, "SPEC-001", "Qual o teto?", "Sete"));
+    assert!(
+        out.contains("Já respondida no PRJ-001, resposta 2: Qual o teto? → Seis"),
+        "{out}"
+    );
+}
+
+#[test]
+fn project_answer_in_a_spec_without_parent_counts_nothing() {
+    let project = Project::new();
+    project_new(&project, "Loja");
+    spec_new(&project, "Solta");
+    answer(&project, "PRJ-001", "Qual o teto?", "Quatro")
+        .assert()
+        .success();
+    let out = stdout_of(answer(&project, "SPEC-001", "Qual o teto?", "Cinco"));
+    assert!(!out.contains("Já respondida"), "{out}");
+    assert!(!out.contains("## Voltas detectadas"), "{out}");
+    assert!(voltas(&project, "PRJ-001").is_empty());
+}
+
+#[test]
+fn project_answer_own_answer_of_the_child_wins() {
+    let project = Project::new();
+    project_new(&project, "Loja");
+    child_of(&project, "Filha", "PRJ-001");
+    answer(&project, "SPEC-001", "Qual o teto?", "Três")
+        .assert()
+        .success();
+    answer(&project, "PRJ-001", "Qual o teto?", "Quatro")
+        .assert()
+        .success();
+    let out = stdout_of(answer(&project, "SPEC-001", "Qual o teto?", "Cinco"));
+    assert!(
+        out.contains("Já respondida na resposta 1: Qual o teto? → Três"),
+        "{out}"
+    );
+    assert!(!out.contains("Já respondida no PRJ-001"), "{out}");
+    let v = voltas(&project, "SPEC-001");
+    assert!(v.contains("| pergunta-repetida | SPEC-001 |"), "{v}");
+}
+
+#[test]
+fn project_answer_of_a_missing_project_is_refused() {
+    let project = Project::new();
+    let err = failure_stderr(&mut answer(&project, "PRJ-009", "Qual o teto?", "Quatro"));
+    assert!(err.contains("projeto PRJ-009 não encontrado"), "{err}");
+    let err = failure_stderr(&mut answer(&project, "PRX-001", "Qual o teto?", "Quatro"));
+    assert!(err.contains("spec PRX-001 não encontrada"), "{err}");
+    assert!(!decisions(&project, "PRJ-009").exists());
+}

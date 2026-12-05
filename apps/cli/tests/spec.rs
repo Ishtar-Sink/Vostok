@@ -1117,3 +1117,118 @@ fn retrato_spec_sem_componentes_grava_lista_vazia() {
     run_spec(&project, &["approve", "approve", "SPEC-001"]);
     assert_eq!(approved_disk(&file), "[]");
 }
+
+// --- Campo parent (SPEC-098) ---
+
+/// Põe o campo `parent` no front-matter, logo antes do `status`.
+fn set_parent(file: &std::path::Path, parent: &str) {
+    replace_in(file, "\nstatus: ", &format!("\nparent: {parent}\nstatus: "));
+}
+
+fn new_project(project: &Project) {
+    project
+        .vostok()
+        .args(["project", "new", "Loja"])
+        .assert()
+        .success();
+}
+
+#[test]
+fn parent_missing_project_is_refused() {
+    let project = Project::new();
+    let file = refined_spec(&project);
+    set_parent(&file, "PRJ-999");
+    let stderr = validate_stderr(&project);
+    assert!(
+        stderr.contains("o campo 'parent' aponta para PRJ-999, que não existe"),
+        "{stderr}"
+    );
+}
+
+#[test]
+fn parent_of_the_wrong_level_is_refused() {
+    let project = Project::new();
+    let file = refined_spec(&project);
+    set_parent(&file, "SPEC-001");
+    let stderr = validate_stderr(&project);
+    assert!(
+        stderr.contains("o campo 'parent' aponta para SPEC-001, do nível 'spec'; o pai de uma spec precisa ser do nível 'project'"),
+        "{stderr}"
+    );
+}
+
+#[test]
+fn parent_with_an_unknown_prefix_is_refused() {
+    let project = Project::new();
+    let file = refined_spec(&project);
+    set_parent(&file, "EPIC-001");
+    let stderr = validate_stderr(&project);
+    assert!(
+        stderr.contains("o campo 'parent' aponta para EPIC-001, de nível desconhecido; o pai de uma spec precisa ser do nível 'project'"),
+        "{stderr}"
+    );
+}
+
+#[test]
+fn parent_existing_project_is_accepted() {
+    let project = Project::new();
+    let file = refined_spec(&project);
+    new_project(&project);
+    set_parent(&file, "PRJ-001");
+    let output = project
+        .vostok()
+        .args(["spec", "validate", "SPEC-001"])
+        .assert()
+        .success();
+    let stdout = String::from_utf8_lossy(&output.get_output().stdout).to_string();
+    assert!(stdout.contains("Spec refinada SPEC-001 válida"), "{stdout}");
+}
+
+#[test]
+fn parent_follows_the_hierarchy_file() {
+    let project = Project::new();
+    let file = refined_spec(&project);
+    new_project(&project);
+    replace_in(
+        &project.harness().join("config/hierarchy.yml"),
+        "prefix: PRJ",
+        "prefix: PRO",
+    );
+    set_parent(&file, "PRJ-001");
+    let stderr = validate_stderr(&project);
+    assert!(stderr.contains("de nível desconhecido"), "{stderr}");
+}
+
+#[test]
+fn parent_is_kept_from_the_draft_on_refine() {
+    let project = Project::new();
+    run_spec(&project, &["new", "Exemplo"]);
+    set_parent(
+        &project
+            .harness()
+            .join("work/specs/draft/SPEC-001-exemplo.md"),
+        "PRJ-001",
+    );
+    run_spec(&project, &["refine", "SPEC-001", "improvement"]);
+    let refined = fs::read_to_string(
+        project
+            .harness()
+            .join("work/specs/refined/SPEC-001-exemplo.md"),
+    )
+    .unwrap();
+    assert!(refined.contains("\nparent: PRJ-001\n"), "{refined}");
+}
+
+#[test]
+fn parent_absent_keeps_the_validation_unchanged() {
+    let project = Project::new();
+    let file = refined_spec(&project);
+    let output = project
+        .vostok()
+        .args(["spec", "validate", "SPEC-001"])
+        .assert()
+        .success();
+    let stdout = String::from_utf8_lossy(&output.get_output().stdout).to_string();
+    assert!(stdout.contains("Spec refinada SPEC-001 válida"), "{stdout}");
+    assert!(!fs::read_to_string(&file).unwrap().contains("parent:"));
+}

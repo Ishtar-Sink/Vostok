@@ -14,6 +14,7 @@ use anyhow::{bail, Result};
 use clap::Subcommand;
 use serde_json::{Map, Value};
 
+use crate::commands::project;
 use crate::commands::spec::{self, AutonomyState};
 use crate::harness::Harness;
 use crate::support::{config_get, markdown_cell, markdown_table_rows, sha256_hex, utc_datetime};
@@ -90,6 +91,7 @@ impl Signal {
 pub enum Target {
     Spec(String),
     Task(String),
+    Project(String),
     Gate(String),
     Rule(String),
 }
@@ -108,6 +110,8 @@ impl Target {
             Target::Gate(name.to_string())
         } else if let Some(name) = text.strip_prefix(RULE_PREFIX) {
             Target::Rule(name.to_string())
+        } else if project::is_project_id(text) {
+            Target::Project(text.to_string())
         } else if text.starts_with("TASK-") {
             Target::Task(text.to_string())
         } else {
@@ -119,7 +123,7 @@ impl Target {
 impl fmt::Display for Target {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Target::Spec(id) | Target::Task(id) => write!(formatter, "{id}"),
+            Target::Spec(id) | Target::Task(id) | Target::Project(id) => write!(formatter, "{id}"),
             Target::Gate(name) => write!(formatter, "{GATE_PREFIX}{name}"),
             Target::Rule(name) => write!(formatter, "{RULE_PREFIX}{name}"),
         }
@@ -129,27 +133,31 @@ impl fmt::Display for Target {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Scope {
     Spec(String),
+    Project(String),
     Harness,
 }
 
 impl Scope {
     fn name(&self) -> &str {
         match self {
-            Scope::Spec(id) => id,
+            Scope::Spec(id) | Scope::Project(id) => id,
             Scope::Harness => HARNESS_SCOPE,
         }
     }
 
-    /// `SPEC-NNN` ou `harness`; o resto é recusado, porque o nome vira caminho de arquivo.
+    /// `SPEC-NNN`, `PRJ-NNN` ou `harness`; o resto é recusado, porque o nome vira caminho de arquivo.
     fn parse(text: &str) -> Result<Scope> {
         if text == HARNESS_SCOPE {
             return Ok(Scope::Harness);
+        }
+        if project::is_project_id(text) {
+            return Ok(Scope::Project(text.to_string()));
         }
         let valid = text
             .strip_prefix("SPEC-")
             .is_some_and(|number| !number.is_empty() && number.chars().all(|c| c.is_ascii_digit()));
         if !valid {
-            bail!("escopo inválido: {text}; use o ID de uma spec, como SPEC-001, ou harness");
+            bail!("escopo inválido: {text}; use o ID de uma spec, como SPEC-001, de um projeto, como PRJ-001, ou harness");
         }
         Ok(Scope::Spec(text.to_string()))
     }
@@ -372,7 +380,7 @@ pub fn block_for(harness: &Harness, scope: &Scope, loops: &[Loop]) -> String {
             spec::autonomy_state(harness, id),
             Ok((AutonomyState::Active, _, _))
         ),
-        Scope::Harness => false,
+        Scope::Project(_) | Scope::Harness => false,
     };
     render_block(loops, under_aval)
 }
@@ -587,9 +595,9 @@ impl Counters {
 
 #[derive(Debug, Subcommand)]
 pub enum LoopsCommand {
-    /// Lista as voltas de uma spec (ou do harness), agrupadas por sinal e alvo.
+    /// Lista as voltas de uma spec, de um projeto ou do harness, agrupadas por sinal e alvo.
     Status {
-        /// ID da spec, como SPEC-001, ou harness.
+        /// ID da spec, como SPEC-001, do projeto, como PRJ-001, ou harness.
         scope: String,
     },
     /// Sugere tetos pelo percentil 75 das specs arquivadas, sem gravar nada.
@@ -615,6 +623,7 @@ fn status(harness: &Harness, scope: &Scope) -> String {
     if loops.is_empty() {
         return match scope {
             Scope::Spec(id) => format!("Nenhuma volta registrada na {id}.\n"),
+            Scope::Project(id) => format!("Nenhuma volta registrada no {id}.\n"),
             Scope::Harness => "Nenhuma volta registrada no harness.\n".to_string(),
         };
     }

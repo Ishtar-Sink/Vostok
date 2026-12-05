@@ -9,6 +9,7 @@ use anyhow::{bail, Context, Result};
 use clap::Subcommand;
 
 use crate::commands::loops::{self, Observation, Scope, Signal, Target};
+use crate::commands::project::{self, ProjectState};
 use crate::commands::spec::{self, AutonomyState};
 use crate::harness::Harness;
 use crate::support::{is_kebab_case, markdown_cell, markdown_table_rows, utc_datetime};
@@ -42,7 +43,7 @@ pub enum DecisionCommand {
         #[arg(long, value_name = "EFEITO")]
         efeito: Option<String>,
     },
-    /// Registra a resposta do usuário a uma pergunta, com a assinatura da pergunta; avisa quando ela já tem resposta vigente na spec.
+    /// Registra a resposta do usuário a uma pergunta da spec ou do projeto (PRJ-NNN), com a assinatura da pergunta; avisa quando ela já tem resposta vigente na spec ou no projeto da spec.
     Answer {
         spec_id: String,
         /// Texto da pergunta feita ao usuário.
@@ -410,7 +411,12 @@ fn answer(
     if resposta.is_empty() {
         bail!("a resposta não pode ficar vazia");
     }
-    spec::autonomy_state(harness, spec_id)?;
+    let is_project = project::is_project_id(spec_id);
+    if is_project {
+        ProjectState::load(harness, spec_id)?;
+    } else {
+        spec::autonomy_state(harness, spec_id)?;
+    }
     let content = fs::read_to_string(decisions_path(harness, spec_id)?).unwrap_or_default();
     let existing = answers(&content);
     if let Some(n) = substitui {
@@ -429,11 +435,7 @@ fn answer(
     let current: Vec<&Answer> = if substitui.is_some() {
         Vec::new()
     } else {
-        existing
-            .iter()
-            .filter(|a| a.signature == signature)
-            .filter(|a| !existing.iter().any(|o| o.replaces == Some(a.number)))
-            .collect()
+        current_answers(&existing, &signature)
     };
     let mut fonte = format!("{ANSWER_SOURCE}, assinatura {signature}");
     if let Some(n) = substitui {
@@ -453,7 +455,11 @@ fn answer(
     }
     if let Some(last) = current.last() {
         println!("Já respondida na resposta {}: {}", last.number, last.text);
-        let scope = Scope::Spec(spec_id.into());
+        let scope = if is_project {
+            Scope::Project(spec_id.into())
+        } else {
+            Scope::Spec(spec_id.into())
+        };
         let volta = loops::observe(
             harness,
             &scope,
@@ -468,8 +474,49 @@ fn answer(
         if let Some(volta) = volta {
             print!("{}", loops::block_for(harness, &scope, &[volta]));
         }
+    } else if substitui.is_none() && !is_project {
+        if let Some((parent, n, text)) = project_current_answer(harness, spec_id, &signature) {
+            println!("Já respondida no {parent}, resposta {n}: {text}");
+            let scope = Scope::Project(parent.clone());
+            let volta = loops::observe(
+                harness,
+                &scope,
+                Observation {
+                    signal: Signal::RepeatedQuestion,
+                    target: Target::Spec(spec_id.into()),
+                    signature,
+                    count: 2,
+                    detail: format!("resposta vigente do {parent}, {n}: {text}"),
+                },
+            );
+            if let Some(volta) = volta {
+                print!("{}", loops::block_for(harness, &scope, &[volta]));
+            }
+        }
     }
     Ok(())
+}
+
+/// As respostas de mesma assinatura que nenhuma outra substitui.
+fn current_answers<'a>(existing: &'a [Answer], signature: &str) -> Vec<&'a Answer> {
+    existing
+        .iter()
+        .filter(|a| a.signature == signature)
+        .filter(|a| !existing.iter().any(|o| o.replaces == Some(a.number)))
+        .collect()
+}
+
+/// Resposta vigente do projeto da spec para a pergunta: (projeto, número, texto).
+pub(crate) fn project_current_answer(
+    harness: &Harness,
+    spec_id: &str,
+    signature: &str,
+) -> Option<(String, u64, String)> {
+    let parent = project::parent_of(harness, spec_id)?;
+    let content = fs::read_to_string(decisions_path(harness, &parent).ok()?).ok()?;
+    let existing = answers(&content);
+    let last = current_answers(&existing, signature).last().copied()?;
+    Some((parent, last.number, last.text.clone()))
 }
 
 fn within(date: &str, since: &str, until: Option<&str>) -> bool {

@@ -12,8 +12,9 @@ use clap::Subcommand;
 use crate::commands::task::{task_entries, TaskDoc};
 use crate::harness::Harness;
 use crate::support::{
-    clean_title, config_get, config_set, frontmatter_lines, markdown_cell, markdown_section,
-    markdown_table_rows, render, utc_datetime, yaml_escape, yaml_unescape,
+    clean_title, config_get, config_list, config_set, frontmatter_lines, markdown_cell,
+    markdown_section, markdown_table_rows, render, sha256_hex, utc_date, utc_datetime, yaml_escape,
+    yaml_unescape,
 };
 
 pub const PROJECT_PREFIX: &str = "PRJ";
@@ -57,6 +58,31 @@ pub enum ProjectCommand {
     List { status: Option<String> },
     /// Mostra o status, as specs filhas por status, as tarefas e as pendências de um projeto.
     Status { project_id: String },
+    /// Troca o modo de pesquisa do projeto para ampliar, com a frase do usuário.
+    Research {
+        project_id: String,
+        mode: String,
+        #[arg(long, allow_hyphen_values = true)]
+        motivo: Option<String>,
+    },
+    /// Valida a decomposição, sem alterar nada.
+    Validate { project_id: String },
+    /// Marca o projeto como proposto, com a decomposição válida.
+    MarkProposed { project_id: String },
+    /// Ajustes da decomposição.
+    #[command(subcommand)]
+    Adjust(ProjectAdjustCommand),
+}
+
+#[derive(Debug, Subcommand)]
+pub enum ProjectAdjustCommand {
+    /// Registra o ajuste no histórico do projeto.
+    Record {
+        project_id: String,
+        summary: Option<String>,
+    },
+    /// Registra a edição feita à mão em decomposicao.md.
+    RecordManual { project_id: String },
 }
 
 pub fn run(command: ProjectCommand) -> Result<()> {
@@ -65,6 +91,20 @@ pub fn run(command: ProjectCommand) -> Result<()> {
         ProjectCommand::New { title } => create(&harness, title.as_deref().unwrap_or("")),
         ProjectCommand::List { status } => list(&harness, status.as_deref()),
         ProjectCommand::Status { project_id } => status(&harness, &project_id),
+        ProjectCommand::Research {
+            project_id,
+            mode,
+            motivo,
+        } => research(&harness, &project_id, &mode, motivo.as_deref()),
+        ProjectCommand::Validate { project_id } => validate(&harness, &project_id),
+        ProjectCommand::MarkProposed { project_id } => mark_proposed(&harness, &project_id),
+        ProjectCommand::Adjust(ProjectAdjustCommand::Record {
+            project_id,
+            summary,
+        }) => adjust_record(&harness, &project_id, summary.as_deref()),
+        ProjectCommand::Adjust(ProjectAdjustCommand::RecordManual { project_id }) => {
+            adjust_record_manual(&harness, &project_id)
+        }
     }
 }
 
@@ -800,4 +840,373 @@ fn pendencies(
         );
     }
     out
+}
+
+// --- Insumos e decomposição ---
+
+pub const RESEARCH_MODES: [&str; 2] = ["informados", "ampliar"];
+pub const HISTORY_HEADING: &str = "Histórico de ajustes";
+pub const HISTORY_PROPOSAL: &str = "proposta";
+pub const HISTORY_ADJUST: &str = "ajuste";
+pub const HISTORY_MANUAL: &str = "manual";
+const PROPOSED_MARKER: &str = "(specs propostas: ";
+const DEFAULT_SPEC_TYPES: [&str; 5] = ["feature", "improvement", "fix", "study", "analysis"];
+
+fn digits_after(text: &str, prefix: &str) -> bool {
+    text.strip_prefix(prefix)
+        .is_some_and(|digits| !digits.is_empty() && digits.bytes().all(|b| b.is_ascii_digit()))
+}
+
+/// `(RP-NN, texto)` da tabela de `## Requisitos do projeto`, na ordem.
+pub fn project_requirements(brief: &str) -> Vec<(String, String)> {
+    let Some(section) = markdown_section(brief, "Requisitos do projeto") else {
+        return Vec::new();
+    };
+    markdown_table_rows(&section)
+        .iter()
+        .map(|row| (markdown_cell(row, 1), markdown_cell(row, 2)))
+        .filter(|(id, _)| digits_after(id, "RP-"))
+        .collect()
+}
+
+/// Tipos de spec de `config/specs.yml`, ou os cinco padrões.
+pub fn spec_types(harness: &Harness) -> Vec<String> {
+    match config_list(&harness.config_file("specs.yml"), "types") {
+        Ok(types) if !types.is_empty() => types,
+        _ => DEFAULT_SPEC_TYPES.iter().map(|t| t.to_string()).collect(),
+    }
+}
+
+/// IDs sem onda em `plan::waves` (ciclo ou presos a ele), ordenados.
+pub fn cyclic_specs(proposed: &[ProposedSpec]) -> Vec<String> {
+    let mut seen: Vec<&str> = Vec::new();
+    let mut input: Vec<(String, Vec<String>)> = Vec::new();
+    for spec in proposed {
+        if !seen.contains(&spec.id.as_str()) {
+            seen.push(&spec.id);
+            input.push((spec.id.clone(), spec.depends_on.clone()));
+        }
+    }
+    let waves = crate::commands::plan::waves(&input);
+    let mut cyclic: Vec<String> = input
+        .into_iter()
+        .map(|(id, _)| id)
+        .filter(|id| !waves.contains_key(id))
+        .collect();
+    cyclic.sort();
+    cyclic
+}
+
+/// Problemas da decomposição, todos de uma vez, sem o `- ` inicial.
+pub fn decomposition_problems(brief: &str, decomposition: &str, types: &[String]) -> Vec<String> {
+    let proposed = proposed_specs(decomposition);
+    let mut problems = Vec::new();
+    if proposed.is_empty() {
+        problems.push("decomposicao.md não tem specs propostas".to_string());
+    }
+    let ids: Vec<&str> = proposed.iter().map(|spec| spec.id.as_str()).collect();
+    let mut seen: Vec<&str> = Vec::new();
+    let mut repeated: Vec<&str> = Vec::new();
+    for spec in &proposed {
+        if !digits_after(&spec.id, "P-") {
+            problems.push(format!(
+                "ID de spec proposta inválido: '{}'; use P-NN",
+                spec.id
+            ));
+        }
+        if seen.contains(&spec.id.as_str()) {
+            if !repeated.contains(&spec.id.as_str()) {
+                repeated.push(&spec.id);
+                problems.push(format!(
+                    "{} aparece mais de uma vez em decomposicao.md",
+                    spec.id
+                ));
+            }
+        } else {
+            seen.push(&spec.id);
+        }
+        if !types.contains(&spec.kind) {
+            problems.push(format!(
+                "{}: tipo '{}' inválido; use {}",
+                spec.id,
+                spec.kind,
+                types.join(", ")
+            ));
+        }
+        for dependency in &spec.depends_on {
+            if !ids.contains(&dependency.as_str()) {
+                problems.push(format!(
+                    "{} depende de {dependency}, que não está na decomposição",
+                    spec.id
+                ));
+            }
+        }
+    }
+    let cyclic = cyclic_specs(&proposed);
+    if !cyclic.is_empty() {
+        problems.push(format!(
+            "dependência circular entre as specs propostas: {}",
+            cyclic.join(", ")
+        ));
+    }
+    for (requirement, _) in project_requirements(brief) {
+        if !proposed
+            .iter()
+            .any(|spec| spec.covers.contains(&requirement))
+        {
+            problems.push(format!(
+                "{requirement} não é coberto por nenhuma spec proposta"
+            ));
+        }
+    }
+    problems
+}
+
+fn read_project_file(dir: &Path, file: &str) -> Result<String> {
+    let path = dir.join(file);
+    fs::read_to_string(&path).with_context(|| format!("não foi possível ler {}", path.display()))
+}
+
+/// Problemas da decomposição do projeto, lendo `projeto.md` e `decomposicao.md`.
+pub fn decomposition_errors(harness: &Harness, project_id: &str) -> Result<Vec<String>> {
+    let dir = existing_project(harness, project_id)?;
+    let brief = read_project_file(&dir, BRIEF_FILE)?;
+    let decomposition = read_project_file(&dir, DECOMPOSITION_FILE)?;
+    Ok(decomposition_problems(
+        &brief,
+        &decomposition,
+        &spec_types(harness),
+    ))
+}
+
+/// SHA-256 dos bytes de `decomposicao.md`.
+pub fn decomposition_hash(harness: &Harness, project_id: &str) -> Result<String> {
+    let dir = existing_project(harness, project_id)?;
+    let path = dir.join(DECOMPOSITION_FILE);
+    let bytes =
+        fs::read(&path).with_context(|| format!("não foi possível ler {}", path.display()))?;
+    Ok(sha256_hex(&bytes))
+}
+
+/// IDs da última linha do histórico com `(specs propostas: ...)`.
+pub fn recorded_proposed_ids(brief: &str) -> Option<Vec<String>> {
+    let section = markdown_section(brief, HISTORY_HEADING)?;
+    markdown_table_rows(&section).iter().rev().find_map(|row| {
+        let summary = markdown_cell(row, 4);
+        let summary = summary.strip_suffix(')')?;
+        let start = summary.rfind(PROPOSED_MARKER)? + PROPOSED_MARKER.len();
+        Some(cell_list(&summary[start..]))
+    })
+}
+
+/// Grava uma linha no histórico de `projeto.md` e devolve o número dela.
+pub fn append_history(
+    harness: &Harness,
+    project_id: &str,
+    origin: &str,
+    summary: &str,
+) -> Result<u64> {
+    let dir = existing_project(harness, project_id)?;
+    let path = dir.join(BRIEF_FILE);
+    let content = read_project_file(&dir, BRIEF_FILE)?;
+    let heading = format!("## {HISTORY_HEADING}");
+    let Some(section) = markdown_section(&content, HISTORY_HEADING) else {
+        bail!("seção ausente: '{heading}' em {BRIEF_FILE}; nada foi registrado");
+    };
+    let number = markdown_table_rows(&section).len() as u64 + 1;
+    let row = format!(
+        "| {number} | {} | {origin} | {} |",
+        utc_date(),
+        table_cell(summary)
+    );
+    let mut lines: Vec<String> = content.lines().map(String::from).collect();
+    let start = lines
+        .iter()
+        .position(|line| line.trim_end() == heading)
+        .context("seção do histórico não encontrada")?;
+    let end = lines[start + 1..]
+        .iter()
+        .position(|line| line.starts_with("## "))
+        .map_or(lines.len(), |offset| start + 1 + offset);
+    let at = lines[start + 1..end]
+        .iter()
+        .rposition(|line| line.starts_with('|'))
+        .map_or(start + 1, |offset| start + 2 + offset);
+    lines.insert(at, row);
+    let mut out = lines.join("\n");
+    if content.ends_with('\n') {
+        out.push('\n');
+    }
+    fs::write(&path, out).with_context(|| format!("não foi possível gravar {}", path.display()))?;
+    Ok(number)
+}
+
+fn problem_lines(problems: &[String]) -> String {
+    problems
+        .iter()
+        .map(|problem| format!("- {problem}"))
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+fn current_ids(harness: &Harness, project_id: &str) -> Result<Vec<String>> {
+    let dir = existing_project(harness, project_id)?;
+    let content = read_project_file(&dir, DECOMPOSITION_FILE)?;
+    Ok(proposed_specs(&content)
+        .into_iter()
+        .map(|spec| spec.id)
+        .collect())
+}
+
+fn research(harness: &Harness, project_id: &str, mode: &str, reason: Option<&str>) -> Result<()> {
+    if mode != RESEARCH_MODES[1] {
+        bail!("modo de pesquisa inválido: '{mode}'; só 'ampliar' é aceito (o padrão é informados)");
+    }
+    let reason = reason.map(str::trim).unwrap_or("");
+    if reason.is_empty() {
+        bail!("o modo ampliar exige --motivo com a frase do usuário");
+    }
+    let mut state = ProjectState::load(harness, project_id)?;
+    if state.status != "draft" && state.status != "proposed" {
+        bail!(
+            "o projeto {project_id} está com status '{}'; o modo de pesquisa só muda em draft ou proposed",
+            state.status
+        );
+    }
+    state.research = RESEARCH_MODES[1].to_string();
+    state.research_reason = Some(reason.to_string());
+    state.save(harness)?;
+    println!("{project_id}: modo de pesquisa ampliar, motivo: {reason}");
+    Ok(())
+}
+
+fn validate(harness: &Harness, project_id: &str) -> Result<()> {
+    let problems = decomposition_errors(harness, project_id)?;
+    if !problems.is_empty() {
+        bail!(
+            "a decomposição de {project_id} tem problemas:\n{}",
+            problem_lines(&problems)
+        );
+    }
+    let count = current_ids(harness, project_id)?.len();
+    println!("Decomposição de {project_id} válida: {count} specs propostas.");
+    Ok(())
+}
+
+fn mark_proposed(harness: &Harness, project_id: &str) -> Result<()> {
+    let mut state = ProjectState::load(harness, project_id)?;
+    if state.status != "draft" {
+        bail!(
+            "o projeto {project_id} está com status '{}'; só um projeto em draft é proposto",
+            state.status
+        );
+    }
+    let problems = decomposition_errors(harness, project_id)?;
+    if !problems.is_empty() {
+        bail!(
+            "a decomposição de {project_id} tem problemas; o projeto continua em draft:\n{}",
+            problem_lines(&problems)
+        );
+    }
+    let ids = current_ids(harness, project_id)?;
+    let summary = format!(
+        "Decomposição proposta com {} specs {PROPOSED_MARKER}{})",
+        ids.len(),
+        ids.join(", ")
+    );
+    append_history(harness, project_id, HISTORY_PROPOSAL, &summary)?;
+    state.status = "proposed".to_string();
+    state.decomposition_hash = Some(decomposition_hash(harness, project_id)?);
+    state.save(harness)?;
+    println!(
+        "{project_id} proposto: {} specs propostas; hash de decomposicao.md gravado.",
+        ids.len()
+    );
+    Ok(())
+}
+
+fn require_adjustable(state: &ProjectState) -> Result<()> {
+    if state.status != "proposed" && state.status != "approved" {
+        bail!(
+            "o projeto {} está com status '{}'; só a decomposição de um projeto em proposed ou approved tem ajuste registrado",
+            state.id,
+            state.status
+        );
+    }
+    Ok(())
+}
+
+/// O resumo cita o ID como palavra inteira (IDs têm hífen e dígitos).
+fn cites(summary: &str, id: &str) -> bool {
+    summary
+        .split(|c: char| !(c.is_alphanumeric() || c == '-'))
+        .any(|word| word == id)
+}
+
+fn adjust_record(harness: &Harness, project_id: &str, summary: Option<&str>) -> Result<()> {
+    let summary = summary.map(str::trim).unwrap_or("");
+    if summary.is_empty() || summary.contains('\n') {
+        bail!("informe o resumo do ajuste. Uso: vostok project adjust record PRJ-NNN \"<resumo>\"");
+    }
+    let mut state = ProjectState::load(harness, project_id)?;
+    require_adjustable(&state)?;
+    let problems = decomposition_errors(harness, project_id)?;
+    if !problems.is_empty() {
+        bail!(
+            "a decomposição de {project_id} tem problemas; nenhum ajuste registrado:\n{}",
+            problem_lines(&problems)
+        );
+    }
+    let ids = current_ids(harness, project_id)?;
+    let brief = read_project_file(&existing_project(harness, project_id)?, BRIEF_FILE)?;
+    if let Some(previous) = recorded_proposed_ids(&brief) {
+        let missing: Vec<String> = previous
+            .into_iter()
+            .filter(|id| !ids.contains(id) && !cites(summary, id))
+            .collect();
+        if !missing.is_empty() {
+            bail!(
+                "o ajuste muda IDs de specs propostas não citados no resumo: {}; os IDs P-NN são estáveis: cite no resumo o ID removido ou renumerado",
+                missing.join(", ")
+            );
+        }
+    }
+    let number = append_history(
+        harness,
+        project_id,
+        HISTORY_ADJUST,
+        &format!("{summary} {PROPOSED_MARKER}{})", ids.join(", ")),
+    )?;
+    state.decomposition_hash = Some(decomposition_hash(harness, project_id)?);
+    state.save(harness)?;
+    println!("Ajuste {number} registrado em {project_id}: {summary}");
+    Ok(())
+}
+
+fn adjust_record_manual(harness: &Harness, project_id: &str) -> Result<()> {
+    let mut state = ProjectState::load(harness, project_id)?;
+    require_adjustable(&state)?;
+    let hash = decomposition_hash(harness, project_id)?;
+    if state.decomposition_hash.as_deref() == Some(hash.as_str()) {
+        println!("Nenhuma edição manual.");
+        return Ok(());
+    }
+    let ids = current_ids(harness, project_id)?;
+    let number = append_history(
+        harness,
+        project_id,
+        HISTORY_MANUAL,
+        &format!(
+            "Edição manual de {DECOMPOSITION_FILE} {PROPOSED_MARKER}{})",
+            ids.join(", ")
+        ),
+    )?;
+    state.decomposition_hash = Some(hash);
+    state.save(harness)?;
+    println!("Ajuste manual {number} registrado em {project_id}.");
+    let problems = decomposition_errors(harness, project_id)?;
+    if !problems.is_empty() {
+        println!("Problemas de validação:\n{}", problem_lines(&problems));
+    }
+    Ok(())
 }

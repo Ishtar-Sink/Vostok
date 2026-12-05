@@ -9,12 +9,13 @@ use std::path::{Path, PathBuf};
 use anyhow::{bail, Context, Result};
 use clap::Subcommand;
 
+use crate::commands::spec::frontmatter_put;
 use crate::commands::task::{task_entries, TaskDoc};
 use crate::harness::Harness;
 use crate::support::{
-    clean_title, config_get, config_list, config_set, frontmatter_lines, markdown_cell,
-    markdown_section, markdown_table_rows, render, sha256_hex, utc_date, utc_datetime, yaml_escape,
-    yaml_unescape,
+    clean_title, config_get, config_list, config_set, frontmatter_get, frontmatter_lines,
+    markdown_cell, markdown_section, markdown_table_rows, render, sha256_hex, utc_date,
+    utc_datetime, yaml_escape, yaml_unescape,
 };
 
 pub const PROJECT_PREFIX: &str = "PRJ";
@@ -69,9 +70,29 @@ pub enum ProjectCommand {
     Validate { project_id: String },
     /// Marca o projeto como proposto, com a decomposição válida.
     MarkProposed { project_id: String },
+    /// Aprova a decomposição e cria as specs draft do projeto.
+    Approve { project_id: String },
+    /// Vincula ao projeto uma spec em draft, refined ou approved.
+    Attach { project_id: String, spec_id: String },
+    /// Retira a spec do projeto, com o motivo.
+    Detach {
+        project_id: String,
+        spec_id: String,
+        #[arg(long, allow_hyphen_values = true)]
+        motivo: String,
+    },
     /// Ajustes da decomposição.
     #[command(subcommand)]
     Adjust(ProjectAdjustCommand),
+    /// Registra uma rodada da etapa do projeto, com o teto de project_rounds e a convergência das perguntas abertas.
+    Round {
+        project_id: String,
+        step: String,
+        #[arg(long)]
+        abertas: Option<u32>,
+    },
+    /// Mostra a ordem das specs do projeto em ondas, pelas dependências da decomposição.
+    Plan { project_id: String },
 }
 
 #[derive(Debug, Subcommand)]
@@ -98,6 +119,16 @@ pub fn run(command: ProjectCommand) -> Result<()> {
         } => research(&harness, &project_id, &mode, motivo.as_deref()),
         ProjectCommand::Validate { project_id } => validate(&harness, &project_id),
         ProjectCommand::MarkProposed { project_id } => mark_proposed(&harness, &project_id),
+        ProjectCommand::Approve { project_id } => approve(&harness, &project_id),
+        ProjectCommand::Attach {
+            project_id,
+            spec_id,
+        } => attach(&harness, &project_id, &spec_id),
+        ProjectCommand::Detach {
+            project_id,
+            spec_id,
+            motivo,
+        } => detach(&harness, &project_id, &spec_id, &motivo),
         ProjectCommand::Adjust(ProjectAdjustCommand::Record {
             project_id,
             summary,
@@ -105,6 +136,12 @@ pub fn run(command: ProjectCommand) -> Result<()> {
         ProjectCommand::Adjust(ProjectAdjustCommand::RecordManual { project_id }) => {
             adjust_record_manual(&harness, &project_id)
         }
+        ProjectCommand::Round {
+            project_id,
+            step,
+            abertas,
+        } => round(&harness, &project_id, &step, abertas),
+        ProjectCommand::Plan { project_id } => plan(&harness, &project_id),
     }
 }
 
@@ -296,7 +333,7 @@ struct SpecFile {
 }
 
 /// Specs do disco, uma por ID, cada arquivo lido uma única vez.
-fn spec_files(harness: &Harness) -> BTreeMap<String, SpecFile> {
+fn disk_specs(harness: &Harness) -> BTreeMap<String, SpecFile> {
     let mut found: BTreeMap<String, SpecFile> = BTreeMap::new();
     let mut keep = |file: SpecFile| {
         let better = found
@@ -374,7 +411,7 @@ fn markdown_files(dir: &Path) -> Vec<PathBuf> {
 
 /// Specs com `parent` igual ao projeto, ordenadas por ID (RF-05).
 pub fn children(harness: &Harness, project_id: &str) -> Result<Vec<ChildSpec>> {
-    Ok(children_of(&spec_files(harness), project_id))
+    Ok(children_of(&disk_specs(harness), project_id))
 }
 
 fn children_of(specs: &BTreeMap<String, SpecFile>, project_id: &str) -> Vec<ChildSpec> {
@@ -387,7 +424,7 @@ fn children_of(specs: &BTreeMap<String, SpecFile>, project_id: &str) -> Vec<Chil
 
 /// Projeto pai da spec, pelo `parent` do arquivo de maior precedência.
 pub fn parent_of(harness: &Harness, spec_id: &str) -> Option<String> {
-    spec_files(harness).remove(spec_id)?.parent
+    disk_specs(harness).remove(spec_id)?.parent
 }
 
 /// Valor de `parent` do front-matter de uma spec, sem aspas.
@@ -472,7 +509,7 @@ pub fn proposed_specs(content: &str) -> Vec<ProposedSpec> {
 
 /// Specs citadas na coluna Spec de `decomposicao.md` sem arquivo no disco (CB-12).
 pub fn missing_children(harness: &Harness, project_id: &str) -> Result<Vec<String>> {
-    Ok(missing_of(harness, project_id, &spec_files(harness)))
+    Ok(missing_of(harness, project_id, &disk_specs(harness)))
 }
 
 fn missing_of(
@@ -743,7 +780,7 @@ fn list(harness: &Harness, status_filter: Option<&str>) -> Result<()> {
             );
         }
     }
-    let specs = spec_files(harness);
+    let specs = disk_specs(harness);
     let mut rows = Vec::new();
     for project_id in project_ids(harness) {
         let state = ProjectState::load(harness, &project_id)?;
@@ -783,7 +820,7 @@ fn list(harness: &Harness, status_filter: Option<&str>) -> Result<()> {
 
 fn status(harness: &Harness, project_id: &str) -> Result<()> {
     let state = ProjectState::load(harness, project_id)?;
-    let specs = spec_files(harness);
+    let specs = disk_specs(harness);
     let children = children_of(&specs, project_id);
     let mut out = format!(
         "# {project_id}: {}\n\nStatus: {}\n\n## Specs filhas\n\n",
@@ -799,8 +836,12 @@ fn status(harness: &Harness, project_id: &str) -> Result<()> {
     }
     let (done, total) = children_tasks(harness, &children);
     out.push_str(&format!(
-        "\nTarefas: {done} de {total} done\n\n## Pendências\n\n"
+        "\nTarefas: {done} de {total} done\n\n## Ordem das specs\n\n"
     ));
+    for line in order_section(harness, project_id)? {
+        out.push_str(&format!("{line}\n"));
+    }
+    out.push_str("\n## Pendências\n\n");
     let pendencies = pendencies(harness, project_id, &specs, &children);
     if pendencies.is_empty() {
         out.push_str("Nenhuma pendência aberta.\n");
@@ -849,6 +890,9 @@ pub const HISTORY_HEADING: &str = "Histórico de ajustes";
 pub const HISTORY_PROPOSAL: &str = "proposta";
 pub const HISTORY_ADJUST: &str = "ajuste";
 pub const HISTORY_MANUAL: &str = "manual";
+pub const HISTORY_APPROVAL: &str = "aprovação";
+pub const HISTORY_ATTACH: &str = "vínculo";
+pub const HISTORY_DETACH: &str = "retirada";
 const PROPOSED_MARKER: &str = "(specs propostas: ";
 const DEFAULT_SPEC_TYPES: [&str; 5] = ["feature", "improvement", "fix", "study", "analysis"];
 
@@ -1207,6 +1251,566 @@ fn adjust_record_manual(harness: &Harness, project_id: &str) -> Result<()> {
     let problems = decomposition_errors(harness, project_id)?;
     if !problems.is_empty() {
         println!("Problemas de validação:\n{}", problem_lines(&problems));
+    }
+    Ok(())
+}
+
+// --- Aprovação e vínculo das specs ---
+
+/// Reescreve só a linha de `## Specs propostas` do `P-NN`, com a coluna Spec preenchida.
+pub fn set_spec_column(decomposition: &str, proposed_id: &str, spec_id: &str) -> String {
+    let mut inside = false;
+    let mut out = String::new();
+    for raw in decomposition.split_inclusive('\n') {
+        let line = raw.trim_end_matches(['\n', '\r']);
+        if line.starts_with("## ") {
+            inside = line.trim_end() == "## Specs propostas";
+        }
+        if inside && line.starts_with('|') && markdown_cell(line, 1) == proposed_id {
+            let cells: Vec<String> = (1..=8).map(|column| markdown_cell(line, column)).collect();
+            out.push_str(&format!("| {} | {spec_id} |", cells.join(" | ")));
+            out.push_str(&raw[line.len()..]);
+        } else {
+            out.push_str(raw);
+        }
+    }
+    out
+}
+
+/// Texto da seção `## Contexto` da spec filha.
+pub fn draft_context(
+    project_id: &str,
+    proposed: &ProposedSpec,
+    requirements: &[(String, String)],
+    spec_ids: &BTreeMap<String, String>,
+) -> String {
+    let covers = if proposed.covers.is_empty() {
+        "nenhum".to_string()
+    } else {
+        proposed
+            .covers
+            .iter()
+            .map(|rp| match requirements.iter().find(|(id, _)| id == rp) {
+                Some((_, text)) => format!("{rp} ({text})"),
+                None => rp.clone(),
+            })
+            .collect::<Vec<_>>()
+            .join(", ")
+    };
+    let depends = if proposed.depends_on.is_empty() {
+        "nenhuma".to_string()
+    } else {
+        proposed
+            .depends_on
+            .iter()
+            .map(|id| match spec_ids.get(id) {
+                Some(spec) => format!("{id} ({spec})"),
+                None => id.clone(),
+            })
+            .collect::<Vec<_>>()
+            .join(", ")
+    };
+    [
+        format!(
+            "Spec do projeto {project_id} ({}), criada na aprovação da decomposição.",
+            proposed.id
+        ),
+        String::new(),
+        format!("- Tipo proposto: {}", proposed.kind),
+        format!("- Objetivo: {}", proposed.objective),
+        format!("- Fora do escopo: {}", proposed.boundary),
+        format!("- Requisitos do projeto cobertos: {covers}"),
+        format!("- Depende de: {depends}"),
+        format!("- Onda proposta: {}", proposed.wave),
+    ]
+    .join("\n")
+}
+
+/// Arquivos da spec: refinada, arquivada e demais, nessa ordem; vazio sem a spec.
+pub fn spec_files(harness: &Harness, spec_id: &str) -> Result<Vec<PathBuf>> {
+    let has_id = |path: &Path| {
+        frontmatter_get(path, "id")
+            .map(|id| id.trim_matches('"') == spec_id)
+            .unwrap_or(false)
+    };
+    let mut refined = Vec::new();
+    let mut others = Vec::new();
+    if let Ok(specs_dir) = harness.path("specs") {
+        let refined_dir = specs_dir.join(
+            config_get(&harness.config_file("specs.yml"), "refined_dir")
+                .unwrap_or_else(|_| "refined".into()),
+        );
+        let mut files = markdown_files(&specs_dir);
+        files.sort();
+        for path in files.into_iter().filter(|path| has_id(path)) {
+            if path.starts_with(&refined_dir) {
+                refined.push(path);
+            } else {
+                others.push(path);
+            }
+        }
+    }
+    let mut found = refined;
+    if let Ok(archive) = harness.path("archive") {
+        let path = archive.join(spec_id).join("spec.md");
+        if path.is_file() {
+            found.push(path);
+        }
+    }
+    found.extend(others);
+    Ok(found)
+}
+
+/// IDs de spec retirados do projeto com motivo, na ordem e sem repetir.
+pub fn detached_specs(brief: &str) -> Vec<String> {
+    let mut ids: Vec<String> = Vec::new();
+    let Some(section) = markdown_section(brief, HISTORY_HEADING) else {
+        return ids;
+    };
+    for row in markdown_table_rows(&section) {
+        if markdown_cell(&row, 3) != HISTORY_DETACH {
+            continue;
+        }
+        let summary = markdown_cell(&row, 4);
+        if let Some((id, _)) = summary.split_once(" saiu do projeto") {
+            let id = id.trim().to_string();
+            if !ids.contains(&id) {
+                ids.push(id);
+            }
+        }
+    }
+    ids
+}
+
+/// Cria a spec em draft rodando o próprio binário com `spec new`.
+fn create_draft_spec(harness: &Harness, title: &str) -> Result<(String, PathBuf)> {
+    let dir = harness.root.parent().unwrap_or(&harness.root);
+    let exe = std::env::current_exe().context("não foi possível achar o executável do vostok")?;
+    let output = std::process::Command::new(exe)
+        .args(["spec", "new", title])
+        .current_dir(dir)
+        .env("PWD", dir)
+        .output()
+        .with_context(|| format!("vostok spec new falhou para '{title}'"))?;
+    if !output.status.success() {
+        bail!(
+            "vostok spec new falhou para '{title}': {}",
+            String::from_utf8_lossy(&output.stderr).trim()
+        );
+    }
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    stdout
+        .lines()
+        .find_map(|line| {
+            let (id, path) = line.split_once(" criada em ")?;
+            Some((id.trim().to_string(), PathBuf::from(path.trim())))
+        })
+        .with_context(|| format!("vostok spec new não informou a spec criada para '{title}'"))
+}
+
+/// Troca o conteúdo de `## Contexto` por `body`, ou acrescenta a seção no fim.
+fn replace_context(content: &str, body: &str) -> String {
+    let lines: Vec<&str> = content.lines().collect();
+    let Some(start) = lines
+        .iter()
+        .position(|line| line.trim_end() == "## Contexto")
+    else {
+        let mut out = content.to_string();
+        if !out.ends_with('\n') {
+            out.push('\n');
+        }
+        out.push_str(&format!("\n## Contexto\n\n{body}\n"));
+        return out;
+    };
+    let end = lines[start + 1..]
+        .iter()
+        .position(|line| line.starts_with("## "))
+        .map_or(lines.len(), |offset| start + 1 + offset);
+    let mut out: Vec<String> = lines[..=start].iter().map(|l| l.to_string()).collect();
+    out.push(String::new());
+    out.push(body.to_string());
+    out.push(String::new());
+    out.extend(lines[end..].iter().map(|l| l.to_string()));
+    let mut text = out.join("\n");
+    if content.ends_with('\n') {
+        text.push('\n');
+    }
+    text
+}
+
+/// Apaga do front-matter a linha que começa por `<key>:`.
+fn frontmatter_remove(path: &Path, key: &str) -> Result<()> {
+    let content = fs::read_to_string(path)
+        .with_context(|| format!("não foi possível ler {}", path.display()))?;
+    let prefix = format!("{key}:");
+    let mut inside = false;
+    let mut out = String::new();
+    for (index, raw) in content.split_inclusive('\n').enumerate() {
+        let line = raw.trim_end_matches(['\n', '\r']);
+        if index == 0 && line == "---" {
+            inside = true;
+        } else if inside && line == "---" {
+            inside = false;
+        } else if inside && line.starts_with(&prefix) {
+            continue;
+        }
+        out.push_str(raw);
+    }
+    fs::write(path, out).with_context(|| format!("não foi possível gravar {}", path.display()))
+}
+
+fn approve(harness: &Harness, project_id: &str) -> Result<()> {
+    let mut state = ProjectState::load(harness, project_id)?;
+    if state.status != "proposed" {
+        bail!(
+            "o projeto {project_id} está com status '{}'; só um projeto em proposed é aprovado",
+            state.status
+        );
+    }
+    if state.decomposition_hash.as_deref()
+        != Some(decomposition_hash(harness, project_id)?.as_str())
+    {
+        bail!(
+            "{DECOMPOSITION_FILE} de {project_id} tem edição manual sem registro; registre com vostok project adjust record-manual {project_id}"
+        );
+    }
+    let problems = decomposition_errors(harness, project_id)?;
+    if !problems.is_empty() {
+        bail!(
+            "a decomposição de {project_id} tem problemas; o projeto continua em proposed:\n{}",
+            problem_lines(&problems)
+        );
+    }
+    let dir = existing_project(harness, project_id)?;
+    let decomposition_path = dir.join(DECOMPOSITION_FILE);
+    let proposed = proposed_specs(&read_project_file(&dir, DECOMPOSITION_FILE)?);
+    let mut spec_ids: BTreeMap<String, String> = proposed
+        .iter()
+        .filter_map(|item| Some((item.id.clone(), item.spec.clone()?)))
+        .collect();
+    let mut created: Vec<(String, PathBuf)> = Vec::new();
+    for item in proposed.iter().filter(|item| item.spec.is_none()) {
+        let (spec_id, path) = create_draft_spec(harness, &item.title)?;
+        frontmatter_put(&path, "parent", project_id)?;
+        let text = read_project_file(&dir, DECOMPOSITION_FILE)?;
+        fs::write(
+            &decomposition_path,
+            set_spec_column(&text, &item.id, &spec_id),
+        )
+        .with_context(|| format!("não foi possível gravar {}", decomposition_path.display()))?;
+        state.decomposition_hash = Some(decomposition_hash(harness, project_id)?);
+        state.save(harness)?;
+        println!("{} → {spec_id} criada em {}", item.id, path.display());
+        spec_ids.insert(item.id.clone(), spec_id);
+        created.push((item.id.clone(), path));
+    }
+    let requirements = project_requirements(&read_project_file(&dir, BRIEF_FILE)?);
+    for (proposed_id, path) in &created {
+        let Some(item) = proposed.iter().find(|item| &item.id == proposed_id) else {
+            continue;
+        };
+        let body = draft_context(project_id, item, &requirements, &spec_ids);
+        let content = fs::read_to_string(path)
+            .with_context(|| format!("não foi possível ler {}", path.display()))?;
+        fs::write(path, replace_context(&content, &body))
+            .with_context(|| format!("não foi possível gravar {}", path.display()))?;
+    }
+    let pairs: Vec<String> = proposed
+        .iter()
+        .filter_map(|item| Some(format!("{} → {}", item.id, spec_ids.get(&item.id)?)))
+        .collect();
+    append_history(
+        harness,
+        project_id,
+        HISTORY_APPROVAL,
+        &format!("Decomposição aprovada: {}", pairs.join(", ")),
+    )?;
+    let hash = decomposition_hash(harness, project_id)?;
+    state.status = "approved".to_string();
+    state.approved_hash = Some(hash.clone());
+    state.decomposition_hash = Some(hash);
+    state.save(harness)?;
+    println!(
+        "{project_id} aprovado: {} specs criadas em draft; {DECOMPOSITION_FILE} mantido.",
+        created.len()
+    );
+    Ok(())
+}
+
+fn require_open(state: &ProjectState) -> Result<()> {
+    if state.status == "closed" || state.status == "archived" {
+        bail!(
+            "o projeto {} está com status '{}'; specs só entram ou saem de um projeto aberto",
+            state.id,
+            state.status
+        );
+    }
+    Ok(())
+}
+
+fn attach(harness: &Harness, project_id: &str, spec_id: &str) -> Result<()> {
+    let state = ProjectState::load(harness, project_id)?;
+    require_open(&state)?;
+    let files = spec_files(harness, spec_id)?;
+    let Some(first) = files.first() else {
+        bail!("spec {spec_id} não encontrada");
+    };
+    let status = frontmatter_get(first, "status")?;
+    let status = status.trim_matches('"');
+    if !["draft", "refined", "approved"].contains(&status) {
+        bail!(
+            "a spec {spec_id} está com status '{status}'; só specs em draft, refined ou approved entram num projeto"
+        );
+    }
+    match parent_of(harness, spec_id) {
+        Some(parent) if parent == project_id => bail!("{spec_id} já pertence a {project_id}"),
+        Some(other) => bail!(
+            "{spec_id} já pertence a {other}; retire-a com vostok project detach {other} {spec_id}"
+        ),
+        None => {}
+    }
+    for file in &files {
+        frontmatter_put(file, "parent", project_id)?;
+    }
+    append_history(
+        harness,
+        project_id,
+        HISTORY_ATTACH,
+        &format!("{spec_id} entrou no projeto"),
+    )?;
+    println!("{spec_id} vinculada a {project_id}.");
+    Ok(())
+}
+
+fn detach(harness: &Harness, project_id: &str, spec_id: &str, reason: &str) -> Result<()> {
+    let reason = reason.trim();
+    if reason.is_empty() {
+        bail!("informe o motivo da retirada com --motivo");
+    }
+    let state = ProjectState::load(harness, project_id)?;
+    require_open(&state)?;
+    let files = spec_files(harness, spec_id)?;
+    if files.is_empty() {
+        bail!("spec {spec_id} não encontrada");
+    }
+    if parent_of(harness, spec_id).as_deref() != Some(project_id) {
+        bail!("{spec_id} não pertence a {project_id}");
+    }
+    for file in &files {
+        frontmatter_remove(file, "parent")?;
+    }
+    append_history(
+        harness,
+        project_id,
+        HISTORY_DETACH,
+        &format!("{spec_id} saiu do projeto: {reason}"),
+    )?;
+    println!("{spec_id} retirada de {project_id}: {reason}");
+    Ok(())
+}
+
+// --- Rodadas e ordem das specs ---
+
+pub const ROUND_STEPS: [&str; 3] = ["decompose", "refine", "analyze"];
+
+/// Contadores depois da próxima rodada de `step`, conferindo a etapa, o `--abertas`, o teto e
+/// a convergência das perguntas abertas, nessa ordem (RF-15, RF-16).
+pub fn next_round(
+    rounds: &Rounds,
+    step: &str,
+    ceiling: u32,
+    open: Option<u32>,
+) -> std::result::Result<Rounds, String> {
+    if !ROUND_STEPS.contains(&step) {
+        return Err(format!(
+            "etapa inválida: '{step}'. Use: {}",
+            ROUND_STEPS.join(", ")
+        ));
+    }
+    if open.is_some() && step != "refine" {
+        return Err("--abertas só vale para a etapa refine".to_string());
+    }
+    let mut next = rounds.clone();
+    let counter = match step {
+        "decompose" => &mut next.decompose,
+        "refine" => &mut next.refine,
+        _ => &mut next.analyze,
+    };
+    let n = *counter + 1;
+    if n > ceiling {
+        return Err(format!(
+            "a rodada {n} de {step} passa do teto de {ceiling} (project_rounds.{step}); registre o que sobrou como pendência do projeto em projeto.md"
+        ));
+    }
+    *counter = n;
+    if let (Some(current), Some(previous)) = (open, rounds.refine_open) {
+        if current >= previous {
+            return Err(format!(
+                "a rodada {n} de refine não reduz as perguntas abertas ({current}, antes {previous}); registre as que sobram como pendências do projeto em projeto.md"
+            ));
+        }
+    }
+    if open.is_some() {
+        next.refine_open = open;
+    }
+    Ok(next)
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OrderedSpec {
+    pub proposed: ProposedSpec,
+    pub wave: usize,
+}
+
+/// Specs propostas por onda das dependências e, na mesma onda, pela ordem da tabela; com ciclo,
+/// os IDs em ciclo (RF-20).
+pub fn spec_waves(proposed: &[ProposedSpec]) -> std::result::Result<Vec<OrderedSpec>, Vec<String>> {
+    let cyclic = cyclic_specs(proposed);
+    if !cyclic.is_empty() {
+        return Err(cyclic);
+    }
+    let mut firsts: Vec<&ProposedSpec> = Vec::new();
+    for spec in proposed {
+        if !firsts.iter().any(|first| first.id == spec.id) {
+            firsts.push(spec);
+        }
+    }
+    let input: Vec<(String, Vec<String>)> = firsts
+        .iter()
+        .map(|spec| (spec.id.clone(), spec.depends_on.clone()))
+        .collect();
+    let waves = crate::commands::plan::waves(&input);
+    let mut ordered: Vec<OrderedSpec> = firsts
+        .into_iter()
+        .map(|spec| OrderedSpec {
+            proposed: spec.clone(),
+            wave: waves.get(&spec.id).copied().unwrap_or_default(),
+        })
+        .collect();
+    ordered.sort_by_key(|spec| spec.wave);
+    Ok(ordered)
+}
+
+fn project_proposed(harness: &Harness, project_id: &str) -> Result<Vec<ProposedSpec>> {
+    let dir = existing_project(harness, project_id)?;
+    Ok(proposed_specs(&read_project_file(
+        &dir,
+        DECOMPOSITION_FILE,
+    )?))
+}
+
+fn cycle_text(cyclic: &[String]) -> String {
+    format!(
+        "dependência circular entre as specs propostas: {}",
+        cyclic.join(", ")
+    )
+}
+
+/// Linhas da ordem das specs, as mesmas no `plan` e na seção do `status`.
+fn order_section(harness: &Harness, project_id: &str) -> Result<Vec<String>> {
+    let proposed = project_proposed(harness, project_id)?;
+    if proposed.is_empty() {
+        return Ok(vec!["Nenhuma spec proposta.".to_string()]);
+    }
+    let ordered = match spec_waves(&proposed) {
+        Ok(ordered) => ordered,
+        Err(cyclic) => {
+            return Ok(vec![format!(
+                "A ordem não pôde ser calculada: {}.",
+                cycle_text(&cyclic)
+            )])
+        }
+    };
+    let children = children(harness, project_id)?;
+    let mut lines = vec!["| Onda | Specs |".to_string(), "|---|---|".to_string()];
+    let mut rows: Vec<(usize, Vec<String>)> = Vec::new();
+    for spec in &ordered {
+        let item = order_item(&spec.proposed, &children);
+        match rows.last_mut() {
+            Some((wave, items)) if *wave == spec.wave => items.push(item),
+            _ => rows.push((spec.wave, vec![item])),
+        }
+    }
+    for (wave, items) in rows {
+        lines.push(format!("| {wave} | {} |", items.join(", ")));
+    }
+    let outside: Vec<&str> = children
+        .iter()
+        .filter(|child| {
+            !proposed
+                .iter()
+                .any(|spec| spec.spec.as_deref() == Some(child.id.as_str()))
+        })
+        .map(|child| child.id.as_str())
+        .collect();
+    if !outside.is_empty() {
+        lines.push(String::new());
+        lines.push(format!("Fora da decomposição: {}.", outside.join(", ")));
+    }
+    for spec in &ordered {
+        if spec.proposed.wave != spec.wave.to_string() {
+            lines.push(format!(
+                "Aviso: {} está na onda {} em {DECOMPOSITION_FILE}; a ordem calculada é {}.",
+                spec.proposed.id, spec.proposed.wave, spec.wave
+            ));
+        }
+    }
+    Ok(lines)
+}
+
+fn order_item(spec: &ProposedSpec, children: &[ChildSpec]) -> String {
+    match &spec.spec {
+        None => spec.id.clone(),
+        Some(spec_id) => {
+            let status = children
+                .iter()
+                .find(|child| &child.id == spec_id)
+                .map_or("não encontrada", |child| child.status.as_str());
+            format!("{} ({spec_id}: {status})", spec.id)
+        }
+    }
+}
+
+fn round(harness: &Harness, project_id: &str, step: &str, open: Option<u32>) -> Result<()> {
+    let mut state = ProjectState::load(harness, project_id)?;
+    let ceiling = if ROUND_STEPS.contains(&step) {
+        project_rounds(harness, step)
+    } else {
+        0
+    };
+    let rounds = next_round(&state.rounds, step, ceiling, open).map_err(anyhow::Error::msg)?;
+    let n = match step {
+        "decompose" => rounds.decompose,
+        "refine" => rounds.refine,
+        _ => rounds.analyze,
+    };
+    state.rounds = rounds;
+    state.save(harness)?;
+    match open {
+        Some(open) => println!(
+            "Rodada {n} de {step} registrada em {project_id} (teto {ceiling}, {open} perguntas abertas)."
+        ),
+        None => println!("Rodada {n} de {step} registrada em {project_id} (teto {ceiling})."),
+    }
+    Ok(())
+}
+
+fn plan(harness: &Harness, project_id: &str) -> Result<()> {
+    ProjectState::load(harness, project_id)?;
+    let proposed = project_proposed(harness, project_id)?;
+    if proposed.is_empty() {
+        println!("Nenhuma spec proposta em {DECOMPOSITION_FILE}.");
+        return Ok(());
+    }
+    if let Err(cyclic) = spec_waves(&proposed) {
+        bail!(
+            "a ordem das specs não pôde ser calculada: {}",
+            cycle_text(&cyclic)
+        );
+    }
+    println!("# Ordem das specs: {project_id}\n");
+    for line in order_section(harness, project_id)? {
+        println!("{line}");
     }
     Ok(())
 }

@@ -3,9 +3,9 @@ name: adjust-task
 description: "Ajusta uma tarefa de uma especificação (spec) planejada, em work/tasks/, em qualquer status menos done. Aplica um ou vários ajustes pedidos numa mesma mensagem (arquivos a ler ou mudar, passos, baseline, verificação, evidências, critérios de conclusão ou descrição), registra edições feitas à mão e mantém o histórico de ajustes da tarefa. Uma tarefa aprovada volta para aprovação; uma em execução volta para in_progress, sem nova aprovação. Use quando o usuário pedir para ajustar, corrigir, mudar ou detalhar algo de uma tarefa, ou comentar uma tarefa antes de executá-la."
 allowed-tools: Read Edit Glob Bash(vostok *)
 metadata:
-  version: "1.4.0"
+  version: "1.5.0"
   author: "Victor Batalha"
-  scripts: "vostok context load, vostok memory search, vostok task load, vostok task adjust record-manual, vostok task adjust validate, vostok task adjust record, vostok task status, vostok review brief"
+  scripts: "vostok context load, vostok memory search, vostok task load, vostok task adjust record-manual, vostok task adjust validate, vostok task adjust record, vostok task status, vostok task rehearse, vostok review brief"
   templates: "templates/responses/question.md templates/responses/blocker.md templates/responses/completion.md"
 ---
 
@@ -44,7 +44,7 @@ Esta skill atua como Arquiteto, Engenheiro e QA Lead, carregada(s) no passo 1 pe
 [adjust-task-13]: Ao ajustar "Passos" ou "Baseline", todo comando de "Baseline" que mede algo que os passos renomeiam ou removem leva `(muda): motivo`, como na skill `approve-plan`.
 [adjust-task-14]: Recuse em "Concluída quando" o critério que só se comprova na finalização da spec. Se nenhum critério de aceite da spec o cobre, **PARE** e responda com o template `blocker`, propondo ajustar a spec pela skill `adjust-spec`, com `--ids` numa spec `planned`.
 [adjust-task-15]: Tarefa que voltou a `pending` pela reaprovação de uma spec com `changed_ids` é detalhada de novo: reescreva, nos formatos do passo 4 da skill `approve-plan`, as partes que cobrem os IDs mudados, registre o ajuste e informe que ela precisa ser aprovada de novo (skill `approve-task`).
-[adjust-task-16]: Nunca aplique sem o usuário a correção do revisor que muda a cobertura da tarefa, o escopo ou um critério de aceite da spec.
+[adjust-task-16]: Nunca aplique sem o usuário a correção do revisor ou do ensaio que muda a cobertura da tarefa, o escopo ou um critério de aceite da spec.
 
 ## Checklist
 
@@ -181,7 +181,25 @@ Para várias tarefas da mesma spec, grave um arquivo temporário fora do projeto
 
 ### 10. Revisar a tarefa ajustada
 
-Se a saída do `vostok task adjust record` do passo 9 tem a linha `Ajuste leve: testes e regressão mantidos.`, o ajuste mudou só as evidências: não rode o roteiro nem dispare o revisor, siga para o passo 11 e diga na resposta "Revisão dispensada (ajuste leve)". Os demais ajustes seguem com a revisão abaixo.
+Se a saída do `vostok task adjust record` do passo 9 tem a linha `Ajuste leve: testes e regressão mantidos.`, o ajuste mudou só as evidências: não rode o ensaio nem o roteiro, não dispare o revisor, siga para o passo 11 e diga na resposta "Ensaio dispensado (ajuste leve)" e "Revisão dispensada (ajuste leve)". Os demais ajustes seguem com a revisão abaixo.
+
+Antes da revisão, ensaie a tarefa ajustada. Numa tarefa em execução (`in_progress`, `executed`, `validating` ou `blocked`), não rode o ensaio: o baseline já foi coletado e o comando recusa a tarefa iniciada; siga para a revisão abaixo e diga na resposta "Ensaio dispensado (tarefa em execução)". Nas demais, execute:
+
+```bash
+vostok task rehearse <SPEC_ID> <TASK_ID>
+```
+
+O ensaio roda uma vez o Baseline, as evidências automáticas com comando e os comandos rotulados da Verificação da tarefa, sem mudar a tarefa, e aponta os defeitos que só aparecem rodando.
+
+Com a saída `Ensaio desligado para task.`, siga para a revisão abaixo e diga na resposta "Ensaio desligado". Com `Nenhum achado.`, siga para a revisão abaixo e diga na resposta "Nenhum achado" no ensaio.
+
+Com a tabela de achados do ensaio, com as colunas `#`, `Tarefa`, `Local`, `Tipo`, `Problema`, `Prova` e `Correção sugerida`, trate cada achado como os do revisor:
+
+1. O achado `defeito` quebra a execução ou a regressão: aplique nos arquivos da tarefa a "Correção sugerida" que não muda a cobertura, o escopo nem um critério de aceite da spec, sem editar o front-matter nem o "Histórico de ajustes" (regra adjust-task-03).
+2. O achado `a conferir` é um sinal que você julga pela "Prova" e não exige correção: corrija só o que a prova mostra como problema e descarte o resto sem registrar.
+3. Valide com `vostok task adjust validate <SPEC_ID> <TASK_ID>` e registre com `vostok task adjust record <SPEC_ID> <TASK_ID> "<resumo>" --ensaio`. A correção que deixa a tarefa inválida e não se acerta pela mensagem da validação é desfeita e vai para o usuário.
+4. A correção que muda a cobertura, o escopo ou um critério de aceite da spec não é aplicada: vai para o usuário na mesma pergunta das correções do revisor, com o template `question` (regra adjust-task-16).
+5. O ensaio não tem nova rodada: siga para a revisão abaixo, que lê a tarefa já corrigida.
 
 Execute:
 
@@ -213,6 +231,7 @@ Responda com o template `completion`:
 - **O que foi feito:** o caminho da tarefa, o número do ajuste e a [tabela de ajustes](#tabela-de-ajustes).
 - Se houve ajuste manual no passo 3, informe o número dele.
 - Acrescente a lista de inferências, se houver, com a letra e o que foi inferido.
+- **Ensaio:** logo antes de "Revisão", as correções aplicadas pelo ensaio, uma por linha, ou "Nenhum achado", "Ensaio desligado", "Ensaio dispensado (ajuste leve)" ou "Ensaio dispensado (tarefa em execução)"; as correções do ensaio que mudam o escopo entram na pergunta da revisão, ou numa pergunta própria com a revisão desligada.
 - **Revisão:** depois de "O que foi feito", as correções aplicadas pelo revisor, uma por linha, ou "Nenhum achado", "Revisão desligada" ou "Revisão dispensada (ajuste leve)"; e a pergunta das correções que mudam o escopo, se houver.
 - **Pendências:** os ajustes que ficaram sem resposta. Se a tarefa voltou para `pending`, informe que precisa ser aprovada de novo; se estava em execução, informe que voltou para `in_progress`, sem nova aprovação. Se a tarefa ficou à espera de uma dependência, informe qual e que ela recomeça quando a dependência for concluída. Se o baseline foi recoletado, informe o motivo e onde ficou o anterior.
 - **Próximos passos:** novos ajustes ou a aprovação da tarefa (skill `approve-task`).

@@ -2,6 +2,24 @@
 
 Mudanças de cada versão publicada do vostok. A versão mais recente fica no topo.
 
+## [0.14.0] - 2026-12-05
+
+### Recursos
+
+- A CLI passa a medir as voltas do agente: o mesmo portão repetido sem mudança, a alternância entre dois portões, ajustes demais na mesma tarefa ou o achado do revisor reaberto, rodadas de revisão sem progresso, validações recusadas seguidas, criação de tarefas ou reaprovação repetida, recusas repetidas do hook e a mesma pergunta feita de novo. Cada volta acima do teto é gravada em `vostok/work/voltas/<SPEC_ID>.md` e avisada no bloco `## Voltas detectadas` no fim da saída, sem mudar o código de saída. Na falha repetida da mesma tarefa, o aviso propõe dividi-la. (SPEC-097)
+- Freio de emergência na condução autônoma: quando uma volta chega a teto vezes `brake_multiplier` (3 por padrão), o `vostok spec autonomy next` devolve `parar-e-perguntar` com o motivo, até um novo aval. (SPEC-097)
+- Comandos novos: `vostok loops status <SPEC_ID|harness>` lista as voltas agrupadas, `vostok loops suggest` mostra o percentil 75 do histórico arquivado ao lado de cada teto, `vostok decision answer` registra as respostas do usuário e avisa a pergunta repetida com a resposta vigente, e `vostok decision report` traz as decisões e as voltas do último aval. (SPEC-097)
+- Os tetos de cada sinal ficam em `config/loops.yml`, ajustáveis no grupo Voltas da tela Configurações do painel, e as telas da spec e da tarefa mostram o selo de voltas, com o freio em destaque, e a lista de cada volta. (SPEC-097)
+
+### Melhorias
+
+- O `vostok plan approve validate` separa as tarefas ainda em detalhamento das malformadas, e o pedido ao subagente nas skills `approve-plan` e `adjust-task` pede a linha `Parcial:` com o que faltou quando ele para antes de terminar. (SPEC-097)
+- Na retomada depois de uma compactação, o `vostok hook session-start` mostra a seção `## Onde você estava`. (SPEC-097)
+
+### Correções
+
+- O `vostok hook pre-bash` não recusa mais um comando que só cita o carregamento de contexto dentro de heredoc ou de aspas, e continua recusando o comando real com pipe ou redirecionamento. (SPEC-097)
+
 ## [0.13.0] - 2026-12-04
 
 ### Melhorias

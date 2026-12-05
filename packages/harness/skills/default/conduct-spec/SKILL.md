@@ -3,7 +3,7 @@ name: conduct-spec
 description: "Conduz uma spec sozinha até um status pelo aval do usuário: transforma o pedido em aval com vostok spec autonomy grant, segue o laço do vostok spec autonomy next portão a portão, commita por onda, revoga o aval no pedido de parar e responde à pergunta de andamento sem agir na spec. Use quando o usuário pedir para conduzir uma spec sozinho, como \"conduza a SPEC-NNN até implemented\", para parar a condução ou perguntar como ela está."
 allowed-tools: Read Edit Write Glob Grep Bash
 metadata:
-  version: "1.0.0"
+  version: "1.1.0"
   author: "Victor Batalha"
   scripts: "vostok context load, vostok spec autonomy grant, vostok spec autonomy next, vostok spec autonomy status, vostok spec autonomy revoke, vostok commit check"
   templates: "templates/responses/question.md templates/responses/blocker.md templates/responses/completion.md"
@@ -83,6 +83,7 @@ vostok spec autonomy next <SPEC_ID>
 
 - Código 0: leia a linha `Próximo:` e siga os passos da skill indicada na própria sessão, com os argumentos dela. Ao terminar a skill, rode o `next` de novo. O próximo portão vem só do `next`.
 - Linha `Próximo: approve-commit`: commite pela skill `approve-commit` só os arquivos das tarefas da onda.
+- Tarefa `executed` à espera de fechamento (`closes_after` com tarefas fora de `done`): o `next` pede o commit da onda, segue para as ondas seguintes com a espera citada no `Motivo:` e devolve `finish-task` da tarefa quando as esperadas ficam `done`. Não finalize a tarefa antes desse portão.
 - Quando um portão pergunta ao usuário, a condução espera, e a resposta retoma o laço por este passo.
 - Código 1: vá para o passo 6 com a linha `Parar:`.
 

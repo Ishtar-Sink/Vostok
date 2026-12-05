@@ -2089,107 +2089,194 @@ fn task_gate(specs: &Specs, spec_id: &str) -> Result<Step> {
         )));
     }
 
+    for task in tasks.iter().filter(|task| task.status == executed) {
+        let missing = task
+            .closes_after
+            .iter()
+            .find(|id| !tasks.iter().any(|other| &other.id == *id));
+        if let Some(missing) = missing {
+            return Ok(Step::Stop(format!(
+                "a {} espera fechamento por {missing}, que não existe na {spec_id}",
+                task.id
+            )));
+        }
+    }
+
     let is_done = |id: &String| {
         tasks
             .iter()
             .any(|task| &task.id == id && task.status == done)
     };
+    let closers_left = |task: &TaskGate| -> Vec<String> {
+        task.closes_after
+            .iter()
+            .filter(|id| !is_done(id))
+            .cloned()
+            .collect()
+    };
+    let is_waiting = |task: &TaskGate| task.status == executed && !closers_left(task).is_empty();
     let mut waves: BTreeMap<usize, Vec<&TaskGate>> = BTreeMap::new();
     for task in &tasks {
         waves.entry(task.wave).or_default().push(task);
     }
     let owners = file_owners(harness, spec_id, &waves, &[&pending, &approved])?;
     let mut dirty: Option<Vec<String>> = None;
-    for (wave, members) in waves {
-        let ids_with = |status: &str| -> Vec<String> {
-            members
-                .iter()
-                .filter(|task| task.status == status)
-                .map(|task| task.id.clone())
-                .collect()
-        };
-        if members.iter().all(|task| task.status == done) {
-            let dirty = match &dirty {
-                Some(dirty) => dirty,
-                None => dirty.insert(
-                    changes::dirty_files(&specs.project_root()?)
-                        .map(|files| files.into_iter().map(|(path, _)| path).collect())
-                        .unwrap_or_default(),
-                ),
+    let mut waiting: Vec<&TaskGate> = Vec::new();
+    let mut idle = false;
+    let step = 'waves: {
+        for (wave, members) in waves {
+            let ids_with = |status: &str| -> Vec<String> {
+                members
+                    .iter()
+                    .filter(|task| task.status == status)
+                    .map(|task| task.id.clone())
+                    .collect()
             };
-            let mut uncommitted = BTreeSet::new();
-            for task in &members {
-                for path in review::change_paths_of(harness, spec_id, &task.id)? {
-                    if dirty.contains(&path) && owners.get(&path) == Some(&wave) {
-                        uncommitted.insert(path);
+            if members
+                .iter()
+                .all(|task| task.status == done || is_waiting(task))
+            {
+                let dirty = match &dirty {
+                    Some(dirty) => dirty,
+                    None => dirty.insert(
+                        changes::dirty_files(&specs.project_root()?)
+                            .map(|files| files.into_iter().map(|(path, _)| path).collect())
+                            .unwrap_or_default(),
+                    ),
+                };
+                let mut uncommitted = BTreeSet::new();
+                for task in &members {
+                    for path in review::change_paths_of(harness, spec_id, &task.id)? {
+                        if dirty.contains(&path) && owners.get(&path) == Some(&wave) {
+                            uncommitted.insert(path);
+                        }
                     }
                 }
+                if !uncommitted.is_empty() {
+                    break 'waves Step::Gate {
+                        next: format!("approve-commit {spec_id} onda {wave}"),
+                        reason: format!(
+                            "a onda {wave} terminou com arquivos sem commit: {}",
+                            uncommitted.into_iter().collect::<Vec<_>>().join(", ")
+                        ),
+                    };
+                }
+                waiting.extend(members.iter().filter(|task| is_waiting(task)));
+                continue;
             }
-            if !uncommitted.is_empty() {
-                return Ok(Step::Gate {
-                    next: format!("approve-commit {spec_id} onda {wave}"),
-                    reason: format!(
-                        "a onda {wave} terminou com arquivos sem commit: {}",
-                        uncommitted.into_iter().collect::<Vec<_>>().join(", ")
-                    ),
-                });
-            }
-            continue;
-        }
 
-        if let Some(task) = members.iter().find(|task| {
-            (task.status == executed || task.status == validating)
-                && task.closes_after.iter().all(is_done)
-        }) {
-            let reason = if task.status == validating {
-                format!("a {} está em validação; a finalização é retomada", task.id)
-            } else {
-                format!("a {} foi executada", task.id)
-            };
-            return Ok(Step::Gate {
-                next: format!("finish-task {spec_id} {}", task.id),
-                reason,
-            });
+            if let Some(task) = members.iter().find(|task| {
+                (task.status == executed || task.status == validating)
+                    && task.closes_after.iter().all(is_done)
+            }) {
+                let reason = if task.status == validating {
+                    format!("a {} está em validação; a finalização é retomada", task.id)
+                } else {
+                    format!("a {} foi executada", task.id)
+                };
+                break 'waves Step::Gate {
+                    next: format!("finish-task {spec_id} {}", task.id),
+                    reason,
+                };
+            }
+            let awaiting_ids = ids_with(&awaiting);
+            let by_coordinator = evidence_review(harness) == "coordenador";
+            if let (true, Some(first)) = (by_coordinator, awaiting_ids.first()) {
+                break 'waves Step::Gate {
+                    next: format!("finish-task {spec_id} {first}"),
+                    reason: format!(
+                        "a {first} aguarda a conferência das evidências, que é do coordenador"
+                    ),
+                };
+            }
+            let pending_ids = ids_with(&pending);
+            if !pending_ids.is_empty() {
+                break 'waves Step::Gate {
+                    next: format!("approve-task {spec_id} {}", pending_ids.join(" ")),
+                    reason: format!("a onda {wave} tem tarefas pendentes de aprovação"),
+                };
+            }
+            if !ids_with(&approved).is_empty() {
+                break 'waves Step::Gate {
+                    next: format!("execute-task {spec_id} onda {wave}"),
+                    reason: format!("a onda {wave} tem tarefas aprovadas para executar"),
+                };
+            }
+            if !awaiting_ids.is_empty() {
+                break 'waves Step::Stop(format!(
+                    "aguardando conferência do usuário: {}",
+                    awaiting_ids.join(", ")
+                ));
+            }
+            if let Some(task) = members
+                .iter()
+                .find(|task| task.status != done && !is_waiting(task))
+            {
+                idle = true;
+                break 'waves Step::Stop(format!(
+                    "a {} está em {}; nada a avançar sozinho",
+                    task.id, task.status
+                ));
+            }
         }
-        let awaiting_ids = ids_with(&awaiting);
-        let by_coordinator = evidence_review(harness) == "coordenador";
-        if let (true, Some(first)) = (by_coordinator, awaiting_ids.first()) {
-            return Ok(Step::Gate {
-                next: format!("finish-task {spec_id} {first}"),
-                reason: format!(
-                    "a {first} aguarda a conferência das evidências, que é do coordenador"
-                ),
-            });
+        idle = true;
+        Step::Stop(format!(
+            "nenhum passo a dar: todas as tarefas da {spec_id} estão done"
+        ))
+    };
+
+    let Some(first) = waiting.first() else {
+        return Ok(step);
+    };
+    Ok(match step {
+        Step::Gate { next, reason } => {
+            let notes: Vec<String> = waiting
+                .iter()
+                .map(|task| waiting_note(task, &closers_left(task), &tasks))
+                .collect();
+            Step::Gate {
+                next,
+                reason: format!("{reason}; {}", notes.join("; ")),
+            }
         }
-        let pending_ids = ids_with(&pending);
-        if !pending_ids.is_empty() {
-            return Ok(Step::Gate {
-                next: format!("approve-task {spec_id} {}", pending_ids.join(" ")),
-                reason: format!("a onda {wave} tem tarefas pendentes de aprovação"),
-            });
-        }
-        if !ids_with(&approved).is_empty() {
-            return Ok(Step::Gate {
-                next: format!("execute-task {spec_id} onda {wave}"),
-                reason: format!("a onda {wave} tem tarefas aprovadas para executar"),
-            });
-        }
-        if !awaiting_ids.is_empty() {
-            return Ok(Step::Stop(format!(
-                "aguardando conferência do usuário: {}",
-                awaiting_ids.join(", ")
-            )));
-        }
-        if let Some(task) = members.iter().find(|task| task.status != done) {
-            return Ok(Step::Stop(format!(
-                "a {} está em {}; nada a avançar sozinho",
-                task.id, task.status
-            )));
-        }
+        Step::Stop(_) if idle => Step::Stop(format!(
+            "a {} espera fechamento por {}, e nenhuma onda seguinte tem o que fazer",
+            first.id,
+            join_pt(&closers_left(first))
+        )),
+        stop => stop,
+    })
+}
+
+/// Frase da espera de fechamento: a tarefa, as que ela ainda espera e as ondas delas.
+fn waiting_note(task: &TaskGate, closers: &[String], tasks: &[TaskGate]) -> String {
+    let waves: BTreeSet<usize> = tasks
+        .iter()
+        .filter(|other| closers.contains(&other.id))
+        .map(|other| other.wave)
+        .collect();
+    let verb = if closers.len() > 1 { "estão" } else { "está" };
+    let place = if waves.len() > 1 {
+        "nas ondas"
+    } else {
+        "na onda"
+    };
+    let waves: Vec<String> = waves.iter().map(usize::to_string).collect();
+    format!(
+        "a {} espera fechamento por {}, que {verb} {place} {}",
+        task.id,
+        join_pt(closers),
+        join_pt(&waves)
+    )
+}
+
+/// Junta itens em português: `A`, `A e B`, `A, B e C`.
+fn join_pt(items: &[String]) -> String {
+    match items {
+        [] => String::new(),
+        [only] => only.clone(),
+        [head @ .., last] => format!("{} e {last}", head.join(", ")),
     }
-    Ok(Step::Stop(format!(
-        "nenhum passo a dar: todas as tarefas da {spec_id} estão done"
-    )))
 }
 
 /// Onda dona de cada caminho do Mudar: a mais recente que o lista e já começou, para o

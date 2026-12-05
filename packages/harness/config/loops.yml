@@ -1,0 +1,15 @@
+# Tetos das voltas do agente (vostok loops): quantas repetições de cada sinal valem antes de a CLI
+# registrar a volta em work/voltas/ e avisar no fim da saída. Inteiro maior ou igual a 0; 0 desliga o sinal.
+# Mudados pelo usuário no painel; o agente não edita este arquivo.
+limits:
+  portao-repetido: 2        # o mesmo portão devolvido com os mesmos artefatos
+  alternancia: 2            # ciclos de ida e volta entre dois portões
+  ajustes-tarefa: 4         # ajustes da mesma tarefa
+  rodada-sem-progresso: 1   # rodadas de revisão sem queda dos achados que bloqueiam
+  validacao-recusada: 3     # validações recusadas seguidas na mesma spec
+  ciclo-reaberto: 2         # criação de tarefas ou aprovação repetida na mesma spec
+  recusa-hook: 2            # recusas do hook pela mesma regra
+  pergunta-repetida: 1      # a mesma pergunta respondida de novo
+
+# Freio de emergência: com a contagem em teto vezes este número, a condução para e pergunta. Inteiro maior ou igual a 2.
+brake_multiplier: 3

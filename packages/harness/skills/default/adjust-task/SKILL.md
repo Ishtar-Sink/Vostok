@@ -3,7 +3,7 @@ name: adjust-task
 description: "Ajusta uma tarefa de uma especificação (spec) planejada, em work/tasks/, em qualquer status menos done. Aplica um ou vários ajustes pedidos numa mesma mensagem (arquivos a ler ou mudar, passos, baseline, verificação, evidências, critérios de conclusão ou descrição), registra edições feitas à mão e mantém o histórico de ajustes da tarefa. Uma tarefa aprovada volta para aprovação; uma em execução volta para in_progress, sem nova aprovação. Use quando o usuário pedir para ajustar, corrigir, mudar ou detalhar algo de uma tarefa, ou comentar uma tarefa antes de executá-la."
 allowed-tools: Read Edit Glob Bash(vostok *)
 metadata:
-  version: "1.5.0"
+  version: "1.6.0"
   author: "Victor Batalha"
   scripts: "vostok context load, vostok memory search, vostok task load, vostok task adjust record-manual, vostok task adjust validate, vostok task adjust record, vostok task status, vostok task rehearse, vostok review brief"
   templates: "templates/responses/question.md templates/responses/blocker.md templates/responses/completion.md"
@@ -141,7 +141,7 @@ Não edite nada antes da resposta, nem os ajustes claros. Depois dela, aplique t
 
 ### 7. Editar a tarefa
 
-Aplique os ajustes nos formatos da `approve-plan`: na tarefa em pasta, em `execucao.md`, `verificacao.md`, `criterios.md`, `executivo.md` ou `tecnico.md` (o card é gerado e nunca é editado); no formato antigo, nas seções "Execução" e "Descrição", mantendo as duas coerentes (um critério de conclusão novo também entra nos "Critérios de aceite" do card). Mudar só `executivo.md` ou `tecnico.md` não pede nova aprovação e, numa tarefa em execução, conta como enriquecimento para o `vostok task finish`. Numa tarefa que voltou a `pending` por `changed_ids`, refaça as partes ligadas aos IDs mudados ([adjust-task-15]).
+Aplique os ajustes nos formatos da `approve-plan`: na tarefa em pasta, em `execucao.md`, `verificacao.md`, `criterios.md`, `executivo.md` ou `tecnico.md` (o card é gerado e nunca é editado); no formato antigo, nas seções "Execução" e "Descrição", mantendo as duas coerentes (um critério de conclusão novo também entra nos "Critérios de aceite" do card). Mudar só `executivo.md` ou `tecnico.md` não pede nova aprovação e, numa tarefa em execução, conta como enriquecimento para o `vostok task finish`. Numa tarefa que voltou a `pending` por `changed_ids`, refaça as partes ligadas aos IDs mudados ([adjust-task-15]). O ajuste feito por um subagente segue o **Pedido ao subagente** do passo 4 da skill `approve-plan`: ao parar antes de terminar, ele devolve a linha `Parcial: <TASK_ID>: <variáveis>; ...`, você continua o mesmo subagente pedindo só o que falta e só valida (passo 8) com ele de volta sem a linha `Parcial:`.
 
 ### 8. Validar
 
@@ -211,7 +211,7 @@ O roteiro lista a tarefa ajustada em "# Arquivos" e as demais tarefas da spec em
 
 Com a saída `Revisão desligada para task.`, siga para o passo 11 e diga na resposta que a revisão está desligada.
 
-Senão, dispare o subagente `vostok-revisor` com a mensagem "Rode `vostok review brief task <SPEC_ID> <TASK_ID>` e siga o que ele imprime.", sem a conversa. Sem subagentes na ferramenta, faça a revisão na própria sessão, pelo roteiro impresso, e avise na resposta que ela não foi feita sem contexto.
+Senão, dispare o subagente `vostok-revisor` com a mensagem "Rode `vostok review brief task <SPEC_ID> <TASK_ID>` e siga o que ele imprime. Se parar antes de terminar, devolva a linha `Parcial: <TASK_ID>: <o que falta>; ...`.", sem a conversa. Com a linha `Parcial:` no retorno, continue o mesmo subagente pedindo só o que falta e trate os achados só quando ele voltar sem ela. Sem subagentes na ferramenta, faça a revisão na própria sessão, pelo roteiro impresso, e avise na resposta que ela não foi feita sem contexto.
 
 Numa tarefa em execução, a revisão vale para o ajuste, e a correção registrada com `--revisor` segue o efeito do ajuste: a tarefa continua em execução, sem nova aprovação.
 

@@ -554,11 +554,12 @@ const CLI_ONLY_FIELDS: &[&str] = &[
     "baseline_dirty:",
 ];
 
-/// Cópia da Verificação que só a CLI grava no baseline (SPEC-057), ausente nos scripts bash.
+/// Cópia da Verificação que só a CLI grava no baseline (SPEC-057) e contadores das voltas (SPEC-097), ausentes nos scripts bash.
 fn is_cli_only_file(path: &str) -> bool {
     path.ends_with("/baseline/verificacao.md")
         || path.ends_with("/validation/run.yml")
         || path.contains("/evidence-index/")
+        || path.contains(".state/loops/")
 }
 
 // --- Reprodução ---

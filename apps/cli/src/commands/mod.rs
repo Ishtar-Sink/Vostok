@@ -8,6 +8,7 @@ pub mod documents;
 pub mod finalize;
 pub mod hook;
 pub mod init;
+pub mod loops;
 pub mod memory;
 pub mod painel;
 pub mod plan;

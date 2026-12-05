@@ -3,7 +3,7 @@ name: approve-plan
 description: "Aprova o plano de tarefas de uma especificação (spec) aprovada. Cria um arquivo por tarefa na pasta de tarefas da spec, em work/tasks/, detalha cada uma com a execução para o agente (arquivos, passos, verificação) e a descrição para pessoas (resumo executivo, detalhes técnicos e card para board), remove o plano e marca a spec como planned. Use quando o usuário pedir para aprovar o plano de tarefas ou disser que aprova o plano."
 allowed-tools: Read Edit Glob Bash(vostok *)
 metadata:
-  version: "1.8.0"
+  version: "1.9.0"
   author: "Victor Batalha"
   scripts: "vostok context load, vostok plan approve create-tasks, vostok plan approve validate, vostok plan approve mark-planned, vostok task load, vostok task status, vostok task rehearse, vostok review brief, vostok review personas"
   templates: "templates/task/task.md"
@@ -118,6 +118,8 @@ Num plano de extensão, detalhe só as tarefas do plano; as existentes não são
 
 O detalhamento, inclusive o dos subagentes, escreve só `execucao.md`, `verificacao.md`, `criterios.md`, `executivo.md` e `tecnico.md`; nunca cria, edita nem regrava `estado.yml`, `registro.md` ou `README.md`, que são gravados só pelo vostok.
 
+**Pedido ao subagente:** a mensagem a cada subagente que detalha, revisa ou ajusta tarefas manda, se ele parar antes de terminar (limite de turnos ou outro motivo), devolver a linha `Parcial: <TASK_ID>: <variáveis>; ...`, com cada tarefa e as variáveis ou partes que faltam. Com a linha `Parcial:` no retorno, continue o mesmo subagente com uma mensagem que pede só o que falta, sem disparar outro nem completar na própria sessão. Nunca rode o `vostok plan approve validate` antes de todos os subagentes voltarem sem a linha `Parcial:`.
+
 Personas da tarefa (`load_personas` em `config/reviews.yml`): depois de escrever o "Mudar" de uma tarefa e antes dos passos, execute `vostok review personas <SPEC_ID> <TASK_ID>`. Para cada persona de `load_personas` listada com a etapa `approve-plan`, execute `vostok context load --skill approve-plan --persona <nome>` e inclua os critérios e as evidências da persona. Sem `config/reviews.yml`, o padrão executa `vostok context load --skill approve-plan --persona ui-ux-designer` nas tarefas com arquivos de interface (`.html`, `.css`, `.scss`, `.tsx`, `.jsx`, `.vue`, `.svelte`), como antes. Com o `ui-ux-designer` listado, a tarefa exige ao menos um `(print)` (ou manual de imagem), e o print é conferido pelo usuário na finalização. As personas de `diff_reviewers` listadas não mudam o detalhamento: elas revisam a diff na execução.
 
 Leia a spec aprovada e o plano. Para cada tarefa, investigue os arquivos do projeto que ela toca e substitua as variáveis `#{...}` de `execucao.md`, `verificacao.md` e `criterios.md` (no formato antigo, do arquivo único). Substitua também `#{TASK_EXECUTIVE}` (até 5 linhas, resultado na primeira frase e sem termos do harness, regra approve-plan-07) e `#{TASK_TECHNICAL}` (na **Forma do técnico**, com a abordagem, as decisões com alternativas, riscos, referências da spec e arquivos em comum com a onda, regra approve-plan-09): a aprovação recusa a tarefa com eles no template. Não escreva card nem README: o `vostok` os gera.
@@ -206,7 +208,7 @@ Sem passos encadeados por ponto e vírgula e sem blocos de código no meio da ab
 
 ### 5. Validar
 
-Execute:
+Só com todos os subagentes do passo 4 de volta, sem linha `Parcial:` pendente, execute:
 
 ```bash
 vostok plan approve validate <SPEC_ID>
@@ -258,7 +260,7 @@ Num plano de extensão, passe os IDs das tarefas do plano, os que o `vostok plan
 
 Com a saída `Revisão desligada para task.`, siga para o passo 8 e diga na resposta que a revisão está desligada.
 
-Senão, dispare um único subagente `vostok-revisor`, com a mensagem "Rode `<o comando acima>` e siga o que ele imprime.", sem a conversa. Ele lê a spec e todas as tarefas juntas e aponta também as inconsistências entre elas. Sem subagentes na ferramenta, faça a revisão na própria sessão, pelo roteiro impresso, e avise na resposta que ela não foi feita sem contexto.
+Senão, dispare um único subagente `vostok-revisor`, com a mensagem "Rode `<o comando acima>` e siga o que ele imprime. Se parar antes de terminar, devolva a linha `Parcial: <TASK_ID>: <o que falta>; ...`.", sem a conversa; com a linha `Parcial:` no retorno, continue o mesmo subagente pedindo só o que falta (passo 4). Ele lê a spec e todas as tarefas juntas e aponta também as inconsistências entre elas. Sem subagentes na ferramenta, faça a revisão na própria sessão, pelo roteiro impresso, e avise na resposta que ela não foi feita sem contexto.
 
 Com a tabela de achados, que traz a coluna "Tarefa":
 

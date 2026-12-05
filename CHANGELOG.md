@@ -2,6 +2,13 @@
 
 Mudanças de cada versão publicada do vostok. A versão mais recente fica no topo.
 
+## [0.13.0] - 2026-12-04
+
+### Melhorias
+
+- O `vostok task depends add|remove` passa a mudar a dependência de tarefa pendente ou aprovada, e não só de tarefa em execução. As ondas das tarefas ainda não iniciadas são recalculadas, a tarefa aprovada continua aprovada, e só a tarefa concluída é recusada. A skill `adjust-task` descreve o caso. (SPEC-095, issue #29)
+- Na condução autônoma, o `vostok spec autonomy next` não para mais numa tarefa executada que espera o fechamento de tarefas de ondas seguintes (`closes_after`). Ele pede o commit da onda, segue para a onda seguinte com a espera citada no motivo e volta à `finish-task` da tarefa quando as esperadas ficam concluídas. A condução para, com o motivo, quando a tarefa esperada não existe ou quando nenhuma onda seguinte tem o que fazer. (SPEC-096, issue #30)
+
 ## [0.12.0] - 2026-12-04
 
 ### Recursos

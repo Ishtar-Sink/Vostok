@@ -3,9 +3,9 @@ name: conduct-spec
 description: "Conduz uma spec sozinha até um status pelo aval do usuário: transforma o pedido em aval com vostok spec autonomy grant, segue o laço do vostok spec autonomy next portão a portão, commita por onda, revoga o aval no pedido de parar e responde à pergunta de andamento sem agir na spec. Use quando o usuário pedir para conduzir uma spec sozinho, como \"conduza a SPEC-NNN até implemented\", para parar a condução ou perguntar como ela está."
 allowed-tools: Read Edit Write Glob Grep Bash
 metadata:
-  version: "1.1.0"
+  version: "1.2.0"
   author: "Victor Batalha"
-  scripts: "vostok context load, vostok spec autonomy grant, vostok spec autonomy next, vostok spec autonomy status, vostok spec autonomy revoke, vostok commit check"
+  scripts: "vostok context load, vostok spec autonomy grant, vostok spec autonomy next, vostok spec autonomy status, vostok spec autonomy revoke, vostok loops status, vostok decision report, vostok commit check"
   templates: "templates/responses/question.md templates/responses/blocker.md templates/responses/completion.md"
 ---
 
@@ -18,7 +18,7 @@ Esta skill é a porta de entrada da condução autônoma da SPEC-082: o pedido d
 - **Condução:** o percurso da spec, do status atual até o destino, sob o aval do usuário.
 - **Destino:** o status em que a condução termina, o `--ate` do `grant`.
 - **Portão:** a skill indicada pela linha `Próximo:` do `vostok spec autonomy next`.
-- **Relatório das decisões:** a tabela de `work/decisoes/<SPEC_ID>.md` do aval atual, com a fonte de cada decisão, e o motivo da parada.
+- **Relatório das decisões:** a saída de `vostok decision report <SPEC_ID>`, com as decisões (`## Decisões`) e as voltas (`## Voltas`) do último aval, com a fonte de cada decisão, e o motivo da parada.
 
 ## Regras
 
@@ -85,6 +85,7 @@ vostok spec autonomy next <SPEC_ID>
 - Linha `Próximo: approve-commit`: commite pela skill `approve-commit` só os arquivos das tarefas da onda.
 - Tarefa `executed` à espera de fechamento (`closes_after` com tarefas fora de `done`): o `next` pede o commit da onda, segue para as ondas seguintes com a espera citada no `Motivo:` e devolve `finish-task` da tarefa quando as esperadas ficam `done`. Não finalize a tarefa antes desse portão.
 - Quando um portão pergunta ao usuário, a condução espera, e a resposta retoma o laço por este passo.
+- Portão `parar-e-perguntar` na linha `Próximo:` (freio de emergência das voltas): não siga nenhum portão. **PARE** e pergunte ao usuário com o template `question`, com o resumo das voltas: a linha `Motivo:` do `next`, com o sinal e a contagem, e a saída de `vostok loops status <SPEC_ID>`. A resposta do usuário retoma o laço por este passo.
 - Código 1: vá para o passo 6 com a linha `Parar:`.
 
 ### 5. Parar ou responder ao andamento
@@ -97,11 +98,11 @@ vostok spec autonomy revoke <SPEC_ID> --motivo "<palavras do usuário>"
 
 Sem aval ativo, informe que não há condução em andamento, sem `revoke`.
 
-Na pergunta sobre o andamento, rode `vostok spec autonomy status <SPEC_ID>` e responda com o relatório das decisões, sem nenhuma ação na spec.
+Na pergunta sobre o andamento, rode `vostok spec autonomy status <SPEC_ID>` e `vostok decision report <SPEC_ID>` e responda com o [relatório das decisões](#relatório-das-decisões), sem nenhuma ação na spec.
 
 ### 6. Responder ao usuário
 
-Execute `vostok commit check` e responda com o template `completion`, com o motivo da linha `Parar:`, o [relatório das decisões](#relatório-das-decisões) e, se a spec chegou ao destino com arquivos da última onda sem commit, a pergunta do commit com o template `question`.
+Execute `vostok commit check` e `vostok decision report <SPEC_ID>` e responda com o template `completion`, com o motivo da linha `Parar:`, o [relatório das decisões](#relatório-das-decisões) e, se a spec chegou ao destino com arquivos da última onda sem commit, a pergunta do commit com o template `question`.
 
 ## Formatos de resposta
 
@@ -109,8 +110,24 @@ Respostas ao usuário usam os templates de `templates/responses/`. Formato próp
 
 ### Relatório das decisões
 
+A saída de `vostok decision report <SPEC_ID>`, colada sem alteração: o aval, as decisões e as voltas registradas na janela do último aval. Com o código 1 (spec que nunca teve aval), responda sem o relatório e cite a mensagem do comando.
+
 ```markdown
+# Relatório da condução: SPEC-NNN
+
+Aval: desde approved, até implemented, dado em 2026-12-05T10:00:00Z.
+
+## Decisões
+
 | # | Etapa | Decisão | Fonte |
 |---|---|---|---|
 | 1 | approve-plan | plano aprovado | aval da SPEC-NNN |
+
+## Voltas
+
+| # | Data | Sinal | Alvo | Assinatura | Contagem | Teto | Freio |
+|---|---|---|---|---|---|---|---|
+| 1 | 2026-12-05T10:30:00Z | rodada-sem-progresso | portão revisão diff | 3f2a9c1b7d4e | 2 | 1 | não |
+
+Voltas no aval: 1 de 1 registradas na spec.
 ```

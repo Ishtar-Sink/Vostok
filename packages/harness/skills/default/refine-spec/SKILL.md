@@ -3,9 +3,9 @@ name: refine-spec
 description: Refina uma especificação (spec) em rascunho. Investiga o projeto e a memória, identifica ambiguidades, conflitos e lacunas, resolve com o usuário em rodadas de perguntas e gera em `refined/` uma spec detalhada, com seções conforme o tipo (feature, improvement, fix, study, analysis). Use quando o usuário pedir para refinar, detalhar ou esclarecer uma spec em rascunho (status draft), ou perguntar quais specs em draft estão prontas para refinamento. Não use para specs já refinadas: ajustes nelas são feitos pela skill adjust-spec.
 allowed-tools: Read Edit Bash(vostok *)
 metadata:
-  version: "2.4.0"
+  version: "2.5.0"
   author: "Victor Batalha"
-  scripts: "vostok context load, vostok spec list, vostok memory search, vostok spec refine, vostok spec validate, vostok spec mark-refined, vostok review brief"
+  scripts: "vostok context load, vostok spec list, vostok memory search, vostok spec refine, vostok spec validate, vostok spec mark-refined, vostok decision answer, vostok review brief"
   templates: "templates/spec/refined.md templates/spec/sections"
 ---
 
@@ -40,6 +40,7 @@ Esta skill atua como Planejador, carregada(s) no passo 1 pelo `vostok context lo
 [refine-spec-07]: Nenhuma seção fica genérica. Cada seção traz informação concreta do projeto (caminhos, comandos, campos, IDs), vinda do rascunho, das respostas do usuário ou da investigação (com referência), ou registrada como inferência.
 [refine-spec-08]: Uma lacuna é também uma seção do tipo que não pode ser preenchida com essa informação. Ela vira pergunta ou inferência, pelo critério do passo 4.
 [refine-spec-09]: Nunca aplique sem o usuário a correção do revisor que cria requisito, muda o escopo ou muda um critério de aceite.
+[refine-spec-10]: Grave cada resposta do usuário com `vostok decision answer <SPEC_ID> --pergunta "<pergunta>" --resposta "<resposta>"` e nunca repita uma pergunta que já tem resposta vigente sem um fato novo; com o fato novo, a nova resposta é gravada com `--substitui <N>`, com N o número da resposta substituída.
 
 ## Sob o aval
 
@@ -123,10 +124,13 @@ Leia só o necessário para preencher as seções do tipo. Não altere nenhum ar
 
 Sem perguntas: vá para o passo 6 e mostre as inferências na resposta final.
 
+Antes de montar a rodada, tire dela as perguntas que já têm resposta vigente em `work/decisoes/<SPEC_ID>.md`, gravadas pelo `vostok decision answer`, e use a resposta vigente. Só volte a uma delas com um fato novo, citado na pergunta ([refine-spec-10]).
+
 Com perguntas: envie numa única mensagem todas as perguntas, com o template `question`, seguidas da [tabela de inferências](#tabela-de-inferências). **PARE** e aguarde a resposta. Sob o aval, cada pergunta segue a seção [Sob o aval](#sob-o-aval): a que passa em todas as checagens vira decisão registrada; as demais vão para o usuário nesta rodada.
 
 Ao receber as respostas:
 
+- Grave cada resposta, antes de seguir, com `vostok decision answer <SPEC_ID> --pergunta "<pergunta>" --resposta "<resposta>"`; a resposta a uma pergunta refeita por fato novo leva `--substitui <N>`. Se o comando imprimir o bloco `## Voltas detectadas` com a resposta vigente, a pergunta já tinha resposta: siga com a vigente e com [agent/anti-loop-04].
 - Se surgirem ambiguidades novas e esta for a 1ª rodada, faça a 2ª rodada.
 - O que continuar sem resposta depois da 2ª rodada vira pendência ([refine-spec-03]).
 - Uma inferência corrigida pelo usuário vira decisão.

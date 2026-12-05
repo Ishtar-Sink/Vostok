@@ -370,3 +370,36 @@ describe('achados da revisão da diff', () => {
     expect(screen.queryByRole('heading', { name: 'Revisão da diff' })).toBeNull();
   });
 });
+
+describe('voltas', () => {
+  const loop = (over: object = {}) => ({ number: 1, date: '2026-12-01T10:00:00Z', signal: 'ajustes-tarefa', target: 'TASK-02', task: 'TASK-02', signature: '3f2a9c1b7d4e', count: 5, limit: 4, brake: false, ...over });
+
+  it('mostra o selo no cabeçalho e a lista de voltas da tarefa', async () => {
+    mockFetch({ ...taskDetail(), loops: [loop()] });
+    const { container } = render(<TaskPage spec="SPEC-001" task="TASK-02" version={0} />);
+    await screen.findAllByRole('tab');
+    expect(within(container.querySelector('header') as HTMLElement).getByText('1 volta')).toBeTruthy();
+    const list = within(screen.getByRole('complementary')).getByRole('list', { name: 'Voltas registradas' });
+    const items = within(list).getAllByRole('listitem');
+    expect(items).toHaveLength(1);
+    expect(within(items[0]).getByText('ajustes-tarefa')).toBeTruthy();
+    expect(within(items[0]).getByText('5 de 4')).toBeTruthy();
+    expect(within(items[0]).getByText('TASK-02')).toBeTruthy();
+    expect(within(items[0]).queryByRole('link')).toBeNull();
+  });
+
+  it('com freio o selo avisa o freio', async () => {
+    mockFetch({ ...taskDetail(), loops: [loop({ count: 12, brake: true })] });
+    const { container } = render(<TaskPage spec="SPEC-001" task="TASK-02" version={0} />);
+    await screen.findAllByRole('tab');
+    expect(within(container.querySelector('header') as HTMLElement).getByText('1 volta · freio')).toBeTruthy();
+  });
+
+  it('sem voltas não mostra o selo nem a seção', async () => {
+    mockFetch(taskDetail());
+    render(<TaskPage spec="SPEC-001" task="TASK-02" version={0} />);
+    await screen.findAllByRole('tab');
+    expect(screen.queryByText('Voltas detectadas')).toBeNull();
+    expect(screen.queryByText(/\d+ voltas?/)).toBeNull();
+  });
+});

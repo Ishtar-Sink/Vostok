@@ -9,6 +9,7 @@ import { Markdown } from '../../shared/markdown';
 import { onLinkClick } from '../../shared/router';
 import { statusLabel, statusTone } from '../../shared/status';
 import { Badge } from '../../ui/badge/badge';
+import { LoopsBadge, LoopsPanel } from '../../shared/loops-panel';
 import { AutonomyPanel, autonomyState } from './autonomy-panel';
 import { ErrorState } from '../../ui/error-state/error-state';
 import { LoadingState } from '../../ui/loading-state/loading-state';
@@ -67,6 +68,7 @@ export function SpecPage({ id, view, version }: { id: string; view: View; versio
   if (spec.kind === 'error') return <ErrorState title={`Não foi possível abrir ${id}`} description={spec.message} retryLabel="Tentar de novo" onRetry={spec.retry} />;
 
   const { meta, tasks, plan, plan_outdated } = spec.data;
+  const loops = spec.data.loops ?? [];
   const outdated = plan && plan_outdated;
   const done = tasks.filter((task) => task.status === 'done').length;
   const views: { id: View; label: string; show: boolean }[] = [
@@ -84,6 +86,7 @@ export function SpecPage({ id, view, version }: { id: string; view: View; versio
           actions={
             <div className={styles.headerActions}>
               <Badge tone={statusTone(meta.status)}>{statusLabel(meta.status)}</Badge>
+              <LoopsBadge loops={loops} />
               {spec.data.autonomy && autonomyState(meta.status, spec.data.autonomy) === 'ativa' ? <Badge tone="info">Condução autônoma</Badge> : null}
               {outdated ? <Badge tone="warning">Plano desatualizado</Badge> : null}
               {tasks.length > 0 ? (
@@ -120,6 +123,7 @@ export function SpecPage({ id, view, version }: { id: string; view: View; versio
             {tasks.length > 0 ? <div><dt>Tarefas</dt><dd>{done} de {tasks.length} concluídas</dd></div> : null}
           </dl>
           <AutonomyPanel status={meta.status} autonomy={spec.data.autonomy ?? null} decisions={spec.data.decisions ?? []} />
+          <LoopsPanel loops={loops} spec={meta.id} linkTasks />
           {tasks.length > 0 ? (
             <section>
               <div className={styles.asideHeader}>

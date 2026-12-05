@@ -6,6 +6,7 @@ import { useReferencePopover } from '../../shared/ref-popover';
 import { Markdown, slug } from '../../shared/markdown';
 import { navigate, onLinkClick } from '../../shared/router';
 import { statusLabel, statusTone } from '../../shared/status';
+import { LoopsBadge, LoopsPanel } from '../../shared/loops-panel';
 import { Badge } from '../../ui/badge/badge';
 import { Button } from '../../ui/button/button';
 import { ErrorState } from '../../ui/error-state/error-state';
@@ -129,6 +130,7 @@ export function TaskPage({ spec, task, version }: { spec: string; task: string; 
   if (detail.kind === 'error') return <ErrorState title={`Não foi possível abrir ${task}`} description={detail.message} retryLabel="Tentar de novo" onRetry={detail.retry} />;
 
   const { state, files } = detail.data;
+  const loops = detail.data.loops ?? [];
   const results: [string, string][] = [
     ['Testes', state.tests_result],
     ['Regressão', state.regression_result],
@@ -142,6 +144,7 @@ export function TaskPage({ spec, task, version }: { spec: string; task: string; 
       <PageHeader back={<BackLink fallback={`/tarefas?spec=${spec}`} label={`Quadro de ${spec}`} />} eyebrow={`${spec} · ${state.id}`} title={state.title} subtitle={state.description?.replace(/`/g, "")} actions={
           <div className={styles.headerActions}>
             <Badge tone={statusTone(state.status)}>{statusLabel(state.status)}</Badge>
+<LoopsBadge loops={loops} />
           </div>
         } />
       {specDetail.kind === 'ready' && <WaveBar spec={spec} task={state.id} wave={state.wave ?? ''} tasks={specDetail.data.tasks} onReview={() => setTab('evidencias')} />}
@@ -216,6 +219,7 @@ export function TaskPage({ spec, task, version }: { spec: string; task: string; 
             <div><dt>Aprovada</dt><dd>{formatDate(state.approved_at ?? '')}</dd></div>
             <div><dt>Tentativas</dt><dd>{state.attempts ?? '0'}</dd></div>
           </dl>
+          <LoopsPanel loops={loops} spec={spec} linkTasks={false} />
           <section>
             <p className={page.asideTitle}>Validação</p>
             <ul className={styles.results}>

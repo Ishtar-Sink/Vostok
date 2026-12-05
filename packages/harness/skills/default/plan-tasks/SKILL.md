@@ -3,9 +3,9 @@ name: plan-tasks
 description: "Planeja as tarefas de uma especificação (spec) aprovada, com status approved. Cria um plano para revisão em work/plans/, com a visão geral, a tabela de tarefas, as dependências, os IDs cobertos e o perfil de execução de cada tarefa, calculado pelo vostok. Use quando o usuário pedir para planejar, propor, granularizar ou quebrar em tarefas uma spec aprovada. Não use para ajustar um plano existente (skill adjust-plan) nem para aprová-lo (skill approve-plan)."
 allowed-tools: Read Edit Glob Bash(vostok *)
 metadata:
-  version: "1.1.0"
+  version: "1.2.0"
   author: "Victor Batalha"
-  scripts: "vostok context load, vostok spec list, vostok plan create, vostok plan score, vostok plan validate, vostok review brief"
+  scripts: "vostok context load, vostok spec list, vostok plan create, vostok plan score, vostok plan validate, vostok review brief, vostok project status"
   templates: "templates/plan/plan.md"
 ---
 
@@ -99,6 +99,8 @@ Nos demais casos:
 Spec citada com outro status: **PARE** e informe o status atual. `draft` ou `refined` precisam ser refinadas e aprovadas antes; `planned` já tem tarefas: crie o plano de extensão (passo 3) quando o pedido é acrescentar tarefas ou a reaprovação indicou `vostok plan extend`.
 
 Spec citada com plano atualizado: **PARE** e informe que o plano já existe, com o caminho, sem alterá-lo. Não inicie um ajuste ([plan-tasks-02]).
+
+Spec com `parent` no front-matter: antes de criar o plano, execute `vostok project status <PRJ_ID>` e leia `vostok/work/projects/<PRJ_ID>/projeto.md` e `correlacao.md`. Os contratos que a spec produz para as specs irmãs entram nas tarefas, e nenhuma tarefa depende de tarefa de outra spec.
 
 ### 3. Criar o plano
 

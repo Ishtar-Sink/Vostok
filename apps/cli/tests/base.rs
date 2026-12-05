@@ -83,11 +83,14 @@ fn shell_script_mentions(text: &str) -> Vec<usize> {
         .collect()
 }
 
-const SKILL_PERSONAS: [(&str, &str); 9] = [
+const SKILL_PERSONAS: [(&str, &str); 12] = [
     ("refine-spec", "--persona planejador"),
     ("adjust-spec", "--persona planejador"),
     ("plan-tasks", "--persona planejador"),
     ("adjust-plan", "--persona planejador"),
+    ("decompose-project", "--persona planejador"),
+    ("adjust-project", "--persona planejador"),
+    ("refine-project", "--persona planejador"),
     (
         "approve-plan",
         "--persona arquiteto --persona engenheiro --persona qa-lead",
@@ -158,7 +161,7 @@ fn ct13_skills_and_skill_templates_call_vostok() {
         .iter()
         .filter(|file| file.starts_with("skills/default/") && file.ends_with("/SKILL.md"))
         .collect();
-    assert_eq!(skills.len(), 24, "skills padrão embutidas: {skills:?}");
+    assert_eq!(skills.len(), 29, "skills padrão embutidas: {skills:?}");
     let templates: Vec<&String> = files
         .iter()
         .filter(|file| file.starts_with("templates/skill/") && file.ends_with(".md"))

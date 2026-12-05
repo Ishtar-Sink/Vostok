@@ -3,9 +3,9 @@ name: refine-spec
 description: Refina uma especificação (spec) em rascunho. Investiga o projeto e a memória, identifica ambiguidades, conflitos e lacunas, resolve com o usuário em rodadas de perguntas e gera em `refined/` uma spec detalhada, com seções conforme o tipo (feature, improvement, fix, study, analysis). Use quando o usuário pedir para refinar, detalhar ou esclarecer uma spec em rascunho (status draft), ou perguntar quais specs em draft estão prontas para refinamento. Não use para specs já refinadas: ajustes nelas são feitos pela skill adjust-spec.
 allowed-tools: Read Edit Bash(vostok *)
 metadata:
-  version: "2.5.0"
+  version: "2.6.0"
   author: "Victor Batalha"
-  scripts: "vostok context load, vostok spec list, vostok memory search, vostok spec refine, vostok spec validate, vostok spec mark-refined, vostok decision answer, vostok review brief"
+  scripts: "vostok context load, vostok spec list, vostok memory search, vostok spec refine, vostok spec validate, vostok spec mark-refined, vostok decision answer, vostok review brief, vostok project status"
   templates: "templates/spec/refined.md templates/spec/sections"
 ---
 
@@ -45,6 +45,8 @@ Esta skill atua como Planejador, carregada(s) no passo 1 pelo `vostok context lo
 ## Sob o aval
 
 Vale só com o aval da condução autônoma dado pelo usuário à spec (`vostok spec autonomy grant`). Sem o aval, a skill segue como nas regras acima.
+
+Na spec com `parent`, esta seção só vale com o projeto em `clear`: com o projeto em outro status (`vostok project status <PRJ_ID>`), a spec filha de projeto que não está `clear` segue sem o aval e pergunta como hoje.
 
 1. Antes de seguir sem o pedido ou a resposta do usuário, execute `vostok spec autonomy status <SPEC_ID>` com o ID da spec que esta skill toca, nunca o de outra spec achada na fila ou na lista de candidatas. Só o código 0 libera. Com o código 1 ou com o aviso de que a regra mudou, pergunte como hoje, com o template `question`. O aval de outra spec nunca conta, nem o da spec que estava em condução.
 2. Com o código 0, confira para a decisão cada checagem de `config/autonomy.yml`. Com todas verdadeiras, registre a decisão antes de agir, com `vostok decision log <SPEC_ID> "<decisão>" --checks <checagens> --etapa refine-spec --fonte "<fonte>"`, e siga sem perguntar. A fonte é o ID da spec, da regra ou da memória que sustenta a decisão, ou a citação da mensagem do usuário (C1). Numa decisão com efeito externo, acrescente `--efeito <efeito>`, com o nome do efeito em `external_effects`. Com alguma falsa, pergunte como hoje, com o template `question`. A recusa do `decision log` (fonte ausente, efeito desligado, validação da etapa falhando ou limite de decisões atingido) vale como checagem falsa: não siga e pergunte.
@@ -103,6 +105,7 @@ Leia o rascunho inteiro. Depois, antes de qualquer pergunta:
    `vostok memory search all <termos>`
 2. Leia os arquivos que o rascunho cita e os que ele envolve: os componentes que serão criados ou alterados, os scripts e configurações de que eles dependem e exemplos do mesmo tipo que já existam no projeto.
 3. Anote cada item consultado e o uso dele. Eles vão para a seção "Referências".
+4. Spec com `parent` no front-matter (spec filha de um projeto): antes de qualquer pergunta, execute `vostok project status <PRJ_ID>` e leia `vostok/work/projects/<PRJ_ID>/projeto.md`, `correlacao.md` e `decomposicao.md` e as specs irmãs, as da coluna "Spec" de `decomposicao.md`. Os contratos, os termos do glossário e os `RP` cobertos pela spec vêm de lá.
 
 Leia só o necessário para preencher as seções do tipo. Não altere nenhum arquivo neste passo.
 
@@ -126,6 +129,8 @@ Sem perguntas: vá para o passo 6 e mostre as inferências na resposta final.
 
 Antes de montar a rodada, tire dela as perguntas que já têm resposta vigente em `work/decisoes/<SPEC_ID>.md`, gravadas pelo `vostok decision answer`, e use a resposta vigente. Só volte a uma delas com um fato novo, citado na pergunta ([refine-spec-10]).
 
+Na spec filha, tire da rodada também as perguntas com resposta vigente em `work/decisoes/<PRJ_ID>.md`, as respostas do projeto.
+
 Com perguntas: envie numa única mensagem todas as perguntas, com o template `question`, seguidas da [tabela de inferências](#tabela-de-inferências). **PARE** e aguarde a resposta. Sob o aval, cada pergunta segue a seção [Sob o aval](#sob-o-aval): a que passa em todas as checagens vira decisão registrada; as demais vão para o usuário nesta rodada.
 
 Ao receber as respostas:
@@ -148,6 +153,8 @@ O comando monta a refinada com as seções do tipo e imprime o caminho do arquiv
 ### 7. Preencher a refinada
 
 Leia [references/sections.md](references/sections.md) e preencha cada seção do arquivo criado, substituindo as variáveis `#{...}`. Mantenha os títulos e os cabeçalhos das tabelas como estão. Não deixe nenhuma variável `#{...}` no arquivo.
+
+Na spec filha, registre em `correlacao.md` os contratos que a spec produz ou consome, uma linha por contrato na tabela "Contratos entre specs" (`| # | Contrato | Produz | Consome | Descrição |`), e os `RP` cobertos na "Matriz RP → spec", sem apagar as linhas das specs irmãs.
 
 ### 8. Validar e marcar como refinada
 

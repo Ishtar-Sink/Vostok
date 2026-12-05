@@ -3,9 +3,9 @@ name: conduct-spec
 description: "Conduz uma spec sozinha até um status pelo aval do usuário: transforma o pedido em aval com vostok spec autonomy grant, segue o laço do vostok spec autonomy next portão a portão, commita por onda, revoga o aval no pedido de parar e responde à pergunta de andamento sem agir na spec. Use quando o usuário pedir para conduzir uma spec sozinho, como \"conduza a SPEC-NNN até implemented\", para parar a condução ou perguntar como ela está."
 allowed-tools: Read Edit Write Glob Grep Bash
 metadata:
-  version: "1.2.0"
+  version: "1.3.0"
   author: "Victor Batalha"
-  scripts: "vostok context load, vostok spec autonomy grant, vostok spec autonomy next, vostok spec autonomy status, vostok spec autonomy revoke, vostok loops status, vostok decision report, vostok commit check"
+  scripts: "vostok context load, vostok spec autonomy grant, vostok spec autonomy next, vostok spec autonomy status, vostok spec autonomy revoke, vostok loops status, vostok decision report, vostok commit check, vostok project status, vostok project plan, vostok project autonomy grant, vostok project autonomy revoke"
   templates: "templates/responses/question.md templates/responses/blocker.md templates/responses/completion.md"
 ---
 
@@ -55,6 +55,8 @@ vostok context load --skill conduct-spec
 
 O pedido é de condução, de parar ou de andamento. Sem o ID da spec no pedido, **PARE** e pergunte qual spec conduzir com o template `question`; nunca escolha a spec. No pedido de parar ou na pergunta de andamento, vá direto para o passo 5, sem os passos 3 e 4. Sem o status de destino, use `implemented` e diga isso na resposta.
 
+Pedido de conduzir um projeto (`PRJ-NNN`): execute `vostok project status <PRJ_ID>`; sem o status `clear`, **PARE** e informe o que falta, sem dar nenhum aval.
+
 ### 3. Dar o aval
 
 Só o pedido de condução passa por este passo.
@@ -72,6 +74,8 @@ vostok spec autonomy grant <SPEC_ID> --ate <status> --motivo "<palavras do usuá
 ```
 
 Com a recusa do `grant` (destino anterior ao status atual ou `archived`), **PARE**, mostre a recusa e pergunte o destino com o template `question`.
+
+No pedido de conduzir um projeto, dê o aval do projeto com `vostok project autonomy grant <PRJ_ID> --ate <status> --motivo "<palavras do usuário>"`, que cria o aval de cada spec filha, e conduza uma spec filha por vez, na ordem das ondas de `vostok project plan <PRJ_ID>`, pelo passo 4. A recusa do `vostok spec autonomy grant` numa spec filha porque o projeto não está `clear` é mostrada ao usuário, sem contorno.
 
 ### 4. Seguir o laço do próximo portão
 
@@ -97,6 +101,8 @@ vostok spec autonomy revoke <SPEC_ID> --motivo "<palavras do usuário>"
 ```
 
 Sem aval ativo, informe que não há condução em andamento, sem `revoke`.
+
+Na condução de um projeto, o pedido de parar revoga o aval do projeto e o das filhas com `vostok project autonomy revoke <PRJ_ID> --motivo "<palavras do usuário>"`.
 
 Na pergunta sobre o andamento, rode `vostok spec autonomy status <SPEC_ID>` e `vostok decision report <SPEC_ID>` e responda com o [relatório das decisões](#relatório-das-decisões), sem nenhuma ação na spec.
 

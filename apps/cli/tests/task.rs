@@ -6473,6 +6473,90 @@ fn depends(
     command
 }
 
+/// Grava `key: value` no `estado.yml` da tarefa, trocando a linha ou acrescentando-a ao fim.
+fn set_state_line(project: &Project, id: &str, key: &str, value: &str) {
+    let path = format!("{SPEC_FOLDER}/{id}/estado.yml");
+    let prefix = format!("{key}: ");
+    let mut found = false;
+    let mut lines: Vec<String> = read(project, &path)
+        .lines()
+        .map(|line| {
+            if line.starts_with(&prefix) {
+                found = true;
+                format!("{prefix}{value}")
+            } else {
+                line.to_string()
+            }
+        })
+        .collect();
+    if !found {
+        lines.push(format!("{prefix}{value}"));
+    }
+    write(project, &path, &format!("{}\n", lines.join("\n")));
+}
+
+/// Spec com uma pasta por tarefa (ID, status final, `depends_on`, onda opcional), sem o `approve`
+/// nem o `start` finais da `folder_spec`.
+fn unstarted_spec(tasks: &[(&str, &str, &[&str], Option<u32>)]) -> Project {
+    let project = folder_task("pending");
+    for (id, _, _, _) in tasks.iter().filter(|(id, ..)| *id != "TASK-01") {
+        for name in [
+            "estado.yml",
+            "execucao.md",
+            "verificacao.md",
+            "criterios.md",
+            "executivo.md",
+            "tecnico.md",
+            "registro.md",
+        ] {
+            let content = read(&project, &format!("{FOLDER}/{name}"));
+            let content = match name {
+                "estado.yml" => content.replace("TASK-01", id),
+                "execucao.md" => {
+                    content.replace("novo.txt", &format!("novo-{}.txt", id.to_lowercase()))
+                }
+                _ => content,
+            };
+            write(&project, &format!("{SPEC_FOLDER}/{id}/{name}"), &content);
+        }
+    }
+    for (id, status, depends_on, wave) in tasks {
+        set_state_line(&project, id, "status", "pending");
+        set_state_line(
+            &project,
+            id,
+            "depends_on",
+            &format!("[{}]", depends_on.join(", ")),
+        );
+        project
+            .vostok()
+            .args(["task", "adjust", "record-manual", "SPEC-001", id])
+            .assert()
+            .success();
+        if *status == "approved" {
+            project
+                .vostok()
+                .args(["task", "approve", "approve", "SPEC-001", id])
+                .assert()
+                .success();
+        }
+        if !matches!(*status, "pending" | "approved") {
+            set_state_line(&project, id, "status", status);
+            if let Some(wave) = wave {
+                set_state_line(&project, id, "wave", &wave.to_string());
+            }
+        }
+    }
+    project
+}
+
+fn state_of(project: &Project, id: &str, key: &str) -> String {
+    read(project, &format!("{SPEC_FOLDER}/{id}/estado.yml"))
+        .lines()
+        .find_map(|line| line.strip_prefix(&format!("{key}: ")).map(str::to_string))
+        .unwrap_or_default()
+}
+
 fn record_of(project: &Project) -> String {
     read(project, &format!("{FOLDER}/registro.md"))
 }
@@ -6595,17 +6679,157 @@ fn depends_command_refuses_without_writing() {
 }
 
 #[test]
-fn depends_command_refuses_a_task_that_is_not_running() {
-    let project = folder_task("pending");
-    nested(&project, "adjust", "record-manual")
-        .assert()
-        .success();
-    nested(&project, "approve", "approve").assert().success();
+fn depends_command_refuses_a_done_task() {
+    let project = unstarted_spec(&[
+        ("TASK-01", "done", &[], None),
+        ("TASK-03", "pending", &[], None),
+    ]);
+    let path = format!("{FOLDER}/estado.yml");
+    let state = read(&project, &path);
     let stderr = stderr_of(&mut depends(&project, "add", "TASK-03", Some("m")));
     assert!(
-        stderr.contains("a dependência só muda aqui em tarefa em execução, em validação ou bloqueada por dependência"),
+        stderr.contains("a dependência não muda em tarefa concluída"),
         "{stderr}"
     );
+    assert_eq!(read(&project, &path), state);
+}
+
+#[test]
+fn depends_unstarted_add_to_a_pending_task() {
+    let project = unstarted_spec(&[
+        ("TASK-01", "pending", &[], None),
+        ("TASK-02", "pending", &[], None),
+    ]);
+    depends(&project, "add", "TASK-02", Some("m"))
+        .assert()
+        .success();
+    assert_eq!(state_line(&project, "depends_on"), "[TASK-02]");
+    assert_eq!(state_line(&project, "wave"), "2");
+    assert_eq!(state_line(&project, "status"), "pending");
+    let record = record_of(&project);
+    assert!(
+        record.contains("dependência TASK-02 acrescentada: m"),
+        "{record}"
+    );
+}
+
+#[test]
+fn depends_unstarted_remove_unblocks_an_approved_task() {
+    let project = unstarted_spec(&[
+        ("TASK-03", "executed", &[], None),
+        ("TASK-01", "approved", &["TASK-03"], None),
+    ]);
+    depends(&project, "remove", "TASK-03", Some("m"))
+        .assert()
+        .success();
+    assert_eq!(state_line(&project, "status"), "approved");
+    task(&project, &["start"]).assert().success();
+}
+
+#[test]
+fn depends_unstarted_recomputes_waves_in_chain() {
+    let project = unstarted_spec(&[
+        ("TASK-01", "pending", &[], None),
+        ("TASK-02", "pending", &["TASK-01"], None),
+        ("TASK-03", "pending", &["TASK-02"], None),
+        ("TASK-04", "pending", &["TASK-06"], None),
+        ("TASK-05", "pending", &["TASK-04"], None),
+        ("TASK-06", "pending", &[], None),
+    ]);
+    project
+        .vostok()
+        .args([
+            "task", "depends", "add", "SPEC-001", "TASK-02", "TASK-05", "--motivo", "m",
+        ])
+        .assert()
+        .success();
+    assert_eq!(state_of(&project, "TASK-06", "wave"), "1");
+    assert_eq!(state_of(&project, "TASK-04", "wave"), "2");
+    assert_eq!(state_of(&project, "TASK-05", "wave"), "3");
+    assert_eq!(state_of(&project, "TASK-02", "wave"), "4");
+    assert_eq!(state_of(&project, "TASK-03", "wave"), "5");
+}
+
+#[test]
+fn depends_unstarted_keeps_the_wave_of_a_started_task() {
+    let project = unstarted_spec(&[
+        ("TASK-01", "pending", &[], None),
+        ("TASK-02", "in_progress", &["TASK-01"], Some(2)),
+        ("TASK-03", "pending", &[], None),
+    ]);
+    depends(&project, "add", "TASK-03", Some("m"))
+        .assert()
+        .success();
+    assert_eq!(state_of(&project, "TASK-01", "wave"), "2");
+    assert_eq!(state_of(&project, "TASK-02", "wave"), "2");
+}
+
+#[test]
+fn depends_unstarted_refusals_write_nothing() {
+    let project = unstarted_spec(&[
+        ("TASK-01", "approved", &["TASK-03"], None),
+        ("TASK-02", "pending", &["TASK-01"], None),
+        ("TASK-03", "pending", &[], None),
+    ]);
+    let path = format!("{FOLDER}/estado.yml");
+    let before = read(&project, &path);
+    for dependency in ["TASK-01", "TASK-02", "TASK-03"] {
+        let stderr = stderr_of(&mut depends(&project, "add", dependency, Some("m")));
+        assert!(stderr.contains("Erro"), "{dependency}\n{stderr}");
+        assert_eq!(read(&project, &path), before, "{dependency}");
+    }
+}
+
+#[test]
+fn depends_unstarted_keeps_the_approval_of_a_single_file_task() {
+    let project = Project::new();
+    with_review_kinds(&project, PRINT_ONLY_REVIEW);
+    write(
+        &project,
+        "vostok/work/tasks/SPEC-001/TASK-01.md",
+        &complete_task("pending", "- `saida.txt` (manual): saída.\n  - Prova: a saída.\n  - Trecho: a linha.\n  - Falha: ausente."),
+    );
+    write(
+        &project,
+        "vostok/work/tasks/SPEC-001/TASK-02.md",
+        &complete_task("pending", "- `saida.txt` (manual): saída.\n  - Prova: a saída.\n  - Trecho: a linha.\n  - Falha: ausente.")
+            .replace("TASK-01", "TASK-02")
+            .replace("novo.txt", "novo-02.txt"),
+    );
+    for id in ["TASK-01", "TASK-02"] {
+        project
+            .vostok()
+            .args(["task", "adjust", "record-manual", "SPEC-001", id])
+            .assert()
+            .success();
+    }
+    project
+        .vostok()
+        .args(["task", "approve", "approve", "SPEC-001", "TASK-01"])
+        .assert()
+        .success();
+    let second = "vostok/work/tasks/SPEC-001/TASK-02.md";
+    let text = read(&project, second).replace("status: pending", "status: done");
+    write(&project, second, &text);
+    project
+        .vostok()
+        .args([
+            "task", "depends", "add", "SPEC-001", "TASK-01", "TASK-02", "--motivo", "m",
+        ])
+        .assert()
+        .success();
+    let output = project
+        .vostok()
+        .args(["task", "start", "SPEC-001", "TASK-01"])
+        .output()
+        .unwrap();
+    let text = format!(
+        "{}{}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert!(output.status.success(), "{text}");
+    assert!(!text.contains("mudou depois da aprovação"), "{text}");
 }
 
 #[test]

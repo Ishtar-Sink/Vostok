@@ -5704,6 +5704,7 @@ impl Tasks {
                 bail!("a tarefa {task} não depende de {dependency}; nada foi gravado");
             }
         }
+        let approved = status_of(&file) == self.status.approved;
         let saved = self.stored_state(&file)?;
         write_dependencies(&file, &dependencies)?;
         let errors = self.errors_of(spec, &file, EvidenceNames::Normalizable)?;
@@ -5721,15 +5722,22 @@ impl Tasks {
         };
         let origin = self.spec_cfg("adjustment_origins.agent")?;
         let count = self.record_adjustment(&file, &origin, &summary)?;
+        if approved {
+            let approved_hash = self.spec_cfg("approved_hash_field")?;
+            TaskDoc::at(&file).put(&approved_hash, &self.task_hash(&file)?)?;
+        }
+        self.recompute_waves(spec)?;
         println!("Ajuste {count} registrado em {task}: {summary}");
         self.settle_adjustment(spec, &file, task, &summary, add.then_some(reason))
     }
 
-    /// A dependência só muda em tarefa em execução, em validação ou bloqueada por dependência.
+    /// A dependência muda em tarefa pendente, aprovada, em execução, em validação ou bloqueada por dependência.
     fn require_dependency_status(&self, file: &Path, task: &str) -> Result<()> {
         let status = status_of(file);
         let blocked = status == self.status.blocked;
         if [
+            &self.status.pending,
+            &self.status.approved,
             &self.status.queued,
             &self.status.in_progress,
             &self.status.awaiting_review,
@@ -5746,7 +5754,38 @@ impl Tasks {
         if blocked {
             bail!("a tarefa {task} está bloqueada por falha; decida o bloqueio antes (vostok task resume), para os dois motivos não se misturarem");
         }
-        bail!("a tarefa {task} está com status '{status}'; a dependência só muda aqui em tarefa em execução, em validação ou bloqueada por dependência; nos demais casos, faça um novo plano");
+        bail!("a tarefa {task} está com status '{status}'; a dependência não muda em tarefa concluída");
+    }
+
+    /// Recalcula a onda das tarefas pendentes e aprovadas da spec; só o campo `wave` muda, sem tocar
+    /// nos hashes (o front-matter fica fora do hash de conteúdo, e regravá-lo esconderia uma edição
+    /// manual sem registro).
+    fn recompute_waves(&self, spec: &str) -> Result<()> {
+        let dir = self.tasks_root.join(spec);
+        let prefix = format!("{}-", self.cfg("id.prefix")?);
+        let files: Vec<PathBuf> = task_entries(&dir)?
+            .into_iter()
+            .filter(|file| task_id_of(file).starts_with(&prefix))
+            .collect();
+        let graph: Vec<(String, Vec<String>)> = files
+            .iter()
+            .map(|file| (task_id_of(file), dependencies_of(file)))
+            .collect();
+        let computed = crate::commands::plan::waves(&graph);
+        for file in &files {
+            let status = status_of(file);
+            if status != self.status.pending && status != self.status.approved {
+                continue;
+            }
+            let Some(wave) = computed.get(&task_id_of(file)) else {
+                continue;
+            };
+            let wave = wave.to_string();
+            if TaskDoc::at(file).get("wave").unwrap_or_default() != wave {
+                TaskDoc::at(file).put("wave", &wave)?;
+            }
+        }
+        Ok(())
     }
 
     fn check_new_dependency(

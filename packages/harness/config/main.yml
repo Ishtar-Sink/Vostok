@@ -14,6 +14,7 @@ paths:
   finalize: ./work/finalize    # conteúdo e documentos de uma spec antes do arquivamento
   spec_docs: ../docs/specs  # documentos publicados de cada spec finalizada (executivo e técnico)
   bugs: ./work/bugs          # relatos de defeitos do próprio harness (skill report-harness-bug)
+  projects: ./work/projects  # projetos acima da spec (vostok project)
 
 # Repositório das issues de defeitos do próprio harness (skills report-harness-bug e
 # validate-harness-bug e subcomando `vostok bug link`) e ferramenta de IA em uso no projeto, que
@@ -41,3 +42,9 @@ review_rounds:
 # Ensaio das tarefas antes da revisão (vostok task rehearse): true liga, false desliga. Ausente: ligado.
 rehearsal:
   task: true
+
+# Rodadas de cada etapa do projeto (vostok project round e analyze). Ausente: 2.
+project_rounds:
+  decompose: 2
+  refine: 2
+  analyze: 2

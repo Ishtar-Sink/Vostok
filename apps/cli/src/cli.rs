@@ -5,7 +5,7 @@ use clap::{Parser, Subcommand};
 
 use crate::commands::{
     bug, commit, context, decision, documents, finalize, hook, init, loops, memory, painel, plan,
-    review, rules, skill, spec, suggest, task, update,
+    project, review, rules, skill, spec, suggest, task, update,
 };
 
 #[derive(Debug, Parser)]
@@ -36,6 +36,9 @@ pub enum Command {
     /// Specs.
     #[command(subcommand)]
     Spec(spec::SpecCommand),
+    /// Projetos: iniciativas acima da spec.
+    #[command(subcommand)]
+    Project(project::ProjectCommand),
     /// Decisões da condução autônoma, respostas do usuário e relatório da condução.
     #[command(subcommand)]
     Decision(decision::DecisionCommand),
@@ -84,6 +87,7 @@ pub fn run(cli: Cli) -> Result<()> {
         Command::Memory(command) => memory::run(command),
         Command::Rules(command) => rules::run(command),
         Command::Spec(command) => spec::run(command),
+        Command::Project(command) => project::run(command),
         Command::Decision(command) => decision::run(command),
         Command::Loops(command) => loops::run(command),
         Command::Plan(command) => plan::run(command),

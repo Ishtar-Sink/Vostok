@@ -12,6 +12,7 @@ pub mod loops;
 pub mod memory;
 pub mod painel;
 pub mod plan;
+pub mod project;
 pub mod rehearsal;
 pub mod review;
 pub mod rules;

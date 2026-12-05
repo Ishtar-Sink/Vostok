@@ -396,6 +396,7 @@ const CATALOG: &[CatalogEntry] = &[
     harness_dir("main.paths.finalize", MAIN, "Pasta da finalização", "Conteúdo e documentos de uma spec antes do arquivamento."),
     harness_dir("main.paths.spec_docs", MAIN, "Pasta dos documentos publicados", "Documentos executivo e técnico de cada spec finalizada."),
     harness_dir("main.paths.bugs", MAIN, "Pasta dos relatos de defeito", "Relatos de defeitos do próprio harness (report-harness-bug)."),
+    harness_dir("main.paths.projects", MAIN, "Pasta dos projetos", "Onde ficam os projetos acima da spec (vostok project)."),
     text("main.harness.repository", MAIN, "Repositório do harness", "Repositório das issues do harness, no formato dono/nome."),
     options(
         "main.harness.tool",
@@ -412,6 +413,9 @@ const CATALOG: &[CatalogEntry] = &[
     number("main.review_rounds.plan", MAIN, "Rodadas da revisão do plano", "Rodadas da revisão sem contexto do plano, de 1 a 5."),
     number("main.review_rounds.task", MAIN, "Rodadas da revisão das tarefas", "Rodadas da revisão sem contexto das tarefas, de 1 a 5."),
     boolean("main.rehearsal.task", MAIN, "Ensaio das tarefas", "Ensaia as tarefas antes da revisão (vostok task rehearse)."),
+    number("main.project_rounds.decompose", MAIN, "Rodadas da decomposição", "Teto de rodadas da etapa no projeto."),
+    number("main.project_rounds.refine", MAIN, "Rodadas do refinamento conjunto", "Teto de rodadas da etapa no projeto."),
+    number("main.project_rounds.analyze", MAIN, "Rodadas da análise entre specs", "Teto de rodadas da etapa no projeto."),
     // --- specs.yml ---
     structural(text("specs.id.prefix", SPECS, "Prefixo do ID", "Prefixo do ID das specs. Ex.: SPEC em SPEC-001."), WARN_IDS),
     structural(number("specs.id.digits", SPECS, "Dígitos do ID", "Quantidade de dígitos do número do ID das specs."), WARN_IDS),
@@ -642,6 +646,7 @@ const CATALOG: &[CatalogEntry] = &[
     number("sequences.decisions", SEQUENCES, "Próxima decisão", "Próximo número de decisão da memória."),
     number("sequences.issues", SEQUENCES, "Próximo problema", "Próximo número de problema da memória."),
     number("sequences.knowledge", SEQUENCES, "Próximo conhecimento", "Próximo número de conhecimento da memória."),
+    number("sequences.projects", SEQUENCES, "Próximo projeto", "Próximo número de projeto."),
 ];
 
 /// Todas as entradas do catálogo, na ordem dos arquivos.

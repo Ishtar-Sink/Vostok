@@ -1080,3 +1080,286 @@ fn round_plan_without_proposed_specs() {
     assert!(status.contains("## Ordem das specs"), "{status}");
     assert!(status.contains("Nenhuma spec proposta."), "{status}");
 }
+
+// --- Análise entre specs (TASK-07) ---
+
+fn set_project_line(project: &Project, id: &str, prefix: &str, line: &str) {
+    let path = project_dir(project, id).join("estado.yml");
+    let content = fs::read_to_string(&path).expect("ler o estado");
+    let mut found = false;
+    let lines: Vec<String> = content
+        .lines()
+        .map(|current| {
+            if !found && current.starts_with(prefix) {
+                found = true;
+                line.to_string()
+            } else {
+                current.to_string()
+            }
+        })
+        .collect();
+    assert!(found, "linha ausente: {prefix}");
+    fs::write(&path, format!("{}\n", lines.join("\n"))).expect("gravar o estado");
+}
+
+fn add_row(project: &Project, id: &str, file: &str, section: &str, row: &str) {
+    let path = project_dir(project, id).join(file);
+    let content = fs::read_to_string(&path).expect("ler o arquivo do projeto");
+    let heading = format!("## {section}");
+    let mut out: Vec<String> = Vec::new();
+    let mut in_section = false;
+    let mut inserted = false;
+    for line in content.lines() {
+        out.push(line.to_string());
+        if line == heading {
+            in_section = true;
+        } else if in_section && !inserted && line.starts_with("|---") {
+            out.push(row.to_string());
+            inserted = true;
+        }
+    }
+    assert!(inserted, "seção ausente em {file}: {section}");
+    fs::write(&path, format!("{}\n", out.join("\n"))).expect("gravar o arquivo do projeto");
+}
+
+fn refined_child(
+    project: &Project,
+    number: u32,
+    parent: &str,
+    status: &str,
+    requirement: &str,
+    component: &str,
+) -> String {
+    let dir = project.harness().join("work/specs/refined");
+    fs::create_dir_all(&dir).expect("pasta das specs refinadas");
+    let id = format!("SPEC-{number:03}");
+    let content = format!(
+        "---\nid: {id}\ntitle: \"Filha {number}\"\nstatus: {status}\nparent: {parent}\n---\n\n# Filha {number}\n\n## Requisitos funcionais\n\n| ID | Requisito |\n|---|---|\n| RF-01 | {requirement} |\n\n## Componentes afetados\n\n| Caminho | Ação | Motivo |\n|---|---|---|\n| `{component}` | alterar | motivo |\n\n## Pendências\n\n| # | Pendência | Opções em aberto |\n|---|---|---|\n| - | Nenhuma | - |\n"
+    );
+    fs::write(dir.join(format!("{id}-filha-{number}.md")), content).expect("gravar a filha");
+    id
+}
+
+fn snapshot(project: &Project) -> Vec<(PathBuf, String)> {
+    fn walk(dir: &std::path::Path, out: &mut Vec<(PathBuf, String)>) {
+        for entry in fs::read_dir(dir).into_iter().flatten().flatten() {
+            let path = entry.path();
+            if path.is_dir() {
+                walk(&path, out);
+            } else if path.file_name().is_some_and(|name| name != "estado.yml") {
+                let content = fs::read_to_string(&path).unwrap_or_default();
+                out.push((path, content));
+            }
+        }
+    }
+    let mut out = Vec::new();
+    for sub in ["work/projects", "work/specs"] {
+        walk(&project.harness().join(sub), &mut out);
+    }
+    out.sort();
+    out
+}
+
+fn finding_id(output: &str, kind: &str) -> String {
+    let marker = format!("| {kind} |");
+    let line = output
+        .lines()
+        .find(|line| line.contains(&marker))
+        .unwrap_or_else(|| panic!("achado {kind} ausente: {output}"));
+    line.split('|')
+        .nth(1)
+        .expect("célula do ID")
+        .trim()
+        .to_string()
+}
+
+fn analyze(project: &Project, id: &str) -> String {
+    stdout_of(project.vostok().args(["project", "analyze", id]))
+}
+
+fn two_duplicate_children(p: &Project) {
+    new_project(p, "Loja");
+    set_project_line(p, "PRJ-001", "status:", "status: approved");
+    for number in [1, 2] {
+        refined_child(
+            p,
+            number,
+            "PRJ-001",
+            "refined",
+            "O sistema deve exportar o relatório em CSV.",
+            "apps/cli/src/commands/report.rs",
+        );
+    }
+}
+
+#[test]
+fn analyze_without_refined_children_reports_nothing_to_cross() {
+    let p = Project::new();
+    new_project(&p, "Loja");
+    child_spec(&p, "Rascunho", "PRJ-001", "draft");
+    let before = snapshot(&p);
+    let out = analyze(&p, "PRJ-001");
+    assert!(
+        out.contains("Nenhuma spec filha refinada no PRJ-001: não há o que cruzar."),
+        "{out}"
+    );
+    assert_eq!(snapshot(&p), before);
+    assert_eq!(state_of(&p, "PRJ-001").rounds.analyze, 0);
+}
+
+#[test]
+fn analyze_lists_findings_with_stable_ids_and_severity() {
+    let p = Project::new();
+    two_duplicate_children(&p);
+    let before = snapshot(&p);
+    let out = analyze(&p, "PRJ-001");
+    assert!(out.contains("# Análise do PRJ-001: rodada 1 de 2"), "{out}");
+    assert!(
+        out.contains("| bloqueia | requisito-duplicado | SPEC-001, SPEC-002 |"),
+        "{out}"
+    );
+    assert!(
+        out.contains("| recomenda | caminho-em-comum | SPEC-001, SPEC-002 |"),
+        "{out}"
+    );
+    assert!(
+        out.contains("Achados: 2 (1 bloqueia, 1 recomenda, 0 observa)."),
+        "{out}"
+    );
+    for kind in ["requisito-duplicado", "caminho-em-comum"] {
+        let id = finding_id(&out, kind);
+        let hex = id.strip_prefix("AN-").unwrap_or_else(|| panic!("ID: {id}"));
+        assert_eq!(hex.len(), 8, "{id}");
+        assert!(hex.chars().all(|c| c.is_ascii_hexdigit()), "{id}");
+    }
+    assert_eq!(snapshot(&p), before);
+    assert_eq!(state_of(&p, "PRJ-001").rounds.analyze, 1);
+}
+
+#[test]
+fn analyze_marks_the_finding_repeated_in_the_next_round() {
+    let p = Project::new();
+    two_duplicate_children(&p);
+    let first = analyze(&p, "PRJ-001");
+    let duplicate = first
+        .lines()
+        .find(|line| line.contains("| requisito-duplicado |"))
+        .expect("linha do duplicado");
+    assert!(duplicate.ends_with("| não |"), "{duplicate}");
+    let second = analyze(&p, "PRJ-001");
+    assert!(
+        second.contains("# Análise do PRJ-001: rodada 2 de 2"),
+        "{second}"
+    );
+    let ids = [
+        finding_id(&first, "requisito-duplicado"),
+        finding_id(&first, "caminho-em-comum"),
+    ];
+    assert_eq!(finding_id(&second, "requisito-duplicado"), ids[0]);
+    assert_eq!(finding_id(&second, "caminho-em-comum"), ids[1]);
+    let duplicate = second
+        .lines()
+        .find(|line| line.contains("| requisito-duplicado |"))
+        .expect("linha do duplicado");
+    assert!(duplicate.ends_with("| sim |"), "{duplicate}");
+    assert!(
+        second.contains(&format!(
+            "Achados repetidos depois de uma correção, para o usuário decidir: {}, {}",
+            ids[0], ids[1]
+        )),
+        "{second}"
+    );
+}
+
+#[test]
+fn analyze_refuses_a_round_beyond_the_limit() {
+    let p = Project::new();
+    new_project(&p, "Loja");
+    refined_child(&p, 1, "PRJ-001", "refined", "Requisito único.", "apps/a.rs");
+    analyze(&p, "PRJ-001");
+    analyze(&p, "PRJ-001");
+    let err = failure_stderr(p.vostok().args(["project", "analyze", "PRJ-001"]));
+    assert!(
+        err.contains("a rodada 3 de analyze passa do teto de 2 (project_rounds.analyze)"),
+        "{err}"
+    );
+    assert_eq!(state_of(&p, "PRJ-001").rounds.analyze, 2);
+    let path = config_path(&p, "main.yml");
+    let content = fs::read_to_string(&path).expect("ler a configuração");
+    assert!(content.contains("  analyze: 2\n"));
+    fs::write(
+        &path,
+        content.replacen("  analyze: 2\n", "  analyze: 3\n", 1),
+    )
+    .expect("gravar a configuração");
+    assert!(analyze(&p, "PRJ-001").contains("rodada 3 de 3"));
+}
+
+#[test]
+fn analyze_checks_contracts_and_project_requirements() {
+    let p = Project::new();
+    new_project(&p, "Loja");
+    set_project_line(&p, "PRJ-001", "status:", "status: approved");
+    refined_child(&p, 1, "PRJ-001", "refined", "Exporta CSV.", "apps/a.rs");
+    refined_child(&p, 2, "PRJ-001", "refined", "Envia e-mail.", "apps/b.rs");
+    write_requirements(&p, "PRJ-001", &["RP-01", "RP-02"]);
+    add_row(
+        &p,
+        "PRJ-001",
+        "decomposicao.md",
+        "Specs propostas",
+        "| P-01 | Filha 1 | feature | objetivo | fronteira | RP-01 | - | 1 | SPEC-001 |",
+    );
+    for row in [
+        "| 1 | API de relatório | SPEC-001 | - | sem consumidor |",
+        "| 2 | Fila de envio | - | SPEC-002 | sem produtor |",
+        "| 3 | Token de acesso | SPEC-001, SPEC-002 | SPEC-001 | dois produtores |",
+    ] {
+        add_row(&p, "PRJ-001", "correlacao.md", "Contratos entre specs", row);
+    }
+    let out = analyze(&p, "PRJ-001");
+    for expected in [
+        "| bloqueia | contrato-sem-consumidor | SPEC-001 |",
+        "| bloqueia | contrato-sem-produtor | SPEC-002 |",
+        "| bloqueia | requisito-em-conflito | SPEC-001, SPEC-002 |",
+        "| bloqueia | rp-sem-spec | - | RP-02 não é coberto por nenhuma spec filha |",
+    ] {
+        assert!(out.contains(expected), "{expected}\n{out}");
+    }
+    assert!(!out.contains("RP-01 não é coberto"), "{out}");
+}
+
+#[test]
+fn analyze_flags_divergent_terms_between_specs() {
+    let p = Project::new();
+    new_project(&p, "Loja");
+    refined_child(
+        &p,
+        1,
+        "PRJ-001",
+        "refined",
+        "O campo `parent_id` guarda o pai.",
+        "apps/a.rs",
+    );
+    refined_child(
+        &p,
+        2,
+        "PRJ-001",
+        "refined",
+        "O campo `parentId` guarda o pai.",
+        "apps/b.rs",
+    );
+    let out = analyze(&p, "PRJ-001");
+    assert!(
+        out.contains("| recomenda | termo-divergente | SPEC-001, SPEC-002 |"),
+        "{out}"
+    );
+    assert!(!out.contains("requisito-duplicado"), "{out}");
+}
+
+#[test]
+fn analyze_of_an_unknown_project_is_refused() {
+    let p = Project::new();
+    let err = failure_stderr(p.vostok().args(["project", "analyze", "PRJ-999"]));
+    assert!(err.contains("projeto PRJ-999 não encontrado"), "{err}");
+}

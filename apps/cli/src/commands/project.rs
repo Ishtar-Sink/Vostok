@@ -9,6 +9,7 @@ use std::path::{Path, PathBuf};
 use anyhow::{bail, Context, Result};
 use clap::Subcommand;
 
+use crate::commands::loops::{self, Counters, Scope};
 use crate::commands::spec::frontmatter_put;
 use crate::commands::task::{task_entries, TaskDoc};
 use crate::harness::Harness;
@@ -93,6 +94,8 @@ pub enum ProjectCommand {
     },
     /// Mostra a ordem das specs do projeto em ondas, pelas dependências da decomposição.
     Plan { project_id: String },
+    /// Cruza as specs filhas e lista os achados, sem alterar os documentos; cada execução é uma rodada.
+    Analyze { project_id: String },
 }
 
 #[derive(Debug, Subcommand)]
@@ -142,6 +145,7 @@ pub fn run(command: ProjectCommand) -> Result<()> {
             abertas,
         } => round(&harness, &project_id, &step, abertas),
         ProjectCommand::Plan { project_id } => plan(&harness, &project_id),
+        ProjectCommand::Analyze { project_id } => analyze(&harness, &project_id),
     }
 }
 
@@ -1812,5 +1816,486 @@ fn plan(harness: &Harness, project_id: &str) -> Result<()> {
     for line in order_section(harness, project_id)? {
         println!("{line}");
     }
+    Ok(())
+}
+
+// --- Análise entre specs ---
+
+const SEVERITIES: [&str; 3] = ["bloqueia", "recomenda", "observa"];
+const ANALYSIS_ID_PREFIX: &str = "AN-";
+const ANALYSIS_LAST: &str = "analyze:last";
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AnalysisFinding {
+    pub id: String,
+    pub severity: String,
+    pub kind: String,
+    pub specs: Vec<String>,
+    pub detail: String,
+}
+
+fn finding(
+    kind: &str,
+    severity: &str,
+    key: &str,
+    mut specs: Vec<String>,
+    detail: String,
+) -> AnalysisFinding {
+    specs.sort();
+    specs.dedup();
+    let signature = loops::signature(&[kind, key]);
+    AnalysisFinding {
+        id: format!("{ANALYSIS_ID_PREFIX}{}", &signature[..8]),
+        severity: severity.to_string(),
+        kind: kind.to_string(),
+        specs,
+        detail: detail.replace('|', "/").replace(['\r', '\n'], " "),
+    }
+}
+
+/// Specs filhas com status diferente de `draft`.
+pub fn refined_children(harness: &Harness, project_id: &str) -> Result<Vec<ChildSpec>> {
+    Ok(children(harness, project_id)?
+        .into_iter()
+        .filter(|child| child.status != "draft")
+        .collect())
+}
+
+/// Uma spec filha refinada, lida uma vez.
+struct AnalyzedSpec {
+    id: String,
+    content: String,
+}
+
+const REQUIREMENT_SECTIONS: [&str; 3] = [
+    "Requisitos funcionais",
+    "Requisitos não funcionais",
+    "Regras de negócio",
+];
+
+/// Achados cruzando as specs filhas refinadas com os documentos do projeto, em ordem estável.
+pub fn analysis_findings(harness: &Harness, project_id: &str) -> Result<Vec<AnalysisFinding>> {
+    ProjectState::load(harness, project_id)?;
+    let specs: Vec<AnalyzedSpec> = refined_children(harness, project_id)?
+        .into_iter()
+        .map(|child| AnalyzedSpec {
+            content: fs::read_to_string(&child.path).unwrap_or_default(),
+            id: child.id,
+        })
+        .collect();
+    let dir = project_dir(harness, project_id);
+    let read = |file: &str| fs::read_to_string(dir.join(file)).unwrap_or_default();
+    let brief = read(BRIEF_FILE);
+    let decomposition = read(DECOMPOSITION_FILE);
+    let correlation = read(CORRELATION_FILE);
+    let all_children: Vec<String> = children(harness, project_id)?
+        .into_iter()
+        .map(|child| child.id)
+        .collect();
+
+    let mut found = requirement_findings(&specs);
+    found.extend(contract_findings(&correlation));
+    found.extend(term_findings(&specs, &correlation));
+    found.extend(coverage_findings(
+        &brief,
+        &decomposition,
+        &correlation,
+        &all_children,
+    ));
+    found.extend(component_findings(&specs));
+    let rank = |severity: &str| {
+        SEVERITIES
+            .iter()
+            .position(|known| *known == severity)
+            .unwrap_or(SEVERITIES.len())
+    };
+    found.sort_by(|a, b| {
+        rank(&a.severity)
+            .cmp(&rank(&b.severity))
+            .then_with(|| a.id.cmp(&b.id))
+    });
+    found.dedup_by(|a, b| a.id == b.id);
+    Ok(found)
+}
+
+fn requirement_findings(specs: &[AnalyzedSpec]) -> Vec<AnalysisFinding> {
+    let mut by_text: BTreeMap<String, (String, Vec<(String, String)>)> = BTreeMap::new();
+    for spec in specs {
+        for title in REQUIREMENT_SECTIONS {
+            let Some(section) = markdown_section(&spec.content, title) else {
+                continue;
+            };
+            for row in markdown_table_rows(&section) {
+                let id = markdown_cell(&row, 1);
+                let text = markdown_cell(&row, 2);
+                let key = loops::normalize(&text);
+                if id == "-" || id.is_empty() || key.is_empty() {
+                    continue;
+                }
+                let entry = by_text.entry(key).or_insert((text, Vec::new()));
+                entry.1.push((spec.id.clone(), id));
+            }
+        }
+    }
+    let mut out = Vec::new();
+    for (key, (text, owners)) in by_text {
+        let mut ids: Vec<String> = owners.iter().map(|(spec, _)| spec.clone()).collect();
+        ids.sort();
+        ids.dedup();
+        if ids.len() < 2 {
+            continue;
+        }
+        let who: Vec<String> = owners
+            .iter()
+            .map(|(spec, rf)| format!("{spec} {rf}"))
+            .collect();
+        out.push(finding(
+            "requisito-duplicado",
+            "bloqueia",
+            &key,
+            ids,
+            format!("{} repetem: {text}", who.join(" e ")),
+        ));
+    }
+    out
+}
+
+fn contract_findings(correlation: &str) -> Vec<AnalysisFinding> {
+    let Some(section) = markdown_section(correlation, "Contratos entre specs") else {
+        return Vec::new();
+    };
+    let mut out = Vec::new();
+    for row in markdown_table_rows(&section) {
+        if markdown_cell(&row, 1) == "-" {
+            continue;
+        }
+        let name = markdown_cell(&row, 2);
+        let producers = cell_list(&markdown_cell(&row, 3));
+        let consumers = cell_list(&markdown_cell(&row, 4));
+        let key = loops::normalize(&name);
+        if key.is_empty() {
+            continue;
+        }
+        if producers.len() > 1 {
+            out.push(finding(
+                "requisito-em-conflito",
+                "bloqueia",
+                &key,
+                producers.clone(),
+                format!("o contrato {name} é produzido por {}", producers.join(", ")),
+            ));
+        }
+        if !producers.is_empty() && consumers.is_empty() {
+            out.push(finding(
+                "contrato-sem-consumidor",
+                "bloqueia",
+                &key,
+                producers.clone(),
+                format!(
+                    "o contrato {name} é produzido por {} e ninguém o consome",
+                    producers.join(", ")
+                ),
+            ));
+        }
+        if !consumers.is_empty() && producers.is_empty() {
+            out.push(finding(
+                "contrato-sem-produtor",
+                "bloqueia",
+                &key,
+                consumers.clone(),
+                format!(
+                    "o contrato {name} é consumido por {} e ninguém o produz",
+                    consumers.join(", ")
+                ),
+            ));
+        }
+    }
+    out
+}
+
+/// Trechos entre crases das linhas fora do front-matter e dos blocos de código.
+fn backtick_terms(content: &str) -> Vec<String> {
+    let mut terms = Vec::new();
+    let mut in_code = false;
+    let mut front = 0;
+    for (index, line) in content.lines().enumerate() {
+        if line.trim_end() == "---" && front < 2 && (index == 0 || front == 1) {
+            front += 1;
+            continue;
+        }
+        if front == 1 {
+            continue;
+        }
+        if line.trim_start().starts_with("```") {
+            in_code = !in_code;
+            continue;
+        }
+        if in_code {
+            continue;
+        }
+        for (position, piece) in line.split('`').enumerate() {
+            if position % 2 == 1 && !piece.trim().is_empty() {
+                terms.push(piece.trim().to_string());
+            }
+        }
+    }
+    terms
+}
+
+fn term_findings(specs: &[AnalyzedSpec], correlation: &str) -> Vec<AnalysisFinding> {
+    // chave -> grafia em minúsculas -> fontes
+    let mut by_key: BTreeMap<String, BTreeMap<String, Vec<String>>> = BTreeMap::new();
+    let mut add = |term: &str, source: &str| {
+        let key: String = term
+            .to_lowercase()
+            .chars()
+            .filter(|c| c.is_alphanumeric())
+            .collect();
+        if key.chars().count() < 3 {
+            return;
+        }
+        let sources = by_key
+            .entry(key)
+            .or_default()
+            .entry(term.to_lowercase())
+            .or_default();
+        if !sources.iter().any(|known| known == source) {
+            sources.push(source.to_string());
+        }
+    };
+    for spec in specs {
+        for term in backtick_terms(&spec.content) {
+            add(&term, &spec.id);
+        }
+    }
+    if let Some(section) = markdown_section(correlation, "Glossário") {
+        for row in markdown_table_rows(&section) {
+            let term = markdown_cell(&row, 1);
+            if term != "-" {
+                add(term.trim_matches('`'), "glossário");
+            }
+        }
+    }
+    let mut out = Vec::new();
+    for (key, spellings) in by_key {
+        let mut sources: Vec<&String> = spellings.values().flatten().collect();
+        sources.sort();
+        sources.dedup();
+        if spellings.len() < 2 || sources.len() < 2 {
+            continue;
+        }
+        let parts: Vec<String> = spellings
+            .iter()
+            .map(|(spelling, from)| format!("{spelling} ({})", from.join(", ")))
+            .collect();
+        let owners: Vec<String> = sources
+            .iter()
+            .filter(|source| source.as_str() != "glossário")
+            .map(|source| source.to_string())
+            .collect();
+        out.push(finding(
+            "termo-divergente",
+            "recomenda",
+            &key,
+            owners,
+            format!("grafias diferentes do mesmo termo: {}", parts.join(", ")),
+        ));
+    }
+    out
+}
+
+fn coverage_findings(
+    brief: &str,
+    decomposition: &str,
+    correlation: &str,
+    children: &[String],
+) -> Vec<AnalysisFinding> {
+    let is_child = |id: &str| children.iter().any(|child| child == id);
+    let proposed = proposed_specs(decomposition);
+    let matrix = markdown_section(correlation, "Matriz RP → spec")
+        .map(|section| markdown_table_rows(&section))
+        .unwrap_or_default();
+    let mut out = Vec::new();
+    for (rp, _) in project_requirements(brief) {
+        let by_decomposition = proposed
+            .iter()
+            .any(|spec| spec.covers.contains(&rp) && spec.spec.as_deref().is_some_and(&is_child));
+        let by_matrix = matrix.iter().any(|row| {
+            markdown_cell(row, 1) == rp
+                && cell_list(&markdown_cell(row, 2))
+                    .iter()
+                    .any(|spec| is_child(spec))
+        });
+        if !by_decomposition && !by_matrix {
+            out.push(finding(
+                "rp-sem-spec",
+                "bloqueia",
+                &rp,
+                Vec::new(),
+                format!("{rp} não é coberto por nenhuma spec filha"),
+            ));
+        }
+    }
+    out
+}
+
+fn component_findings(specs: &[AnalyzedSpec]) -> Vec<AnalysisFinding> {
+    let mut by_path: BTreeMap<String, Vec<String>> = BTreeMap::new();
+    for spec in specs {
+        let Some(section) = markdown_section(&spec.content, "Componentes afetados") else {
+            continue;
+        };
+        for row in markdown_table_rows(&section) {
+            let cell = markdown_cell(&row, 1);
+            let path = cell.trim_matches('`').trim();
+            if path.is_empty() || path == "-" {
+                continue;
+            }
+            by_path
+                .entry(path.to_string())
+                .or_default()
+                .push(spec.id.clone());
+        }
+    }
+    let mut out = Vec::new();
+    for (path, mut owners) in by_path {
+        owners.sort();
+        owners.dedup();
+        if owners.len() < 2 {
+            continue;
+        }
+        out.push(finding(
+            "caminho-em-comum",
+            "recomenda",
+            &path,
+            owners.clone(),
+            format!(
+                "{path} é citado em Componentes afetados por {}",
+                owners.join(", ")
+            ),
+        ));
+    }
+    out
+}
+
+/// Última rodada da análise: o número e `(ID, severidade)` de cada achado.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AnalysisRound {
+    pub round: u32,
+    pub findings: Vec<(String, String)>,
+}
+
+impl AnalysisRound {
+    pub fn blockers(&self) -> usize {
+        self.findings
+            .iter()
+            .filter(|(_, severity)| severity == "bloqueia")
+            .count()
+    }
+
+    fn encode(&self) -> String {
+        let items: Vec<String> = self
+            .findings
+            .iter()
+            .map(|(id, severity)| format!("{id}:{severity}"))
+            .collect();
+        format!("{}|{}", self.round, items.join(","))
+    }
+
+    fn decode(text: &str) -> Option<AnalysisRound> {
+        let (round, list) = text.split_once('|')?;
+        let round = round.trim().parse().ok()?;
+        let mut findings = Vec::new();
+        for item in list.split(',').filter(|item| !item.is_empty()) {
+            let (id, severity) = item.split_once(':')?;
+            findings.push((id.to_string(), severity.to_string()));
+        }
+        Some(AnalysisRound { round, findings })
+    }
+}
+
+/// A última rodada gravada nos contadores locais; `None` sem ela ou com texto inválido.
+pub fn previous_analysis(harness: &Harness, project_id: &str) -> Option<AnalysisRound> {
+    let counters = Counters::open(harness, &Scope::Project(project_id.to_string()));
+    AnalysisRound::decode(&counters.text(ANALYSIS_LAST)?)
+}
+
+fn remember_analysis(harness: &Harness, project_id: &str, current: &AnalysisRound) {
+    let mut counters = Counters::open(harness, &Scope::Project(project_id.to_string()));
+    counters.set_text(ANALYSIS_LAST, &current.encode());
+    counters.save();
+}
+
+fn analyze(harness: &Harness, project_id: &str) -> Result<()> {
+    let mut state = ProjectState::load(harness, project_id)?;
+    if refined_children(harness, project_id)?.is_empty() {
+        println!("Nenhuma spec filha refinada no {project_id}: não há o que cruzar.");
+        return Ok(());
+    }
+    let ceiling = project_rounds(harness, "analyze");
+    let rounds = next_round(&state.rounds, "analyze", ceiling, None).map_err(anyhow::Error::msg)?;
+    let n = rounds.analyze;
+    let findings = analysis_findings(harness, project_id)?;
+    let previous: Vec<String> = previous_analysis(harness, project_id)
+        .map(|last| last.findings.into_iter().map(|(id, _)| id).collect())
+        .unwrap_or_default();
+    let repeated: Vec<&str> = findings
+        .iter()
+        .filter(|item| previous.contains(&item.id))
+        .map(|item| item.id.as_str())
+        .collect();
+    println!("# Análise do {project_id}: rodada {n} de {ceiling}\n");
+    if findings.is_empty() {
+        println!("Nenhum achado.");
+    } else {
+        println!("| ID | Severidade | Tipo | Specs | Achado | Repetido |");
+        println!("|---|---|---|---|---|---|");
+        for item in &findings {
+            let specs = if item.specs.is_empty() {
+                "-".to_string()
+            } else {
+                item.specs.join(", ")
+            };
+            let again = if previous.contains(&item.id) {
+                "sim"
+            } else {
+                "não"
+            };
+            println!(
+                "| {} | {} | {} | {specs} | {} | {again} |",
+                item.id, item.severity, item.kind, item.detail
+            );
+        }
+    }
+    let count = |severity: &str| {
+        findings
+            .iter()
+            .filter(|item| item.severity == severity)
+            .count()
+    };
+    println!(
+        "\nAchados: {} ({} bloqueia, {} recomenda, {} observa).",
+        findings.len(),
+        count("bloqueia"),
+        count("recomenda"),
+        count("observa")
+    );
+    if !repeated.is_empty() {
+        println!(
+            "Achados repetidos depois de uma correção, para o usuário decidir: {}",
+            repeated.join(", ")
+        );
+    }
+    println!("A análise não altera arquivos: aplique as correções por ajuste.");
+    state.rounds = rounds;
+    state.save(harness)?;
+    let current = AnalysisRound {
+        round: n,
+        findings: findings
+            .iter()
+            .map(|item| (item.id.clone(), item.severity.clone()))
+            .collect(),
+    };
+    remember_analysis(harness, project_id, &current);
     Ok(())
 }

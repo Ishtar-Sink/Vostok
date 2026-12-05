@@ -1199,8 +1199,8 @@ fn catalog_entries_exist_in_the_harness_config() {
 }
 
 #[test]
-fn catalog_keys_are_unique_and_belong_to_the_eleven_files() {
-    assert_eq!(settings_catalog::FILES.len(), 11);
+fn catalog_keys_are_unique_and_belong_to_the_config_files() {
+    assert_eq!(settings_catalog::FILES.len(), 12);
     let mut seen = std::collections::BTreeSet::new();
     for entry in settings_catalog::catalog() {
         assert!(seen.insert(entry.key), "chave repetida: {}", entry.key);
@@ -1280,7 +1280,7 @@ fn catalog_reading_lists_every_key_with_value_and_sha() {
         .iter()
         .map(|(file, _)| *file)
         .collect();
-    assert_eq!(reading.files.len(), 11);
+    assert_eq!(reading.files.len(), 12);
     for name in names {
         let bytes = fs::read(harness.config_file(name)).expect("ler o arquivo do projeto");
         assert_eq!(
@@ -1443,7 +1443,7 @@ fn general_invalid(result: Result<CatalogReading, SettingsError>) -> BTreeMap<St
     }
 }
 
-/// Conteúdo dos 11 arquivos de `config/`, para conferir o que mudou.
+/// Conteúdo dos 12 arquivos de `config/`, para conferir o que mudou.
 fn all_files(harness: &Harness) -> BTreeMap<String, String> {
     settings_catalog::FILES
         .iter()
@@ -1803,6 +1803,7 @@ fn theme_groups_follow_the_screens_with_theme_after_documents() {
             ("Tema", "tema"),
             ("Autonomia", "autonomy"),
             ("Revisões", "reviews"),
+            ("Voltas", "loops"),
             ("Modelos", "models"),
             ("Memória", "memory"),
             ("Contexto", "context"),
@@ -2094,4 +2095,114 @@ fn theme_write_composite_values_of_lists_and_maps() {
     ));
     assert!(errors["reviews.load_personas"].starts_with("YAML inválido na linha 2"));
     assert_eq!(config(&harness, "reviews.yml"), before);
+}
+
+// --- Voltas do agente (SPEC-097, TASK-08) ---
+
+#[test]
+fn loops_catalog_has_one_field_per_signal_and_the_brake() {
+    for signal in vostok::commands::loops::Signal::ALL {
+        let name = format!("loops.limits.{}", signal.key());
+        let entry = settings_catalog::find(&name).unwrap_or_else(|| panic!("sem entrada: {name}"));
+        assert_eq!(entry.kind, EntryKind::Number);
+        assert_eq!(entry.group, "Voltas");
+        assert_eq!(entry.file, "loops.yml");
+        assert!(!entry.structural);
+    }
+    let brake = settings_catalog::find("loops.brake_multiplier").expect("multiplicador");
+    assert_eq!(brake.kind, EntryKind::Number);
+    assert_eq!(brake.group, "Voltas");
+    assert_eq!(brake.file, "loops.yml");
+    let total = settings_catalog::catalog()
+        .iter()
+        .filter(|entry| entry.file == "loops.yml")
+        .count();
+    assert_eq!(total, 9);
+    assert_eq!(settings_catalog::group_of("loops.yml"), Some("Voltas"));
+}
+
+#[test]
+fn loops_catalog_locate_points_the_lock_to_the_signal_field() {
+    assert_eq!(
+        settings_catalog::locate("loops.yml", Some("limits.ajustes-tarefa")),
+        Location {
+            panel_path: "Configurações › Voltas › Ajustes por tarefa".into(),
+            url: "/configuracoes#loops.limits.ajustes-tarefa".into(),
+        }
+    );
+    assert_eq!(
+        settings_catalog::locate("loops.yml", Some("brake_multiplier")).url,
+        "/configuracoes#loops.brake_multiplier"
+    );
+    assert_eq!(
+        settings_catalog::locate("loops.yml", None),
+        Location {
+            panel_path: "Configurações › Voltas".into(),
+            url: "/configuracoes#loops".into(),
+        }
+    );
+}
+
+#[test]
+fn loops_catalog_reading_shows_the_default_limits() {
+    let (_project, harness) = full_project();
+    let reading = read_all(&harness);
+    assert!(reading.files.contains_key("loops.yml"));
+    assert_eq!(
+        key(&reading, "loops.limits.portao-repetido").value,
+        json!(2)
+    );
+    assert_eq!(key(&reading, "loops.limits.ajustes-tarefa").value, json!(4));
+    assert_eq!(
+        key(&reading, "loops.limits.pergunta-repetida").value,
+        json!(1)
+    );
+    assert_eq!(key(&reading, "loops.brake_multiplier").value, json!(3));
+    assert!(read_all(&harness).to_json()["grupos"]
+        .as_array()
+        .expect("grupos")
+        .contains(&json!({"nome": "Voltas", "ancora": "loops"})));
+}
+
+#[test]
+fn loops_catalog_reading_without_the_file_uses_the_defaults() {
+    let (_project, harness) = full_project();
+    fs::remove_file(harness.config_file("loops.yml")).expect("apagar loops.yml");
+    let reading = read_all(&harness);
+    assert_eq!(key(&reading, "loops.limits.ajustes-tarefa").value, json!(4));
+    assert_eq!(reading.files["loops.yml"], "");
+}
+
+#[test]
+fn loops_catalog_write_changes_a_limit_and_accepts_zero() {
+    let (_project, harness) = full_project();
+    general_write(&harness, json!({"loops.limits.ajustes-tarefa": 6})).expect("gravar o teto");
+    let content = config(&harness, "loops.yml");
+    assert!(content.contains("ajustes-tarefa: 6"));
+    assert!(!content.contains("ajustes-tarefa: 4"));
+    general_write(&harness, json!({"loops.limits.recusa-hook": 0})).expect("gravar zero");
+    assert!(config(&harness, "loops.yml").contains("recusa-hook: 0"));
+}
+
+#[test]
+fn loops_catalog_write_refuses_brake_below_two_and_negative_limit() {
+    let (_project, harness) = full_project();
+    let before = config(&harness, "loops.yml");
+    let errors = general_invalid(general_write(
+        &harness,
+        json!({"loops.brake_multiplier": 1}),
+    ));
+    assert_eq!(
+        errors["loops.brake_multiplier"],
+        "o valor deve ser um número inteiro maior ou igual a 2"
+    );
+    let errors = general_invalid(general_write(
+        &harness,
+        json!({"loops.limits.alternancia": -1}),
+    ));
+    assert_eq!(
+        errors["loops.limits.alternancia"],
+        "o valor deve ser um número inteiro maior ou igual a 0"
+    );
+    assert_eq!(config(&harness, "loops.yml"), before);
 }

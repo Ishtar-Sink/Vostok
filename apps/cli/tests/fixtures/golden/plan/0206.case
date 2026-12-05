@@ -22,8 +22,10 @@ SPEC-008
 
 @stdout 0
 
-@stderr 281
+@stderr 352
 Erro: as tarefas de SPEC-008 têm problemas:
+Em detalhamento: nenhuma tarefa
+Malformadas: 1 tarefa com outros erros
 TASK-01: 'Evidências' com item fora do formato: Não se aplica. Talvez. (use: - `arquivo` (automática): `comando` ou - `arquivo` (manual): descrição)
 TASK-01: 'Evidências' sem nenhum item no formato e sem o texto 'Não se aplica.'
 

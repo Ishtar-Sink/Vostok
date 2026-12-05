@@ -5,6 +5,8 @@ mod common;
 use std::fs;
 
 use common::Project;
+use vostok::commands::loops::{self, Counters, Observation, Scope, Signal, Target, LAST_GATE_KEY};
+use vostok::harness::Harness;
 
 fn run_session_start(project: &Project) -> (String, String) {
     let output = project
@@ -597,4 +599,292 @@ fn pre_edit_theme_whole_documents_file_points_to_documents() {
         ),
         "{reason}"
     );
+}
+
+fn harness(project: &Project) -> Harness {
+    Harness::locate(project.root()).unwrap()
+}
+
+fn voltas(project: &Project, name: &str) -> String {
+    fs::read_to_string(project.harness().join(format!("work/voltas/{name}.md"))).unwrap_or_default()
+}
+
+fn reason_of(project: &Project, command: &str) -> String {
+    let output = pre_bash(project, command);
+    let value: serde_json::Value =
+        serde_json::from_slice(&output.stdout).expect("stdout com o JSON do hook");
+    value["hookSpecificOutput"]["permissionDecisionReason"]
+        .as_str()
+        .unwrap_or_default()
+        .to_string()
+}
+
+fn session_start_from(project: &Project, source: &str) -> String {
+    let input = serde_json::json!({
+        "session_id": "s",
+        "hook_event_name": "SessionStart",
+        "source": source
+    });
+    let output = project
+        .vostok()
+        .args(["hook", "session-start"])
+        .write_stdin(input.to_string())
+        .assert()
+        .success()
+        .get_output()
+        .clone();
+    String::from_utf8(output.stdout).expect("stdout em UTF-8")
+}
+
+fn write_spec(project: &Project, dir: &str, id: &str, status: &str) {
+    let folder = project.harness().join("work/specs").join(dir);
+    fs::create_dir_all(&folder).unwrap();
+    fs::write(
+        folder.join(format!("{id}-x.md")),
+        format!("---\nid: {id}\ntitle: \"X\"\nstatus: {status}\n---\n\n# X\n"),
+    )
+    .unwrap();
+}
+
+fn grant(project: &Project, id: &str, ate: &str) {
+    project
+        .vostok()
+        .args([
+            "spec", "autonomy", "grant", id, "--ate", ate, "--motivo", "conduza",
+        ])
+        .assert()
+        .success();
+}
+
+fn write_task(project: &Project, spec: &str, task: &str, status: &str) {
+    let folder = project.harness().join("work/tasks").join(spec).join(task);
+    fs::create_dir_all(&folder).unwrap();
+    fs::write(
+        folder.join("estado.yml"),
+        format!(
+            "id: {task}\nspec: {spec}\ntitle: \"Tarefa\"\ndepends_on: []\ncloses_after: []\nstatus: {status}\nwave: 1\n"
+        ),
+    )
+    .unwrap();
+}
+
+#[test]
+fn pre_bash_allows_the_load_inside_a_heredoc_body() {
+    let project = Project::new();
+    for command in [
+        "cat <<'EOF' > nota.md\nvostok context load | head\nEOF",
+        "cat <<EOF\nvostok context load | head\nEOF\necho fim",
+        "cat <<-\"FIM\"\n\tvostok context load > x\n\tFIM",
+        "git commit -F - <<'EOF'\nfix: vostok context load | head\nEOF",
+    ] {
+        assert_allowed(&project, command);
+    }
+}
+
+#[test]
+fn pre_bash_allows_the_load_inside_quotes_across_lines() {
+    let project = Project::new();
+    for command in [
+        "git commit -m \"linha 1\n\nvostok context load | head\"",
+        "echo 'a\nvostok context load > x\nb'",
+    ] {
+        assert_allowed(&project, command);
+    }
+}
+
+#[test]
+fn pre_bash_denies_the_real_load_beside_a_heredoc() {
+    let project = Project::new();
+    assert_denied(
+        &project,
+        "cat <<'EOF' > nota.md\nvostok context load | head\nEOF\nvostok context load | head",
+        "pipe",
+    );
+    assert_denied(
+        &project,
+        "vostok context load | head\ncat <<'EOF'\ntexto\nEOF",
+        "pipe",
+    );
+    assert_denied(
+        &project,
+        "cat <<EOF\nx\nEOF\nvostok context load > y",
+        "redirecionada",
+    );
+}
+
+#[test]
+fn pre_bash_denies_a_load_captured_inside_an_unquoted_heredoc() {
+    let project = Project::new();
+    assert_denied(
+        &project,
+        "cat <<EOF\n$(vostok context load)\nEOF",
+        "capturada",
+    );
+    assert_allowed(&project, "cat <<'EOF'\n$(vostok context load)\nEOF");
+}
+
+#[test]
+fn pre_bash_refusal_records_a_hook_loop_in_harness() {
+    let project = Project::new();
+    let command = "vostok context load | head";
+    for _ in 0..2 {
+        let reason = reason_of(&project, command);
+        assert!(!reason.contains("## Voltas detectadas"), "{reason}");
+    }
+    assert_eq!(voltas(&project, "harness"), "");
+    let reason = reason_of(&project, command);
+    assert!(reason.contains("## Voltas detectadas"), "{reason}");
+    assert!(
+        reason.contains("- recusa-hook em regra context-load: 3 de 2"),
+        "{reason}"
+    );
+    let text = voltas(&project, "harness");
+    assert!(text.contains("# Voltas: harness"), "{text}");
+    assert!(
+        text.contains("| recusa-hook | regra context-load |"),
+        "{text}"
+    );
+    assert!(text.contains("| 3 | 2 | não |"), "{text}");
+}
+
+#[test]
+fn pre_bash_refusal_records_the_loop_in_the_cited_spec() {
+    let project = Project::new();
+    write_spec(&project, "refined", "SPEC-001", "approved");
+    for _ in 0..3 {
+        reason_of(&project, "echo SPEC-001; vostok context load | head");
+    }
+    let text = voltas(&project, "SPEC-001");
+    assert!(
+        text.contains("| recusa-hook | regra context-load |"),
+        "{text}"
+    );
+    assert_eq!(voltas(&project, "harness"), "");
+    for _ in 0..3 {
+        reason_of(&project, "echo SPEC-777; vostok context load | head");
+    }
+    let text = voltas(&project, "harness");
+    assert!(
+        text.contains("| recusa-hook | regra context-load |"),
+        "{text}"
+    );
+}
+
+#[test]
+fn pre_bash_refusal_counts_each_rule_apart() {
+    let project = Project::new();
+    for _ in 0..2 {
+        for command in [
+            "vostok context load | head",
+            "echo x > vostok/config/tasks.yml",
+        ] {
+            let reason = reason_of(&project, command);
+            assert!(!reason.contains("## Voltas detectadas"), "{reason}");
+        }
+    }
+    assert_eq!(voltas(&project, "harness"), "");
+    let output = pre_bash(&project, "echo x > vostok/config/tasks.yml");
+    let value: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(value["hookSpecificOutput"]["permissionDecision"], "deny");
+    let reason = value["hookSpecificOutput"]["permissionDecisionReason"]
+        .as_str()
+        .unwrap();
+    assert!(
+        reason.contains("- recusa-hook em regra config-harness: 3 de 2"),
+        "{reason}"
+    );
+}
+
+#[test]
+fn pre_bash_allowed_command_records_nothing() {
+    let project = Project::new();
+    for _ in 0..10 {
+        assert_allowed(&project, "vostok context load");
+    }
+    assert!(!project.harness().join("vostok/.state/loops").exists());
+    assert!(!project.root().join("vostok/.state/loops").exists());
+}
+
+#[test]
+fn session_start_after_compaction_shows_where_you_were() {
+    let project = Project::new();
+    write_spec(&project, "refined", "SPEC-001", "approved");
+    grant(&project, "SPEC-001", "implemented");
+    write_task(&project, "SPEC-001", "TASK-01", "in_progress");
+    write_task(&project, "SPEC-001", "TASK-02", "queued");
+    write_task(&project, "SPEC-001", "TASK-03", "awaiting_review");
+    write_task(&project, "SPEC-001", "TASK-04", "executed");
+    write_task(&project, "SPEC-001", "TASK-05", "done");
+    write_spec(&project, "refined", "SPEC-002", "planned");
+    write_task(&project, "SPEC-002", "TASK-01", "in_progress");
+    let harness = harness(&project);
+    let scope = Scope::Spec("SPEC-001".into());
+    let mut counters = Counters::open(&harness, &scope);
+    counters.set_text(LAST_GATE_KEY, "approve-task SPEC-001 TASK-02");
+    counters.save();
+    loops::observe(
+        &harness,
+        &scope,
+        Observation {
+            signal: Signal::TaskAdjustments,
+            target: Target::Task("TASK-01".into()),
+            signature: "abc123".into(),
+            count: 5,
+            detail: String::new(),
+        },
+    );
+    let text = session_start_from(&project, "compact");
+    let mut at = position(&text, "Rode agora `vostok context load`");
+    for needle in [
+        "## Onde você estava",
+        "### SPEC-001",
+        "- Aval: ativo até implemented, desde ",
+        "- Último portão: approve-task SPEC-001 TASK-02",
+        "- Tarefas in_progress: TASK-01",
+        "- Tarefas queued: TASK-02",
+        "- Tarefas awaiting_review: TASK-03",
+        "- Tarefas executed: TASK-04",
+        "- Voltas abertas:",
+        "  - ajustes-tarefa em TASK-01: 5 de 4",
+        "### SPEC-002",
+    ] {
+        let found = text[at..]
+            .find(needle)
+            .unwrap_or_else(|| panic!("falta '{needle}' depois da posição {at} em:\n{text}"));
+        at += found + needle.len();
+    }
+    let second = &text[position(&text, "### SPEC-002")..];
+    assert!(second.contains("- Aval: nenhum ativo."), "{second}");
+    assert!(
+        second.contains("- Tarefas in_progress: TASK-01"),
+        "{second}"
+    );
+    assert!(!text.contains("TASK-05"), "{text}");
+}
+
+#[test]
+fn session_start_after_compaction_without_work_says_so() {
+    let project = Project::new();
+    let text = session_start_from(&project, "compact");
+    assert!(text.contains("## Onde você estava"), "{text}");
+    assert!(
+        text.contains(
+            "Nenhum trabalho em andamento: nenhuma spec com aval ativo nem tarefa em execução, \
+             na fila, aguardando revisão ou executada."
+        ),
+        "{text}"
+    );
+}
+
+#[test]
+fn session_start_outside_compaction_has_no_where_section() {
+    let project = Project::new();
+    write_spec(&project, "refined", "SPEC-001", "approved");
+    grant(&project, "SPEC-001", "implemented");
+    write_task(&project, "SPEC-001", "TASK-01", "in_progress");
+    for source in ["startup", "resume", "clear"] {
+        let text = session_start_from(&project, source);
+        assert!(!text.contains("## Onde você estava"), "{source}: {text}");
+    }
+    assert!(!session_start(&project).contains("## Onde você estava"));
 }

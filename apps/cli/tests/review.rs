@@ -1205,3 +1205,165 @@ fn achados_sem_bloqueio_nao_recusa() {
     );
     finish(&project).assert().success();
 }
+
+// --- Voltas do agente na revisão (SPEC-097) ---
+
+const TWO_BLOCKERS: &str = "| # | Severidade | Onde | Problema | Sugestão |\n|---|---|---|---|---|\n| 1 | bloqueia | `a.txt:2` | Linha nova lenta | Remova a linha |\n| 2 | bloqueia | `a.txt:1` | Nome curto | Renomeie |\n";
+const ONE_BLOCKER: &str = FINDINGS;
+const NO_BLOCKERS: &str = "Nenhum achado.\n";
+
+fn round(project: &Project, input: &str, number: &str) -> String {
+    let output = review_cmd(
+        project,
+        &[
+            "record",
+            "diff",
+            "SPEC-001",
+            "TASK-01",
+            "--persona",
+            "perf",
+            "--rodada",
+            number,
+        ],
+    )
+    .write_stdin(input)
+    .assert()
+    .success()
+    .get_output()
+    .stdout
+    .clone();
+    String::from_utf8(output).unwrap()
+}
+
+fn voltas(project: &Project) -> String {
+    fs::read_to_string(project.root().join("vostok/work/voltas/SPEC-001.md")).unwrap_or_default()
+}
+
+fn rounds_project() -> Project {
+    let project = diff_project();
+    set_rounds(&project, "review_rounds:\n  task: 3");
+    put(&project, "a.txt", "um\ndois\n");
+    project
+}
+
+#[test]
+fn loops_review_same_blockers_record_a_stalled_round() {
+    let project = rounds_project();
+
+    let first = round(&project, TWO_BLOCKERS, "1");
+    assert!(!first.contains("## Voltas detectadas"), "{first}");
+
+    let second = round(&project, TWO_BLOCKERS, "2");
+    assert!(second.contains("## Voltas detectadas"), "{second}");
+    assert!(
+        second.contains("- rodada-sem-progresso em portão revisão diff: 2 de 1 (TASK-01 com perf: 2 bloqueia abertos em 2 rodadas seguidas)"),
+        "{second}"
+    );
+    let log = voltas(&project);
+    assert!(
+        log.lines().any(
+            |line| line.contains("| rodada-sem-progresso | portão revisão diff |")
+                && line.contains("| 2 | 1 | não |")
+        ),
+        "{log}"
+    );
+    assert!(read_review(&project).contains("sem_progresso: 1"));
+}
+
+#[test]
+fn loops_review_third_stalled_round_counts_three() {
+    let project = rounds_project();
+    round(&project, TWO_BLOCKERS, "1");
+    round(&project, TWO_BLOCKERS, "2");
+
+    let third = round(&project, TWO_BLOCKERS, "3");
+
+    assert!(third.contains(": 3 de 1"), "{third}");
+    assert!(read_review(&project).contains("sem_progresso: 2"));
+    assert_eq!(
+        voltas(&project).matches("| rodada-sem-progresso |").count(),
+        2
+    );
+}
+
+#[test]
+fn loops_review_fewer_blockers_is_progress() {
+    let project = rounds_project();
+    round(&project, TWO_BLOCKERS, "1");
+
+    let second = round(&project, ONE_BLOCKER, "2");
+
+    assert!(!second.contains("## Voltas detectadas"), "{second}");
+    assert!(read_review(&project).contains("sem_progresso: 0"));
+    assert!(voltas(&project).is_empty());
+}
+
+#[test]
+fn loops_review_without_blockers_is_not_stalled() {
+    let project = rounds_project();
+    round(&project, NO_BLOCKERS, "1");
+
+    let second = round(&project, NO_BLOCKERS, "2");
+
+    assert!(!second.contains("## Voltas detectadas"), "{second}");
+    assert!(voltas(&project).is_empty());
+}
+
+#[test]
+fn loops_review_accepted_blocker_is_closed() {
+    let project = rounds_project();
+    round(&project, ONE_BLOCKER, "1");
+    round(&project, ONE_BLOCKER, "2");
+    review_cmd(
+        &project,
+        &[
+            "decide",
+            "diff",
+            "SPEC-001",
+            "TASK-01",
+            "--persona",
+            "perf",
+            "1",
+            "aceitar",
+            "--motivo",
+            "falso positivo",
+        ],
+    )
+    .assert()
+    .success();
+
+    let third = round(&project, NO_BLOCKERS, "3");
+
+    assert!(!third.contains("## Voltas detectadas"), "{third}");
+    assert!(read_review(&project).contains("sem_progresso: 0"));
+    assert_eq!(
+        voltas(&project).matches("| rodada-sem-progresso |").count(),
+        1
+    );
+}
+
+#[test]
+fn loops_review_decide_keeps_the_streak() {
+    let project = rounds_project();
+    round(&project, TWO_BLOCKERS, "1");
+    round(&project, TWO_BLOCKERS, "2");
+    review_cmd(
+        &project,
+        &[
+            "decide",
+            "diff",
+            "SPEC-001",
+            "TASK-01",
+            "--persona",
+            "perf",
+            "1",
+            "corrigir",
+            "--motivo",
+            "vai corrigir",
+        ],
+    )
+    .assert()
+    .success();
+
+    assert!(read_review(&project).contains("sem_progresso: 1"));
+}

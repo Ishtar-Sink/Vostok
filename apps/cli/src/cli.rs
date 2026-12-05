@@ -36,7 +36,7 @@ pub enum Command {
     /// Specs.
     #[command(subcommand)]
     Spec(spec::SpecCommand),
-    /// Registro das decisões da condução autônoma.
+    /// Decisões da condução autônoma, respostas do usuário e relatório da condução.
     #[command(subcommand)]
     Decision(decision::DecisionCommand),
     /// Voltas do agente: registro, tetos e sugestão.

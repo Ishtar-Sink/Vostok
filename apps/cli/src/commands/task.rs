@@ -12,6 +12,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use anyhow::{anyhow, bail, Context, Result};
 use clap::Subcommand;
 
+use crate::commands::loops::{self, Counters, Loop, Observation, Scope, Signal, Target};
 use crate::commands::rehearsal::{self, Finding, Record, Recorded};
 use crate::evidence_reuse::{self, Entry, ReuseIndex};
 use crate::harness::Harness;
@@ -1905,10 +1906,15 @@ impl Tasks {
         println!("Ajuste manual {count} registrado em {task}: {summary}");
         self.drop_approval(&file, task)?;
         self.restart_after_adjustment(&file, task, &summary, count)?;
+        let loops = self.adjustment_loops(spec, task, &file)?;
         let errors = self.errors_of(spec, &file, EvidenceNames::Normalizable)?;
         if !errors.is_empty() {
             println!("Problemas de validação:\n{}", errors.join("\n"));
         }
+        print!(
+            "{}",
+            loops::block_for(&self.harness, &Scope::Spec(spec.to_string()), &loops)
+        );
         Ok(())
     }
 
@@ -1918,9 +1924,35 @@ impl Tasks {
             println!("{task}: registro.md restaurado pelo template");
         }
         let errors = self.errors_of(spec, &file, EvidenceNames::Normalizable)?;
+        let scope = Scope::Spec(spec.to_string());
+        let key = loops::counter_key(Signal::RejectedValidation, &Target::Spec(spec.to_string()));
+        let mut counters = Counters::open(&self.harness, &scope);
         if !errors.is_empty() {
+            let count = counters.streak(&key, "recusada");
+            counters.save();
+            let found = loops::observe(
+                &self.harness,
+                &scope,
+                Observation {
+                    signal: Signal::RejectedValidation,
+                    target: Target::Spec(spec.to_string()),
+                    signature: loops::signature(&["validacao-recusada", spec]),
+                    count,
+                    detail: format!("{count} validações recusadas seguidas; a última em {task}"),
+                },
+            );
+            print!(
+                "{}",
+                loops::block_for(
+                    &self.harness,
+                    &scope,
+                    &found.into_iter().collect::<Vec<_>>()
+                )
+            );
             bail!("a tarefa {task} tem problemas:\n{}", errors.join("\n"));
         }
+        counters.reset(&key);
+        counters.save();
         print_renames(
             "Nomes de evidência com caminho, trocados pelo nome do arquivo no vostok task adjust record (nada foi alterado):",
             &self.evidence_renames(&file)?.1,
@@ -1992,7 +2024,66 @@ impl Tasks {
         let count = self.record_adjustment(&file, &origin, &summary)?;
         println!("Ajuste {count} registrado em {task}: {}", file.display());
         self.drop_approval(&file, task)?;
-        self.restart_after_adjustment(&file, task, &summary, count)
+        let loops = self.adjustment_loops(spec, task, &file)?;
+        let result = self.restart_after_adjustment(&file, task, &summary, count);
+        print!(
+            "{}",
+            loops::block_for(&self.harness, &Scope::Spec(spec.to_string()), &loops)
+        );
+        result
+    }
+
+    /// Voltas do número de ajustes da tarefa e do achado do revisor que volta (RF-04).
+    fn adjustment_loops(&self, spec: &str, task: &str, file: &Path) -> Result<Vec<Loop>> {
+        let rows = adjustment_rows(&TaskDoc::at(file).text()?, &self.history_heading()?);
+        let scope = Scope::Spec(spec.to_string());
+        let mut counts: Vec<(String, usize)> = Vec::new();
+        for (origin, _) in &rows {
+            match counts.iter_mut().find(|(name, _)| name == origin) {
+                Some((_, n)) => *n += 1,
+                None => counts.push((origin.clone(), 1)),
+            }
+        }
+        let by_origin = counts
+            .iter()
+            .map(|(origin, n)| format!("{origin} {n}"))
+            .collect::<Vec<_>>()
+            .join(", ");
+        let mut loops = Vec::new();
+        let total = Observation {
+            signal: Signal::TaskAdjustments,
+            target: Target::Task(task.to_string()),
+            signature: loops::signature(&[spec, task]),
+            count: rows.len() as u32,
+            detail: format!("por origem: {by_origin}"),
+        };
+        loops.extend(loops::observe(&self.harness, &scope, total));
+        let reviewer = self
+            .spec_cfg("adjustment_origins.reviewer")
+            .unwrap_or_else(|_| "revisor".to_string());
+        if let Some((origin, summary)) = rows.last() {
+            if *origin == reviewer {
+                let signature = finding_signature(task, summary);
+                let times = rows
+                    .iter()
+                    .filter(|(o, s)| *o == reviewer && finding_signature(task, s) == signature)
+                    .count();
+                if times >= 2 {
+                    loops.extend(loops::record(
+                        &self.harness,
+                        &scope,
+                        Observation {
+                            signal: Signal::TaskAdjustments,
+                            target: Target::Task(task.to_string()),
+                            signature,
+                            count: times as u32,
+                            detail: format!("achado reaberto: {summary}"),
+                        },
+                    ));
+                }
+            }
+        }
+        Ok(loops)
     }
 
     /// Devolve uma tarefa aprovada para pending e avisa. Não faz nada nas demais.
@@ -9646,6 +9737,24 @@ fn record_row(line: &str) -> Option<RecordRow> {
         step: step.clone(),
         detail: detail.clone(),
     })
+}
+
+/// Origem e resumo de cada linha numerada do histórico de ajustes, na ordem da tabela.
+fn adjustment_rows(content: &str, heading: &str) -> Vec<(String, String)> {
+    markdown_section(content, heading)
+        .unwrap_or_default()
+        .lines()
+        .filter(|line| is_numbered_row(line))
+        .filter_map(|line| {
+            let cells = record_cells(line);
+            (cells.len() >= 4).then(|| (cells[2].clone(), cells[3].clone()))
+        })
+        .collect()
+}
+
+/// Assinatura de um achado do revisor, pela tarefa e pelo texto do resumo.
+fn finding_signature(task: &str, summary: &str) -> String {
+    loops::signature(&[task, "revisor", summary])
 }
 
 /// Células de uma linha de tabela, com `\|` lido como `|`.

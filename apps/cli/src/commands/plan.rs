@@ -10,6 +10,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use anyhow::{bail, Context, Result};
 use clap::Subcommand;
 
+use super::loops::{self, counter_key, Counters, Observation, Scope, Signal, Target};
 use super::task::{
     before_section, created_of, dashdash_commands, dashdash_warning, delivery_errors,
     evidence_item, evidence_name_problem, evidence_rule_errors, evidence_title_errors,
@@ -171,6 +172,47 @@ fn require<'a>(spec_id: &'a str, usage: &str) -> Result<&'a str> {
 
 fn problems_message(header: String, problems: &[String]) -> anyhow::Error {
     anyhow::anyhow!("{header}\n{}", problems.join("\n"))
+}
+
+/// Variáveis `#{NOME}` da linha, na ordem, sem as precedidas de crase (a regra de `has_leftover`).
+fn placeholder_variables(line: &str) -> Vec<String> {
+    let bytes = line.as_bytes();
+    let mut found = Vec::new();
+    let mut index = 0;
+    while let Some(offset) = line[index..].find("#{") {
+        let start = index + offset;
+        let name: String = line[start + 2..]
+            .chars()
+            .take_while(|c| c.is_ascii_uppercase() || c.is_ascii_digit() || *c == '_')
+            .collect();
+        let closes = line[start + 2 + name.len()..].starts_with('}');
+        if !name.is_empty() && closes && (start == 0 || bytes[start - 1] != b'`') {
+            found.push(format!("#{{{name}}}"));
+        }
+        index = start + 2;
+    }
+    found
+}
+
+/// Verdadeiro quando toda linha não vazia do texto é exatamente uma variável `#{TASK_...}`.
+fn is_placeholder_body(text: &str) -> bool {
+    let mut any = false;
+    for line in text.lines().map(str::trim).filter(|line| !line.is_empty()) {
+        let variables = placeholder_variables(line);
+        if variables.len() != 1 || variables[0] != line || !line.starts_with("#{TASK_") {
+            return false;
+        }
+        any = true;
+    }
+    any
+}
+
+fn task_count(count: usize) -> String {
+    if count == 1 {
+        "1 tarefa".to_string()
+    } else {
+        format!("{count} tarefas")
+    }
 }
 
 /// Tarefa já criada da spec, lida para o plano de extensão.
@@ -1287,7 +1329,170 @@ impl Workspace {
         for id in ids {
             println!("- {id}/");
         }
+        print!("{}", self.count_create_tasks(spec_id));
         Ok(())
+    }
+
+    /// Variáveis que faltam numa tarefa cujos erros vêm todos de variáveis `#{TASK_*}`; `None`
+    /// quando há algum erro de outra origem. `errors` vem sem o prefixo `<ID>: `.
+    fn detailing_variables(
+        &self,
+        spec_id: &str,
+        id: &str,
+        errors: &[String],
+    ) -> Result<Option<Vec<String>>> {
+        let file = task_path(&self.tasks_dir(spec_id)?, id);
+        if !file.exists() {
+            return Ok(None);
+        }
+        let text = task_text(&file)?;
+        let mut pending = Vec::new();
+        for section in ["execution", "description"] {
+            let title = self.task_setting(&format!("{section}_section"))?;
+            for sub in self.task_list(&format!("{section}_subsections"))? {
+                if markdown_subsection(&text, &title, &sub)
+                    .is_some_and(|body| is_placeholder_body(&body))
+                {
+                    pending.push(sub);
+                }
+            }
+        }
+        let mut variables: Vec<String> = Vec::new();
+        for error in errors {
+            if let Some(rest) = error.strip_prefix("variável sem preencher: ") {
+                let line = rest.split_once(':').map_or(rest, |(_, text)| text);
+                for variable in placeholder_variables(line) {
+                    if !variable.starts_with("#{TASK_") {
+                        return Ok(None);
+                    }
+                    if !variables.contains(&variable) {
+                        variables.push(variable);
+                    }
+                }
+            } else if !pending
+                .iter()
+                .any(|sub| error.starts_with(&format!("'{sub}'")))
+            {
+                return Ok(None);
+            }
+        }
+        Ok((!variables.is_empty()).then_some(variables))
+    }
+
+    /// Mensagem da recusa com as tarefas em detalhamento separadas das malformadas, e as
+    /// contagens de cada grupo.
+    fn refusal_message(&self, spec_id: &str, errors: &[String]) -> Result<(String, usize, usize)> {
+        let mut order: Vec<String> = Vec::new();
+        let mut by_task: HashMap<String, Vec<String>> = HashMap::new();
+        for error in errors {
+            let id = error.split(": ").next().unwrap_or_default().to_string();
+            if !by_task.contains_key(&id) {
+                order.push(id.clone());
+            }
+            by_task.entry(id).or_default().push(error.clone());
+        }
+        let mut detailing = Vec::new();
+        let mut malformed = Vec::new();
+        let mut detailing_count = 0;
+        let mut malformed_count = 0;
+        for id in &order {
+            let lines = &by_task[id];
+            let stripped: Vec<String> = lines
+                .iter()
+                .map(|line| {
+                    line.strip_prefix(&format!("{id}: "))
+                        .unwrap_or(line)
+                        .to_string()
+                })
+                .collect();
+            match self.detailing_variables(spec_id, id, &stripped)? {
+                Some(variables) => {
+                    detailing_count += 1;
+                    detailing.push(format!("- {id}: {}", variables.join(", ")));
+                }
+                None => {
+                    malformed_count += 1;
+                    malformed.extend(lines.iter().cloned());
+                }
+            }
+        }
+        let mut out = vec![format!("as tarefas de {spec_id} têm problemas:")];
+        out.push(if detailing_count == 0 {
+            "Em detalhamento: nenhuma tarefa".to_string()
+        } else {
+            format!(
+                "Em detalhamento: {} só com variáveis sem preencher",
+                task_count(detailing_count)
+            )
+        });
+        out.extend(detailing);
+        out.push(if malformed_count == 0 {
+            "Malformadas: nenhuma tarefa".to_string()
+        } else {
+            format!(
+                "Malformadas: {} com outros erros",
+                task_count(malformed_count)
+            )
+        });
+        out.extend(malformed);
+        Ok((out.join("\n"), detailing_count, malformed_count))
+    }
+
+    /// Soma a recusa da validação (ou zera no sucesso) e devolve o bloco de voltas, se houver.
+    fn count_validation(&self, spec_id: &str, refused: Option<(usize, usize)>) -> String {
+        let scope = Scope::Spec(spec_id.into());
+        let mut counters = Counters::open(&self.harness, &scope);
+        let key = counter_key(Signal::RejectedValidation, &Target::Spec(spec_id.into()));
+        let Some((detailing, malformed)) = refused else {
+            counters.reset(&key);
+            counters.save();
+            return String::new();
+        };
+        let count = counters.streak(&key, "recusada");
+        counters.save();
+        let found = loops::observe(
+            &self.harness,
+            &scope,
+            Observation {
+                signal: Signal::RejectedValidation,
+                target: Target::Spec(spec_id.into()),
+                signature: loops::signature(&["validacao-recusada", spec_id]),
+                count,
+                detail: format!(
+                    "plan approve validate recusado {count} vezes seguidas: {detailing} em detalhamento, {malformed} malformadas"
+                ),
+            },
+        );
+        loops::block_for(
+            &self.harness,
+            &scope,
+            &found.into_iter().collect::<Vec<_>>(),
+        )
+    }
+
+    /// Soma a criação de tarefas da spec e devolve o bloco de voltas, se houver.
+    fn count_create_tasks(&self, spec_id: &str) -> String {
+        let scope = Scope::Spec(spec_id.into());
+        let mut counters = Counters::open(&self.harness, &scope);
+        let target = Target::Gate("create-tasks".into());
+        let count = counters.tally(&counter_key(Signal::ReopenedCycle, &target));
+        counters.save();
+        let found = loops::observe(
+            &self.harness,
+            &scope,
+            Observation {
+                signal: Signal::ReopenedCycle,
+                target,
+                signature: loops::signature(&["create-tasks", spec_id]),
+                count,
+                detail: format!("plan approve create-tasks rodado {count} vezes na {spec_id}"),
+            },
+        );
+        loops::block_for(
+            &self.harness,
+            &scope,
+            &found.into_iter().collect::<Vec<_>>(),
+        )
     }
 
     /// Templates dos arquivos de texto da tarefa em pasta, com o nome do arquivo de destino.
@@ -1321,11 +1526,20 @@ impl Workspace {
         self.restore_records(spec_id, &read(&plan)?)?;
         let errors = self.tasks_errors(spec_id, &read(&plan)?)?;
         if !errors.is_empty() {
-            return Err(problems_message(
-                format!("as tarefas de {spec_id} têm problemas:"),
-                &errors,
-            ));
+            let (message, detailing, malformed) = if self.tasks_dir(spec_id)?.is_dir() {
+                self.refusal_message(spec_id, &errors)?
+            } else {
+                let message =
+                    problems_message(format!("as tarefas de {spec_id} têm problemas:"), &errors);
+                (message.to_string(), 0, 0)
+            };
+            print!(
+                "{}",
+                self.count_validation(spec_id, Some((detailing, malformed)))
+            );
+            return Err(anyhow::anyhow!(message));
         }
+        print!("{}", self.count_validation(spec_id, None));
         let entries = self.approval_entries(spec_id, &read(&plan)?)?;
         let mut renames = Vec::new();
         for file in &entries {

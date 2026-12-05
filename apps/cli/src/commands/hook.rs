@@ -1,12 +1,15 @@
 //! Comandos `hook`: hooks das ferramentas de agente (SPEC-050).
 
+use std::collections::BTreeMap;
 use std::fs;
-use std::io::Read;
+use std::io::{IsTerminal, Read};
 use std::path::{Path, PathBuf};
 
 use anyhow::Result;
 use clap::Subcommand;
 
+use crate::commands::loops::{self, Counters, Observation, Scope, Signal, Target, LAST_GATE_KEY};
+use crate::commands::{spec, task};
 use crate::harness::Harness;
 use crate::settings_catalog::{locate, Location};
 
@@ -32,7 +35,12 @@ pub enum HookCommand {
 pub fn run(command: HookCommand) -> Result<()> {
     match command {
         HookCommand::SessionStart => {
-            let mut text = core(&Harness::from_current_dir()?);
+            let harness = Harness::from_current_dir()?;
+            let mut text = core(&harness);
+            if session_source().as_deref() == Some("compact") {
+                text.push('\n');
+                text.push_str(&where_you_were(&harness));
+            }
             let count = text.chars().count();
             if count >= HOOK_LIMIT {
                 let warning = format!(
@@ -50,9 +58,13 @@ pub fn run(command: HookCommand) -> Result<()> {
             std::io::stdin().read_to_string(&mut input)?;
             if let Some((command, cwd)) = bash_command(&input) {
                 if let Some(discard) = discarded_load(&command) {
-                    println!("{}", deny(discard));
+                    let detail = format!("`vostok context load` {}", discard.reason());
+                    let reason = deny_reason(discard);
+                    println!("{}", refuse(&command, &cwd, LOAD_RULE, &detail, reason));
                 } else if let Some(file) = config_write(&command, &cwd) {
-                    println!("{}", config_deny(&locate(&file, None)));
+                    let detail = format!("escrita em config/{file}");
+                    let reason = config_reason(&locate(&file, None));
+                    println!("{}", refuse(&command, &cwd, CONFIG_RULE, &detail, reason));
                 }
             }
             Ok(())
@@ -86,23 +98,247 @@ fn input_cwd(value: &serde_json::Value) -> Option<PathBuf> {
     }
 }
 
-fn deny(discard: Discard) -> serde_json::Value {
-    deny_with(format!(
+/// Regra do hook para o carregamento do contexto com a saída descartada.
+const LOAD_RULE: &str = "context-load";
+
+/// Regra do hook para a escrita em `config/` do harness.
+const CONFIG_RULE: &str = "config-harness";
+
+fn deny_reason(discard: Discard) -> String {
+    format!(
         "Recusado pelo harness: `vostok context load` com a saída {}. Execute-o sem \
          redirecionamento, pipe ou captura e leia a saída inteira (SPEC-050 RF-03).",
         discard.reason()
-    ))
+    )
 }
 
 const CONFIG_DENIAL: &str =
     "Recusado pelo harness: a configuração do harness só muda pelo painel. Abra o painel \
      (vostok painel) em";
 
-fn config_deny(location: &Location) -> serde_json::Value {
-    deny_with(format!(
+fn config_reason(location: &Location) -> String {
+    format!(
         "{CONFIG_DENIAL} {} ({}).",
         location.panel_path, location.url
-    ))
+    )
+}
+
+fn config_deny(location: &Location) -> serde_json::Value {
+    deny_with(config_reason(location))
+}
+
+/// Recusa do `pre-bash`: o motivo, com o bloco de voltas quando a regra repetiu acima do teto.
+fn refuse(
+    command: &str,
+    cwd: &Path,
+    rule: &str,
+    detail: &str,
+    reason: String,
+) -> serde_json::Value {
+    let block = hook_loop_block(command, cwd, rule, detail);
+    if block.is_empty() {
+        deny_with(reason)
+    } else {
+        deny_with(format!("{reason}\n\n{block}"))
+    }
+}
+
+/// Conta a recusa da regra e, acima do teto, grava a volta na spec citada no comando ou no
+/// registro do harness; sem harness ou sem volta, devolve vazio.
+fn hook_loop_block(command: &str, cwd: &Path, rule: &str, detail: &str) -> String {
+    let Ok(harness) = Harness::locate(&crate::support::lexical(cwd)) else {
+        return String::new();
+    };
+    let scope = cited_spec(&harness, command).map_or(Scope::Harness, Scope::Spec);
+    let target = Target::Rule(rule.to_string());
+    let mut counters = Counters::open(&harness, &scope);
+    let count = counters.tally(&loops::counter_key(Signal::HookRefusal, &target));
+    counters.save();
+    let observation = Observation {
+        signal: Signal::HookRefusal,
+        target,
+        signature: loops::signature(&[rule]),
+        count,
+        detail: detail.to_string(),
+    };
+    match loops::observe(&harness, &scope, observation) {
+        Some(found) => loops::block_for(&harness, &scope, &[found]),
+        None => String::new(),
+    }
+}
+
+/// Primeira spec existente que o texto do comando cita pelo ID.
+fn cited_spec(harness: &Harness, command: &str) -> Option<String> {
+    let prefix = crate::support::config_get(&harness.config_file("specs.yml"), "id.prefix")
+        .unwrap_or_else(|_| "SPEC".to_string());
+    let chars: Vec<char> = command.chars().collect();
+    let needle: Vec<char> = format!("{prefix}-").chars().collect();
+    let mut index = 0;
+    while index + needle.len() <= chars.len() {
+        let before_ok = index == 0 || !chars[index - 1].is_alphanumeric();
+        if before_ok && chars[index..index + needle.len()] == needle[..] {
+            let start = index + needle.len();
+            let digits: String = chars[start..]
+                .iter()
+                .take_while(|c| c.is_ascii_digit())
+                .collect();
+            if !digits.is_empty() {
+                let id = format!("{prefix}-{digits}");
+                if spec::autonomy_state(harness, &id).is_ok() {
+                    return Some(id);
+                }
+            }
+        }
+        index += 1;
+    }
+    None
+}
+
+/// Origem da sessão (`source`) no JSON do stdin do hook `SessionStart`; sem stdin ou com
+/// entrada inválida, `None`.
+fn session_source() -> Option<String> {
+    if std::io::stdin().is_terminal() {
+        return None;
+    }
+    let mut input = String::new();
+    std::io::stdin().read_to_string(&mut input).ok()?;
+    let value: serde_json::Value = serde_json::from_str(&input).ok()?;
+    value["source"].as_str().map(str::to_owned)
+}
+
+/// Status de tarefa que entram em "Onde você estava", na ordem em que aparecem.
+const WORKING_STATUSES: [&str; 4] = ["in_progress", "queued", "awaiting_review", "executed"];
+
+type TasksByStatus = Vec<(String, Vec<String>)>;
+
+/// Seção da retomada depois de uma compactação: specs com aval e tarefas em andamento.
+fn where_you_were(harness: &Harness) -> String {
+    let mut text = String::from("## Onde você estava\n\n");
+    let autonomies: BTreeMap<String, spec::Autonomy> = spec::active_autonomies(harness)
+        .into_iter()
+        .map(|(id, autonomy, _)| (id, autonomy))
+        .collect();
+    let tasks = working_tasks(harness);
+    let mut ids: Vec<&String> = autonomies.keys().chain(tasks.keys()).collect();
+    ids.sort();
+    ids.dedup();
+    if ids.is_empty() {
+        text.push_str(
+            "Nenhum trabalho em andamento: nenhuma spec com aval ativo nem tarefa em execução, \
+             na fila, aguardando revisão ou executada.\n",
+        );
+        return text;
+    }
+    for (position, id) in ids.into_iter().enumerate() {
+        if position > 0 {
+            text.push('\n');
+        }
+        let scope = Scope::Spec(id.clone());
+        text.push_str(&format!("### {id}\n\n"));
+        let autonomy = autonomies.get(id);
+        match autonomy {
+            Some(autonomy) => {
+                text.push_str(&format!(
+                    "- Aval: ativo até {}, desde {}.\n",
+                    autonomy.ate, autonomy.data
+                ));
+                let gate = Counters::open(harness, &scope)
+                    .text(LAST_GATE_KEY)
+                    .unwrap_or_else(|| "não registrado.".to_string());
+                text.push_str(&format!("- Último portão: {gate}\n"));
+            }
+            None => text.push_str("- Aval: nenhum ativo.\n"),
+        }
+        if let Some(by_status) = tasks.get(id) {
+            for (status, ids) in by_status {
+                text.push_str(&format!("- Tarefas {status}: {}\n", ids.join(", ")));
+            }
+        }
+        let mut open = loops::list(harness, &scope);
+        if let Some(autonomy) = autonomy {
+            open.retain(|found| found.date >= autonomy.data);
+        }
+        if open.is_empty() {
+            text.push_str("- Voltas abertas: nenhuma.\n");
+        } else {
+            text.push_str("- Voltas abertas:\n");
+            open.reverse();
+            for found in open.iter().take(5) {
+                text.push_str(&format!(
+                    "  - {} em {}: {} de {} ({})\n",
+                    found.signal.key(),
+                    found.target,
+                    found.count,
+                    found.limit,
+                    found.date
+                ));
+            }
+            if open.len() > 5 {
+                text.push_str(&format!("  - e mais {}.\n", open.len() - 5));
+            }
+        }
+    }
+    text
+}
+
+/// Tarefas em andamento por spec: status configurado e os IDs, na ordem de `WORKING_STATUSES`.
+fn working_tasks(harness: &Harness) -> BTreeMap<String, TasksByStatus> {
+    let mut result = BTreeMap::new();
+    let Ok(root) = harness.path("tasks") else {
+        return result;
+    };
+    let Ok(read) = fs::read_dir(&root) else {
+        return result;
+    };
+    let tasks_config = harness.config_file("tasks.yml");
+    let names: Vec<String> = WORKING_STATUSES
+        .iter()
+        .map(|status| {
+            crate::support::config_get(&tasks_config, &format!("status.{status}"))
+                .unwrap_or_else(|_| (*status).to_string())
+        })
+        .collect();
+    let mut folders: Vec<PathBuf> = read
+        .filter_map(|entry| entry.ok())
+        .map(|entry| entry.path())
+        .collect();
+    folders.sort();
+    for folder in folders {
+        let spec_id = folder
+            .file_name()
+            .map(|name| name.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        if spec_id.starts_with('.') || !folder.is_dir() {
+            continue;
+        }
+        let Ok(entries) = task::task_entries(&folder) else {
+            continue;
+        };
+        let mut found: Vec<Vec<String>> = vec![Vec::new(); names.len()];
+        for entry in entries {
+            let Ok(status) = task::TaskDoc::at(&entry).get("status") else {
+                continue;
+            };
+            let Some(index) = names.iter().position(|name| *name == status) else {
+                continue;
+            };
+            let id = entry
+                .file_name()
+                .map(|name| name.to_string_lossy().trim_end_matches(".md").to_string())
+                .unwrap_or_default();
+            found[index].push(id);
+        }
+        let by_status: TasksByStatus = names
+            .iter()
+            .cloned()
+            .zip(found)
+            .filter(|(_, ids)| !ids.is_empty())
+            .collect();
+        if !by_status.is_empty() {
+            result.insert(spec_id, by_status);
+        }
+    }
+    result
 }
 
 fn deny_with(reason: String) -> serde_json::Value {
@@ -411,6 +647,7 @@ enum Open {
     Subshell,
     Group,
     DoubleQuote,
+    Heredoc,
 }
 
 impl Open {
@@ -531,12 +768,21 @@ impl Segment {
     }
 }
 
+/// Heredoc (`<<`) à espera do corpo ou com o corpo em leitura.
+struct Heredoc {
+    delimiter: String,
+    strip_tabs: bool,
+    quoted: bool,
+}
+
 /// Leitor de caracteres do comando de shell, com aspas, escapes e uma pilha de aberturas.
 struct Scanner {
     chars: Vec<char>,
     pos: usize,
     frames: Vec<Frame>,
     segment: Segment,
+    pending: Vec<Heredoc>,
+    body: Option<Heredoc>,
 }
 
 impl Scanner {
@@ -546,16 +792,23 @@ impl Scanner {
             pos: 0,
             frames: vec![Frame::new(Open::Top)],
             segment: Segment::default(),
+            pending: Vec::new(),
+            body: None,
         }
     }
 
     fn run(mut self) -> Option<Discard> {
         while let Some(c) = self.next() {
-            let verdict = if self.top().open == Open::DoubleQuote {
-                self.double_quoted(c);
-                None
-            } else {
-                self.code(c)
+            let verdict = match self.top().open {
+                Open::DoubleQuote => {
+                    self.double_quoted(c);
+                    None
+                }
+                Open::Heredoc => {
+                    self.heredoc_body(c);
+                    None
+                }
+                _ => self.code(c),
             };
             if verdict.is_some() {
                 return verdict;
@@ -636,13 +889,23 @@ impl Scanner {
 
     fn code(&mut self, c: char) -> Option<Discard> {
         match c {
-            '\n' | ';' => return self.separator(),
+            '\n' => {
+                let verdict = self.separator();
+                self.start_heredoc();
+                return verdict;
+            }
+            ';' => return self.separator(),
             '&' => return self.ampersand(),
             '|' => return self.bar(),
             '>' => self.greater(),
             '<' => {
                 if self.eat('(') {
                     self.push(Open::ProcessIn);
+                } else if self.eat('<') {
+                    self.finish_word();
+                    if !self.eat('<') {
+                        self.queue_heredoc();
+                    }
                 } else {
                     self.finish_word();
                 }
@@ -680,6 +943,113 @@ impl Scanner {
             '"' => {
                 self.frames.pop();
             }
+            '\\' => {
+                self.next();
+            }
+            '$' if self.eat('(') => self.frames.push(Frame::new(Open::Substitution)),
+            '`' => self.frames.push(Frame::new(Open::Backtick)),
+            _ => {}
+        }
+    }
+
+    /// Lê o delimitador depois de `<<` e deixa o heredoc na fila até o fim da linha.
+    fn queue_heredoc(&mut self) {
+        let strip_tabs = self.eat('-');
+        while self.peek().is_some_and(|c| c == ' ' || c == '\t') {
+            self.pos += 1;
+        }
+        let (delimiter, quoted) = self.delimiter();
+        if !delimiter.is_empty() {
+            self.pending.push(Heredoc {
+                delimiter,
+                strip_tabs,
+                quoted,
+            });
+        }
+    }
+
+    /// Delimitador do heredoc, sem aspas nem `\`, e se alguma delas apareceu.
+    fn delimiter(&mut self) -> (String, bool) {
+        let mut text = String::new();
+        let mut quoted = false;
+        while let Some(c) = self.peek() {
+            if c.is_whitespace() || ";|&<>()".contains(c) {
+                break;
+            }
+            self.pos += 1;
+            if matches!(c, '\'' | '"' | '\\') {
+                quoted = true;
+            } else {
+                text.push(c);
+            }
+        }
+        (text, quoted)
+    }
+
+    /// Depois do fim da linha, abre o corpo do próximo heredoc da fila: com delimitador entre
+    /// aspas o corpo é só texto e é pulado; sem aspas, vira um nível que ainda vê `$(` e crase.
+    fn start_heredoc(&mut self) {
+        while self.body.is_none() && !self.pending.is_empty() {
+            let heredoc = self.pending.remove(0);
+            if heredoc.quoted {
+                while self.pos < self.chars.len() {
+                    if self.take_delimiter_line(&heredoc) {
+                        break;
+                    }
+                    self.skip_line();
+                }
+            } else {
+                self.frames.push(Frame::new(Open::Heredoc));
+                self.body = Some(heredoc);
+                self.close_heredoc_at_line();
+            }
+        }
+    }
+
+    fn line_ahead(&self) -> (String, usize) {
+        let mut end = self.pos;
+        while end < self.chars.len() && self.chars[end] != '\n' {
+            end += 1;
+        }
+        (self.chars[self.pos..end].iter().collect(), end)
+    }
+
+    fn skip_line(&mut self) {
+        let (_, end) = self.line_ahead();
+        self.pos = (end + 1).min(self.chars.len());
+    }
+
+    /// Consome a linha seguinte se ela é o delimitador do heredoc.
+    fn take_delimiter_line(&mut self, heredoc: &Heredoc) -> bool {
+        let (line, end) = self.line_ahead();
+        let line = if heredoc.strip_tabs {
+            line.trim_start_matches('\t')
+        } else {
+            line.as_str()
+        };
+        if line != heredoc.delimiter {
+            return false;
+        }
+        self.pos = (end + 1).min(self.chars.len());
+        true
+    }
+
+    /// Se a linha seguinte fecha o heredoc aberto, consome-a e volta ao nível de baixo.
+    fn close_heredoc_at_line(&mut self) {
+        let Some(heredoc) = self.body.take() else {
+            return;
+        };
+        if self.pos >= self.chars.len() || !self.take_delimiter_line(&heredoc) {
+            self.body = Some(heredoc);
+            return;
+        }
+        self.frames.pop();
+        self.start_heredoc();
+    }
+
+    fn heredoc_body(&mut self, c: char) {
+        match c {
+            '\n' => self.close_heredoc_at_line(),
             '\\' => {
                 self.next();
             }

@@ -1996,10 +1996,7 @@ fn create_folder_validation_asks_for_the_execution_files_but_not_for_the_descrip
             .stderr,
     )
     .unwrap();
-    assert!(
-        stderr.contains("TASK-01: variável sem preencher"),
-        "{stderr}"
-    );
+    assert!(stderr.contains("- TASK-01: #{TASK_READ}"), "{stderr}");
     assert!(!stderr.contains("TASK_EXECUTIVE"), "{stderr}");
     fill_folder_task(&project);
     project
@@ -3136,4 +3133,221 @@ fn creates_once_extension_after_create_tasks_keeps_the_facts() {
         !stderr.contains("TASK-02: arquivos a criar e a alterar diferentes"),
         "{stderr}"
     );
+}
+
+// --- Voltas e saída separada do plan approve (SPEC-097) ---
+
+fn validate_output(project: &Project) -> (bool, String, String) {
+    let output = project
+        .vostok()
+        .args(["plan", "approve", "validate", "SPEC-001"])
+        .output()
+        .unwrap();
+    (
+        output.status.success(),
+        String::from_utf8_lossy(&output.stdout).into_owned(),
+        String::from_utf8_lossy(&output.stderr).into_owned(),
+    )
+}
+
+fn two_folder_tasks() -> Project {
+    let project = Project::new();
+    spec_and_plan(
+        &project,
+        "improvement",
+        LEGACY_SPEC_ONE,
+        &profile_plan(
+            &format!(
+                "{}\n{}",
+                profile_row("TASK-01", "desenvolvedor", "-", "RF-01"),
+                profile_row("TASK-02", "desenvolvedor", "-", "RF-01")
+            ),
+            "| TASK-01 | 0 | 2 | sim | não | não |\n| TASK-02 | 0 | 2 | sim | não | não |",
+        ),
+    );
+    score(&project);
+    project
+        .vostok()
+        .args(["plan", "approve", "create-tasks", "SPEC-001"])
+        .assert()
+        .success();
+    project
+}
+
+const BAD_CRITERIA: &str = "### Concluída quando\n\n- O critério sem checkbox.\n";
+
+#[test]
+fn validate_splits_detailing_from_malformed_tasks() {
+    let project = two_folder_tasks();
+    fill_folder_task(&project);
+    write_file(
+        &project,
+        &format!("{TASK_FOLDER}/criterios.md"),
+        BAD_CRITERIA,
+    );
+    let (ok, _, stderr) = validate_output(&project);
+    assert!(!ok, "{stderr}");
+    assert!(
+        stderr.contains("Em detalhamento: 1 tarefa só com variáveis sem preencher\n"),
+        "{stderr}"
+    );
+    assert!(
+        stderr
+            .lines()
+            .any(|l| l.starts_with("- TASK-02: #{TASK_READ}")),
+        "{stderr}"
+    );
+    assert!(
+        stderr.contains("Malformadas: 1 tarefa com outros erros\n"),
+        "{stderr}"
+    );
+    assert!(
+        stderr
+            .lines()
+            .any(|l| l.starts_with("TASK-01: 'Concluída quando'")),
+        "{stderr}"
+    );
+    assert!(!stderr.contains("- TASK-01:"), "{stderr}");
+    assert!(
+        !stderr.contains("TASK-02: variável sem preencher"),
+        "{stderr}"
+    );
+    assert!(!stderr.contains("TASK-02: 'Mudar'"), "{stderr}");
+}
+
+#[test]
+fn validate_splits_only_detailing_says_no_malformed() {
+    let project = created_folder_task();
+    let (ok, _, stderr) = validate_output(&project);
+    assert!(!ok, "{stderr}");
+    assert!(
+        stderr.contains("Em detalhamento: 1 tarefa só com variáveis sem preencher\n"),
+        "{stderr}"
+    );
+    let line = "- TASK-01: #{TASK_READ}, #{TASK_CHANGE}, #{TASK_STEPS}, #{TASK_BASELINE}, #{TASK_VERIFY}, #{TASK_EVIDENCE}, #{TASK_DONE}\n";
+    assert!(stderr.contains(line), "{stderr}");
+    assert!(stderr.contains("Malformadas: nenhuma tarefa"), "{stderr}");
+}
+
+#[test]
+fn validate_splits_partly_filled_task_with_a_real_error_is_malformed() {
+    let project = created_folder_task();
+    write_file(
+        &project,
+        &format!("{TASK_FOLDER}/criterios.md"),
+        BAD_CRITERIA,
+    );
+    let (ok, _, stderr) = validate_output(&project);
+    assert!(!ok, "{stderr}");
+    assert!(
+        stderr.contains("Em detalhamento: nenhuma tarefa"),
+        "{stderr}"
+    );
+    assert!(
+        stderr.contains("Malformadas: 1 tarefa com outros erros"),
+        "{stderr}"
+    );
+    assert!(
+        stderr.contains("TASK-01: variável sem preencher"),
+        "{stderr}"
+    );
+}
+
+const VOLTAS_SPEC_ONE: &str = "vostok/work/voltas/SPEC-001.md";
+
+#[test]
+fn loops_plan_validate_refused_four_times_records_loop() {
+    let project = created_folder_task();
+    for _ in 0..3 {
+        let (ok, stdout, _) = validate_output(&project);
+        assert!(!ok);
+        assert!(!stdout.contains("## Voltas detectadas"), "{stdout}");
+        assert!(read_in(&project, VOLTAS_SPEC_ONE).is_empty());
+    }
+    let (ok, stdout, _) = validate_output(&project);
+    assert!(!ok);
+    assert!(stdout.contains("## Voltas detectadas"), "{stdout}");
+    assert!(
+        stdout.contains("- validacao-recusada em SPEC-001: 4 de 3 (plan approve validate recusado 4 vezes seguidas: 1 em detalhamento, 0 malformadas)"),
+        "{stdout}"
+    );
+    let record = read_in(&project, VOLTAS_SPEC_ONE);
+    assert!(
+        record.contains("| validacao-recusada | SPEC-001 |"),
+        "{record}"
+    );
+    assert!(record.contains("| 4 | 3 | não |"), "{record}");
+}
+
+#[test]
+fn loops_plan_validate_success_resets_the_streak() {
+    let project = created_folder_task();
+    for _ in 0..3 {
+        assert!(!validate_output(&project).0);
+    }
+    fill_folder_task(&project);
+    assert!(validate_output(&project).0);
+    write_file(
+        &project,
+        &format!("{TASK_FOLDER}/criterios.md"),
+        "### Concluída quando\n\n#{TASK_DONE}\n",
+    );
+    let (ok, stdout, _) = validate_output(&project);
+    assert!(!ok);
+    assert!(!stdout.contains("## Voltas detectadas"), "{stdout}");
+    assert!(read_in(&project, VOLTAS_SPEC_ONE).is_empty());
+}
+
+fn create_tasks_output(project: &Project) -> String {
+    let output = project
+        .vostok()
+        .args(["plan", "approve", "create-tasks", "SPEC-001"])
+        .assert()
+        .success()
+        .get_output()
+        .stdout
+        .clone();
+    String::from_utf8(output).unwrap()
+}
+
+#[test]
+fn loops_plan_create_tasks_three_times_records_reopened_cycle() {
+    let project = created_folder_task();
+    std::fs::remove_dir_all(project.root().join("vostok/work/tasks/SPEC-001")).unwrap();
+    let second = create_tasks_output(&project);
+    assert!(!second.contains("## Voltas detectadas"), "{second}");
+    std::fs::remove_dir_all(project.root().join("vostok/work/tasks/SPEC-001")).unwrap();
+    let third = create_tasks_output(&project);
+    assert!(third.contains("Tarefas de SPEC-001 criadas"), "{third}");
+    assert!(third.contains("## Voltas detectadas"), "{third}");
+    assert!(
+        third.contains("- ciclo-reaberto em portão create-tasks: 3 de 2 (plan approve create-tasks rodado 3 vezes na SPEC-001)"),
+        "{third}"
+    );
+    let record = read_in(&project, VOLTAS_SPEC_ONE);
+    assert!(
+        record.contains("| ciclo-reaberto | portão create-tasks |"),
+        "{record}"
+    );
+    assert!(record.contains("| 3 | 2 | não |"), "{record}");
+    assert!(project
+        .root()
+        .join("vostok/work/tasks/SPEC-001/TASK-01/estado.yml")
+        .is_file());
+}
+
+#[test]
+fn loops_plan_create_tasks_refused_does_not_count() {
+    let project = created_folder_task();
+    for _ in 0..2 {
+        project
+            .vostok()
+            .args(["plan", "approve", "create-tasks", "SPEC-001"])
+            .assert()
+            .failure();
+    }
+    std::fs::remove_dir_all(project.root().join("vostok/work/tasks/SPEC-001")).unwrap();
+    let second = create_tasks_output(&project);
+    assert!(!second.contains("## Voltas detectadas"), "{second}");
+    assert!(read_in(&project, VOLTAS_SPEC_ONE).is_empty());
 }

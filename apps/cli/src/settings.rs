@@ -898,7 +898,7 @@ fn catalog_value(entry: &CatalogEntry, lines: &[&str], node: &KeyNode) -> Option
     }
 }
 
-/// Todas as chaves dos 11 arquivos de `config/`: o valor do projeto ou, sem a chave, o do arquivo
+/// Todas as chaves dos 12 arquivos de `config/`: o valor do projeto ou, sem a chave, o do arquivo
 /// embutido; as chaves fora do catálogo vêm como texto YAML, na ordem do arquivo do projeto.
 pub fn read_all_settings(harness: &Harness) -> Result<CatalogReading> {
     let mut files = BTreeMap::new();
@@ -1491,6 +1491,8 @@ const MAIN: &str = "main.yml";
 const SPECS: &str = "specs.yml";
 const MEMORY: &str = "memory.yml";
 const NUMBER_ERROR: &str = "o valor deve ser um número inteiro maior ou igual a 0";
+/// Menor valor aceito por chave numérica, além do 0 geral.
+const MIN_NUMBERS: [(&str, i64); 1] = [("loops.brake_multiplier", 2)];
 const COLOR_ERROR: &str = "a cor deve estar no formato #rrggbb";
 const COLOR_QUOTE_ERROR: &str = "a cor deve ficar entre aspas, como \"#rrggbb\"";
 const THEME_MAPS: [&str; 2] = ["documents.light", "documents.dark"];
@@ -1627,12 +1629,19 @@ fn check_theme_colors(text: &str) -> Result<(), String> {
     Ok(())
 }
 
-/// Inteiro maior ou igual a 0; num contador de `sequences`, acima do maior ID existente (RF-08).
+/// Inteiro maior ou igual a 0 (ou ao mínimo da chave, em `MIN_NUMBERS`); num contador de `sequences`, acima do maior ID existente (RF-08).
 fn check_number(key: &str, value: &Value, context: &CheckContext) -> Result<Value, String> {
     let number = value
         .as_i64()
         .filter(|number| *number >= 0)
         .ok_or_else(|| NUMBER_ERROR.to_string())?;
+    if let Some((_, min)) = MIN_NUMBERS.iter().find(|(name, _)| *name == key) {
+        if number < *min {
+            return Err(format!(
+                "o valor deve ser um número inteiro maior ou igual a {min}"
+            ));
+        }
+    }
     let greatest = key
         .strip_prefix("sequences.")
         .and_then(|counter| context.greatest_ids.get(counter));
@@ -2056,7 +2065,7 @@ fn write_kind(reading: &KeyReading) -> EntryKind {
     }
 }
 
-/// Grava as chaves do pedido em qualquer dos 11 arquivos, tudo ou nada, só sobre o conteúdo
+/// Grava as chaves do pedido em qualquer dos 12 arquivos, tudo ou nada, só sobre o conteúdo
 /// lido (sha256 do pedido), trocando só as linhas de cada chave (RF-06, RF-08, RNF-02).
 pub fn write_all_settings(
     harness: &Harness,

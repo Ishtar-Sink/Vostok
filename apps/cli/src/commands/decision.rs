@@ -8,6 +8,7 @@ use std::process::Command;
 use anyhow::{bail, Context, Result};
 use clap::Subcommand;
 
+use crate::commands::loops::{self, Observation, Scope, Signal, Target};
 use crate::commands::spec::{self, AutonomyState};
 use crate::harness::Harness;
 use crate::support::{is_kebab_case, markdown_cell, markdown_table_rows, utc_datetime};
@@ -16,6 +17,9 @@ const DEFAULT_CHECKS: [&str; 6] = ["C1", "C2", "C3", "C4", "C5", "C6"];
 const DEFAULT_EFFECTS: [&str; 5] = ["push", "tag", "release", "issue_comment", "issue_close"];
 const DECISIONS_HEADER: &str =
     "| # | Data | Etapa | Decisão | Checagens | Fonte |\n|---|---|---|---|---|---|\n";
+const ANSWER_STAGE: &str = "resposta";
+const ANSWER_SOURCE: &str = "usuário";
+const ANSWER_ARROW: &str = " → ";
 
 #[derive(Debug, Subcommand)]
 pub enum DecisionCommand {
@@ -38,6 +42,21 @@ pub enum DecisionCommand {
         #[arg(long, value_name = "EFEITO")]
         efeito: Option<String>,
     },
+    /// Registra a resposta do usuário a uma pergunta, com a assinatura da pergunta; avisa quando ela já tem resposta vigente na spec.
+    Answer {
+        spec_id: String,
+        /// Texto da pergunta feita ao usuário.
+        #[arg(long, allow_hyphen_values = true)]
+        pergunta: String,
+        /// Texto da resposta do usuário.
+        #[arg(long, allow_hyphen_values = true)]
+        resposta: String,
+        /// Número da resposta anterior que esta substitui, por fato novo.
+        #[arg(long, value_name = "N")]
+        substitui: Option<u64>,
+    },
+    /// Relatório da condução: as decisões e as voltas registradas durante o último aval da spec.
+    Report { spec_id: String },
 }
 
 pub fn run(command: DecisionCommand) -> Result<()> {
@@ -59,6 +78,13 @@ pub fn run(command: DecisionCommand) -> Result<()> {
             &fonte,
             efeito.as_deref(),
         ),
+        DecisionCommand::Answer {
+            spec_id,
+            pergunta,
+            resposta,
+            substitui,
+        } => answer(&harness, &spec_id, &pergunta, &resposta, substitui),
+        DecisionCommand::Report { spec_id } => report(&harness, &spec_id),
     }
 }
 
@@ -247,6 +273,27 @@ fn log(
     if let Some(effect) = efeito {
         decision.push_str(&format!(" (efeito: {effect})"));
     }
+    let (number, relative) = append_row(
+        harness,
+        spec_id,
+        etapa,
+        &decision,
+        &required.join(","),
+        &cell(fonte),
+    )?;
+    println!("Decisão {number} registrada em {relative}.");
+    Ok(())
+}
+
+/// Grava a linha no arquivo de decisões da spec, numerada pelo maior `#` + 1.
+fn append_row(
+    harness: &Harness,
+    spec_id: &str,
+    etapa: &str,
+    decision: &str,
+    checks: &str,
+    fonte: &str,
+) -> Result<(u64, String)> {
     let path = decisions_path(harness, spec_id)?;
     let existing = fs::read_to_string(&path).ok();
     let number = existing
@@ -273,10 +320,8 @@ fn log(
         row.push('\n');
     }
     row.push_str(&format!(
-        "| {number} | {} | {etapa} | {decision} | {} | {} |\n",
-        utc_datetime(),
-        required.join(","),
-        cell(fonte)
+        "| {number} | {} | {etapa} | {decision} | {checks} | {fonte} |\n",
+        utc_datetime()
     ));
     let mut file = OpenOptions::new()
         .create(true)
@@ -290,6 +335,212 @@ fn log(
         .unwrap_or(&path)
         .display()
         .to_string();
-    println!("Decisão {number} registrada em {relative}.");
+    Ok((number, relative))
+}
+
+struct RowParts {
+    number: u64,
+    date: String,
+    stage: String,
+    text: String,
+    source: String,
+}
+
+/// Número, data, etapa, texto (com o `\|` inteiro) e fonte de uma linha de decisão.
+fn row_parts(row: &str) -> Option<RowParts> {
+    let inner = row.trim().strip_prefix('|')?;
+    let inner = inner.strip_suffix('|').unwrap_or(inner);
+    let parts: Vec<&str> = inner.split('|').collect();
+    if parts.len() < 6 {
+        return None;
+    }
+    Some(RowParts {
+        number: parts[0].trim().parse().ok()?,
+        date: parts[1].trim().to_string(),
+        stage: parts[2].trim().to_string(),
+        text: parts[3..parts.len() - 2].join("|").trim().to_string(),
+        source: parts[parts.len() - 1].trim().to_string(),
+    })
+}
+
+struct Answer {
+    number: u64,
+    signature: String,
+    replaces: Option<u64>,
+    text: String,
+}
+
+fn answers(content: &str) -> Vec<Answer> {
+    markdown_table_rows(content)
+        .iter()
+        .filter_map(|row| row_parts(row))
+        .filter(|parts| parts.stage == ANSWER_STAGE)
+        .map(|parts| {
+            let mut signature = String::new();
+            let mut replaces = None;
+            for item in parts.source.split(", ") {
+                if let Some(value) = item.strip_prefix("assinatura ") {
+                    signature = value.trim().to_string();
+                } else if let Some(value) = item.strip_prefix("substitui ") {
+                    replaces = value.trim().parse().ok();
+                }
+            }
+            Answer {
+                number: parts.number,
+                signature,
+                replaces,
+                text: parts.text.replace("\\|", "|"),
+            }
+        })
+        .collect()
+}
+
+fn answer(
+    harness: &Harness,
+    spec_id: &str,
+    pergunta: &str,
+    resposta: &str,
+    substitui: Option<u64>,
+) -> Result<()> {
+    let pergunta = pergunta.trim();
+    let resposta = resposta.trim();
+    if pergunta.is_empty() {
+        bail!("a pergunta não pode ficar vazia");
+    }
+    if resposta.is_empty() {
+        bail!("a resposta não pode ficar vazia");
+    }
+    spec::autonomy_state(harness, spec_id)?;
+    let content = fs::read_to_string(decisions_path(harness, spec_id)?).unwrap_or_default();
+    let existing = answers(&content);
+    if let Some(n) = substitui {
+        if !existing.iter().any(|a| a.number == n) {
+            bail!("a {spec_id} não tem a resposta {n}: o --substitui aceita só o número de uma resposta gravada pelo decision answer");
+        }
+        if let Some(other) = existing.iter().find(|a| a.replaces == Some(n)) {
+            bail!(
+                "a resposta {n} já foi substituída pela {}; substitua a {}",
+                other.number,
+                other.number
+            );
+        }
+    }
+    let signature = loops::signature(&[pergunta]);
+    let current: Vec<&Answer> = if substitui.is_some() {
+        Vec::new()
+    } else {
+        existing
+            .iter()
+            .filter(|a| a.signature == signature)
+            .filter(|a| !existing.iter().any(|o| o.replaces == Some(a.number)))
+            .collect()
+    };
+    let mut fonte = format!("{ANSWER_SOURCE}, assinatura {signature}");
+    if let Some(n) = substitui {
+        fonte.push_str(&format!(", substitui {n}"));
+    }
+    let (number, relative) = append_row(
+        harness,
+        spec_id,
+        ANSWER_STAGE,
+        &format!("{}{ANSWER_ARROW}{}", cell(pergunta), cell(resposta)),
+        "-",
+        &fonte,
+    )?;
+    match substitui {
+        Some(n) => println!("Resposta {number} registrada em {relative} (substitui a {n})."),
+        None => println!("Resposta {number} registrada em {relative}."),
+    }
+    if let Some(last) = current.last() {
+        println!("Já respondida na resposta {}: {}", last.number, last.text);
+        let scope = Scope::Spec(spec_id.into());
+        let volta = loops::observe(
+            harness,
+            &scope,
+            Observation {
+                signal: Signal::RepeatedQuestion,
+                target: Target::Spec(spec_id.into()),
+                signature,
+                count: current.len() as u32 + 1,
+                detail: format!("resposta vigente {}: {}", last.number, last.text),
+            },
+        );
+        if let Some(volta) = volta {
+            print!("{}", loops::block_for(harness, &scope, &[volta]));
+        }
+    }
+    Ok(())
+}
+
+fn within(date: &str, since: &str, until: Option<&str>) -> bool {
+    date >= since && until.is_none_or(|until| date <= until)
+}
+
+fn report(harness: &Harness, spec_id: &str) -> Result<()> {
+    let (_, autonomy, _) = spec::autonomy_state(harness, spec_id)?;
+    let Some(autonomy) = autonomy else {
+        bail!("a {spec_id} não teve aval de condução autônoma; não há relatório da condução");
+    };
+    let since = autonomy.data.as_str();
+    let until = autonomy.revogado.as_deref();
+    let mut head = format!(
+        "Aval: desde {}, até {}, dado em {}.",
+        autonomy.desde, autonomy.ate, autonomy.data
+    );
+    if let Some(revoked) = until {
+        head.push_str(&format!(" Revogado em {revoked}."));
+    }
+    println!("# Relatório da condução: {spec_id}\n\n{head}\n");
+
+    let content = fs::read_to_string(decisions_path(harness, spec_id)?).unwrap_or_default();
+    let rows: Vec<RowParts> = markdown_table_rows(&content)
+        .iter()
+        .filter_map(|row| row_parts(row))
+        .filter(|parts| within(&parts.date, since, until))
+        .collect();
+    println!("## Decisões\n");
+    if rows.is_empty() {
+        println!("Nenhuma decisão registrada no aval.");
+    } else {
+        println!("| # | Etapa | Decisão | Fonte |\n|---|---|---|---|");
+        for row in &rows {
+            println!(
+                "| {} | {} | {} | {} |",
+                row.number, row.stage, row.text, row.source
+            );
+        }
+    }
+
+    let all = loops::list(harness, &Scope::Spec(spec_id.into()));
+    let total = all.len();
+    let inside: Vec<_> = all
+        .into_iter()
+        .filter(|volta| within(&volta.date, since, until))
+        .collect();
+    println!("\n## Voltas\n");
+    if inside.is_empty() {
+        println!("Nenhuma volta registrada no aval.");
+    } else {
+        println!(
+            "| # | Data | Sinal | Alvo | Assinatura | Contagem | Teto | Freio |\n|---|---|---|---|---|---|---|---|"
+        );
+        for volta in &inside {
+            println!(
+                "| {} | {} | {} | {} | {} | {} | {} | {} |",
+                volta.number,
+                volta.date,
+                volta.signal.key(),
+                volta.target,
+                volta.signature,
+                volta.count,
+                volta.limit,
+                if volta.brake { "sim" } else { "não" }
+            );
+        }
+    }
+    println!(
+        "\nVoltas no aval: {} de {total} registradas na spec.",
+        inside.len()
+    );
     Ok(())
 }

@@ -8,6 +8,8 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use common::Project;
+use vostok::commands::loops::{Counters, Scope, LAST_GATE_KEY};
+use vostok::harness::Harness;
 
 fn write_spec(project: &Project, dir: &str, id: &str, status: &str) -> PathBuf {
     let folder = project.harness().join("work/specs").join(dir);
@@ -105,6 +107,34 @@ fn snapshot(dir: &Path, files: &mut BTreeMap<PathBuf, Vec<u8>>) {
             files.insert(path.clone(), fs::read(&path).unwrap());
         }
     }
+}
+
+fn voltas(project: &Project, id: &str) -> String {
+    fs::read_to_string(
+        project
+            .harness()
+            .join("work/voltas")
+            .join(format!("{id}.md")),
+    )
+    .unwrap_or_default()
+}
+
+fn counters_file(project: &Project, id: &str) -> PathBuf {
+    project
+        .harness()
+        .join(".state/loops")
+        .join(format!("{id}.json"))
+}
+
+fn data_rows(table: &str) -> Vec<&str> {
+    table
+        .lines()
+        .filter(|line| {
+            line.strip_prefix("| ")
+                .and_then(|rest| rest.chars().next())
+                .is_some_and(|first| first.is_ascii_digit())
+        })
+        .collect()
 }
 
 fn assert_gate(project: &Project, id: &str, expected: &str) {
@@ -631,4 +661,165 @@ fn autonomy_next_waiting_with_approved_in_the_wave_executes() {
     write_task(&project, "SPEC-001", "TASK-03", "pending", 2, &[]);
 
     assert_gate(&project, "SPEC-001", "execute-task SPEC-001 onda 1");
+}
+
+#[test]
+fn conduct_loops_repeated_gate_counts_three_of_two() {
+    let project = Project::new();
+    write_spec(&project, "draft", "SPEC-001", "draft");
+    grant(&project, "SPEC-001", "approved");
+    for _ in 0..2 {
+        let (_, out) = next(&project, "SPEC-001");
+        assert!(!out.contains("## Voltas detectadas"), "{out}");
+    }
+    let (code, out) = next(&project, "SPEC-001");
+    assert_eq!(code, 0, "{out}");
+    assert!(out.contains("Próximo: refine-spec SPEC-001\n"), "{out}");
+    assert!(out.contains("## Voltas detectadas"), "{out}");
+    assert!(
+        out.contains("- portao-repetido em portão refine-spec SPEC-001: 3 de 2"),
+        "{out}"
+    );
+    let table = voltas(&project, "SPEC-001");
+    let rows = data_rows(&table);
+    assert_eq!(rows.len(), 1, "{table}");
+    assert!(
+        rows[0].contains("| portao-repetido | portão refine-spec SPEC-001 |"),
+        "{table}"
+    );
+    assert!(rows[0].contains("| 3 | 2 | não |"), "{table}");
+}
+
+#[test]
+fn conduct_loops_changed_artifacts_reset_the_streak() {
+    let project = Project::new();
+    write_spec(&project, "refined", "SPEC-001", "planned");
+    grant(&project, "SPEC-001", "implemented");
+    write_task(&project, "SPEC-001", "TASK-01", "pending", 1, &["src/a.rs"]);
+    let mut outputs = Vec::new();
+    for _ in 0..2 {
+        outputs.push(next(&project, "SPEC-001").1);
+    }
+    write_task(&project, "SPEC-001", "TASK-01", "pending", 1, &["src/b.rs"]);
+    for _ in 0..2 {
+        outputs.push(next(&project, "SPEC-001").1);
+    }
+    for out in &outputs {
+        assert!(
+            out.contains("Próximo: approve-task SPEC-001 TASK-01\n"),
+            "{out}"
+        );
+        assert!(!out.contains("## Voltas detectadas"), "{out}");
+    }
+    assert!(!project.harness().join("work/voltas/SPEC-001.md").exists());
+}
+
+#[test]
+fn conduct_loops_alternation_targets_the_task() {
+    let project = Project::new();
+    write_spec(&project, "refined", "SPEC-001", "planned");
+    grant(&project, "SPEC-001", "implemented");
+    let mut outputs = Vec::new();
+    for _ in 0..3 {
+        write_task(&project, "SPEC-001", "TASK-01", "pending", 1, &["src/a.rs"]);
+        let (_, out) = next(&project, "SPEC-001");
+        assert!(
+            out.contains("Próximo: approve-task SPEC-001 TASK-01\n"),
+            "{out}"
+        );
+        outputs.push(out);
+        write_task(
+            &project,
+            "SPEC-001",
+            "TASK-01",
+            "approved",
+            1,
+            &["src/a.rs"],
+        );
+        let (_, out) = next(&project, "SPEC-001");
+        assert!(
+            out.contains("Próximo: execute-task SPEC-001 onda 1\n"),
+            "{out}"
+        );
+        outputs.push(out);
+    }
+    write_task(&project, "SPEC-001", "TASK-01", "pending", 1, &["src/a.rs"]);
+    let (_, last) = next(&project, "SPEC-001");
+    for out in &outputs {
+        assert!(!out.contains("## Voltas detectadas"), "{out}");
+    }
+    assert!(last.contains("- alternancia em TASK-01: 3 de 2"), "{last}");
+    assert!(
+        last.contains("Proposta: dividir TASK-01 pela skill adjust-plan."),
+        "{last}"
+    );
+    let table = voltas(&project, "SPEC-001");
+    assert!(table.contains("| alternancia | TASK-01 |"), "{table}");
+    assert!(!table.contains("portao-repetido"), "{table}");
+}
+
+#[test]
+fn conduct_loops_brake_under_aval_returns_stop_and_ask() {
+    let project = Project::new();
+    write_spec(&project, "draft", "SPEC-001", "draft");
+    grant(&project, "SPEC-001", "approved");
+    let mut last = (0, String::new());
+    for _ in 0..6 {
+        last = next(&project, "SPEC-001");
+    }
+    let (code, out) = last;
+    assert_eq!(code, 0, "{out}");
+    assert!(
+        out.contains("Próximo: parar-e-perguntar SPEC-001\n"),
+        "{out}"
+    );
+    assert!(
+        out.contains("Motivo: freio de emergência: portao-repetido em portão refine-spec SPEC-001 chegou a 6 de 2 (freio em 6); o portão seria refine-spec SPEC-001"),
+        "{out}"
+    );
+    assert!(out.contains("## Voltas detectadas"), "{out}");
+    assert!(!out.contains("Freio:"), "{out}");
+    let table = voltas(&project, "SPEC-001");
+    let rows: Vec<&str> = data_rows(&table)
+        .into_iter()
+        .filter(|row| row.contains("| portao-repetido |"))
+        .collect();
+    assert_eq!(rows.len(), 4, "{table}");
+    assert!(rows[3].ends_with("| 6 | 2 | sim |"), "{table}");
+
+    let (code, out) = next(&project, "SPEC-001");
+    assert_eq!(code, 0, "{out}");
+    assert!(
+        out.contains("Próximo: parar-e-perguntar SPEC-001\n"),
+        "{out}"
+    );
+    let table = voltas(&project, "SPEC-001");
+    assert_eq!(data_rows(&table).len(), 4, "{table}");
+}
+
+#[test]
+fn conduct_loops_record_the_last_gate() {
+    let project = Project::new();
+    write_spec(&project, "draft", "SPEC-001", "draft");
+    grant(&project, "SPEC-001", "approved");
+    next(&project, "SPEC-001");
+    let harness = Harness::locate(project.root()).unwrap();
+    let counters = Counters::open(&harness, &Scope::Spec("SPEC-001".into()));
+    assert_eq!(
+        counters.text(LAST_GATE_KEY),
+        Some("refine-spec SPEC-001".to_string())
+    );
+}
+
+#[test]
+fn conduct_loops_without_aval_count_nothing() {
+    let project = Project::new();
+    write_spec(&project, "draft", "SPEC-001", "draft");
+    for _ in 0..3 {
+        let (code, out) = next(&project, "SPEC-001");
+        assert_eq!(code, 1, "{out}");
+        assert!(out.contains("Parar:"), "{out}");
+    }
+    assert!(!counters_file(&project, "SPEC-001").exists());
+    assert!(!project.harness().join("work/voltas/SPEC-001.md").exists());
 }

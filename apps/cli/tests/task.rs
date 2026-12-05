@@ -10322,3 +10322,193 @@ fn evidence_origem_autonoma_em_tarefa_de_arquivo_unico_e_recusada() {
         "{stderr}"
     );
 }
+
+// --- Voltas do agente na tarefa (SPEC-097) ---
+
+fn loops_project() -> Project {
+    task_with_evidence("pending", "Não se aplica.")
+}
+
+fn adjust(project: &Project, summary: &str, extra: &[&str]) -> String {
+    success_stdout(nested(project, "adjust", "record").arg(summary).args(extra))
+}
+
+fn voltas(project: &Project) -> String {
+    read(project, "vostok/work/voltas/SPEC-001.md")
+}
+
+fn break_task(project: &Project) {
+    let text = read(project, TASK_PATH);
+    let from = "- `novo.txt` (criar): arquivo novo.";
+    assert!(text.contains(from), "{text}");
+    write(
+        project,
+        TASK_PATH,
+        &text.replace(from, "- `novo.txt` (mexer): arquivo novo."),
+    );
+}
+
+fn fix_task(project: &Project) {
+    let text = read(project, TASK_PATH);
+    write(project, TASK_PATH, &text.replace("(mexer)", "(criar)"));
+}
+
+fn validate_stdout(project: &Project) -> String {
+    let output = nested(project, "adjust", "validate")
+        .assert()
+        .failure()
+        .get_output()
+        .stdout
+        .clone();
+    String::from_utf8(output).unwrap()
+}
+
+fn task_loop_lines(record: &str, row: &str) -> usize {
+    record.lines().filter(|line| line.contains(row)).count()
+}
+
+#[test]
+fn loops_task_adjustments_above_limit_record_a_loop_by_origin() {
+    let project = loops_project();
+    for summary in ["Ajuste A1", "Ajuste A2", "Ajuste A3"] {
+        let output = adjust(&project, summary, &[]);
+        assert!(!output.contains("## Voltas detectadas"), "{output}");
+    }
+    let rehearsal = adjust(&project, "Ajuste E1", &["--ensaio"]);
+    assert!(!rehearsal.contains("## Voltas detectadas"), "{rehearsal}");
+    assert!(voltas(&project).is_empty());
+    let output = adjust(&project, "Ajuste R1", &["--revisor"]);
+    assert!(output.contains("## Voltas detectadas"), "{output}");
+    assert!(
+        output.contains(
+            "- ajustes-tarefa em TASK-01: 5 de 4 (por origem: agente 3, ensaio 1, revisor 1)"
+        ),
+        "{output}"
+    );
+    assert!(
+        output.contains("Proposta: dividir TASK-01 pela skill adjust-plan."),
+        "{output}"
+    );
+    let record = voltas(&project);
+    assert_eq!(
+        task_loop_lines(&record, "| ajustes-tarefa | TASK-01 |"),
+        1,
+        "{record}"
+    );
+    assert!(record.contains("| 5 | 4 | não |"), "{record}");
+    assert!(read(&project, TASK_PATH).contains("adjustments: 5"));
+}
+
+#[test]
+fn loops_task_manual_adjustment_counts_by_origin() {
+    let project = loops_project();
+    for summary in ["Ajuste A1", "Ajuste A2", "Ajuste A3", "Ajuste A4"] {
+        adjust(&project, summary, &[]);
+    }
+    let text = read(&project, TASK_PATH);
+    write(
+        &project,
+        TASK_PATH,
+        &text.replacen("Detalhes.", "Detalhes. Detalhes novos.", 1),
+    );
+    let output = success_stdout(&mut nested(&project, "adjust", "record-manual"));
+    assert!(
+        output.contains("- ajustes-tarefa em TASK-01: 5 de 4 (por origem: agente 4, manual 1)"),
+        "{output}"
+    );
+}
+
+#[test]
+fn loops_task_reopened_finding_records_a_loop() {
+    let project = loops_project();
+    let first = adjust(&project, "Passo 3 sem o caminho do teste", &["--revisor"]);
+    assert!(!first.contains("## Voltas detectadas"), "{first}");
+    let agent = adjust(&project, "Ajuste do agente", &[]);
+    assert!(!agent.contains("## Voltas detectadas"), "{agent}");
+    let output = adjust(&project, "passo 3 sem o caminho do teste.", &["--revisor"]);
+    assert!(
+        output.contains(
+            "- ajustes-tarefa em TASK-01: 2 de 4 (achado reaberto: passo 3 sem o caminho do teste.)"
+        ),
+        "{output}"
+    );
+    let record = voltas(&project);
+    assert_eq!(
+        task_loop_lines(&record, "| ajustes-tarefa | TASK-01 |"),
+        1,
+        "{record}"
+    );
+    assert!(record.contains("| 2 | 4 | não |"), "{record}");
+}
+
+#[test]
+fn loops_task_different_finding_is_not_reopened() {
+    let project = loops_project();
+    let one = adjust(&project, "Achado um", &["--revisor"]);
+    assert!(!one.contains("## Voltas detectadas"), "{one}");
+    let two = adjust(&project, "Achado dois", &["--revisor"]);
+    assert!(!two.contains("## Voltas detectadas"), "{two}");
+    assert!(voltas(&project).is_empty());
+}
+
+#[test]
+fn loops_task_rejected_validations_record_a_loop() {
+    let project = loops_project();
+    break_task(&project);
+    for _ in 0..3 {
+        let output = validate_stdout(&project);
+        assert!(!output.contains("## Voltas detectadas"), "{output}");
+    }
+    let output = validate_stdout(&project);
+    assert!(
+        output.contains("- validacao-recusada em SPEC-001: 4 de 3"),
+        "{output}"
+    );
+    let record = voltas(&project);
+    assert_eq!(
+        task_loop_lines(&record, "| validacao-recusada | SPEC-001 |"),
+        1,
+        "{record}"
+    );
+    assert!(record.contains("| 4 | 3 | não |"), "{record}");
+}
+
+#[test]
+fn loops_task_valid_validation_resets_the_streak() {
+    let project = loops_project();
+    break_task(&project);
+    for _ in 0..3 {
+        validate_stdout(&project);
+    }
+    fix_task(&project);
+    success_stdout(&mut nested(&project, "adjust", "validate"));
+    break_task(&project);
+    for _ in 0..3 {
+        let output = validate_stdout(&project);
+        assert!(!output.contains("## Voltas detectadas"), "{output}");
+    }
+    assert!(voltas(&project).is_empty());
+}
+
+#[test]
+fn loops_task_loop_keeps_the_exit_code() {
+    let project = loops_project();
+    let loops = read(&project, "vostok/config/loops.yml");
+    assert!(loops.contains("ajustes-tarefa: 4"), "{loops}");
+    write(
+        &project,
+        "vostok/config/loops.yml",
+        &loops.replace("ajustes-tarefa: 4", "ajustes-tarefa: 0"),
+    );
+    for summary in [
+        "Ajuste A1",
+        "Ajuste A2",
+        "Ajuste A3",
+        "Ajuste A4",
+        "Ajuste A5",
+    ] {
+        let output = adjust(&project, summary, &[]);
+        assert!(!output.contains("## Voltas detectadas"), "{output}");
+    }
+    assert!(voltas(&project).is_empty());
+}

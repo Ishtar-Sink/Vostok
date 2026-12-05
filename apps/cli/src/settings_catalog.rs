@@ -17,6 +17,7 @@ const MEMORY: &str = "memory.yml";
 const CONTEXT: &str = "context.yml";
 const SKILLS: &str = "skills.yml";
 const SEQUENCES: &str = "sequences.yml";
+const LOOPS: &str = "loops.yml";
 
 const BRAND_SKILL: &str = "customize-documents";
 const BRAND_REQUEST: &str = "customize a marca dos documentos";
@@ -125,14 +126,15 @@ pub struct Location {
     pub url: String,
 }
 
-/// Os 11 arquivos de `config/`, com o grupo de cada um no painel, na ordem das telas.
-pub const FILES: [(&str, &str); 11] = [
+/// Os 12 arquivos de `config/`, com o grupo de cada um no painel, na ordem das telas.
+pub const FILES: [(&str, &str); 12] = [
     (MAIN, "Geral"),
     (SPECS, "Specs"),
     (TASKS, "Tarefas"),
     (DOCUMENTS, "Documentos"),
     (AUTONOMY, "Autonomia"),
     (REVIEWS, "Revisões"),
+    (LOOPS, "Voltas"),
     (MODELS, "Modelos"),
     (MEMORY, "Memória"),
     (CONTEXT, "Contexto"),
@@ -143,7 +145,7 @@ pub const FILES: [(&str, &str); 11] = [
 const THEME: &str = "Tema";
 
 /// Nome e âncora de cada grupo do painel, na ordem das telas.
-pub const GROUPS: [(&str, &str); 12] = [
+pub const GROUPS: [(&str, &str); 13] = [
     ("Geral", "main"),
     ("Specs", "specs"),
     ("Tarefas", "tasks"),
@@ -151,6 +153,7 @@ pub const GROUPS: [(&str, &str); 12] = [
     ("Tema", "tema"),
     ("Autonomia", "autonomy"),
     ("Revisões", "reviews"),
+    ("Voltas", "loops"),
     ("Modelos", "models"),
     ("Memória", "memory"),
     ("Contexto", "context"),
@@ -158,7 +161,7 @@ pub const GROUPS: [(&str, &str); 12] = [
     ("Numeração", "sequences"),
 ];
 
-/// Grupo do arquivo no painel; `None` fora dos 11 arquivos.
+/// Grupo do arquivo no painel; `None` fora dos 12 arquivos.
 pub fn group_of(file: &str) -> Option<&'static str> {
     FILES
         .iter()
@@ -571,6 +574,16 @@ const CATALOG: &[CatalogEntry] = &[
     // --- reviews.yml ---
     yaml("reviews.diff_reviewers", REVIEWS, "Revisores da diff", "Personas que revisam a diff de uma tarefa executada, com quando, momento e bloqueia."),
     yaml("reviews.load_personas", REVIEWS, "Personas carregadas", "Personas carregadas no detalhamento e na execução, com quando e etapas."),
+    // --- loops.yml ---
+    number("loops.limits.portao-repetido", LOOPS, "Portão repetido", "Vezes seguidas que a condução devolve o mesmo portão, sem mudança nos artefatos, antes de avisar. 0 desliga o sinal."),
+    number("loops.limits.alternancia", LOOPS, "Alternância entre portões", "Ciclos de ida e volta entre dois portões, como aprovar e ajustar a mesma tarefa, antes de avisar. 0 desliga o sinal."),
+    number("loops.limits.ajustes-tarefa", LOOPS, "Ajustes por tarefa", "Ajustes da mesma tarefa antes de avisar e propor dividi-la. 0 desliga o sinal."),
+    number("loops.limits.rodada-sem-progresso", LOOPS, "Rodadas de revisão sem progresso", "Rodadas seguidas da revisão sem queda dos achados que bloqueiam antes de avisar. 0 desliga o sinal."),
+    number("loops.limits.validacao-recusada", LOOPS, "Validações recusadas", "Validações recusadas seguidas na mesma spec antes de avisar. 0 desliga o sinal."),
+    number("loops.limits.ciclo-reaberto", LOOPS, "Ciclos reabertos", "Vezes que a criação das tarefas ou a aprovação da spec se repete na mesma spec antes de avisar. 0 desliga o sinal."),
+    number("loops.limits.recusa-hook", LOOPS, "Recusas do hook", "Recusas do hook pela mesma regra antes de avisar. 0 desliga o sinal."),
+    number("loops.limits.pergunta-repetida", LOOPS, "Perguntas repetidas", "Vezes que a mesma pergunta, já respondida, volta antes de avisar. 0 desliga o sinal."),
+    number("loops.brake_multiplier", LOOPS, "Multiplicador do freio", "Com a contagem em teto vezes este número, a condução para e pergunta antes de seguir. Mínimo 2."),
     // --- models.yml ---
     yaml("models.profiles", MODELS, "Apelidos de reserva", "Apelido de reserva de cada perfil por ferramenta; atualizado a cada versão do harness."),
     yaml("models.overrides", MODELS, "Apelidos do projeto", "Apelidos do projeto por perfil e ferramenta, que prevalecem sobre os de reserva."),

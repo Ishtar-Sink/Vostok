@@ -753,6 +753,31 @@ fn reapproval_without_tasks_folder_returns_to_planned() {
 }
 
 #[test]
+fn reopened_cycle_after_three_reapprovals() {
+    let project = Project::new();
+    changed_spec(&project);
+    let first = approve_stdout(&project);
+    adjust_with_ids(&project, "RF-02").assert().success();
+    let second = approve_stdout(&project);
+    adjust_with_ids(&project, "RF-02").assert().success();
+    let third = approve_stdout(&project);
+    for out in [&first, &second] {
+        assert!(!out.contains("## Voltas detectadas"), "{out}");
+    }
+    assert!(third.contains("Spec SPEC-001 aprovada de novo"), "{third}");
+    assert!(third.contains("## Voltas detectadas"), "{third}");
+    assert!(
+        third.contains("- ciclo-reaberto em portão approve-spec: 3 de 2"),
+        "{third}"
+    );
+    let table = fs::read_to_string(project.harness().join("work/voltas/SPEC-001.md")).unwrap();
+    assert!(
+        table.contains("| ciclo-reaberto | portão approve-spec |"),
+        "{table}"
+    );
+}
+
+#[test]
 fn reapproval_spec_without_changed_ids_goes_to_approved() {
     let project = Project::new();
     let file = refined_spec(&project);

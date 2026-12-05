@@ -13,6 +13,7 @@ use anyhow::{bail, Result};
 use clap::Subcommand;
 
 use crate::changes;
+use crate::commands::loops::{self, Counters, Loop, Observation, Scope, Signal, Target};
 use crate::commands::task::{task_entries, TaskDoc};
 use crate::commands::{plan, review};
 use crate::harness::Harness;
@@ -1928,8 +1929,24 @@ struct TaskGate {
 fn autonomy_next(specs: &Specs, spec_id: &str) -> Result<()> {
     match next_gate(specs, spec_id)? {
         Step::Gate { next, reason } => {
+            let harness = &specs.harness;
+            let (_, autonomy, _) = autonomy_state(harness, spec_id)?;
+            let since = autonomy.map(|autonomy| autonomy.data).unwrap_or_default();
+            if let Some(brake) = loops::brake_since(harness, spec_id, &since) {
+                print!("{}", park_gate(specs, spec_id, &next, &brake, &since));
+                return Ok(());
+            }
+            let found = count_gate(specs, spec_id, &next);
+            if let Some(brake) = loops::brake_since(harness, spec_id, &since) {
+                print!("{}", park_gate(specs, spec_id, &next, &brake, &since));
+                return Ok(());
+            }
             println!("Próximo: {next}");
             println!("Motivo: {reason}");
+            print!(
+                "{}",
+                loops::block_for(harness, &Scope::Spec(spec_id.to_string()), &found)
+            );
             Ok(())
         }
         Step::Stop(reason) => {
@@ -2304,6 +2321,198 @@ fn file_owners(
     Ok(owners)
 }
 
+// --- Voltas da condução (SPEC-097) ---
+
+const GATE_HISTORY_MIN: usize = 2;
+
+/// Hash dos artefatos da etapa: a spec, o plano e os arquivos diretos de cada tarefa. As
+/// subpastas das tarefas (como `evidence/`) ficam de fora pelo tamanho.
+fn gate_artifacts_hash(specs: &Specs, spec_id: &str) -> String {
+    let harness = &specs.harness;
+    let mut files = Vec::new();
+    if let Ok(Some(spec)) = find_spec_any(specs, spec_id) {
+        files.push(spec);
+    }
+    if let Ok(plans) = harness.path("plans") {
+        let plan = plans.join(format!("{spec_id}.md"));
+        if plan.is_file() {
+            files.push(plan);
+        }
+    }
+    if let Ok(tasks) = harness.path("tasks") {
+        for entry in direct_entries(&tasks.join(spec_id)) {
+            if entry.is_dir() {
+                files.extend(
+                    direct_entries(&entry)
+                        .into_iter()
+                        .filter(|file| file.is_file()),
+                );
+            } else if entry.is_file() {
+                files.push(entry);
+            }
+        }
+    }
+    files.sort();
+    let mut buffer = Vec::new();
+    for file in files {
+        let Ok(content) = fs::read(&file) else {
+            continue;
+        };
+        let relative = file.strip_prefix(&harness.root).unwrap_or(&file);
+        buffer.extend_from_slice(relative.to_string_lossy().as_bytes());
+        buffer.push(0);
+        buffer.extend_from_slice(&content);
+        buffer.push(0);
+    }
+    sha256_hex(&buffer)
+}
+
+fn direct_entries(dir: &Path) -> Vec<PathBuf> {
+    fs::read_dir(dir)
+        .map(|entries| entries.flatten().map(|entry| entry.path()).collect())
+        .unwrap_or_default()
+}
+
+/// Ciclos de ida e volta na cauda do histórico que alterna os dois últimos portões.
+fn alternation_cycles(history: &[String]) -> u32 {
+    let len = history.len();
+    if len < 3 || history[len - 1] == history[len - 2] {
+        return 0;
+    }
+    let (last, previous) = (&history[len - 1], &history[len - 2]);
+    let tail = history
+        .iter()
+        .rev()
+        .enumerate()
+        .take_while(|(index, gate)| {
+            let expected = if index % 2 == 0 { last } else { previous };
+            *gate == expected
+        })
+        .count();
+    ((tail - 1) / 2) as u32
+}
+
+/// A tarefa citada pelos dois portões, quando só uma; senão, os dois portões.
+fn alternation_target(harness: &Harness, spec_id: &str, first: &str, second: &str) -> Target {
+    let task_ids: Vec<String> = spec_tasks(harness, spec_id)
+        .unwrap_or_default()
+        .into_iter()
+        .map(|task| task.id)
+        .collect();
+    let mut cited: Vec<&str> = Vec::new();
+    for word in first.split_whitespace().chain(second.split_whitespace()) {
+        if task_ids.iter().any(|id| id == word) && !cited.contains(&word) {
+            cited.push(word);
+        }
+    }
+    if let [task] = cited.as_slice() {
+        return Target::Task(task.to_string());
+    }
+    let (a, b) = ordered(first, second);
+    Target::Gate(format!("{a} e {b}"))
+}
+
+fn ordered<'a>(first: &'a str, second: &'a str) -> (&'a str, &'a str) {
+    if first <= second {
+        (first, second)
+    } else {
+        (second, first)
+    }
+}
+
+/// Conta os sinais `portao-repetido` e `alternancia` do portão devolvido e grava o último portão.
+fn count_gate(specs: &Specs, spec_id: &str, gate: &str) -> Vec<Loop> {
+    let harness = &specs.harness;
+    let scope = Scope::Spec(spec_id.to_string());
+    let limits = loops::limits(harness);
+    let mut counters = Counters::open(harness, &scope);
+    let spec_target = Target::Spec(spec_id.to_string());
+
+    let repeated_key = loops::counter_key(Signal::RepeatedGate, &spec_target);
+    let repeated_signature = loops::signature(&[gate, &gate_artifacts_hash(specs, spec_id)]);
+    let repeated = loops::observe(
+        harness,
+        &scope,
+        Observation {
+            signal: Signal::RepeatedGate,
+            target: Target::Gate(gate.to_string()),
+            count: counters.streak(&repeated_key, &repeated_signature),
+            signature: repeated_signature,
+            detail: "o mesmo portão, sem mudança nos artefatos".to_string(),
+        },
+    );
+
+    let alternation_key = loops::counter_key(Signal::Alternation, &spec_target);
+    let keep = limits
+        .brake_at(Signal::Alternation)
+        .map_or(GATE_HISTORY_MIN, |brake| 2 * brake as usize + 2);
+    counters.push_history(&alternation_key, gate, keep);
+    let history = counters.history(&alternation_key);
+    let cycles = alternation_cycles(&history);
+    let alternation = (cycles > 0)
+        .then(|| {
+            let (previous, last) = (&history[history.len() - 2], &history[history.len() - 1]);
+            let (a, b) = ordered(previous, last);
+            loops::observe(
+                harness,
+                &scope,
+                Observation {
+                    signal: Signal::Alternation,
+                    target: alternation_target(harness, spec_id, previous, last),
+                    signature: loops::signature(&[a, b]),
+                    count: cycles,
+                    detail: format!("ida e volta entre {previous} e {last}"),
+                },
+            )
+        })
+        .flatten();
+
+    counters.set_text(loops::LAST_GATE_KEY, gate);
+    counters.save();
+    repeated.into_iter().chain(alternation).collect()
+}
+
+/// A última volta de cada par sinal e alvo desde `since`, na ordem da primeira aparição do par.
+fn brake_summary(harness: &Harness, scope: &Scope, since: &str) -> Vec<Loop> {
+    let mut summary: Vec<Loop> = Vec::new();
+    for volta in loops::list(harness, scope)
+        .into_iter()
+        .filter(|volta| volta.date.as_str() >= since)
+    {
+        match summary
+            .iter_mut()
+            .find(|seen| seen.signal == volta.signal && seen.target == volta.target)
+        {
+            Some(seen) => *seen = volta,
+            None => summary.push(volta),
+        }
+    }
+    summary
+}
+
+/// Portão `parar-e-perguntar` do freio de emergência, com o motivo e o resumo das voltas do aval.
+fn park_gate(specs: &Specs, spec_id: &str, gate: &str, brake: &Loop, since: &str) -> String {
+    let harness = &specs.harness;
+    let scope = Scope::Spec(spec_id.to_string());
+    let mut counters = Counters::open(harness, &scope);
+    counters.set_text(
+        loops::LAST_GATE_KEY,
+        &format!("parar-e-perguntar {spec_id}"),
+    );
+    counters.save();
+    let brake_at = loops::limits(harness)
+        .brake_at(brake.signal)
+        .unwrap_or(brake.count);
+    format!(
+        "Próximo: parar-e-perguntar {spec_id}\nMotivo: freio de emergência: {} em {} chegou a {} de {} (freio em {brake_at}); o portão seria {gate}\n{}",
+        brake.signal.key(),
+        brake.target,
+        brake.count,
+        brake.limit,
+        loops::block_for(harness, &scope, &brake_summary(harness, &scope, since))
+    )
+}
+
 // --- approve ---
 
 fn find_approvable(specs: &Specs, spec_id: &str) -> Result<PathBuf> {
@@ -2467,6 +2676,26 @@ fn reapprove(specs: &Specs, spec_id: &str, refined: &Path, changed: &[String]) -
             needing_task.join(", ")
         );
     }
+    let harness = &specs.harness;
+    let scope = Scope::Spec(spec_id.to_string());
+    let target = Target::Gate("approve-spec".to_string());
+    let mut counters = Counters::open(harness, &scope);
+    let count = counters.tally(&loops::counter_key(Signal::ReopenedCycle, &target));
+    counters.save();
+    let loop_list: Vec<Loop> = loops::observe(
+        harness,
+        &scope,
+        Observation {
+            signal: Signal::ReopenedCycle,
+            target,
+            signature: loops::signature(&["approve-spec", spec_id]),
+            count,
+            detail: format!("a {spec_id} foi aprovada de novo depois de planejada"),
+        },
+    )
+    .into_iter()
+    .collect();
+    print!("{}", loops::block_for(harness, &scope, &loop_list));
     Ok(())
 }
 
@@ -2519,4 +2748,32 @@ fn civil_from_days(days: i64) -> (i64, i64, i64) {
     };
     let year = year_of_era + era * 400 + i64::from(month <= 2);
     (year, month, day)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::alternation_cycles;
+
+    fn history(items: &[&str]) -> Vec<String> {
+        items.iter().map(|item| item.to_string()).collect()
+    }
+
+    #[test]
+    fn alternation_cycles_counts_round_trips() {
+        for items in [
+            &[][..],
+            &["A"],
+            &["A", "B"],
+            &["A", "A", "A"],
+            &["A", "B", "C"],
+        ] {
+            assert_eq!(alternation_cycles(&history(items)), 0, "{items:?}");
+        }
+        assert_eq!(alternation_cycles(&history(&["A", "B", "A"])), 1);
+        assert_eq!(alternation_cycles(&history(&["A", "B", "A", "B", "A"])), 2);
+        assert_eq!(
+            alternation_cycles(&history(&["C", "A", "B", "A", "B", "A", "B", "A"])),
+            3
+        );
+    }
 }

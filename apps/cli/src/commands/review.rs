@@ -8,6 +8,7 @@ use clap::Subcommand;
 
 use crate::changes::{change_item, report};
 use crate::commands::context::{is_blank_or_comment, is_map_item, map_item, map_key};
+use crate::commands::loops::{self, Observation, Scope, Signal, Target};
 use crate::harness::Harness;
 use crate::models;
 use crate::support::{config_get, markdown_table_rows, sha256_hex, utc_datetime};
@@ -97,6 +98,8 @@ pub(crate) struct DiffReview {
     pub round: u32,
     pub diff_hash: String,
     pub date: String,
+    /// Rodadas seguidas sem queda dos achados bloqueia abertos (0 na primeira e depois de uma queda).
+    pub stalled: u32,
     pub findings: Vec<DiffFinding>,
 }
 
@@ -888,6 +891,7 @@ fn read_review(path: &Path) -> Result<DiffReview> {
         round: field("rodada").parse().unwrap_or(0),
         diff_hash: field("diff_hash"),
         date: field("data"),
+        stalled: field("sem_progresso").parse().unwrap_or(0),
         findings,
     })
 }
@@ -908,8 +912,8 @@ pub(crate) fn diff_reviews(task_folder: &Path) -> Result<Vec<DiffReview>> {
 
 fn write_review(path: &Path, review: &DiffReview) -> Result<()> {
     let mut text = format!(
-        "---\npersona: {}\nrodada: {}\ndiff_hash: {}\ndata: {}\n---\n\n# Revisão da diff: {}\n\n",
-        review.persona, review.round, review.diff_hash, review.date, review.persona
+        "---\npersona: {}\nrodada: {}\ndiff_hash: {}\ndata: {}\nsem_progresso: {}\n---\n\n# Revisão da diff: {}\n\n",
+        review.persona, review.round, review.diff_hash, review.date, review.stalled, review.persona
     );
     if review.findings.is_empty() {
         text.push_str(&format!("{NO_FINDINGS}\n"));
@@ -1049,6 +1053,50 @@ fn parse_findings(input: &str) -> Result<Vec<DiffFinding>> {
     Ok(findings)
 }
 
+fn open_blockers(findings: &[DiffFinding]) -> usize {
+    findings
+        .iter()
+        .filter(|finding| finding.severity == "bloqueia")
+        .filter(|finding| {
+            finding
+                .decision
+                .as_deref()
+                .unwrap_or("corrigir")
+                .starts_with("corrigir")
+        })
+        .count()
+}
+
+fn stalled_rounds(previous: Option<&DiffReview>, round: u32, open: usize) -> u32 {
+    match previous {
+        Some(previous)
+            if round > previous.round && open > 0 && open >= open_blockers(&previous.findings) =>
+        {
+            previous.stalled + 1
+        }
+        _ => 0,
+    }
+}
+
+fn stalled_observation(
+    flow: &str,
+    task_id: &str,
+    persona: &str,
+    open: usize,
+    stalled: u32,
+) -> Observation {
+    Observation {
+        signal: Signal::StalledRound,
+        target: Target::Gate(format!("revisão {flow}")),
+        signature: loops::signature(&[task_id, persona]),
+        count: stalled + 1,
+        detail: format!(
+            "{task_id} com {persona}: {open} bloqueia abertos em {} rodadas seguidas",
+            stalled + 1
+        ),
+    }
+}
+
 fn record_diff(
     harness: &Harness,
     flow: &str,
@@ -1070,6 +1118,9 @@ fn record_diff(
     let findings = parse_findings(&input)?;
     let (_, hash) = task_diff(harness, spec_id, task_id)?;
     let file = review_file(&folder, persona);
+    let previous = file.is_file().then(|| read_review(&file).ok()).flatten();
+    let open = open_blockers(&findings);
+    let stalled = stalled_rounds(previous.as_ref(), round, open);
     let count = |severity: &str| findings.iter().filter(|f| f.severity == severity).count();
     let summary = format!(
         "{} bloqueia, {} recomenda, {} observa",
@@ -1084,6 +1135,7 @@ fn record_diff(
             round,
             diff_hash: hash,
             date: utc_datetime(),
+            stalled,
             findings,
         },
     )?;
@@ -1092,6 +1144,19 @@ fn record_diff(
         "Revisão de {persona} gravada em {}: {summary}.",
         relative(project_root, &file)
     );
+    let scope = Scope::Spec(spec_id.to_string());
+    let voltas: Vec<loops::Loop> = if stalled > 0 {
+        loops::observe(
+            harness,
+            &scope,
+            stalled_observation(flow, task_id, persona, open, stalled),
+        )
+        .into_iter()
+        .collect()
+    } else {
+        Vec::new()
+    };
+    print!("{}", loops::block_for(harness, &scope, &voltas));
     Ok(())
 }
 

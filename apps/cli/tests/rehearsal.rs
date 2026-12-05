@@ -3,6 +3,7 @@
 mod common;
 
 use std::fs;
+use std::path::Path;
 
 use common::{failure_stderr, Project};
 
@@ -22,6 +23,21 @@ fn projeto() -> Project {
     project
 }
 
+fn arquivos_fixos(project: &Project, task: &str, status: &str) {
+    let spec = "SPEC-001";
+    let folder = format!("vostok/work/tasks/{spec}/{task}");
+    let files = [
+        ("estado.yml", format!("id: {task}\nspec: {spec}\ntitle: \"Tarefa\"\neffort: simples\ndepends_on: []\ncovers: [RF-01]\ntype: tarefa\nlabels: [{spec}, simples]\nstatus: {status}\ncontent_hash: null\nadjustments: 0\nadjusted_at: null\napproved_at: null\napproved_hash: null\nattempts: 0\ntests_result: null\nregression_result: null\nevidence_result: null\n")),
+        ("criterios.md", "### Concluída quando\n\n- [ ] Pronto (RF-01).\n\n  > Como comprovar: ver o arquivo.\n".to_string()),
+        ("executivo.md", "Resumo.\n".to_string()),
+        ("tecnico.md", "Detalhes.\n".to_string()),
+        ("registro.md", "## Registro de execução\n\n| # | Data | Etapa | Resultado | Detalhe |\n|---|---|---|---|---|\n\n## Histórico de ajustes\n\n| # | Data | Origem | Resumo |\n|---|---|---|---|\n".to_string()),
+    ];
+    for (name, content) in files {
+        gravar(project, &format!("{folder}/{name}"), &content);
+    }
+}
+
 fn tarefa(
     project: &Project,
     task: &str,
@@ -34,17 +50,13 @@ fn tarefa(
     let spec = "SPEC-001";
     let folder = format!("vostok/work/tasks/{spec}/{task}");
     let files = [
-        ("estado.yml", format!("id: {task}\nspec: {spec}\ntitle: \"Tarefa\"\neffort: simples\ndepends_on: []\ncovers: [RF-01]\ntype: tarefa\nlabels: [{spec}, simples]\nstatus: {status}\ncontent_hash: null\nadjustments: 0\nadjusted_at: null\napproved_at: null\napproved_hash: null\nattempts: 0\ntests_result: null\nregression_result: null\nevidence_result: null\n")),
         ("execucao.md", format!("### Ler\n\n- `valor.txt`\n\n### Mudar\n\n{mudar}\n\n### Passos\n\n1. Crie o arquivo.\n")),
         ("verificacao.md", format!("### Baseline\n\n{baseline}\n\n### Verificação\n\n{verificacao}\n\n### Evidências\n\n{evidencias}\n")),
-        ("criterios.md", "### Concluída quando\n\n- [ ] Pronto (RF-01).\n\n  > Como comprovar: ver o arquivo.\n".to_string()),
-        ("executivo.md", "Resumo.\n".to_string()),
-        ("tecnico.md", "Detalhes.\n".to_string()),
-        ("registro.md", "## Registro de execução\n\n| # | Data | Etapa | Resultado | Detalhe |\n|---|---|---|---|---|\n\n## Histórico de ajustes\n\n| # | Data | Origem | Resumo |\n|---|---|---|---|\n".to_string()),
     ];
     for (name, content) in files {
         gravar(project, &format!("{folder}/{name}"), &content);
     }
+    arquivos_fixos(project, task, status);
 }
 
 const MUDAR: &str = "- `valor.txt` (alterar): valor novo.";
@@ -829,4 +841,168 @@ fn reuso_ajuste_ensaio_e_revisor_juntos_e_recusado() {
         "--revisor",
     ]));
     assert!(stderr.contains("--ensaio"), "{stderr}");
+}
+
+const PLANTADO: &str = "tests/fixtures/ensaio-plantado";
+const CATEGORIAS: [&str; 6] = [
+    "falha", "codigo", "ja-passa", "instavel", "entrega", "alterar",
+];
+
+fn copiar(origem: &Path, destino: &Path) {
+    fs::create_dir_all(destino).unwrap();
+    for entrada in fs::read_dir(origem).unwrap() {
+        let entrada = entrada.unwrap();
+        let alvo = destino.join(entrada.file_name());
+        if entrada.file_type().unwrap().is_dir() {
+            copiar(&entrada.path(), &alvo);
+        } else {
+            fs::copy(entrada.path(), &alvo).unwrap();
+        }
+    }
+}
+
+fn plantado_dir() -> std::path::PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join(PLANTADO)
+}
+
+fn projeto_plantado() -> Project {
+    let project = Project::new();
+    let base = plantado_dir();
+    copiar(&base.join("projeto"), project.root());
+    for entrada in fs::read_dir(base.join("tarefas")).unwrap() {
+        let entrada = entrada.unwrap();
+        let task = entrada.file_name().to_string_lossy().to_string();
+        let destino = project
+            .root()
+            .join(format!("vostok/work/tasks/SPEC-001/{task}"));
+        fs::create_dir_all(&destino).unwrap();
+        for nome in ["execucao.md", "verificacao.md"] {
+            fs::copy(entrada.path().join(nome), destino.join(nome)).unwrap();
+        }
+        arquivos_fixos(&project, &task, "pending");
+    }
+    project
+}
+
+fn gabarito() -> Vec<(String, String, bool)> {
+    let texto = fs::read_to_string(plantado_dir().join("gabarito.txt")).unwrap();
+    texto
+        .lines()
+        .filter(|linha| !linha.trim().is_empty())
+        .map(|linha| {
+            let partes: Vec<&str> = linha.split_whitespace().collect();
+            (
+                partes[0].to_string(),
+                partes[1].to_string(),
+                partes[2] == "plantado",
+            )
+        })
+        .collect()
+}
+
+fn categoria_do_problema(problema: &str) -> Option<&'static str> {
+    match problema {
+        "Texto de Falha aparece na saída com código 0" => Some("falha"),
+        "Comando termina com código diferente de 0" => Some("codigo"),
+        "Comando da Verificação já passa antes da mudança" => Some("ja-passa"),
+        "Saída do Baseline com duração ou horário" | "Lista de testes paralelos sem ordenação" => {
+            Some("instavel")
+        }
+        "Baseline cita a pasta de um caminho criar" => Some("entrega"),
+        "Caminho alterar não existe" => Some("alterar"),
+        _ => None,
+    }
+}
+
+fn tipo_esperado(categoria: &str) -> &'static str {
+    match categoria {
+        "codigo" | "ja-passa" => "a conferir",
+        _ => "defeito",
+    }
+}
+
+fn achados_da_tarefa(project: &Project, task: &str) -> Vec<(String, String)> {
+    let texto = ler(
+        project,
+        &format!("vostok/work/tasks/SPEC-001/{task}/ensaio/achados.md"),
+    );
+    texto
+        .lines()
+        .filter(|linha| {
+            linha.starts_with("| ") && !linha.starts_with("| # |") && !linha.starts_with("|---")
+        })
+        .filter_map(|linha| {
+            let celulas: Vec<&str> = linha.split(" | ").collect();
+            Some((celulas.get(3)?.to_string(), celulas.get(4)?.to_string()))
+        })
+        .collect()
+}
+
+#[test]
+fn plantado_gabarito_tem_tres_formas_e_controles_por_categoria() {
+    let linhas = gabarito();
+    for categoria in CATEGORIAS {
+        let plantados = linhas
+            .iter()
+            .filter(|(_, c, p)| c == categoria && *p)
+            .count();
+        let controles = linhas
+            .iter()
+            .filter(|(_, c, p)| c == categoria && !*p)
+            .count();
+        assert!(plantados >= 3, "{categoria}: {plantados} plantados");
+        assert!(controles >= 2, "{categoria}: {controles} controles");
+    }
+    for (task, _, _) in &linhas {
+        assert!(
+            plantado_dir().join("tarefas").join(task).is_dir(),
+            "{task} sem pasta"
+        );
+    }
+}
+
+#[test]
+fn plantado_detecta_todos_os_defeitos_sem_falso_positivo() {
+    let project = projeto_plantado();
+    ensaiar(&project, &["SPEC-001"]);
+    let linhas = gabarito();
+    let (mut total_plantados, mut total_achados, mut total_falsos) = (0, 0, 0);
+    let mut falhas: Vec<String> = Vec::new();
+    for categoria in CATEGORIAS {
+        let (mut plantados, mut achados, mut falsos) = (0, 0, 0);
+        for (task, cat, plantado) in linhas.iter().filter(|(_, c, _)| c == categoria) {
+            let encontrados = achados_da_tarefa(&project, task);
+            if *plantado {
+                plantados += 1;
+                let achou = encontrados.iter().any(|(tipo, problema)| {
+                    categoria_do_problema(problema) == Some(cat.as_str())
+                        && tipo == tipo_esperado(categoria)
+                });
+                if achou {
+                    achados += 1;
+                } else {
+                    falhas.push(format!("{task} ({categoria}): defeito plantado sem achado"));
+                }
+            } else {
+                for (tipo, problema) in &encontrados {
+                    if tipo == "defeito" {
+                        falsos += 1;
+                        falhas.push(format!("{task} ({categoria}): falso positivo: {problema}"));
+                    }
+                }
+            }
+        }
+        println!(
+            "categoria={categoria} plantados={plantados} achados={achados} taxa={}% falsos_positivos={falsos}",
+            achados * 100 / plantados.max(1)
+        );
+        total_plantados += plantados;
+        total_achados += achados;
+        total_falsos += falsos;
+    }
+    println!(
+        "total plantados={total_plantados} achados={total_achados} taxa={}% falsos_positivos={total_falsos}",
+        total_achados * 100 / total_plantados.max(1)
+    );
+    assert!(falhas.is_empty(), "{}", falhas.join("\n"));
 }

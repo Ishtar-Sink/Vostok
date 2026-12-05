@@ -239,6 +239,9 @@ pub enum AdjustCommand {
         /// Ajuste aplicado a partir da revisão (origem revisor).
         #[arg(long)]
         revisor: bool,
+        /// Ajuste aplicado a partir do ensaio (origem ensaio).
+        #[arg(long, conflicts_with = "revisor")]
+        ensaio: bool,
     },
 }
 
@@ -1858,10 +1861,11 @@ impl Tasks {
                 task_id,
                 summary,
                 revisor,
+                ensaio,
             } => {
                 let (spec, task) = given(spec_id, task_id, ADJUST_USAGE)?;
                 let summary = summary.ok_or_else(|| usage(ADJUST_USAGE))?;
-                self.record(&spec, &task, &summary, revisor)
+                self.record(&spec, &task, &summary, revisor, ensaio)
             }
         }
     }
@@ -1950,7 +1954,14 @@ impl Tasks {
         Ok(())
     }
 
-    fn record(&self, spec: &str, task: &str, summary: &str, revisor: bool) -> Result<()> {
+    fn record(
+        &self,
+        spec: &str,
+        task: &str,
+        summary: &str,
+        revisor: bool,
+        ensaio: bool,
+    ) -> Result<()> {
         let summary = clean_summary(summary)?;
         let file = self.adjustable_task(spec, task)?;
         let errors = self.errors_of(spec, &file, EvidenceNames::Normalizable)?;
@@ -1969,7 +1980,10 @@ impl Tasks {
             "Nomes de evidência com caminho trocados pelo nome do arquivo:",
             &renames,
         );
-        let origin = if revisor {
+        let origin = if ensaio {
+            self.spec_cfg("adjustment_origins.rehearsal")
+                .unwrap_or_else(|_| "ensaio".to_string())
+        } else if revisor {
             self.spec_cfg("adjustment_origins.reviewer")
                 .unwrap_or_else(|_| "revisor".to_string())
         } else {
@@ -2773,7 +2787,8 @@ impl Tasks {
         let place = if fila { "na fila" } else { "em execução" };
         println!("Tarefa {task} {place}: status '{status}'. Coletando o baseline:");
         let mode = self.reuse_mode(skip_reuse);
-        let (dir, baseline_detail, reused) = self.collect_baseline(&file, task, mode)?;
+        let (dir, baseline_detail, reused) =
+            self.collect_baseline(&file, task, mode, !skip_reuse)?;
         self.record_step(&file, "baseline", "coletado", &baseline_detail)?;
         self.record_reused(&file, &reused)?;
         println!(
@@ -2890,7 +2905,7 @@ impl Tasks {
             bail!("{}", conflicts.join("\n"));
         }
         let mode = self.reuse_mode(skip_reuse);
-        let (dir, detail, reused) = self.collect_baseline(&file, task, mode)?;
+        let (dir, detail, reused) = self.collect_baseline(&file, task, mode, !skip_reuse)?;
         self.record_step(&file, "baseline", "coletado", &detail)?;
         self.record_reused(&file, &reused)?;
         println!("Baseline de {task} coletado em {}: {detail}", dir.display());
@@ -2940,7 +2955,7 @@ impl Tasks {
         let previous = evidence.join(format!("baseline-anterior-{number}"));
         fs::rename(&current, &previous)?;
         let mode = self.reuse_mode(skip_reuse);
-        let (dir, detail, reused) = match self.collect_baseline(&file, task, mode) {
+        let (dir, detail, reused) = match self.collect_baseline(&file, task, mode, false) {
             Ok(collected) => collected,
             Err(error) => {
                 fs::rename(&previous, &current)?;
@@ -3148,6 +3163,7 @@ impl Tasks {
         file: &Path,
         task: &str,
         mode: ReuseMode,
+        use_rehearsal: bool,
     ) -> Result<(PathBuf, String, Vec<String>)> {
         let dir = self.evidence_dir(file)?.join("baseline");
         if dir.exists() {
@@ -3162,9 +3178,30 @@ impl Tasks {
             bail!("a tarefa {task} não tem comandos em 'Baseline'");
         }
         let root = self.project_root()?;
+        let rehearsal = if use_rehearsal {
+            self.start_rehearsal(file)?
+        } else {
+            None
+        };
+        let mut from_rehearsal = 0;
         // Os resultados são gravados juntos no fim: ou o baseline existe inteiro, ou não existe.
         let mut results = Vec::new();
         for (index, command) in commands.iter().enumerate() {
+            if let Some((dir, record, Some(tree))) = &rehearsal {
+                if let Some(saved) = rehearsed_output(
+                    dir,
+                    record,
+                    tree,
+                    rehearsal::BASELINE,
+                    &format!("{:02}", index + 1),
+                    command,
+                ) {
+                    println!("- [{}] {command} (do ensaio)", index + 1);
+                    results.push(saved);
+                    from_rehearsal += 1;
+                    continue;
+                }
+            }
             println!("- [{}] {command}", index + 1);
             results.push(recorded_run(command, &root)?);
         }
@@ -3197,6 +3234,16 @@ impl Tasks {
                     let record = format!("$ {command}\nexit: 1\n{reason}\n").into_bytes();
                     evidences.push((evidence_dir.clone(), name, record));
                     continue;
+                }
+                if let Some((dir, record, Some(tree))) = &rehearsal {
+                    if let Some((_, bytes)) =
+                        rehearsed_output(dir, record, tree, rehearsal::EVIDENCE, &name, &command)
+                    {
+                        println!("- [evidência {name}] do ensaio");
+                        from_rehearsal += 1;
+                        evidences.push((evidence_dir.clone(), name, bytes));
+                        continue;
+                    }
                 }
                 let input = inputs.get(&name);
                 let key =
@@ -3299,6 +3346,13 @@ impl Tasks {
             detail.push_str(&format!(
                 "; {moved} evidência(s) reaproveitada(s) movida(s) para o baseline"
             ));
+        }
+        match &rehearsal {
+            Some((_, _, Some(_))) => {
+                detail.push_str(&format!("; {from_rehearsal} comando(s) do ensaio"));
+            }
+            Some((_, _, None)) => detail.push_str("; ensaio descartado: a árvore mudou"),
+            None => {}
         }
         Ok((dir, detail, reused))
     }
@@ -3510,6 +3564,20 @@ impl Tasks {
             return Ok(file.join(rehearsal::DIR));
         }
         Ok(self.evidence_dir(file)?.join(rehearsal::DIR))
+    }
+
+    /// O ensaio gravado da tarefa e, quando a árvore do projeto é a do ensaio, essa impressão.
+    fn start_rehearsal(
+        &self,
+        file: &Path,
+    ) -> Result<Option<(PathBuf, rehearsal::Record, Option<String>)>> {
+        let dir = self.rehearsal_dir(file)?;
+        let Some(record) = rehearsal::read(&dir) else {
+            return Ok(None);
+        };
+        let tree = self.tree_fingerprint()?;
+        let same = (tree == record.tree_fingerprint).then_some(tree);
+        Ok(Some((dir, record, same)))
     }
 
     /// A tarefa já passou do `vostok task start`: status fora de pending e approved ou baseline coletado.
@@ -10623,6 +10691,23 @@ fn stop_process_group(child: &mut std::process::Child) {
 #[cfg(not(unix))]
 fn stop_process_group(child: &mut std::process::Child) {
     let _ = child.kill();
+}
+
+/// Saída gravada no ensaio para o comando, quando a chave é a da árvore atual e o arquivo existe.
+fn rehearsed_output(
+    dir: &Path,
+    record: &Record,
+    tree: &str,
+    kind: &str,
+    name: &str,
+    command: &str,
+) -> Option<(i32, Vec<u8>)> {
+    let saved = record.find(kind, name, command)?;
+    if saved.key != evidence_reuse::reuse_key(command, tree) {
+        return None;
+    }
+    let bytes = fs::read(dir.join(&saved.file)).ok()?;
+    Some((saved.exit_code, bytes))
 }
 
 /// Executa um comando e devolve o código de saída e o registro no formato do baseline: o comando, o

@@ -1,0 +1,28 @@
+id: TASK-01
+spec: SPEC-001
+title: "Opção de caracteres"
+description: "`contar.sh --caracteres <arquivo>` imprime o número de caracteres, com um teste na suíte."
+profile: padrao
+persona: desenvolvedor
+depends_on: []
+closes_after: []
+wave: 1
+covers: [RF-01, CT-01]
+type: tarefa
+labels: [SPEC-001, padrao]
+status: pending
+content_hash: 5f2eb3de1877436c3474fba7f39d61533b69553e433a5002834df7b9f650ea68
+adjustments: 0
+adjusted_at: null
+approved_at: null
+approved_hash: null
+attempts: 0
+tests_result: null
+regression_result: null
+evidence_result: null
+waiting_on: []
+waiting_reason: null
+execution_hash: bef5c2e355070bb14cd2c31a6a75faa4933f998ce4cf12a589eb1ea5e947d9f8
+verification_hash: 7165e99de6d95601179b4f91104efbcfd7ef6c401ea11f214a71a5a82225e6ba
+criteria_hash: 0b91f1f56c1442b92580fe5d1d81253c9ea301a02b36ae5ecfd0f6324296c07f
+state_hash: c448b36b190ff36e8dafe9febb07358997458320c9e1d16124fdd9f0f6f4026a

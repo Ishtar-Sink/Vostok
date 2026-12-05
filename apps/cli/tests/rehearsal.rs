@@ -579,3 +579,254 @@ fn ensaio_nao_roda_print_manual_nem_diff() {
     assert_eq!(commands.len(), 1);
     assert_eq!(commands[0]["kind"], "baseline");
 }
+
+// --- Reaproveitamento do ensaio no start (SPEC-077, TASK-03) ---
+
+fn iniciar(project: &Project, task: &str, extra: &[&str]) -> String {
+    project
+        .vostok()
+        .args(["task", "adjust", "record-manual", "SPEC-001", task])
+        .assert()
+        .success();
+    project
+        .vostok()
+        .args(["task", "approve", "approve", "SPEC-001", task])
+        .assert()
+        .success();
+    let output = project
+        .vostok()
+        .args(["task", "start", "SPEC-001", task])
+        .args(extra)
+        .assert()
+        .success()
+        .get_output()
+        .stdout
+        .clone();
+    String::from_utf8(output).unwrap()
+}
+
+fn linha_do_baseline(project: &Project, task: &str) -> String {
+    ler(
+        project,
+        &format!("vostok/work/tasks/SPEC-001/{task}/registro.md"),
+    )
+    .lines()
+    .find(|line| line.contains("| baseline |"))
+    .unwrap_or_default()
+    .to_string()
+}
+
+fn contando(dir: &tempfile::TempDir) -> (String, String) {
+    let contagem = format!("{}/contagem.txt", dir.path().display());
+    let baseline = format!("- `echo b >> '{contagem}'; cat valor.txt`");
+    let evidencia = format!(
+        "- `saida.txt` (automática): `echo e >> '{contagem}'; echo pronto`\n  - Título: O comando roda\n  - Prova: o comando roda.\n  - Trecho: a linha `pronto`.\n  - Falha: se aparecer `quebrou`, falhou."
+    );
+    (baseline, evidencia)
+}
+
+fn projeto_contado(dir: &tempfile::TempDir) -> Project {
+    let project = projeto();
+    let (baseline, evidencia) = contando(dir);
+    tarefa(
+        &project, "TASK-01", "pending", MUDAR, &baseline, SEM_ROTULO, &evidencia,
+    );
+    project
+}
+
+#[test]
+fn reuso_start_reaproveita_o_ensaio_com_a_arvore_igual() {
+    let dir = contador();
+    let project = projeto_contado(&dir);
+    ensaiar(&project, &["SPEC-001"]);
+    assert_eq!(linhas(&dir), 2);
+    let saida = iniciar(&project, "TASK-01", &[]);
+    assert_eq!(linhas(&dir), 2);
+    assert!(saida.contains("(do ensaio)"), "{saida}");
+    let linha = linha_do_baseline(&project, "TASK-01");
+    assert!(linha.contains("2 comando(s) do ensaio"), "{linha}");
+    let ensaio = format!("{T1}/ensaio");
+    let baseline = format!("{T1}/evidencias/baseline");
+    assert_eq!(
+        ler(&project, &format!("{baseline}/01.out")),
+        ler(&project, &format!("{ensaio}/baseline/01.out"))
+    );
+    assert_eq!(
+        ler(&project, &format!("{baseline}/evidence/saida.txt")),
+        ler(&project, &format!("{ensaio}/evidencias/saida.txt"))
+    );
+}
+
+#[test]
+fn reuso_start_com_git_reaproveita_o_ensaio() {
+    let dir = contador();
+    let project = projeto_contado(&dir);
+    let root = project.root();
+    for args in [
+        vec!["init", "-q"],
+        vec!["add", "-A"],
+        vec![
+            "-c",
+            "user.name=t",
+            "-c",
+            "user.email=t@t",
+            "commit",
+            "-qm",
+            "base",
+        ],
+    ] {
+        let status = std::process::Command::new("git")
+            .args(&args)
+            .current_dir(root)
+            .status()
+            .unwrap();
+        assert!(status.success());
+    }
+    ensaiar(&project, &["SPEC-001"]);
+    iniciar(&project, "TASK-01", &[]);
+    assert_eq!(linhas(&dir), 2);
+    let linha = linha_do_baseline(&project, "TASK-01");
+    assert!(linha.contains("2 comando(s) do ensaio"), "{linha}");
+}
+
+#[test]
+fn reuso_start_roda_de_novo_com_a_arvore_mudada() {
+    let dir = contador();
+    let project = projeto_contado(&dir);
+    ensaiar(&project, &["SPEC-001"]);
+    gravar(&project, "fora.txt", "2\n");
+    iniciar(&project, "TASK-01", &[]);
+    assert_eq!(linhas(&dir), 4);
+    let linha = linha_do_baseline(&project, "TASK-01");
+    assert!(
+        linha.contains("ensaio descartado: a árvore mudou"),
+        "{linha}"
+    );
+    assert!(!linha.contains("comando(s) do ensaio"), "{linha}");
+}
+
+#[test]
+fn reuso_start_sem_ensaio_fica_como_antes() {
+    let dir = contador();
+    let project = projeto_contado(&dir);
+    iniciar(&project, "TASK-01", &[]);
+    assert_eq!(linhas(&dir), 2);
+    let linha = linha_do_baseline(&project, "TASK-01");
+    assert!(!linha.contains("ensaio"), "{linha}");
+}
+
+#[test]
+fn reuso_start_sem_reaproveitar_roda_de_novo() {
+    let dir = contador();
+    let project = projeto_contado(&dir);
+    ensaiar(&project, &["SPEC-001"]);
+    iniciar(&project, "TASK-01", &["--sem-reaproveitar"]);
+    assert_eq!(linhas(&dir), 4);
+    let linha = linha_do_baseline(&project, "TASK-01");
+    assert!(!linha.contains("ensaio"), "{linha}");
+}
+
+#[test]
+fn reuso_comando_ajustado_roda_de_novo() {
+    let dir = contador();
+    let project = projeto_contado(&dir);
+    ensaiar(&project, &["SPEC-001"]);
+    let (baseline, _) = contando(&dir);
+    let comando = baseline.trim_end_matches('`');
+    let path = format!("{T1}/verificacao.md");
+    let novo = ler(&project, &path).replacen(&baseline, &format!("{comando}; true`"), 1);
+    gravar(&project, &path, &novo);
+    iniciar(&project, "TASK-01", &[]);
+    assert_eq!(linhas(&dir), 3);
+    let linha = linha_do_baseline(&project, "TASK-01");
+    assert!(linha.contains("1 comando(s) do ensaio"), "{linha}");
+}
+
+#[test]
+fn reuso_ensaio_de_novo_substitui_a_saida() {
+    let dir = contador();
+    let project = projeto();
+    let (baseline, evidencia) = contando(&dir);
+    let extra =
+        "\n- `extra.txt` (automática): `echo extra`\n  - Falha: se aparecer `quebrou`, falhou.";
+    tarefa(
+        &project,
+        "TASK-01",
+        "pending",
+        MUDAR,
+        &baseline,
+        SEM_ROTULO,
+        &format!("{evidencia}{extra}"),
+    );
+    ensaiar(&project, &["SPEC-001"]);
+    let antes: serde_json::Value =
+        serde_json::from_str(&ler(&project, &format!("{T1}/ensaio/ensaio.yml"))).unwrap();
+    gravar(&project, "valor.txt", "b\n");
+    tarefa(
+        &project, "TASK-01", "pending", MUDAR, &baseline, SEM_ROTULO, &evidencia,
+    );
+    ensaiar(&project, &["SPEC-001"]);
+    let depois: serde_json::Value =
+        serde_json::from_str(&ler(&project, &format!("{T1}/ensaio/ensaio.yml"))).unwrap();
+    assert!(ler(&project, &format!("{T1}/ensaio/baseline/01.out")).ends_with("b\n"));
+    assert!(!existe(
+        &project,
+        &format!("{T1}/ensaio/evidencias/extra.txt")
+    ));
+    assert_ne!(antes["tree_fingerprint"], depois["tree_fingerprint"]);
+}
+
+fn projeto_de_ajuste(dir: &tempfile::TempDir) -> Project {
+    let project = projeto();
+    let (baseline, evidencia) = contando(dir);
+    tarefa(
+        &project, "TASK-01", "pending", MUDAR, &baseline, SEM_ROTULO, &evidencia,
+    );
+    project
+}
+
+#[test]
+fn reuso_ajuste_com_ensaio_grava_a_origem() {
+    let dir = contador();
+    let project = projeto_de_ajuste(&dir);
+    project
+        .vostok()
+        .args(["task", "adjust", "validate", "SPEC-001", "TASK-01"])
+        .assert()
+        .success();
+    project
+        .vostok()
+        .args([
+            "task",
+            "adjust",
+            "record",
+            "SPEC-001",
+            "TASK-01",
+            "Passo corrigido pelo ensaio",
+            "--ensaio",
+        ])
+        .assert()
+        .success();
+    let registro = ler(&project, &format!("{T1}/registro.md"));
+    assert!(
+        registro.contains("| ensaio | Passo corrigido pelo ensaio |"),
+        "{registro}"
+    );
+}
+
+#[test]
+fn reuso_ajuste_ensaio_e_revisor_juntos_e_recusado() {
+    let dir = contador();
+    let project = projeto_de_ajuste(&dir);
+    let stderr = failure_stderr(project.vostok().args([
+        "task",
+        "adjust",
+        "record",
+        "SPEC-001",
+        "TASK-01",
+        "Passo corrigido pelo ensaio",
+        "--ensaio",
+        "--revisor",
+    ]));
+    assert!(stderr.contains("--ensaio"), "{stderr}");
+}

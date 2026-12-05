@@ -1,0 +1,9 @@
+# Só a configuração muda entre os braços; o binário do vostok é o mesmo (RN-07).
+sem:
+  vostok: apps/cli/target/release/vostok
+  config:
+    rehearsal.task: false
+com:
+  vostok: apps/cli/target/release/vostok
+  config:
+    rehearsal.task: true

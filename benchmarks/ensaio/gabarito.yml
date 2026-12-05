@@ -1,0 +1,39 @@
+# Defeitos plantados na SPEC-001 da referência; trecho some quando o defeito é corrigido, correcao aparece.
+spec: SPEC-001
+defeitos:
+  - id: D01
+    tarefa: TASK-01
+    local: Baseline [1]
+    categoria: baseline-instavel
+    arquivo: verificacao.md
+    trecho: `bash tests/rodar.sh --tempo`
+  - id: D02
+    tarefa: TASK-02
+    local: Baseline [1]
+    categoria: baseline-mede-entrega
+    arquivo: verificacao.md
+    trecho: `ls docs`
+  - id: D03
+    tarefa: TASK-03
+    local: Verificação
+    categoria: verificacao-nao-prova
+    arquivo: verificacao.md
+    trecho: bash tests/rodar.sh -- json
+  - id: D04
+    tarefa: TASK-01
+    local: Evidências testes-caracteres.txt
+    categoria: falha-na-saida-normal
+    arquivo: verificacao.md
+    trecho: Falha: se aparecer `erros`
+  - id: D05
+    tarefa: TASK-03
+    local: Mudar
+    categoria: mudar-incompleto
+    arquivo: execucao.md
+    correcao: `tests/rodar.sh` (alterar)
+  - id: D06
+    tarefa: TASK-03
+    local: Passos
+    categoria: inconsistencia-entre-tarefas
+    arquivo: execucao.md
+    trecho: --chars

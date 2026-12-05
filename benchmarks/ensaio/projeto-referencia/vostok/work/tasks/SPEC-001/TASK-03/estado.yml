@@ -1,0 +1,30 @@
+id: TASK-03
+spec: SPEC-001
+title: "Saída JSON"
+description: "`contar.sh --json <arquivo>` imprime as três contagens em JSON, com um teste na suíte."
+profile: padrao
+persona: desenvolvedor
+depends_on: [TASK-01]
+closes_after: []
+wave: 2
+covers: [RF-03, CT-03]
+type: tarefa
+labels: [SPEC-001, padrao]
+status: pending
+content_hash: 56b2d70cf36050a21597a60625ac169c8d2960b1e66c00cc891cc8dd4404c855
+adjustments: 1
+adjusted_at: 2026-11-19T17:39:42Z
+approved_at: null
+approved_hash: null
+attempts: 0
+tests_result: null
+regression_result: null
+evidence_result: null
+waiting_on: []
+waiting_reason: null
+execution_hash: 026ce5672f8a182f053e53fe3b8c541f08d94b41c7474410082d7eaa0f3a438f
+verification_hash: d4beeb9c7f6aa31f9a01fe7bd7afc52733ad1bc22d065e99b52333dd1627d1f6
+criteria_hash: 2bfbb3905229fd661d7b46acb1c64c49fc834a0240e65e832928243f826fa59c
+state_hash: 73e23dfd36d80bdac1be16a29dafe4abc0036b08dca98f080295d1ee9a2980fe
+updated_at: 2026-11-19T17:39:42Z
+structure_hash: fb829ad31c1e26ae5575c322859ae3b4f19e8d962c5fb558c8f260609a43ae2d

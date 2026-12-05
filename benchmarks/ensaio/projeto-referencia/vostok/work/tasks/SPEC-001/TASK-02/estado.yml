@@ -1,0 +1,28 @@
+id: TASK-02
+spec: SPEC-001
+title: "Documento das opções"
+description: "`docs/opcoes.md` documenta as três opções e `docs/uso.md` aponta para ele."
+profile: padrao
+persona: desenvolvedor
+depends_on: []
+closes_after: []
+wave: 1
+covers: [RF-02, CT-02]
+type: tarefa
+labels: [SPEC-001, padrao]
+status: pending
+content_hash: 713edadbbe8faf6c3b7ae0e76e9204e904e7647f9c2a5e4fdc22a09f3b80f633
+adjustments: 0
+adjusted_at: null
+approved_at: null
+approved_hash: null
+attempts: 0
+tests_result: null
+regression_result: null
+evidence_result: null
+waiting_on: []
+waiting_reason: null
+execution_hash: dad8b9cee6aef7a2fe5aba53ab5697b8d4728ff205b28e16ca890e6078cd02f1
+verification_hash: de7aa08264ab7e76573f509a09497b9c78609cb2f5b0924f22742c2f68b01cc5
+criteria_hash: 9d4b8e13004753ad0ba8d0ab2364ec88c958c123269509d9129877982c73a1b6
+state_hash: 84c0bcf77389de7e42c9438bb9913dbfa148e722e30a4cc554c80b8660a9ac48

@@ -79,6 +79,14 @@ evidence_baseline_dir: evidence
 # tarefa. Não vale para os comandos de "Baseline" nem para a finalização.
 evidence_baseline_timeout: 120
 
+# Espaço das pastas de build, medido por vostok build space e conferido no fim de cada onda.
+build_space:
+  # Limite, em GB, da soma das pastas de build do checkout e das worktrees do git.
+  limit_gb: 20
+  # Pastas de build, cada uma com `path` (relativo à raiz do projeto) e `clean` (comando de limpeza,
+  # rodado na raiz do checkout). Vazia: cada `target` ao lado de um Cargo.toml, limpa com cargo clean.
+  dirs: []
+
 # Seção do arquivo da tarefa com uma linha por etapa da execução, escrita só pelos scripts.
 record_section: Registro de execução
 

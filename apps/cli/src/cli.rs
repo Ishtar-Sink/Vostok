@@ -4,8 +4,8 @@ use anyhow::Result;
 use clap::{Parser, Subcommand};
 
 use crate::commands::{
-    bug, commit, context, decision, documents, finalize, hook, init, loops, memory, painel, plan,
-    project, review, rules, skill, spec, suggest, task, update,
+    bug, build, commit, context, decision, documents, finalize, hook, init, loops, memory, painel,
+    plan, project, review, rules, skill, spec, suggest, task, update,
 };
 
 #[derive(Debug, Parser)]
@@ -51,6 +51,9 @@ pub enum Command {
     /// Tarefas.
     #[command(subcommand)]
     Task(task::TaskCommand),
+    /// Espaço das pastas de build: medição e limpeza.
+    #[command(subcommand)]
+    Build(build::BuildCommand),
     /// Commits liberados pelo usuário.
     #[command(subcommand)]
     Commit(commit::CommitCommand),
@@ -92,6 +95,7 @@ pub fn run(cli: Cli) -> Result<()> {
         Command::Loops(command) => loops::run(command),
         Command::Plan(command) => plan::run(command),
         Command::Task(command) => task::run(command),
+        Command::Build(command) => build::run(command),
         Command::Commit(command) => commit::run(command),
         Command::Documents(command) => documents::run(command),
         Command::Skill(command) => skill::run(command),

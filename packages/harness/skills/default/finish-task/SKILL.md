@@ -3,9 +3,9 @@ name: finish-task
 description: "Finaliza uma tarefa em execução, em work/tasks/, só a pedido do usuário: executa os testes da Verificação, compara com o baseline para achar regressões, grava as evidências, confere os critérios de conclusão e marca a tarefa como done, e a spec como implemented na última tarefa. Bloqueia a tarefa depois do máximo de falhas ou numa regressão e a retoma com a decisão do usuário. Use quando o usuário pedir para finalizar, concluir, validar, testar ou revalidar uma tarefa em andamento, ou para retomar uma tarefa bloqueada."
 allowed-tools: Read Edit Write Glob Grep Bash
 metadata:
-  version: "1.2.0"
+  version: "1.3.0"
   author: "Victor Batalha"
-  scripts: "vostok context load, vostok task load, vostok memory search, vostok task resume, vostok task tests, vostok task regression, vostok task evidence, vostok task persist, vostok task finish, vostok task status, vostok review personas, vostok review brief, vostok review record, vostok review decide"
+  scripts: "vostok context load, vostok task load, vostok memory search, vostok task resume, vostok task tests, vostok task regression, vostok task evidence, vostok task persist, vostok task finish, vostok task status, vostok review personas, vostok review brief, vostok review record, vostok review decide, vostok build clean"
   templates: "templates/responses/question.md templates/responses/blocker.md templates/responses/completion.md"
 ---
 
@@ -27,6 +27,7 @@ Esta skill atua como QA, carregada(s) no passo 1 pelo `vostok context load`. Ao 
 - **Registro:** a seção "Registro de execução" da tarefa, com uma linha por etapa, escrita só pelos comandos.
 - **Evidência:** item de "Evidências", gravado em `evidence/<TASK_ID>/<arquivo>`. A automática é a saída de um comando; a manual é um arquivo que o usuário anexa.
 - **Critério de conclusão:** item de "Concluída quando", com a forma de comprová-lo. O agente marca `[x]` só depois de conferir a comprovação.
+- **Espaço de build:** o bloco `## Espaço de build` que o `vostok task finish` imprime ao concluir a última tarefa de uma onda quando as pastas de build do checkout e das worktrees passam do limite (`build_space` em `config/tasks.yml`), com as pastas, o total e o comando sugerido.
 
 ## Regras
 
@@ -40,6 +41,7 @@ Esta skill atua como QA, carregada(s) no passo 1 pelo `vostok context load`. Ao 
 [finish-task-08]: Só finalize a pedido do usuário, uma tarefa por pedido, salvo no lote da skill `review-evidence`, que segue estes passos para cada tarefa aceita. Ao terminar a implementação, a skill `execute-task` não finaliza por conta própria. Sob o aval, a finalização da tarefa da própria spec segue a seção [Sob o aval](#sob-o-aval).
 [finish-task-09]: A conferência de qualquer evidência, de qualquer tipo, é sempre do usuário, nunca do agente. Execute `--reviewed`, `--rejected --motivo` ou `--undo --motivo` só com o aceite ou a rejeição explícitos dele no chat, e só para as tarefas que ele citou (RN-01). A conferência, a recusa ou a retirada feita pelo usuário no painel já é dele e vale sem nova confirmação no chat (DEC-006). Sob o aval, vale `evidence_review` de `config/autonomy.yml`. Com `usuario`, só a evidência de tipo exigido em `evidence_review_kinds` de `config/tasks.yml` deixa a tarefa aguardando conferência; as demais não param a finalização, e o Coordenador segue com o que não depende dela. Com `coordenador`, ele confere e registra com `vostok task evidence <SPEC_ID> <TASK_ID> --reviewed <EV-NN> --origem autonoma`, que grava a origem `autonoma` e é aceita só sob o aval da própria spec e com `coordenador`, e com `vostok decision log`, com a fonte.
 [finish-task-10]: Execute `vostok task baseline <SPEC_ID> <TASK_ID> --recoletar --motivo "<decisão do usuário>"` só com a decisão explícita do usuário no chat, citando-a no motivo. Ofereça a recoleta como opção, nunca a rode por conta própria nem a use para esconder uma regressão.
+[finish-task-11]: Nunca limpe pastas de build sem a escolha do usuário na pergunta do passo 8, nem sob o aval: a limpeza apaga artefatos de outros checkouts e é sempre decisão dele (RN-02).
 
 ## Sob o aval
 
@@ -186,11 +188,19 @@ Espera de fechamento (`espera de fechamento: TASK-NN não está done`): a tarefa
 
 Ao concluir, o comando devolve a `approved` as tarefas que só esperavam por esta (linha `desbloqueio` no registro delas); cite-as na resposta: elas recomeçam pela skill `execute-task`, sem coletar o baseline de novo.
 
+Espaço de build:
+
+- Com o bloco `## Espaço de build` na saída do `vostok task finish`, pergunte onde limpar com o template `question`, depois de concluir a tarefa e antes da resposta do passo 9, com as opções nesta ordem: "Maiores primeiro (Recomendado)", que roda `vostok build clean --maiores` (da maior para a menor até ficar abaixo do limite, pulando as worktrees com tarefa em execução); "Todas", que roda `vostok build clean --todas`; "Só este checkout", que roda `vostok build clean --atual`; e "Não limpar", que segue sem limpeza.
+- Rode só o comando da opção escolhida. Com "Não limpar", não rode nada: o aviso volta no fim da próxima onda (FA-02).
+- O `vostok build clean` imprime o espaço liberado por pasta e no total; com código 1, cite as pastas com `Falhou:` nas Pendências, sem tentar de novo por conta própria.
+- Sob o aval, a pergunta continua: a escolha de onde limpar não é uma decisão do Coordenador ([finish-task-11]).
+- O bloco também sugere uma regra do projeto (skill `adjust-rules`) para quem não quiser a limpeza: com uma regra do projeto carregada que diga outra coisa sobre o espaço de build, siga a regra e cite-a na resposta.
+
 ### 9. Responder ao usuário
 
 Responda com o template `completion`:
 
-- **O que foi feito:** o status da tarefa (e o da spec, se mudou), as linhas do registro desta execução e os caminhos das evidências em `evidence/<TASK_ID>/`.
+- **O que foi feito:** o status da tarefa (e o da spec, se mudou), as linhas do registro desta execução e os caminhos das evidências em `evidence/<TASK_ID>/`. Com o bloco do espaço de build, a opção escolhida e o espaço liberado no total, ou "Não limpar".
 - **Verificação:** os comandos executados e o resultado de cada etapa.
 - **Status das tarefas:** execute `vostok task status <SPEC_ID>` e cole a saída, sem alteração, na seção "Status das tarefas" ([agent/responses-07]).
 

@@ -495,6 +495,8 @@ const CATALOG: &[CatalogEntry] = &[
     path("tasks.task_evidence_dir", TASKS, "Pasta das evidências da tarefa", "Subpasta da tarefa com as evidências, o baseline e a validação."),
     path("tasks.evidence_baseline_dir", TASKS, "Pasta das evidências do baseline", "Subpasta do baseline com a saída das evidências antes da mudança. Vazia desliga."),
     number("tasks.evidence_baseline_timeout", TASKS, "Tempo-limite das evidências no baseline", "Passou do tempo, a gravação é interrompida. 0 desliga o limite."),
+    number("tasks.build_space.limit_gb", TASKS, "Limite das pastas de build", "Soma, em GB, das pastas de build do checkout e das worktrees; acima dele, o fim da onda avisa."),
+    yaml("tasks.build_space.dirs", TASKS, "Pastas de build", "Cada pasta com path e clean. Vazia detecta cada target ao lado de um Cargo.toml."),
     name("tasks.record_section", TASKS, "Seção do registro", "Seção da tarefa com uma linha por etapa da execução."),
     names("tasks.task_types", TASKS, "Tipos de tarefa", "Tipos aceitos no plano e na tarefa, como o tipo do card no board."),
     text("tasks.plan_template", TASKS, "Template do plano", "Template do plano, relativo à pasta dos templates."),

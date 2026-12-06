@@ -1,6 +1,7 @@
 //! Um módulo por grupo de comandos.
 
 pub mod bug;
+pub mod build;
 pub mod commit;
 pub mod context;
 pub mod decision;

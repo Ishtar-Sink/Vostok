@@ -31,6 +31,8 @@ export interface SpecMeta {
   approved_at: string;
   adjustments: string;
   parent?: string;
+  cancelled_at?: string;
+  cancel_reason?: string;
 }
 
 export interface ProjectStatusCount { status: string; count: number }
@@ -78,7 +80,11 @@ export interface ProjectDetail {
   pendencies: string[];
   loops: LoopItem[];
   autonomy: ProjectAutonomy | null;
+  cancelled?: ProjectCancelled[];
 }
+
+/** Filha cancelada do projeto, fora do andamento, com o motivo (SPEC-100). */
+export interface ProjectCancelled { id: string; title: string; reason: string }
 
 export interface OpenSpec {
   meta: SpecMeta;
@@ -90,6 +96,7 @@ export interface OpenSpec {
 export interface ArchivedSpec {
   meta: SpecMeta;
   tasks_total: number;
+  tasks_done?: number;
 }
 
 export interface Overview {
@@ -105,6 +112,7 @@ export interface SpecDetail {
   plan_outdated: boolean;
   markdown: string;
   tasks: TaskSummary[];
+  archived?: boolean;
   autonomy?: SpecAutonomy | null;
   decisions?: AutonomyDecision[];
   loops?: LoopItem[];
@@ -338,6 +346,35 @@ export const rejectEvidence = (spec: string, task: string, id: string, sha256: s
 
 export const withdrawReview = (spec: string, task: string, id: string, sha256: string, texto: string) =>
   postReview('retirar', spec, task, id, sha256, texto);
+
+// Cancelamento de spec (SPEC-100).
+export type CancelResult = { ok: true } | { ok: false; status: number; message: string; tasks: string[] };
+
+const CANCEL_ERRORS: Record<number, string> = {
+  400: 'Escreva o motivo.',
+  403: 'O painel recusou o pedido: recarregue a página.',
+  404: 'Spec não encontrada.',
+};
+
+/** Cancela a spec com o motivo; a recusa 409 traz as tarefas em execução que impedem o cancelamento. */
+export async function cancelSpec(id: string, motivo: string): Promise<CancelResult> {
+  try {
+    const response = await fetch(`/api/specs/${encodeURIComponent(id)}/cancelar`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Vostok-Token': sessionToken() },
+      body: JSON.stringify({ motivo }),
+    });
+    if (response.ok) return { ok: true };
+    if (response.status === 409) {
+      const body = await response.json().catch(() => ({}));
+      const tasks = Array.isArray(body?.tarefas) ? body.tarefas.map(String) : [];
+      return { ok: false, status: 409, message: typeof body?.erro === 'string' ? body.erro : 'Erro 409.', tasks };
+    }
+    return { ok: false, status: response.status, message: CANCEL_ERRORS[response.status] ?? `Erro ${response.status}.`, tasks: [] };
+  } catch {
+    return { ok: false, status: 0, message: 'Sem conexão com o painel.', tasks: [] };
+  }
+}
 
 // Todas as configurações (SPEC-092).
 export type SettingKind = 'numero' | 'texto' | 'booleano' | 'lista' | 'opcoes' | 'bloco' | 'yaml' | 'caminho' | 'cor';

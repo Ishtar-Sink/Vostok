@@ -19,6 +19,7 @@ interface Row {
 const FILTERS = [
   { id: 'abertas', label: 'Abertas' },
   { id: 'arquivadas', label: 'Arquivadas' },
+  { id: 'canceladas', label: 'Canceladas' },
   { id: 'todas', label: 'Todas' },
 ] as const;
 
@@ -31,9 +32,12 @@ export function SpecsPage({ version }: { version: number }) {
   if (overview.kind === 'error') return <ErrorState title="Não foi possível ler o harness" description={overview.message} retryLabel="Tentar de novo" onRetry={overview.retry} />;
 
   const open: Row[] = overview.data.specs.map((spec) => ({ meta: spec.meta, done: spec.tasks.filter((task) => task.status === 'done').length, total: spec.tasks.length }));
-  const archived: Row[] = overview.data.archived.map((spec) => ({ meta: spec.meta, done: spec.tasks_total, total: spec.tasks_total }));
-  const rows = filter === 'abertas' ? open : filter === 'arquivadas' ? archived : [...open, ...archived];
-  const counts = { abertas: open.length, arquivadas: archived.length, todas: open.length + archived.length };
+  const closed: Row[] = overview.data.archived.map((spec) => ({ meta: spec.meta, done: spec.tasks_done ?? spec.tasks_total, total: spec.tasks_total }));
+  const archived = closed.filter((row) => row.meta.status !== 'cancelled');
+  const cancelled = closed.filter((row) => row.meta.status === 'cancelled');
+  const byFilter = { abertas: open, arquivadas: archived, canceladas: cancelled, todas: [...open, ...archived, ...cancelled] };
+  const rows = byFilter[filter];
+  const counts = { abertas: open.length, arquivadas: archived.length, canceladas: cancelled.length, todas: byFilter.todas.length };
 
   return (
     <>

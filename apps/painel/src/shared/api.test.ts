@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { acceptEvidence, fetchFolder, formatDatesIn, formatDateTime, rejectEvidence, withdrawReview } from './api';
+import { acceptEvidence, cancelSpec, fetchFolder, formatDatesIn, formatDateTime, rejectEvidence, withdrawReview } from './api';
 
 const now = new Date(2026, 10, 3, 18, 0);
 const at = (day: number, hours: number, minutes: number) => new Date(2026, 10, day, hours, minutes).toISOString();
@@ -159,5 +159,65 @@ describe('fetchFolder', () => {
   it('avisa quando o painel não responde', async () => {
     stubFetch(new TypeError('rede'));
     await expect(fetchFolder('')).resolves.toEqual({ ok: false, status: 0, message: 'Sem conexão com o painel.' });
+  });
+});
+
+describe('cancelSpec', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    document.head.innerHTML = '';
+  });
+
+  function stubFetch(response: Response | Error | (() => Response)) {
+    const fake = vi.fn(() =>
+      response instanceof Error
+        ? Promise.reject(response)
+        : Promise.resolve(typeof response === 'function' ? response() : response),
+    );
+    vi.stubGlobal('fetch', fake);
+    return fake;
+  }
+
+  it('envia o motivo com o token da página', async () => {
+    document.head.innerHTML = '<meta name="vostok-token" content="abc123">';
+    const fake = stubFetch(new Response('{}', { status: 200 }));
+    await expect(cancelSpec('SPEC-001', 'fora do roadmap')).resolves.toEqual({ ok: true });
+    expect(fake).toHaveBeenCalledWith('/api/specs/SPEC-001/cancelar', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Vostok-Token': 'abc123' },
+      body: '{"motivo":"fora do roadmap"}',
+    });
+  });
+
+  it('devolve as tarefas em execução na recusa 409', async () => {
+    stubFetch(new Response('{"erro":"x","tarefas":["TASK-02"]}', { status: 409 }));
+    await expect(cancelSpec('SPEC-001', 'motivo')).resolves.toEqual({
+      ok: false,
+      status: 409,
+      message: 'x',
+      tasks: ['TASK-02'],
+    });
+  });
+
+  it('traduz 400, 403 e 404', async () => {
+    const cases: [number, string][] = [
+      [400, 'Escreva o motivo.'],
+      [403, 'O painel recusou o pedido: recarregue a página.'],
+      [404, 'Spec não encontrada.'],
+    ];
+    for (const [status, message] of cases) {
+      stubFetch(new Response('{}', { status }));
+      await expect(cancelSpec('SPEC-001', 'motivo')).resolves.toEqual({ ok: false, status, message, tasks: [] });
+    }
+  });
+
+  it('avisa quando o painel não responde', async () => {
+    stubFetch(new TypeError('rede'));
+    await expect(cancelSpec('SPEC-001', 'motivo')).resolves.toEqual({
+      ok: false,
+      status: 0,
+      message: 'Sem conexão com o painel.',
+      tasks: [],
+    });
   });
 });

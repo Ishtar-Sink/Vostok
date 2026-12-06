@@ -244,3 +244,93 @@ describe('voltas', () => {
     }
   });
 });
+
+describe('cancelamento', () => {
+  const posts = (fn: ReturnType<typeof mockFetch>) => fn.mock.calls.filter(([, init]) => init?.method === 'POST');
+  const gets = (fn: ReturnType<typeof mockFetch>) => fn.mock.calls.filter(([url, init]) => url === '/api/specs/SPEC-001' && init?.method !== 'POST');
+
+  async function openDialog() {
+    fireEvent.click(await screen.findByRole('button', { name: 'Cancelar a spec' }));
+    return screen.getByRole('dialog', { name: 'Cancelar a SPEC-001' });
+  }
+
+  it('oferece cancelar só de rascunho a planejada', async () => {
+    for (const status of ['draft', 'refined', 'approved', 'planned']) {
+      mockFetch(route('/api/specs/', detail('p.md', status)));
+      const { unmount } = render(<SpecPage id="SPEC-001" view="documento" version={0} />);
+      expect(await screen.findByRole('button', { name: 'Cancelar a spec' })).toBeTruthy();
+      unmount();
+    }
+    const others = [detail('p.md', 'implemented'), detail('p.md', 'archived'), detail('p.md', 'cancelled'), { ...detail('p.md', 'planned'), archived: true }];
+    for (const body of others) {
+      mockFetch(route('/api/specs/', body));
+      const { unmount } = render(<SpecPage id="SPEC-001" view="documento" version={0} />);
+      await screen.findByRole('tablist', { name: 'Partes da spec' });
+      expect(screen.queryByRole('button', { name: 'Cancelar a spec' })).toBeNull();
+      unmount();
+    }
+  });
+
+  it('pede o motivo antes de cancelar', async () => {
+    const fn = mockFetch(route('/api/specs/', detail('p.md', 'approved')));
+    render(<SpecPage id="SPEC-001" view="documento" version={0} />);
+    const dialog = await openDialog();
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Confirmar o cancelamento' }));
+    expect(within(dialog).getByText('Escreva o motivo.')).toBeTruthy();
+    expect(posts(fn)).toHaveLength(0);
+    fireEvent.keyDown(within(dialog).getByRole('textbox', { name: 'Motivo do cancelamento' }), { key: 'Escape' });
+    expect(screen.queryByRole('dialog', { name: 'Cancelar a SPEC-001' })).toBeNull();
+    expect(posts(fn)).toHaveLength(0);
+  });
+
+  it('cancela com o motivo e recarrega a spec', async () => {
+    const fn = mockFetch((url, init) => (init?.method === 'POST' ? json({}) : route('/api/specs/', detail('p.md', 'approved'))(url)));
+    render(<SpecPage id="SPEC-001" view="documento" version={0} />);
+    const dialog = await openDialog();
+    const before = gets(fn).length;
+    fireEvent.input(within(dialog).getByRole('textbox', { name: 'Motivo do cancelamento' }), { target: { value: 'fora do roadmap' } });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Confirmar o cancelamento' }));
+    await vi.waitFor(() => expect(gets(fn).length).toBeGreaterThan(before));
+    const [url, init] = posts(fn)[0];
+    expect(url).toBe('/api/specs/SPEC-001/cancelar');
+    expect(init?.body).toBe('{"motivo":"fora do roadmap"}');
+    await vi.waitFor(() => expect(screen.queryByRole('dialog', { name: 'Cancelar a SPEC-001' })).toBeNull());
+  });
+
+  it('mostra a recusa por tarefa em execução e orienta o rollback', async () => {
+    const confirmSpy = vi.spyOn(window, 'confirm');
+    const promptSpy = vi.spyOn(window, 'prompt');
+    mockFetch((url, init) =>
+      init?.method === 'POST'
+        ? json({ erro: 'a spec tem tarefas em execução', tarefas: ['TASK-02'] }, 409)
+        : route('/api/specs/', detail('p.md', 'planned'))(url),
+    );
+    render(<SpecPage id="SPEC-001" view="documento" version={0} />);
+    const dialog = await openDialog();
+    fireEvent.input(within(dialog).getByRole('textbox', { name: 'Motivo do cancelamento' }), { target: { value: 'fora do roadmap' } });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Confirmar o cancelamento' }));
+    expect(
+      await within(dialog).findByText(
+        'Não dá para cancelar: TASK-02 em execução. Peça ao agente, pelo chat, o rollback das tarefas da SPEC-001 e tente de novo.',
+      ),
+    ).toBeTruthy();
+    expect(screen.getByRole('dialog', { name: 'Cancelar a SPEC-001' })).toBeTruthy();
+    expect(confirmSpy).not.toHaveBeenCalled();
+    expect(promptSpy).not.toHaveBeenCalled();
+    confirmSpy.mockRestore();
+    promptSpy.mockRestore();
+  });
+
+  it('mostra a data e o motivo da spec cancelada', async () => {
+    const body = detail('p.md', 'cancelled');
+    const cancelled = { ...body, meta: { ...body.meta, cancelled_at: '2026-12-06T18:00:00Z', cancel_reason: 'fora do roadmap' } };
+    mockFetch(route('/api/specs/', cancelled));
+    const { container } = render(<SpecPage id="SPEC-001" view="documento" version={0} />);
+    await screen.findByRole('tablist', { name: 'Partes da spec' });
+    expect(within(container.querySelector('header') as HTMLElement).getByText('cancelada')).toBeTruthy();
+    const aside = container.querySelector('aside') as HTMLElement;
+    expect(within(aside).getByText('Cancelada')).toBeTruthy();
+    expect(within(aside).getByText('Motivo')).toBeTruthy();
+    expect(within(aside).getByText('fora do roadmap')).toBeTruthy();
+  });
+});

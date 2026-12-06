@@ -64,6 +64,21 @@ export function ProjectPage({ id, version }: { id: string; version: number }) {
               />
             )}
           </section>
+          {(project.data.cancelled ?? []).length > 0 ? (
+            <section aria-labelledby="projeto-canceladas" className={page.section}>
+              <h2 id="projeto-canceladas" className={page.sectionTitle}>Canceladas</h2>
+              <DataTable
+                caption="Canceladas"
+                rows={project.data.cancelled ?? []}
+                rowKey={(row) => row.id}
+                rowHref={(row) => `/specs/${row.id}`}
+                columns={[
+                  { id: 'spec', header: 'Spec', primary: true, cell: (row) => <PrimaryCell id={row.id} title={row.title} href={`/specs/${row.id}`} onClick={onLinkClick} /> },
+                  { id: 'reason', header: 'Motivo', cell: (row) => row.reason || '—' },
+                ]}
+              />
+            </section>
+          ) : null}
         </div>
         <aside className={page.docAside}>
           <section aria-labelledby="projeto-andamento">

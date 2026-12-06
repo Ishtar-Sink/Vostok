@@ -39,6 +39,34 @@ describe('SpecsPage', () => {
     expect(screen.getByText('Spec SPEC-001')).toBeTruthy();
   });
 
+  it('separa as canceladas das arquivadas', async () => {
+    mockFetch(() =>
+      json(
+        overview({
+          archived: [
+            { meta: meta('SPEC-000', 'archived'), tasks_total: 3, tasks_done: 3 },
+            { meta: meta('SPEC-009', 'cancelled'), tasks_total: 2, tasks_done: 1 },
+          ],
+        }),
+      ),
+    );
+    render(<SpecsPage version={0} />);
+    await screen.findByText('Spec SPEC-001');
+    fireEvent.click(screen.getByRole('button', { name: /Arquivadas/ }));
+    expect(screen.getByText('Spec SPEC-000')).toBeTruthy();
+    expect(screen.queryByText('Spec SPEC-009')).toBeNull();
+    const cancelled = screen.getByRole('button', { name: /Canceladas/ });
+    expect(cancelled.querySelector('span')?.textContent).toBe('1');
+    fireEvent.click(cancelled);
+    expect(screen.getByText('Spec SPEC-009')).toBeTruthy();
+    expect(screen.queryByText('Spec SPEC-000')).toBeNull();
+    expect(screen.getByText('cancelada')).toBeTruthy();
+    expect(screen.getByTitle('1 de 2 concluídas')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: /Todas/ }));
+    expect(screen.getByText('Spec SPEC-000')).toBeTruthy();
+    expect(screen.getByText('Spec SPEC-009')).toBeTruthy();
+  });
+
   it('shows the empty state when no spec matches the filter', async () => {
     mockFetch(() => json(overview({ specs: [], archived: [] })));
     render(<SpecsPage version={0} />);
@@ -71,6 +99,6 @@ describe('SpecsPage', () => {
     render(<SpecsPage version={0} />);
     await screen.findByText('Spec SPEC-001');
     expect(screen.queryByRole('button', { name: 'Nova spec' })).toBeNull();
-    expect(screen.getAllByRole('button').map((b) => b.textContent?.replace(/\s*\d+$/, '').trim())).toEqual(['Abertas', 'Arquivadas', 'Todas']);
+    expect(screen.getAllByRole('button').map((b) => b.textContent?.replace(/\s*\d+$/, '').trim())).toEqual(['Abertas', 'Arquivadas', 'Canceladas', 'Todas']);
   });
 });

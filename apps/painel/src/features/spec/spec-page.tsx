@@ -4,7 +4,7 @@ import { buildReferences, type ReferenceIndex } from '../../shared/references';
 import { useReferencePopover } from '../../shared/ref-popover';
 import { Button } from '../../ui/button/button';
 import { navigate } from '../../shared/router';
-import { formatDate, useResource, type PlanDetail, type SpecDetail } from '../../shared/api';
+import { cancelSpec, formatDate, useResource, type PlanDetail, type SpecDetail } from '../../shared/api';
 import { Markdown } from '../../shared/markdown';
 import { onLinkClick } from '../../shared/router';
 import { statusLabel, statusTone } from '../../shared/status';
@@ -14,6 +14,7 @@ import { AutonomyPanel, autonomyState } from './autonomy-panel';
 import { ErrorState } from '../../ui/error-state/error-state';
 import { LoadingState } from '../../ui/loading-state/loading-state';
 import { Card } from '../../ui/card/card';
+import { ConfirmPopover } from '../../ui/confirm-popover/confirm-popover';
 import { PageHeader } from '../../ui/page-header/page-header';
 import { Tabs } from '../../ui/tabs/tabs';
 import page from '../../shared/page.module.css';
@@ -58,6 +59,9 @@ function tabFromHash(hash: string, ids: string[]): string {
   const id = hash.replace(/^#/, '');
   return ids.includes(id) ? id : ids[0];
 }
+
+/** Status em que a spec ainda pode ser cancelada pelo painel (SPEC-100). */
+const CANCELLABLE = ['draft', 'refined', 'approved', 'planned'];
 
 const TYPE_LABELS: Record<string, string> = { feature: 'Recurso', improvement: 'Melhoria', fix: 'Correção', study: 'Estudo', analysis: 'Análise' };
 
@@ -118,6 +122,12 @@ export function SpecPage({ id, view, version }: { id: string; view: View; versio
             <div><dt>Autor</dt><dd>{meta.author}</dd></div>
             <div><dt>Criada</dt><dd>{formatDate(meta.created_at)}</dd></div>
             <div><dt>Aprovada</dt><dd>{formatDate(meta.approved_at)}</dd></div>
+            {meta.status === 'cancelled' ? (
+              <>
+                <div><dt>Cancelada</dt><dd>{formatDate(meta.cancelled_at ?? '')}</dd></div>
+                <div><dt>Motivo</dt><dd>{meta.cancel_reason || '—'}</dd></div>
+              </>
+            ) : null}
             <div><dt>Ajustes</dt><dd>{meta.adjustments || '0'}</dd></div>
             {outdated ? <div><dt>Plano</dt><dd>Desatualizado: a spec mudou depois do plano.</dd></div> : null}
             {tasks.length > 0 ? <div><dt>Tarefas</dt><dd>{done} de {tasks.length} concluídas</dd></div> : null}
@@ -143,6 +153,7 @@ export function SpecPage({ id, view, version }: { id: string; view: View; versio
               </ul>
             </section>
           ) : null}
+          {CANCELLABLE.includes(meta.status) && !spec.data.archived ? <CancelSection id={meta.id} onCancelled={spec.retry} /> : null}
         </SpecDocument>
       )}
     </div>
@@ -206,5 +217,59 @@ function PlanView({ id, version, references, outdated, status }: { id: string; v
       </aside>
       {popover}
     </div>
+  );
+}
+
+function CancelSection({ id, onCancelled }: { id: string; onCancelled: () => void }) {
+  const [open, setOpen] = useState(false);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | undefined>();
+
+  async function confirm(text: string) {
+    setLoading(true);
+    const result = await cancelSpec(id, text);
+    setLoading(false);
+    if (result.ok) {
+      setOpen(false);
+      setError(undefined);
+      onCancelled();
+      return;
+    }
+    setError(
+      result.tasks.length > 0
+        ? `Não dá para cancelar: ${result.tasks.join(', ')} em execução. Peça ao agente, pelo chat, o rollback das tarefas da ${id} e tente de novo.`
+        : result.message,
+    );
+  }
+
+  function close() {
+    setOpen(false);
+    setError(undefined);
+  }
+
+  return (
+    <section aria-labelledby="spec-cancelar">
+      <p id="spec-cancelar" className={page.asideTitle}>Cancelar a spec</p>
+      <p className={styles.note}>Arquiva a spec sem documentos finais, com o motivo registrado. Não dá para desfazer pelo painel.</p>
+      <div className={styles.cancelAnchor}>
+        <Button variant="secondary" className={styles.cancelButton} onClick={() => setOpen(true)}>Cancelar a spec</Button>
+        <ConfirmPopover
+          open={open}
+          title={`Cancelar a ${id}`}
+          description="O motivo fica registrado na spec arquivada."
+          fieldLabel="Motivo do cancelamento"
+          placeholder="Por que a spec não vai seguir"
+          required
+          requiredMessage="Escreva o motivo."
+          confirmLabel="Confirmar o cancelamento"
+          cancelLabel="Voltar"
+          tone="danger"
+          loading={loading}
+          error={error}
+          onConfirm={confirm}
+          onCancel={close}
+        />
+      </div>
+    </section>
   );
 }

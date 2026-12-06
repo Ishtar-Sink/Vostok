@@ -19,3 +19,25 @@
 .decisionMeta { color: var(--text-muted); font-size: var(--font-size-xs); }
 .checks { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: var(--font-size-xs); color: var(--text-faint); }
 .source { font-size: var(--font-size-xs); color: var(--text-muted); }
+
+.cancelAnchor {
+  position: relative;
+  display: flex;
+  justify-content: flex-start;
+}
+
+.cancelAnchor > [role='dialog'] {
+  right: auto;
+  left: 0;
+  width: min(380px, 100%);
+}
+
+.cancelButton {
+  border-color: color-mix(in srgb, var(--danger) 40%, transparent);
+  color: var(--danger);
+  background: transparent;
+}
+
+.cancelButton:hover {
+  background: var(--danger-soft);
+}

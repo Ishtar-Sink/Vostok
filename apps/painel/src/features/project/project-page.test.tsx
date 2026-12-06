@@ -21,6 +21,7 @@ const detail = (over: object = {}) => ({
   pendencies: ['PRJ-001: Definir o meio de pagamento'],
   loops: [],
   autonomy: { desde: 'clear', ate: 'implemented', motivo: 'conduzir a loja', data: '2026-12-05T20:00:00Z', correlation_hash: 'abc', children_hash: 'def', revogado: '' },
+  cancelled: [],
   ...over,
 });
 const loop = { number: 1, date: '2026-12-05T20:00:00Z', signal: 'validacao-recusada', target: 'PRJ-001', task: null, signature: '3f2a9c1b7d4e', count: 3, limit: 2, brake: true };
@@ -83,6 +84,21 @@ describe('ProjectPage', () => {
     open({ loops: [loop] });
     expect(await screen.findByText('Voltas detectadas')).toBeTruthy();
     expect(screen.getByText('Freio')).toBeTruthy();
+  });
+
+  it('mostra as canceladas com o motivo', async () => {
+    open({ cancelled: [{ id: 'SPEC-104', title: 'Cupons', reason: 'o cliente desistiu' }] });
+    expect(await screen.findByRole('heading', { name: 'Canceladas' })).toBeTruthy();
+    const table = screen.getByRole('table', { name: 'Canceladas' });
+    expect(within(table).getByText('Motivo')).toBeTruthy();
+    expect(within(table).getByRole('link', { name: /SPEC-104/ }).getAttribute('href')).toBe('/specs/SPEC-104');
+    expect(within(table).getByText('o cliente desistiu')).toBeTruthy();
+  });
+
+  it('esconde as canceladas sem nenhuma', async () => {
+    open({ cancelled: [] });
+    expect(await screen.findByRole('heading', { name: 'Loja' })).toBeTruthy();
+    expect(screen.queryByRole('heading', { name: 'Canceladas' })).toBeNull();
   });
 
   it('mostra o vazio das filhas', async () => {

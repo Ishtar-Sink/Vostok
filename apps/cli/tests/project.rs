@@ -1670,3 +1670,275 @@ fn clear_archive_refuses_a_project_not_closed() {
         "{err}"
     );
 }
+
+// --- Aval do projeto (TASK-09) ---
+
+fn clear_project(project: &Project) {
+    ready_project(project);
+    mark_clear(project);
+}
+
+fn failure_stdout(command: &mut assert_cmd::Command) -> String {
+    let output = command.assert().failure().get_output().stdout.clone();
+    String::from_utf8(output).expect("stdout em UTF-8")
+}
+
+fn grant_project(project: &Project, motivo: &str) -> String {
+    stdout_of(project.vostok().args([
+        "project",
+        "autonomy",
+        "grant",
+        "PRJ-001",
+        "--ate",
+        "implemented",
+        "--motivo",
+        motivo,
+    ]))
+}
+
+fn spec_autonomy_status(project: &Project, spec_id: &str) -> assert_cmd::Command {
+    let mut command = project.vostok();
+    command.args(["spec", "autonomy", "status", spec_id]);
+    command
+}
+
+fn child_file(project: &Project, number: u32) -> String {
+    read(project.harness().join(format!(
+        "work/specs/refined/SPEC-{number:03}-filha-{number}.md"
+    )))
+}
+
+#[test]
+fn autonomy_child_spec_refused_outside_clear() {
+    let p = Project::new();
+    ready_project(&p);
+    let err = failure_stderr(p.vostok().args([
+        "spec",
+        "autonomy",
+        "grant",
+        "SPEC-001",
+        "--ate",
+        "implemented",
+        "--motivo",
+        "pode seguir",
+    ]));
+    assert!(
+        err.contains("aval recusado para a SPEC-001: projeto não está clear (PRJ-001 em approved)"),
+        "{err}"
+    );
+    assert!(
+        err.contains("vostok project autonomy grant PRJ-001"),
+        "{err}"
+    );
+    assert!(!child_file(&p, 1).contains("\nautonomy:\n"));
+
+    mark_clear(&p);
+    let out = stdout_of(p.vostok().args([
+        "spec",
+        "autonomy",
+        "grant",
+        "SPEC-001",
+        "--ate",
+        "implemented",
+        "--motivo",
+        "pode seguir",
+    ]));
+    assert!(
+        out.contains("Aval de condução autônoma gravado na SPEC-001"),
+        "{out}"
+    );
+
+    let q = Project::new();
+    stdout_of(q.vostok().args(["spec", "new", "Avulsa"]));
+    let out = stdout_of(q.vostok().args([
+        "spec",
+        "autonomy",
+        "grant",
+        "SPEC-001",
+        "--ate",
+        "refined",
+        "--motivo",
+        "pode seguir",
+    ]));
+    assert!(
+        out.contains("Aval de condução autônoma gravado na SPEC-001"),
+        "{out}"
+    );
+}
+
+#[test]
+fn autonomy_project_grant_refused_outside_clear() {
+    let p = Project::new();
+    ready_project(&p);
+    add_row(
+        &p,
+        "PRJ-001",
+        "projeto.md",
+        "Pendências",
+        "| 1 | Prazo da entrega | - |",
+    );
+    let err = failure_stderr(p.vostok().args([
+        "project",
+        "autonomy",
+        "grant",
+        "PRJ-001",
+        "--ate",
+        "implemented",
+        "--motivo",
+        "segue",
+    ]));
+    assert!(
+        err.contains("o PRJ-001 não está clear (status approved); falta para o clear:"),
+        "{err}"
+    );
+    assert!(
+        err.contains("- PRJ-001: pendência aberta: Prazo da entrega"),
+        "{err}"
+    );
+    assert!(project_file(&p, "PRJ-001", "estado.yml").contains("\nautonomy: null\n"));
+    assert!(!child_file(&p, 1).contains("\nautonomy:\n"));
+    assert!(!child_file(&p, 2).contains("\nautonomy:\n"));
+
+    let err = failure_stderr(p.vostok().args([
+        "project",
+        "autonomy",
+        "grant",
+        "PRJ-001",
+        "--ate",
+        "implemented",
+        "--motivo",
+        "  ",
+    ]));
+    assert!(
+        err.contains("o aval precisa das palavras do usuário em --motivo"),
+        "{err}"
+    );
+}
+
+#[test]
+fn autonomy_project_grant_gives_each_child_the_same_limit() {
+    let p = Project::new();
+    clear_project(&p);
+    let out = grant_project(&p, "conduza o projeto");
+    assert!(
+        out.contains(
+            "Aval do projeto gravado no PRJ-001: até implemented, para 2 specs filhas: SPEC-001, SPEC-002."
+        ),
+        "{out}"
+    );
+    let state = project_file(&p, "PRJ-001", "estado.yml");
+    assert!(
+        state.contains(
+            "\nautonomy:\n  desde: clear\n  ate: implemented\n  motivo: \"conduza o projeto\"\n"
+        ),
+        "{state}"
+    );
+    assert!(state.contains("\n  correlation_hash: "), "{state}");
+    assert!(state.contains("\n  children_hash: "), "{state}");
+    assert!(state.contains("\n  revogado: null\n"), "{state}");
+    for (number, id) in [(1, "SPEC-001"), (2, "SPEC-002")] {
+        let out = stdout_of(&mut spec_autonomy_status(&p, id));
+        assert!(out.contains("até implemented"), "{out}");
+        assert!(
+            out.contains("Aval dado pelo projeto PRJ-001 (vostok project autonomy grant PRJ-001)."),
+            "{out}"
+        );
+        assert!(child_file(&p, number).contains("\n  projeto: PRJ-001\n"));
+    }
+    let out = stdout_of(p.vostok().args(["project", "status", "PRJ-001"]));
+    assert!(out.contains("## Aval"), "{out}");
+    assert!(
+        out.contains("Aval ativo: desde clear, até implemented"),
+        "{out}"
+    );
+    assert!(
+        out.contains("Specs filhas sob o aval: SPEC-001, SPEC-002."),
+        "{out}"
+    );
+    let err = failure_stderr(p.vostok().args([
+        "project",
+        "autonomy",
+        "grant",
+        "PRJ-001",
+        "--ate",
+        "implemented",
+        "--motivo",
+        "de novo",
+    ]));
+    assert!(
+        err.contains(
+            "o PRJ-001 já está sob o aval até implemented; revogue antes com vostok project autonomy revoke PRJ-001"
+        ),
+        "{err}"
+    );
+}
+
+#[test]
+fn autonomy_project_revoke_revokes_every_child() {
+    let p = Project::new();
+    clear_project(&p);
+    grant_project(&p, "conduza o projeto");
+    let out = stdout_of(p.vostok().args([
+        "project", "autonomy", "revoke", "PRJ-001", "--motivo", "pare",
+    ]));
+    assert!(
+        out.contains("Aval do PRJ-001 revogado; specs filhas revogadas: SPEC-001, SPEC-002."),
+        "{out}"
+    );
+    let out = failure_stdout(&mut spec_autonomy_status(&p, "SPEC-001"));
+    assert!(out.contains("foi revogado"), "{out}");
+    let out = stdout_of(p.vostok().args(["project", "status", "PRJ-001"]));
+    assert!(out.contains("Aval revogado em"), "{out}");
+    let err = failure_stderr(p.vostok().args([
+        "project", "autonomy", "revoke", "PRJ-001", "--motivo", "pare",
+    ]));
+    assert!(err.contains("o PRJ-001 não está sob o aval"), "{err}");
+    grant_project(&p, "retome");
+    stdout_of(&mut spec_autonomy_status(&p, "SPEC-002"));
+}
+
+#[test]
+fn autonomy_correlation_change_ends_project_and_children() {
+    let p = Project::new();
+    clear_project(&p);
+    grant_project(&p, "conduza o projeto");
+    let path = project_dir(&p, "PRJ-001").join("correlacao.md");
+    let content = read(path.clone());
+    fs::write(path, format!("{content}\nNota: revisar o glossário.\n"))
+        .expect("gravar a correlação");
+    for id in ["SPEC-001", "SPEC-002"] {
+        let out = failure_stdout(&mut spec_autonomy_status(&p, id));
+        assert!(
+            out.contains(
+                "terminou com o projeto: correlacao.md mudou desde o aval; pergunte ao usuário antes de seguir."
+            ),
+            "{out}"
+        );
+    }
+    let out = stdout_of(p.vostok().args(["project", "status", "PRJ-001"]));
+    assert!(out.contains("Aval encerrado: "), "{out}");
+}
+
+#[test]
+fn autonomy_detach_ends_the_project_aval() {
+    let p = Project::new();
+    clear_project(&p);
+    grant_project(&p, "conduza o projeto");
+    stdout_of(p.vostok().args([
+        "project",
+        "detach",
+        "PRJ-001",
+        "SPEC-002",
+        "--motivo",
+        "fora do recorte",
+    ]));
+    for id in ["SPEC-001", "SPEC-002"] {
+        let out = failure_stdout(&mut spec_autonomy_status(&p, id));
+        assert!(out.contains("terminou com o projeto: "), "{out}");
+    }
+    let out = stdout_of(p.vostok().args(["project", "status", "PRJ-001"]));
+    assert!(
+        out.contains("Aval encerrado: o projeto saiu de clear e está em approved."),
+        "{out}"
+    );
+}

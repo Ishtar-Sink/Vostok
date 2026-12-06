@@ -1476,6 +1476,7 @@ pub(crate) struct Autonomy {
     pub(crate) motivo: String,
     pub(crate) data: String,
     pub(crate) regra: String,
+    pub(crate) projeto: Option<String>,
     pub(crate) revogado: Option<String>,
     pub(crate) revogado_motivo: Option<String>,
 }
@@ -1500,8 +1501,14 @@ impl Autonomy {
             format!("  motivo: \"{}\"", yaml_escape(&self.motivo)),
             format!("  data: {}", self.data),
             format!("  regra: {}", self.regra),
-            format!("  revogado: {}", self.revogado.as_deref().unwrap_or("null")),
         ];
+        if let Some(projeto) = &self.projeto {
+            lines.push(format!("  projeto: {projeto}"));
+        }
+        lines.push(format!(
+            "  revogado: {}",
+            self.revogado.as_deref().unwrap_or("null")
+        ));
         if let Some(motivo) = &self.revogado_motivo {
             lines.push(format!("  revogado_motivo: \"{}\"", yaml_escape(motivo)));
         }
@@ -1513,8 +1520,12 @@ impl Autonomy {
             Some(motivo) => format!("\"{}\"", yaml_escape(motivo)),
             None => "null".to_string(),
         };
+        let projeto = match &self.projeto {
+            Some(projeto) => format!(", projeto: {projeto}"),
+            None => String::new(),
+        };
         format!(
-            "  - {{desde: {}, ate: {}, motivo: \"{}\", data: {}, regra: {}, revogado: {}, revogado_motivo: {revogado_motivo}}}",
+            "  - {{desde: {}, ate: {}, motivo: \"{}\", data: {}, regra: {}, revogado: {}, revogado_motivo: {revogado_motivo}{projeto}}}",
             self.desde,
             self.ate,
             yaml_escape(&self.motivo),
@@ -1554,6 +1565,7 @@ fn read_autonomy(file: &Path) -> Option<Autonomy> {
         motivo: field("motivo"),
         data: field("data"),
         regra: field("regra"),
+        projeto: optional("projeto"),
         revogado: optional("revogado"),
         revogado_motivo: optional("revogado_motivo"),
     })
@@ -1771,7 +1783,9 @@ pub(crate) fn autonomy_state(
         || matches!((position(&status), position(&autonomy.ate)), (Some(now), Some(end)) if now >= end)
     {
         AutonomyState::Ended
-    } else if autonomy.regra != rule_hash(harness) {
+    } else if autonomy.regra != rule_hash(harness)
+        || project_block(harness, &file, &autonomy).is_some()
+    {
         AutonomyState::RuleChanged
     } else {
         let limit = max_decisions(harness)?;
@@ -1811,11 +1825,23 @@ pub(crate) fn active_autonomies(harness: &Harness) -> Vec<(String, Autonomy, usi
         .collect()
 }
 
-fn autonomy_grant(specs: &Specs, spec_id: &str, ate: &str, motivo: &str) -> Result<()> {
-    let motivo = motivo.trim();
-    if motivo.is_empty() {
-        bail!("o aval precisa das palavras do usuário em --motivo");
-    }
+/// Motivo pelo qual o projeto encerra o aval da spec filha, lendo o parent do arquivo.
+fn project_block(harness: &Harness, file: &Path, autonomy: &Autonomy) -> Option<String> {
+    let content = fs::read_to_string(file).unwrap_or_default();
+    project::child_autonomy_block(
+        harness,
+        project::spec_parent(&content).as_deref(),
+        autonomy.projeto.as_deref(),
+    )
+}
+
+/// Confere o arquivo, o --ate, a trava do projeto e o aval ativo; devolve o arquivo, o status
+/// atual e o aval anterior.
+fn grant_checks(
+    specs: &Specs,
+    spec_id: &str,
+    ate: &str,
+) -> Result<(PathBuf, String, Option<Autonomy>)> {
     let archived_status = specs.status("archived")?;
     let file = find_spec_any(specs, spec_id)?;
     let status = file
@@ -1845,13 +1871,33 @@ fn autonomy_grant(specs: &Specs, spec_id: &str, ate: &str, motivo: &str) -> Resu
     }
 
     let harness = &specs.harness;
+    let content = fs::read_to_string(&file).unwrap_or_default();
+    if let Some(parent) = project::spec_parent(&content) {
+        if let Some(project_status) = project::project_status(harness, &parent) {
+            if project_status != "clear" {
+                bail!("aval recusado para a {spec_id}: projeto não está clear ({parent} em {project_status}); o aval de uma spec filha vem pelo projeto: vostok project autonomy grant {parent}");
+            }
+        }
+    }
     let (state, previous, _) = autonomy_state(harness, spec_id)?;
     if state == AutonomyState::Active {
         let previous_ate = previous.map(|autonomy| autonomy.ate).unwrap_or_default();
         bail!("a {spec_id} já está sob o aval até {previous_ate}; revogue antes com vostok spec autonomy revoke {spec_id}");
     }
+    Ok((file, status, previous))
+}
+
+fn write_grant(
+    harness: &Harness,
+    file: &Path,
+    status: String,
+    previous: Option<Autonomy>,
+    ate: &str,
+    motivo: &str,
+    projeto: Option<&str>,
+) -> Result<Autonomy> {
     if let Some(previous) = previous {
-        append_autonomy_history(&file, &previous)?;
+        append_autonomy_history(file, &previous)?;
     }
     let autonomy = Autonomy {
         desde: status,
@@ -1859,15 +1905,86 @@ fn autonomy_grant(specs: &Specs, spec_id: &str, ate: &str, motivo: &str) -> Resu
         motivo: motivo.to_string(),
         data: utc_now(),
         regra: rule_hash(harness),
+        projeto: projeto.map(str::to_string),
         revogado: None,
         revogado_motivo: None,
     };
-    write_autonomy_block(&file, &autonomy.block_lines())?;
+    write_autonomy_block(file, &autonomy.block_lines())?;
+    Ok(autonomy)
+}
+
+fn autonomy_grant(specs: &Specs, spec_id: &str, ate: &str, motivo: &str) -> Result<()> {
+    let motivo = motivo.trim();
+    if motivo.is_empty() {
+        bail!("o aval precisa das palavras do usuário em --motivo");
+    }
+    let (file, status, previous) = grant_checks(specs, spec_id, ate)?;
+    let autonomy = write_grant(&specs.harness, &file, status, previous, ate, motivo, None)?;
     println!(
         "Aval de condução autônoma gravado na {spec_id}: desde {}, até {ate}. Vale só para a {spec_id}.",
         autonomy.desde
     );
     Ok(())
+}
+
+/// Confere se o aval da spec filha pode ser gravado, sem gravar.
+pub(crate) fn check_grant(harness: &Harness, spec_id: &str, ate: &str) -> Result<()> {
+    let specs = Specs {
+        harness: harness.clone(),
+    };
+    grant_checks(&specs, spec_id, ate).map(|_| ())
+}
+
+/// Grava o aval da spec filha dado pelo projeto, sem imprimir.
+pub(crate) fn grant_from_project(
+    harness: &Harness,
+    spec_id: &str,
+    ate: &str,
+    motivo: &str,
+    project_id: &str,
+) -> Result<()> {
+    let specs = Specs {
+        harness: harness.clone(),
+    };
+    let (file, status, previous) = grant_checks(&specs, spec_id, ate)?;
+    write_grant(
+        harness,
+        &file,
+        status,
+        previous,
+        ate,
+        motivo,
+        Some(project_id),
+    )
+    .map(|_| ())
+}
+
+fn revoke_block(file: &Path, mut autonomy: Autonomy, motivo: &str) -> Result<()> {
+    autonomy.revogado = Some(utc_now());
+    autonomy.revogado_motivo = Some(motivo.to_string());
+    write_autonomy_block(file, &autonomy.block_lines())
+}
+
+/// Revoga o aval da spec filha só quando veio do projeto;  sem esse aval.
+pub(crate) fn revoke_from_project(
+    harness: &Harness,
+    spec_id: &str,
+    motivo: &str,
+    project_id: &str,
+) -> Result<bool> {
+    let specs = Specs {
+        harness: harness.clone(),
+    };
+    let Some(file) = find_spec_any(&specs, spec_id)? else {
+        return Ok(false);
+    };
+    let Some(autonomy) = read_autonomy(&file)
+        .filter(|aval| aval.revogado.is_none() && aval.projeto.as_deref() == Some(project_id))
+    else {
+        return Ok(false);
+    };
+    revoke_block(&file, autonomy, motivo)?;
+    Ok(true)
 }
 
 fn autonomy_revoke(specs: &Specs, spec_id: &str, motivo: &str) -> Result<()> {
@@ -1877,13 +1994,11 @@ fn autonomy_revoke(specs: &Specs, spec_id: &str, motivo: &str) -> Result<()> {
     }
     let file = find_spec_any(specs, spec_id)?;
     let current = file.as_deref().and_then(read_autonomy);
-    let (Some(file), Some(mut autonomy)) = (file, current.filter(|aval| aval.revogado.is_none()))
+    let (Some(file), Some(autonomy)) = (file, current.filter(|aval| aval.revogado.is_none()))
     else {
         bail!("a {spec_id} não está sob o aval");
     };
-    autonomy.revogado = Some(utc_now());
-    autonomy.revogado_motivo = Some(motivo.to_string());
-    write_autonomy_block(&file, &autonomy.block_lines())?;
+    revoke_block(&file, autonomy, motivo)?;
     println!("Aval da {spec_id} revogado.");
     Ok(())
 }
@@ -1915,6 +2030,11 @@ fn autonomy_status(specs: &Specs, spec_id: &str) -> Result<()> {
             println!("Limite de decisões: {limit}");
             println!("Conferência das evidências: {}", evidence_review(harness));
             println!("Efeitos externos autorizados: {effects}");
+            if let Some(project_id) = &autonomy.projeto {
+                println!(
+                    "Aval dado pelo projeto {project_id} (vostok project autonomy grant {project_id})."
+                );
+            }
             println!("O aval vale só para a {spec_id}.");
             return Ok(());
         }
@@ -1935,9 +2055,18 @@ fn autonomy_status(specs: &Specs, spec_id: &str) -> Result<()> {
             "O aval da {spec_id} terminou: a spec chegou a {status} (até {}).",
             autonomy.ate
         ),
-        AutonomyState::RuleChanged => println!(
-            "A regra de confiança mudou desde o aval (config/autonomy.yml); pergunte ao usuário antes de seguir."
-        ),
+        AutonomyState::RuleChanged => {
+            let project_reason = find_spec_any(specs, spec_id)?
+                .and_then(|file| project_block(harness, &file, &autonomy));
+            match project_reason {
+                Some(reason) => println!(
+                    "O aval da {spec_id} terminou com o projeto: {reason}; pergunte ao usuário antes de seguir."
+                ),
+                None => println!(
+                    "A regra de confiança mudou desde o aval (config/autonomy.yml); pergunte ao usuário antes de seguir."
+                ),
+            }
+        }
         AutonomyState::LimitReached => println!(
             "O aval da {spec_id} atingiu o limite de {} decisões (max_decisions em config/autonomy.yml); pergunte ao usuário antes de seguir: só um novo grant, com as palavras do usuário, abre outro ciclo.",
             max_decisions(harness)?

@@ -10,7 +10,7 @@ use anyhow::{bail, Context, Result};
 use clap::Subcommand;
 
 use crate::commands::loops::{self, Counters, Observation, Scope, Signal, Target};
-use crate::commands::spec::frontmatter_put;
+use crate::commands::spec::{self, frontmatter_put};
 use crate::commands::task::{task_entries, TaskDoc};
 use crate::harness::Harness;
 use crate::support::{
@@ -102,6 +102,27 @@ pub enum ProjectCommand {
     Close { project_id: String },
     /// Move o projeto fechado para a pasta de arquivo.
     Archive { project_id: String },
+    /// Aval de condução do projeto.
+    #[command(subcommand)]
+    Autonomy(ProjectAutonomyCommand),
+}
+
+#[derive(Debug, Subcommand)]
+pub enum ProjectAutonomyCommand {
+    /// Dá o aval ao projeto clear e a cada spec filha.
+    Grant {
+        project_id: String,
+        #[arg(long)]
+        ate: String,
+        #[arg(long, allow_hyphen_values = true)]
+        motivo: String,
+    },
+    /// Revoga o aval do projeto e o de cada spec filha.
+    Revoke {
+        project_id: String,
+        #[arg(long, allow_hyphen_values = true)]
+        motivo: String,
+    },
 }
 
 #[derive(Debug, Subcommand)]
@@ -155,6 +176,14 @@ pub fn run(command: ProjectCommand) -> Result<()> {
         ProjectCommand::MarkClear { project_id } => mark_clear(&harness, &project_id),
         ProjectCommand::Close { project_id } => close(&harness, &project_id),
         ProjectCommand::Archive { project_id } => archive(&harness, &project_id),
+        ProjectCommand::Autonomy(ProjectAutonomyCommand::Grant {
+            project_id,
+            ate,
+            motivo,
+        }) => autonomy_grant(&harness, &project_id, &ate, &motivo),
+        ProjectCommand::Autonomy(ProjectAutonomyCommand::Revoke { project_id, motivo }) => {
+            autonomy_revoke(&harness, &project_id, &motivo)
+        }
     }
 }
 
@@ -898,6 +927,8 @@ fn status(harness: &Harness, project_id: &str) -> Result<()> {
             out.push_str(&format!("- {pendency}\n"));
         }
     }
+    out.push_str("\n## Aval\n\n");
+    out.push_str(&autonomy_section(harness, project_id, &children)?);
     print!("{out}");
     Ok(())
 }
@@ -2588,4 +2619,285 @@ fn archive(harness: &Harness, project_id: &str) -> Result<()> {
         .with_context(|| format!("não foi possível mover para {}", target.display()))?;
     println!("{project_id} arquivado em {}.", target.display());
     Ok(())
+}
+
+// --- Aval do projeto ---
+
+/// Aval de condução do projeto, gravado no bloco autonomy do estado.yml.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ProjectAutonomy {
+    pub desde: String,
+    pub ate: String,
+    pub motivo: String,
+    pub data: String,
+    pub correlation_hash: String,
+    pub children_hash: String,
+    pub revogado: Option<String>,
+    pub revogado_motivo: Option<String>,
+}
+
+impl ProjectAutonomy {
+    fn to_pairs(&self) -> Vec<(String, String)> {
+        let quoted = |value: &str| format!("\"{}\"", yaml_escape(value));
+        let mut pairs = vec![
+            ("desde".to_string(), self.desde.clone()),
+            ("ate".to_string(), self.ate.clone()),
+            ("motivo".to_string(), quoted(&self.motivo)),
+            ("data".to_string(), self.data.clone()),
+            (
+                "correlation_hash".to_string(),
+                self.correlation_hash.clone(),
+            ),
+            ("children_hash".to_string(), self.children_hash.clone()),
+            (
+                "revogado".to_string(),
+                self.revogado.clone().unwrap_or_else(|| "null".to_string()),
+            ),
+        ];
+        if let Some(motivo) = &self.revogado_motivo {
+            pairs.push(("revogado_motivo".to_string(), quoted(motivo)));
+        }
+        pairs
+    }
+
+    fn from_pairs(pairs: &[(String, String)]) -> ProjectAutonomy {
+        let field = |key: &str| {
+            pairs
+                .iter()
+                .find(|(name, _)| name == key)
+                .map(|(_, value)| scalar(value))
+                .unwrap_or_default()
+        };
+        let optional =
+            |key: &str| Some(field(key)).filter(|value| !value.is_empty() && value != "null");
+        ProjectAutonomy {
+            desde: field("desde"),
+            ate: field("ate"),
+            motivo: field("motivo"),
+            data: field("data"),
+            correlation_hash: field("correlation_hash"),
+            children_hash: field("children_hash"),
+            revogado: optional("revogado"),
+            revogado_motivo: optional("revogado_motivo"),
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ProjectAutonomyState {
+    Active,
+    Missing,
+    Revoked,
+    Ended(String),
+}
+
+/// Doze primeiros caracteres do SHA-256 de correlacao.md inteiro.
+pub fn correlation_file_hash(harness: &Harness, project_id: &str) -> Result<String> {
+    let dir = existing_project(harness, project_id)?;
+    let content = fs::read(dir.join(CORRELATION_FILE)).unwrap_or_default();
+    Ok(sha256_hex(&content)[..12].to_string())
+}
+
+/// Estado do aval do projeto, calculado a cada leitura, sem gravar nada.
+pub fn project_autonomy_state(
+    harness: &Harness,
+    project_id: &str,
+) -> Result<(ProjectAutonomyState, Option<ProjectAutonomy>)> {
+    let state = ProjectState::load(harness, project_id)?;
+    let Some(pairs) = &state.autonomy else {
+        return Ok((ProjectAutonomyState::Missing, None));
+    };
+    let autonomy = ProjectAutonomy::from_pairs(pairs);
+    let verdict = if autonomy.revogado.is_some() {
+        ProjectAutonomyState::Revoked
+    } else if state.status != "clear" {
+        ProjectAutonomyState::Ended(format!(
+            "o projeto saiu de clear e está em {}",
+            state.status
+        ))
+    } else if autonomy.correlation_hash != correlation_file_hash(harness, project_id)? {
+        ProjectAutonomyState::Ended("correlacao.md mudou desde o aval".to_string())
+    } else if autonomy.children_hash != children_hash(harness, project_id)? {
+        ProjectAutonomyState::Ended("o conjunto de specs filhas mudou desde o aval".to_string())
+    } else {
+        ProjectAutonomyState::Active
+    };
+    Ok((verdict, Some(autonomy)))
+}
+
+/// Status gravado do projeto; None quando o projeto não existe.
+pub fn project_status(harness: &Harness, project_id: &str) -> Option<String> {
+    ProjectState::load(harness, project_id)
+        .ok()
+        .map(|state| state.status)
+}
+
+/// Motivo do fim do aval de uma spec filha pelo projeto; None quando o projeto não o encerra.
+pub fn child_autonomy_block(
+    harness: &Harness,
+    parent: Option<&str>,
+    granted_by: Option<&str>,
+) -> Option<String> {
+    if let Some(project_id) = granted_by {
+        let reason = match project_autonomy_state(harness, project_id) {
+            Ok((ProjectAutonomyState::Active, _)) => None,
+            Ok((ProjectAutonomyState::Missing, _)) => {
+                Some(format!("o projeto {project_id} não tem aval"))
+            }
+            Ok((ProjectAutonomyState::Revoked, _)) => {
+                Some(format!("o aval do projeto {project_id} foi revogado"))
+            }
+            Ok((ProjectAutonomyState::Ended(reason), _)) => Some(reason),
+            Err(_) => Some(format!("o projeto {project_id} não foi encontrado")),
+        };
+        if reason.is_some() {
+            return reason;
+        }
+    }
+    let project_id = parent?;
+    let status = project_status(harness, project_id)?;
+    (status != "clear").then(|| format!("o projeto {project_id} não está clear ({status})"))
+}
+
+fn id_list(ids: &[String]) -> String {
+    if ids.is_empty() {
+        "nenhuma".to_string()
+    } else {
+        ids.join(", ")
+    }
+}
+
+fn autonomy_grant(harness: &Harness, project_id: &str, ate: &str, motivo: &str) -> Result<()> {
+    let motivo = motivo.trim();
+    if motivo.is_empty() {
+        bail!("o aval precisa das palavras do usuário em --motivo");
+    }
+    reopen_if_changed(harness, project_id)?;
+    let mut state = ProjectState::load(harness, project_id)?;
+    if state.status != "clear" {
+        let mut gaps = clear_gaps(harness, project_id)?;
+        if gaps.is_empty() {
+            gaps.push(format!("rode vostok project mark-clear {project_id}"));
+        }
+        bail!(
+            "o {project_id} não está clear (status {}); falta para o clear:{}",
+            state.status,
+            gap_lines(&gaps)
+        );
+    }
+    if let (ProjectAutonomyState::Active, Some(current)) =
+        project_autonomy_state(harness, project_id)?
+    {
+        bail!(
+            "o {project_id} já está sob o aval até {}; revogue antes com vostok project autonomy revoke {project_id}",
+            current.ate
+        );
+    }
+    let kids = children(harness, project_id)?;
+    for child in &kids {
+        spec::check_grant(harness, &child.id, ate).map_err(|error| {
+            anyhow::anyhow!(
+                "aval do projeto recusado, nada foi gravado: {}: {error}",
+                child.id
+            )
+        })?;
+    }
+    for child in &kids {
+        spec::grant_from_project(harness, &child.id, ate, motivo, project_id)?;
+    }
+    let autonomy = ProjectAutonomy {
+        desde: "clear".to_string(),
+        ate: ate.to_string(),
+        motivo: motivo.to_string(),
+        data: utc_datetime(),
+        correlation_hash: correlation_file_hash(harness, project_id)?,
+        children_hash: children_hash(harness, project_id)?,
+        revogado: None,
+        revogado_motivo: None,
+    };
+    state.autonomy = Some(autonomy.to_pairs());
+    state.save(harness)?;
+    let ids: Vec<String> = kids.into_iter().map(|child| child.id).collect();
+    println!(
+        "Aval do projeto gravado no {project_id}: até {ate}, para {} specs filhas: {}.",
+        ids.len(),
+        ids.join(", ")
+    );
+    Ok(())
+}
+
+fn autonomy_revoke(harness: &Harness, project_id: &str, motivo: &str) -> Result<()> {
+    let motivo = motivo.trim();
+    if motivo.is_empty() {
+        bail!("a revogação precisa das palavras do usuário em --motivo");
+    }
+    let mut state = ProjectState::load(harness, project_id)?;
+    let current = state
+        .autonomy
+        .as_deref()
+        .map(ProjectAutonomy::from_pairs)
+        .filter(|autonomy| autonomy.revogado.is_none());
+    let Some(mut autonomy) = current else {
+        bail!("o {project_id} não está sob o aval");
+    };
+    autonomy.revogado = Some(utc_datetime());
+    autonomy.revogado_motivo = Some(motivo.to_string());
+    state.autonomy = Some(autonomy.to_pairs());
+    state.save(harness)?;
+    let mut revoked = Vec::new();
+    for child in children(harness, project_id)? {
+        if spec::revoke_from_project(harness, &child.id, motivo, project_id)? {
+            revoked.push(child.id);
+        }
+    }
+    println!(
+        "Aval do {project_id} revogado; specs filhas revogadas: {}.",
+        id_list(&revoked)
+    );
+    Ok(())
+}
+
+/// Linhas da seção Aval do project status.
+fn autonomy_section(harness: &Harness, project_id: &str, children: &[ChildSpec]) -> Result<String> {
+    let (state, autonomy) = project_autonomy_state(harness, project_id)?;
+    let autonomy = autonomy.unwrap_or_else(|| ProjectAutonomy {
+        desde: String::new(),
+        ate: String::new(),
+        motivo: String::new(),
+        data: String::new(),
+        correlation_hash: String::new(),
+        children_hash: String::new(),
+        revogado: None,
+        revogado_motivo: None,
+    });
+    Ok(match state {
+        ProjectAutonomyState::Missing => "Sem aval do projeto.\n".to_string(),
+        ProjectAutonomyState::Active => {
+            let under_aval: Vec<String> = children
+                .iter()
+                .filter(|child| {
+                    matches!(
+                        spec::autonomy_state(harness, &child.id),
+                        Ok((spec::AutonomyState::Active, Some(aval), _))
+                            if aval.projeto.as_deref() == Some(project_id)
+                    )
+                })
+                .map(|child| child.id.clone())
+                .collect();
+            format!(
+                "Aval ativo: desde {}, até {}, dado em {} (\"{}\").\nSpecs filhas sob o aval: {}.\n",
+                autonomy.desde,
+                autonomy.ate,
+                autonomy.data,
+                autonomy.motivo,
+                id_list(&under_aval)
+            )
+        }
+        ProjectAutonomyState::Revoked => format!(
+            "Aval revogado em {} (\"{}\").\n",
+            autonomy.revogado.unwrap_or_default(),
+            autonomy.revogado_motivo.unwrap_or_default()
+        ),
+        ProjectAutonomyState::Ended(reason) => format!("Aval encerrado: {reason}.\n"),
+    })
 }

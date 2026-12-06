@@ -1123,3 +1123,236 @@ fn pastas_link_simbolico_para_fora_da_raiz_e_recusado() {
     assert!(!folder_names(&value, "pastas").contains(&"fora".to_string()));
     assert!(!folder_names(&value, "arquivos").contains(&"fora".to_string()));
 }
+
+const DECOMPOSITION_EMPTY_ROW: &str = "| - | - | - | - | - | - | - | - | - |";
+
+const DECOMPOSITION_ROWS: &str = "| P-01 | Catálogo | feature | objetivo | fronteira | RP-01 | - | 1 | SPEC-101 |\n| P-02 | Carrinho | feature | objetivo | fronteira | RP-02 | P-01 | 2 | SPEC-102 |\n| P-03 | Sumida | feature | objetivo | fronteira | RP-03 | - | 1 | SPEC-150 |";
+
+const PROJECT_LOOP_LOG: &str = "# Voltas: PRJ-001\n\n| # | Data | Sinal | Alvo | Assinatura | Contagem | Teto | Freio |\n|---|---|---|---|---|---|---|---|\n| 1 | 2026-12-05T20:00:00Z | validacao-recusada | PRJ-001 | 3f2a9c1b7d4e | 3 | 2 | sim |\n";
+
+const PROJECT_AVAL: &str = "autonomy:\n  desde: clear\n  ate: implemented\n  motivo: \"conduzir o projeto\"\n  data: 2026-12-05T20:00:00Z\n  correlation_hash: abc\n  children_hash: def\n  revogado: null\n";
+
+fn child_spec(
+    project: &Project,
+    folder: &str,
+    file: &str,
+    id: &str,
+    title: &str,
+    status: &str,
+    parent: Option<&str>,
+) {
+    let parent = parent.map_or(String::new(), |parent| format!("parent: {parent}\n"));
+    write(
+        project,
+        &format!("vostok/work/specs/{folder}/{file}"),
+        &format!("---\nid: {id}\ntitle: \"{title}\"\nstatus: {status}\n{parent}type: feature\n---\n\n# Spec\n"),
+    );
+}
+
+/// Dois projetos; o PRJ-001 com duas specs filhas, uma solta, tarefas, decomposição, voltas e aval.
+fn project_fixture() -> Project {
+    let project = Project::new();
+    project
+        .vostok()
+        .args(["project", "new", "Loja"])
+        .assert()
+        .success();
+    project
+        .vostok()
+        .args(["project", "new", "Blog"])
+        .assert()
+        .success();
+    child_spec(
+        &project,
+        "refined",
+        "SPEC-101-catalogo.md",
+        "SPEC-101",
+        "Catálogo",
+        "refined",
+        Some("PRJ-001"),
+    );
+    child_spec(
+        &project,
+        "draft",
+        "SPEC-102-carrinho.md",
+        "SPEC-102",
+        "Carrinho",
+        "draft",
+        Some("PRJ-001"),
+    );
+    child_spec(
+        &project,
+        "draft",
+        "SPEC-103-solta.md",
+        "SPEC-103",
+        "Solta",
+        "draft",
+        None,
+    );
+    write(
+        &project,
+        "vostok/work/tasks/SPEC-101/TASK-01/estado.yml",
+        "id: TASK-01\nspec: SPEC-101\nstatus: done\n",
+    );
+    write(
+        &project,
+        "vostok/work/tasks/SPEC-101/TASK-02/estado.yml",
+        "id: TASK-02\nspec: SPEC-101\nstatus: pending\n",
+    );
+    let decomposition = "vostok/work/projects/PRJ-001/decomposicao.md";
+    let table = read(&project, decomposition).replace(DECOMPOSITION_EMPTY_ROW, DECOMPOSITION_ROWS);
+    write(&project, decomposition, &table);
+    write(&project, "vostok/work/voltas/PRJ-001.md", PROJECT_LOOP_LOG);
+    let state = "vostok/work/projects/PRJ-001/estado.yml";
+    let with_aval = read(&project, state).replace("autonomy: null\n", PROJECT_AVAL);
+    write(&project, state, &with_aval);
+    project
+}
+
+#[test]
+fn projects_list_returns_the_projects_with_progress() {
+    let project = project_fixture();
+    let running = start(project.root());
+
+    let response = get(running.address, "/api/projetos");
+    assert_status(&response, "200");
+    assert!(response.contains("application/json"), "{response}");
+    let value = body(&response);
+    let projects = value["projects"].as_array().unwrap();
+    assert_eq!(projects.len(), 2, "{response}");
+    assert_eq!(projects[0]["id"], "PRJ-001");
+    assert_eq!(projects[0]["title"], "Loja");
+    assert_eq!(projects[0]["status"], "draft");
+    assert_eq!(projects[0]["archived"], false);
+    assert_eq!(projects[0]["specs_total"], 2);
+    assert_eq!(
+        projects[0]["by_status"],
+        serde_json::json!([{"status": "draft", "count": 1}, {"status": "refined", "count": 1}])
+    );
+    assert_eq!(projects[0]["tasks_done"], 1);
+    assert_eq!(projects[0]["tasks_total"], 2);
+    assert_eq!(projects[1]["id"], "PRJ-002");
+    assert_eq!(projects[1]["specs_total"], 0);
+    assert_eq!(projects[1]["by_status"], serde_json::json!([]));
+    assert_eq!(projects[1]["tasks_total"], 0);
+}
+
+#[test]
+fn projects_detail_returns_brief_children_waves_pendencies_loops_and_aval() {
+    let project = project_fixture();
+    let running = start(project.root());
+
+    let response = get(running.address, "/api/projetos/PRJ-001");
+    assert_status(&response, "200");
+    let value = body(&response);
+    assert_eq!(value["meta"]["id"], "PRJ-001");
+    assert_eq!(value["meta"]["research"], "informados");
+    assert_eq!(value["path"], "vostok/work/projects/PRJ-001");
+    let brief = value["brief"].as_str().unwrap();
+    assert!(brief.starts_with("# PRJ-001: Loja"), "{brief}");
+    assert!(!brief.starts_with("---"), "{brief}");
+
+    let children = value["children"].as_array().unwrap();
+    let ids: Vec<&str> = children
+        .iter()
+        .map(|child| child["id"].as_str().unwrap())
+        .collect();
+    assert_eq!(ids, ["SPEC-101", "SPEC-102"], "{response}");
+    assert_eq!(children[0]["status"], "refined");
+    assert_eq!(children[0]["tasks_done"], 1);
+    assert_eq!(children[0]["tasks_total"], 2);
+    assert_eq!(children[1]["status"], "draft");
+
+    let waves = value["waves"].as_array().unwrap();
+    assert_eq!(waves.len(), 2, "{response}");
+    assert_eq!(waves[0]["wave"], 1);
+    let first: Vec<&serde_json::Value> = waves[0]["specs"].as_array().unwrap().iter().collect();
+    assert_eq!(first.len(), 2, "{response}");
+    assert_eq!(first[0]["proposed"], "P-01");
+    assert_eq!(first[0]["spec"], "SPEC-101");
+    assert_eq!(first[0]["status"], "refined");
+    assert_eq!(first[1]["proposed"], "P-03");
+    assert_eq!(first[1]["spec"], "SPEC-150");
+    assert_eq!(first[1]["status"], "");
+    assert_eq!(waves[1]["wave"], 2);
+    assert_eq!(waves[1]["specs"][0]["proposed"], "P-02");
+
+    let pendencies = value["pendencies"].as_array().unwrap();
+    assert!(
+        pendencies
+            .iter()
+            .any(|line| line == "SPEC-150 citada em decomposicao.md não foi encontrada"),
+        "{response}"
+    );
+
+    let loops = value["loops"].as_array().unwrap();
+    assert_eq!(loops.len(), 1, "{response}");
+    assert_eq!(loops[0]["signal"], "validacao-recusada");
+
+    assert_eq!(value["autonomy"]["ate"], "implemented");
+    assert_eq!(value["autonomy"]["revogado"], "");
+}
+
+#[test]
+fn projects_detail_without_aval_has_null_autonomy() {
+    let project = project_fixture();
+    let running = start(project.root());
+
+    let response = get(running.address, "/api/projetos/PRJ-002");
+    assert_status(&response, "200");
+    let value = body(&response);
+    assert!(value["autonomy"].is_null(), "{response}");
+    for key in ["children", "waves", "pendencies", "loops"] {
+        assert_eq!(value[key], serde_json::json!([]), "{key}: {response}");
+    }
+}
+
+#[test]
+fn projects_detail_of_an_unknown_or_invalid_id_is_404() {
+    let project = project_fixture();
+    let running = start(project.root());
+
+    for target in ["/api/projetos/PRJ-999", "/api/projetos/SPEC-101"] {
+        assert_status(&get(running.address, target), "404");
+    }
+    let response = get(running.address, "/api/projetos/..%2Fspecs");
+    let line = response.lines().next().unwrap_or_default();
+    assert!(
+        line.contains(" 400 ") || line.contains(" 404 "),
+        "{response}"
+    );
+}
+
+#[test]
+fn projects_spec_meta_carries_the_parent() {
+    let project = project_fixture();
+    let running = start(project.root());
+
+    let linked = get(running.address, "/api/specs/SPEC-101");
+    assert_status(&linked, "200");
+    assert_eq!(body(&linked)["meta"]["parent"], "PRJ-001");
+    let loose = get(running.address, "/api/specs/SPEC-103");
+    assert_status(&loose, "200");
+    assert_eq!(body(&loose)["meta"]["parent"], "");
+
+    let overview = body(&get(running.address, "/api/visao"));
+    let parent_of = |id: &str| {
+        overview["specs"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|spec| spec["meta"]["id"] == id)
+            .map(|spec| spec["meta"]["parent"].clone())
+    };
+    assert_eq!(parent_of("SPEC-101"), Some(serde_json::json!("PRJ-001")));
+}
+
+#[test]
+fn projects_list_without_projects_is_empty() {
+    let project = Project::new();
+    let running = start(project.root());
+
+    let response = get(running.address, "/api/projetos");
+    assert_status(&response, "200");
+    assert_eq!(body(&response), serde_json::json!({"projects": []}));
+}

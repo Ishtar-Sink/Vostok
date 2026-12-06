@@ -11,6 +11,7 @@ use super::{
 };
 use crate::commands::loops::{self, Loop};
 use crate::commands::plan::{plan_outdated, waves};
+use crate::commands::project::{self, ChildSpec};
 use crate::commands::review::finding_cells;
 use crate::commands::task::{evidence_review_states, ReviewState};
 use crate::harness::Harness;
@@ -55,6 +56,7 @@ const SPEC_FIELDS: &[&str] = &[
     "refined_at",
     "approved_at",
     "adjustments",
+    "parent",
 ];
 
 /// Quantas linhas do registro de execução entram na atividade recente da visão.
@@ -160,6 +162,8 @@ pub fn route(painel: &Painel, parts: &[&str], query: &str) -> Option<Reply> {
         ["api", "marca"] => Ok(json(layout.brand())),
         ["api", "documentos"] => Ok(json(layout.documents())),
         ["api", "specs", id] => layout.spec(id),
+        ["api", "projetos"] => Ok(json(layout.projects())),
+        ["api", "projetos", id] => layout.project(id),
         ["api", "planos", id] => layout.plan(id),
         ["api", "tarefas", spec, task] => layout.task(spec, task),
         ["api", "tarefas", spec, task, "mudancas"] => layout.task_changes(spec, task),
@@ -763,6 +767,256 @@ impl Layout<'_> {
     }
 }
 
+/// Ordem dos status da spec em `by_status`; os demais vêm depois, por nome.
+const SPEC_CYCLE: &[&str] = &[
+    "draft",
+    "refined",
+    "approved",
+    "planned",
+    "implemented",
+    "archived",
+];
+
+impl Layout<'_> {
+    /// Projetos abertos e arquivados, ordenados por ID, com o andamento das specs filhas.
+    fn projects(&self) -> String {
+        let open = project::projects_dir(&self.harness());
+        let mut dirs: Vec<(PathBuf, bool)> = project_dirs(&open)
+            .into_iter()
+            .map(|dir| (dir, false))
+            .chain(
+                project_dirs(&self.archive)
+                    .into_iter()
+                    .map(|dir| (dir, true)),
+            )
+            .collect();
+        dirs.sort_by(|(left, _), (right, _)| left.file_name().cmp(&right.file_name()));
+        let items: Vec<serde_json::Value> = dirs
+            .iter()
+            .map(|(dir, archived)| self.project_summary(dir, *archived))
+            .collect();
+        serde_json::json!({ "projects": items }).to_string()
+    }
+
+    fn project_summary(&self, dir: &Path, archived: bool) -> serde_json::Value {
+        let state = estado_pairs(&dir.join(project::STATE_FILE));
+        let id = pair_value(&state, "id");
+        let (children, by_status, tasks_done, tasks_total) = self.children_progress(&id);
+        serde_json::json!({
+            "id": id,
+            "title": pair_value(&state, "title"),
+            "status": pair_value(&state, "status"),
+            "created_at": pair_value(&state, "created_at"),
+            "archived": archived,
+            "specs_total": children.len(),
+            "by_status": by_status,
+            "tasks_done": tasks_done,
+            "tasks_total": tasks_total,
+        })
+    }
+
+    /// Filhas do projeto com as tarefas de cada uma, a contagem por status e os totais de tarefas.
+    fn children_progress(
+        &self,
+        id: &str,
+    ) -> (Vec<serde_json::Value>, serde_json::Value, usize, usize) {
+        let harness = self.harness();
+        let children = project::children(&harness, id).unwrap_or_default();
+        let mut by_status: BTreeMap<&str, usize> = BTreeMap::new();
+        let (mut tasks_done, mut tasks_total) = (0, 0);
+        let items = children
+            .iter()
+            .map(|child| {
+                let (done, total) = project::task_progress(&harness, &child.id);
+                tasks_done += done;
+                tasks_total += total;
+                *by_status.entry(child.status.as_str()).or_default() += 1;
+                serde_json::json!({
+                    "id": child.id,
+                    "title": child.title,
+                    "status": child.status,
+                    "tasks_done": done,
+                    "tasks_total": total,
+                })
+            })
+            .collect();
+        (items, by_status_json(&by_status), tasks_done, tasks_total)
+    }
+
+    fn project(&self, id: &str) -> Result<Reply, Reply> {
+        let safe_id = safe_segment(id)?;
+        if !project::is_project_id(safe_id) {
+            return Err(not_found());
+        }
+        let harness = self.harness();
+        let open = project::project_dir(&harness, safe_id);
+        let archived = !open.join(project::STATE_FILE).is_file();
+        let dir = if archived {
+            self.archive.join(safe_id)
+        } else {
+            open
+        };
+        let state_file = dir.join(project::STATE_FILE);
+        let state_text = fs::read_to_string(&state_file).map_err(|_| not_found())?;
+        let state = estado_pairs(&state_file);
+        let brief = fs::read_to_string(dir.join(project::BRIEF_FILE)).unwrap_or_default();
+        let (children, by_status, tasks_done, tasks_total) = self.children_progress(safe_id);
+        let meta: serde_json::Map<String, serde_json::Value> = [
+            "id",
+            "title",
+            "status",
+            "created_at",
+            "research",
+            "research_reason",
+        ]
+        .iter()
+        .map(|key| (key.to_string(), pair_value(&state, key).into()))
+        .collect();
+        Ok(json(
+            serde_json::json!({
+                "meta": meta,
+                "path": self.relative(&dir),
+                "archived": archived,
+                "brief": strip_frontmatter(&brief),
+                "waves": self.project_waves(&dir, &children),
+                "pendencies": self.project_pendencies(safe_id, &brief),
+                "loops": loops_value(&loops::list(&harness, &loops::Scope::Project(safe_id.to_string()))),
+                "autonomy": project_autonomy_json(&state_text),
+                "children": children,
+                "by_status": by_status,
+                "tasks_done": tasks_done,
+                "tasks_total": tasks_total,
+            })
+            .to_string(),
+        ))
+    }
+
+    /// Specs propostas por onda das dependências; vazio com ciclo ou sem decomposição.
+    fn project_waves(&self, dir: &Path, children: &[serde_json::Value]) -> Vec<serde_json::Value> {
+        let decomposition =
+            fs::read_to_string(dir.join(project::DECOMPOSITION_FILE)).unwrap_or_default();
+        let Ok(ordered) = project::spec_waves(&project::proposed_specs(&decomposition)) else {
+            return Vec::new();
+        };
+        let status_of = |spec: &str| {
+            children
+                .iter()
+                .find(|child| child["id"] == spec)
+                .map_or("", |child| child["status"].as_str().unwrap_or_default())
+        };
+        let mut waves: Vec<(usize, Vec<serde_json::Value>)> = Vec::new();
+        for ordered_spec in &ordered {
+            let proposed = &ordered_spec.proposed;
+            let spec = proposed.spec.as_deref().unwrap_or_default();
+            let item = serde_json::json!({
+                "proposed": proposed.id,
+                "title": proposed.title,
+                "spec": spec,
+                "status": status_of(spec),
+            });
+            match waves.last_mut() {
+                Some((wave, specs)) if *wave == ordered_spec.wave => specs.push(item),
+                _ => waves.push((ordered_spec.wave, vec![item])),
+            }
+        }
+        waves
+            .into_iter()
+            .map(|(wave, specs)| serde_json::json!({ "wave": wave, "specs": specs }))
+            .collect()
+    }
+
+    /// As mesmas linhas do `vostok project status`: filhas ausentes, pendências do projeto e das filhas.
+    fn project_pendencies(&self, id: &str, brief: &str) -> Vec<String> {
+        let harness = self.harness();
+        let mut lines: Vec<String> = project::missing_children(&harness, id)
+            .unwrap_or_default()
+            .into_iter()
+            .map(|spec| {
+                format!(
+                    "{spec} citada em {} não foi encontrada",
+                    project::DECOMPOSITION_FILE
+                )
+            })
+            .collect();
+        lines.extend(
+            project::open_pendencies(brief)
+                .into_iter()
+                .map(|text| format!("{id}: {text}")),
+        );
+        let children: Vec<ChildSpec> = project::children(&harness, id).unwrap_or_default();
+        for child in &children {
+            let content = fs::read_to_string(&child.path).unwrap_or_default();
+            lines.extend(
+                project::open_pendencies(&content)
+                    .into_iter()
+                    .map(|text| format!("{}: {text}", child.id)),
+            );
+        }
+        lines
+    }
+}
+
+/// Pastas `PRJ-NNN` de um diretório.
+fn project_dirs(root: &Path) -> Vec<PathBuf> {
+    let Ok(entries) = fs::read_dir(root) else {
+        return Vec::new();
+    };
+    entries
+        .flatten()
+        .map(|entry| entry.path())
+        .filter(|path| {
+            path.is_dir()
+                && path
+                    .file_name()
+                    .and_then(|name| name.to_str())
+                    .is_some_and(project::is_project_id)
+        })
+        .collect()
+}
+
+fn pair_value(pairs: &[(String, String)], key: &str) -> String {
+    pairs
+        .iter()
+        .find(|(name, _)| name == key)
+        .map(|(_, value)| registered(value).to_string())
+        .unwrap_or_default()
+}
+
+/// Contagem por status na ordem do ciclo da spec e, depois, os demais por nome; sem status zerado.
+fn by_status_json(counts: &BTreeMap<&str, usize>) -> serde_json::Value {
+    let known = SPEC_CYCLE
+        .iter()
+        .filter_map(|status| counts.get(status).map(|count| (*status, *count)));
+    let others = counts
+        .iter()
+        .filter(|(status, _)| !SPEC_CYCLE.contains(status))
+        .map(|(status, count)| (*status, *count));
+    known
+        .chain(others)
+        .map(|(status, count)| serde_json::json!({ "status": status, "count": count }))
+        .collect()
+}
+
+/// Bloco `autonomy` do `estado.yml` do projeto, com `null` do YAML como texto vazio; `null` sem o bloco.
+fn project_autonomy_json(content: &str) -> serde_json::Value {
+    let pairs = yaml_group(content, "autonomy");
+    if pairs.is_empty() {
+        return serde_json::Value::Null;
+    }
+    let object: serde_json::Map<String, serde_json::Value> = pairs
+        .into_iter()
+        .map(|(key, value)| {
+            let value = if value == "null" || value == "~" {
+                String::new()
+            } else {
+                value
+            };
+            (key, value.into())
+        })
+        .collect();
+    object.into()
+}
+
 struct ActivityRow {
     date: String,
     kind: String,
@@ -922,6 +1176,10 @@ fn autonomy_json(markdown: &str) -> String {
 
 /// Voltas registradas (SPEC-097), no formato lido pela tela da spec e da tarefa.
 fn loops_json(loops: &[Loop]) -> String {
+    loops_value(loops).to_string()
+}
+
+fn loops_value(loops: &[Loop]) -> serde_json::Value {
     let items: Vec<serde_json::Value> = loops
         .iter()
         .map(|volta| {
@@ -938,7 +1196,7 @@ fn loops_json(loops: &[Loop]) -> String {
             })
         })
         .collect();
-    serde_json::Value::Array(items).to_string()
+    serde_json::Value::Array(items)
 }
 
 /// Decisões autônomas da spec (SPEC-082), de `| # | Data | Etapa | Decisão | Checagens | Fonte |`, na ordem do arquivo.

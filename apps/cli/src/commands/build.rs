@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
 use anyhow::Result;
-use clap::Subcommand;
+use clap::{Args, Subcommand};
 
 use crate::harness::Harness;
 use crate::support::{config_get, frontmatter_get};
@@ -19,12 +19,29 @@ const SKIPPED_DIRS: [&str; 3] = [".git", "node_modules", "target"];
 pub enum BuildCommand {
     /// Mede as pastas de build do checkout e das worktrees.
     Space,
+    /// Limpa as pastas de build na ordem escolhida.
+    Clean(CleanArgs),
+}
+
+#[derive(Debug, Args)]
+#[group(required = true, multiple = false)]
+pub struct CleanArgs {
+    /// Da maior para a menor, até ficar abaixo do limite, pulando os checkouts em execução.
+    #[arg(long)]
+    maiores: bool,
+    /// Todas as pastas listadas.
+    #[arg(long)]
+    todas: bool,
+    /// Só as pastas do checkout onde o comando roda.
+    #[arg(long)]
+    atual: bool,
 }
 
 pub fn run(command: BuildCommand) -> Result<()> {
     let harness = Harness::from_current_dir()?;
     match command {
         BuildCommand::Space => space(&harness),
+        BuildCommand::Clean(args) => clean(&harness, &args),
     }
 }
 
@@ -401,6 +418,97 @@ fn space(harness: &Harness) -> Result<()> {
     );
     if measure.over() {
         println!("Acima do limite: limpe com vostok build clean --maiores");
+        crate::support::exit_failure();
+    }
+    Ok(())
+}
+
+/// Roda o comando de limpeza da pasta na raiz do checkout e devolve os bytes liberados.
+/// O vostok nunca apaga arquivos por conta própria: só roda o comando configurado.
+fn clean_one(dir: &BuildDir) -> Result<u64, String> {
+    let Some(command) = &dir.clean else {
+        return Err("sem comando de limpeza".to_string());
+    };
+    if !dir.path.exists() {
+        return Ok(0);
+    }
+    let output = Command::new("sh")
+        .args(["-c", command])
+        .current_dir(&dir.checkout)
+        .stdin(Stdio::null())
+        .output()
+        .map_err(|error| error.to_string())?;
+    if !output.status.success() {
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        let reason = stderr
+            .lines()
+            .map(str::trim)
+            .find(|line| !line.is_empty())
+            .map(str::to_string)
+            .unwrap_or_else(|| match output.status.code() {
+                Some(code) => format!("código {code}"),
+                None => "encerrado por sinal".to_string(),
+            });
+        return Err(reason);
+    }
+    Ok(dir.bytes.saturating_sub(dir_size(&dir.path)))
+}
+
+/// Pastas a limpar, na ordem da opção; nas maiores, para ao ficar abaixo do limite e pula as em execução.
+fn clean_order<'a>(measure: &'a Measure, args: &CleanArgs) -> Vec<&'a BuildDir> {
+    let filled = measure.dirs.iter().filter(|dir| dir.bytes > 0);
+    if args.todas {
+        return filled.collect();
+    }
+    if args.atual {
+        return filled.filter(|dir| dir.current).collect();
+    }
+    let mut largest: Vec<&BuildDir> = filled.collect();
+    largest.sort_by_key(|dir| std::cmp::Reverse(dir.bytes));
+    largest
+}
+
+fn clean(harness: &Harness, args: &CleanArgs) -> Result<()> {
+    let before = measure(harness)?;
+    let mut remaining = before.total;
+    let mut freed = 0;
+    let mut chosen = 0;
+    let mut failed = false;
+    for dir in clean_order(&before, args) {
+        if args.maiores && remaining <= before.limit {
+            break;
+        }
+        if args.maiores && dir.running {
+            println!("Pulada (em execução): {}", dir.label);
+            continue;
+        }
+        chosen += 1;
+        match clean_one(dir) {
+            Ok(bytes) => {
+                println!("Limpa: {}: {} liberados", dir.label, human(bytes));
+                freed += bytes;
+                remaining = remaining.saturating_sub(bytes);
+            }
+            Err(reason) => {
+                println!("Falhou: {}: {reason}", dir.label);
+                failed = true;
+            }
+        }
+    }
+    if chosen == 0 {
+        println!("Nada a limpar.");
+    }
+    let after = measure(harness)?;
+    println!(
+        "Liberado: {} no total. Total agora: {} de {}.",
+        human(freed),
+        human(after.total),
+        after.limit_text()
+    );
+    if args.maiores && after.over() {
+        println!("Continua acima do limite: as pastas restantes estão em execução.");
+    }
+    if failed {
         crate::support::exit_failure();
     }
     Ok(())

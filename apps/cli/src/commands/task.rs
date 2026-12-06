@@ -6117,6 +6117,11 @@ impl Tasks {
         )?;
         println!("Tarefa {task} concluída: status '{done}'.");
         self.release_dependents(&file, task)?;
+        if self.wave_finished(&file)? {
+            if let Some(block) = self.build_space_block() {
+                println!("\n{block}");
+            }
+        }
 
         let unfinished: Vec<String> = task_entries(file.parent().unwrap_or(Path::new("")))?
             .iter()
@@ -6139,6 +6144,28 @@ impl Tasks {
         crate::commands::spec::record_status(&spec_file, &implemented)?;
         println!("Todas as tarefas de {spec} concluídas: spec marcada como '{implemented}'.");
         Ok(())
+    }
+
+    /// Verdadeiro quando todas as tarefas da onda de `file` estão concluídas.
+    fn wave_finished(&self, file: &Path) -> Result<bool> {
+        let wave = TaskDoc::at(file).get("wave").unwrap_or_default();
+        let done = &self.status.done;
+        Ok(task_entries(file.parent().unwrap_or(Path::new("")))?
+            .iter()
+            .filter(|other| TaskDoc::at(other).get("wave").unwrap_or_default() == wave)
+            .all(|other| status_of(other) == *done))
+    }
+
+    /// Aviso do espaço de build acima do limite; uma falha na medição nunca barra a conclusão.
+    fn build_space_block(&self) -> Option<String> {
+        use crate::commands::build::{human, measure, table};
+        let measure = measure(&self.harness).ok().filter(|m| m.over())?;
+        Some(format!(
+            "## Espaço de build\n\n{}\n\nTotal: {} de {}. Sugestão: vostok build clean --maiores\nPara não limpar automaticamente, peça uma regra do projeto (skill adjust-rules).",
+            table(&measure),
+            human(measure.total),
+            measure.limit_text()
+        ))
     }
 
     /// Spec refinada com o `id` informado no front-matter.

@@ -1377,6 +1377,108 @@ fn archived_child(project: &Project, number: u32, parent: &str) -> String {
     id
 }
 
+// --- Filha cancelada (SPEC-100, TASK-03) ---
+
+fn cancelled_child(project: &Project, number: u32, parent: Option<&str>, reason: &str) -> String {
+    let id = format!("SPEC-{number:03}");
+    let dir = project.harness().join("work/.archive").join(&id);
+    fs::create_dir_all(dir.join("tasks/TASK-01")).expect("pasta da cancelada");
+    let parent_line = parent.map(|p| format!("parent: {p}\n")).unwrap_or_default();
+    let content = format!(
+        "---\nid: {id}\ntitle: \"Cancelada {number}\"\nstatus: cancelled\n{parent_line}cancelled_at: 2026-12-06T18:00:00Z\ncancel_reason: \"{reason}\"\n---\n\n# Cancelada\n"
+    );
+    fs::write(dir.join("spec.md"), content).expect("gravar a cancelada");
+    fs::write(
+        dir.join("tasks/TASK-01/estado.yml"),
+        format!("id: TASK-01\nspec: {id}\nstatus: done\n"),
+    )
+    .expect("gravar a tarefa da cancelada");
+    id
+}
+
+#[test]
+fn cancelled_child_is_left_out_of_the_progress_and_listed_with_the_reason() {
+    let p = Project::new();
+    project_with_children(&p);
+    cancelled_child(&p, 4, Some("PRJ-001"), "sem verba");
+    let out = stdout_of(p.vostok().args(["project", "status", "PRJ-001"]));
+    for line in [
+        "| draft | 1 |",
+        "| refined | 1 |",
+        "| approved | 1 |",
+        "Tarefas: 1 de 2 done",
+        "## Canceladas",
+        "| ID | Título | Motivo |",
+        "| SPEC-004 | Cancelada 4 | sem verba |",
+    ] {
+        assert!(out.contains(line), "{line} ausente em {out}");
+    }
+    assert!(!out.contains("| cancelled |"), "{out}");
+    assert!(!out.contains("SPEC-004 citada"), "{out}");
+    let listed = stdout_of(p.vostok().args(["project", "list"]));
+    assert!(
+        listed.contains("| PRJ-001 | Loja | draft | 3 | 1 draft, 1 refined, 1 approved | 1 de 2 |"),
+        "{listed}"
+    );
+}
+
+#[test]
+fn cancelled_child_reopens_its_part_of_the_decomposition() {
+    let p = Project::new();
+    new_project(&p, "Loja");
+    child_spec(&p, "Filha", "PRJ-001", "draft");
+    cancelled_child(&p, 4, Some("PRJ-001"), "sem verba");
+    let file = project_dir(&p, "PRJ-001").join("decomposicao.md");
+    let content = read(file.clone());
+    let empty = "| - | - | - | - | - | - | - | - | - |";
+    let rows = "| P-01 | Filha | feature | objetivo | fronteira | RP-01 | - | 1 | SPEC-001 |\n\
+                | P-02 | Cancelada | feature | objetivo | fronteira | RP-02 | - | 1 | SPEC-004 |";
+    assert!(content.contains(empty), "{content}");
+    fs::write(&file, content.replacen(empty, rows, 1)).expect("gravar a decomposição");
+    let out = stdout_of(p.vostok().args(["project", "status", "PRJ-001"]));
+    assert!(
+        out.contains("P-02 volta a ficar pendente: SPEC-004 foi cancelada"),
+        "{out}"
+    );
+    assert!(
+        !out.contains("SPEC-004 citada em decomposicao.md não foi encontrada"),
+        "{out}"
+    );
+}
+
+#[test]
+fn cancelled_child_does_not_block_the_close() {
+    let p = Project::new();
+    new_project(&p, "Loja");
+    set_project_line(&p, "PRJ-001", "status:", "status: approved");
+    archived_child(&p, 1, "PRJ-001");
+    cancelled_child(&p, 2, Some("PRJ-001"), "fora do recorte");
+    let out = stdout_of(p.vostok().args(["project", "close", "PRJ-001"]));
+    assert!(
+        out.contains("PRJ-001 fechado: arquivadas 1, retiradas 0, canceladas 1."),
+        "{out}"
+    );
+    assert_eq!(state_of(&p, "PRJ-001").status, "closed");
+}
+
+#[test]
+fn cancelled_only_appear_in_their_own_project() {
+    let p = Project::new();
+    project_with_children(&p);
+    cancelled_child(&p, 5, None, "sem projeto");
+    cancelled_child(&p, 6, Some("PRJ-002"), "outro projeto");
+    let first = stdout_of(p.vostok().args(["project", "status", "PRJ-001"]));
+    assert!(!first.contains("## Canceladas"), "{first}");
+    assert!(!first.contains("SPEC-005"), "{first}");
+    assert!(!first.contains("SPEC-006"), "{first}");
+    let second = stdout_of(p.vostok().args(["project", "status", "PRJ-002"]));
+    assert!(
+        second.contains("| SPEC-006 | Cancelada 6 | outro projeto |"),
+        "{second}"
+    );
+    assert!(!second.contains("SPEC-005"), "{second}");
+}
+
 fn ready_project(project: &Project) {
     new_project(project, "Loja");
     set_project_line(project, "PRJ-001", "status:", "status: approved");

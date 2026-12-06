@@ -4,6 +4,7 @@ mod common;
 
 use std::fs;
 use std::path::PathBuf;
+use std::process::Command;
 
 use common::{failure_stderr, Project};
 
@@ -386,4 +387,314 @@ fn cancel_copy_failure_keeps_the_spec_in_place() {
     assert!(refined.is_file());
     assert!(task.is_dir());
     assert!(!project.harness().join("work/.archive/SPEC-001").exists());
+}
+
+fn git(project: &Project, args: &[&str]) {
+    let status = Command::new("git")
+        .args([
+            "-c",
+            "user.name=t",
+            "-c",
+            "user.email=t@t",
+            "-c",
+            "commit.gpgsign=false",
+        ])
+        .args(args)
+        .current_dir(project.root())
+        .status()
+        .unwrap();
+    assert!(status.success(), "git {args:?}");
+}
+
+fn git_init(project: &Project) {
+    git(project, &["init", "-q"]);
+    git(project, &["add", "-A"]);
+    git(project, &["commit", "-qm", "base"]);
+}
+
+fn head(project: &Project) -> String {
+    let output = Command::new("git")
+        .args(["rev-parse", "HEAD"])
+        .current_dir(project.root())
+        .output()
+        .unwrap();
+    String::from_utf8(output.stdout).unwrap().trim().to_string()
+}
+
+fn write_running_task(
+    project: &Project,
+    spec: &str,
+    task: &str,
+    status: &str,
+    baseline: Option<&str>,
+    mudar: &[(&str, &str)],
+) {
+    let folder = project.harness().join("work/tasks").join(spec).join(task);
+    fs::create_dir_all(&folder).unwrap();
+    let baseline_line = baseline
+        .map(|sha| format!("baseline_commit: {sha}\n"))
+        .unwrap_or_default();
+    fs::write(
+        folder.join("estado.yml"),
+        format!(
+            "id: {task}\nspec: {spec}\ntitle: \"Tarefa\"\ndepends_on: []\ncloses_after: []\nstatus: {status}\nwave: 1\n{baseline_line}"
+        ),
+    )
+    .unwrap();
+    let items: String = mudar
+        .iter()
+        .map(|(path, action)| format!("- `{path}` ({action}): motivo\n"))
+        .collect();
+    fs::write(folder.join("execucao.md"), format!("### Mudar\n\n{items}")).unwrap();
+}
+
+fn write_source(project: &Project, path: &str, content: &str) {
+    let file = project.root().join(path);
+    fs::create_dir_all(file.parent().unwrap()).unwrap();
+    fs::write(file, content).unwrap();
+}
+
+fn read_source(project: &Project, path: &str) -> String {
+    fs::read_to_string(project.root().join(path)).unwrap()
+}
+
+fn rollback(project: &Project, id: &str, confirm: bool) -> assert_cmd::assert::Assert {
+    let mut args = vec!["spec", "cancel", id, "--rollback"];
+    if confirm {
+        args.push("--confirmar");
+    }
+    project.vostok().args(args).assert()
+}
+
+/// Spec planejada com a TASK-01 no status pedido, com o baseline no HEAD e `src/a.txt` alterado.
+fn running_scenario(status: &str) -> Project {
+    let project = Project::new();
+    write_source(&project, "src/a.txt", "antes");
+    write_spec(&project, "refined", "SPEC-001", "planned");
+    git_init(&project);
+    let base = head(&project);
+    write_running_task(
+        &project,
+        "SPEC-001",
+        "TASK-01",
+        status,
+        Some(&base),
+        &[("src/a.txt", "alterar")],
+    );
+    write_source(&project, "src/a.txt", "depois");
+    project
+}
+
+/// Cenário com um arquivo alterado, um criado e um fora da spec.
+fn list_scenario() -> (Project, String) {
+    let project = Project::new();
+    write_source(&project, "src/a.txt", "antes");
+    write_source(&project, "src/fora.txt", "fora");
+    write_spec(&project, "refined", "SPEC-001", "planned");
+    git_init(&project);
+    let base = head(&project);
+    write_running_task(
+        &project,
+        "SPEC-001",
+        "TASK-01",
+        "in_progress",
+        Some(&base),
+        &[("src/a.txt", "alterar"), ("src/b.txt", "criar")],
+    );
+    write_source(&project, "src/a.txt", "depois");
+    write_source(&project, "src/b.txt", "novo");
+    write_source(&project, "src/fora.txt", "mexido");
+    (project, base)
+}
+
+fn assert_refused_with(project: &Project, task_status: &str) {
+    let before = snapshot(project);
+    let stderr = failure_stderr(
+        project
+            .vostok()
+            .args(["spec", "cancel", "SPEC-001", "--motivo", "x"]),
+    );
+    assert!(
+        stderr.contains(&format!(
+            "a SPEC-001 tem tarefa em execução com arquivos sem commit: TASK-01 ({task_status})"
+        )),
+        "{stderr}"
+    );
+    assert!(
+        stderr.contains("vostok spec cancel SPEC-001 --rollback"),
+        "{stderr}"
+    );
+    assert_eq!(snapshot(project), before);
+    assert_eq!(read_source(project, "src/a.txt"), "depois");
+}
+
+#[test]
+fn rollback_refusal_lists_the_running_task_and_offers_rollback() {
+    let project = running_scenario("in_progress");
+    assert_refused_with(&project, "in_progress");
+}
+
+#[test]
+fn rollback_executed_task_also_blocks() {
+    let project = running_scenario("executed");
+    assert_refused_with(&project, "executed");
+}
+
+#[test]
+fn rollback_list_shows_uncommitted_files_without_changing_anything() {
+    let (project, base) = list_scenario();
+
+    let stdout = stdout_of(rollback(&project, "SPEC-001", false));
+
+    assert!(
+        stdout.contains(&format!("- `src/a.txt` (restaurar de {}", &base[..7])),
+        "{stdout}"
+    );
+    assert!(
+        stdout.contains("- `src/b.txt` (remover): TASK-01"),
+        "{stdout}"
+    );
+    assert!(
+        stdout.contains("Para aplicar: vostok spec cancel SPEC-001 --rollback --confirmar"),
+        "{stdout}"
+    );
+    assert!(!stdout.contains("src/fora.txt"), "{stdout}");
+    assert_eq!(read_source(&project, "src/a.txt"), "depois");
+    assert_eq!(read_source(&project, "src/b.txt"), "novo");
+    assert_eq!(read_source(&project, "src/fora.txt"), "mexido");
+}
+
+#[test]
+fn rollback_confirm_restores_changed_and_removes_created_files() {
+    let (project, _) = list_scenario();
+
+    let stdout = stdout_of(rollback(&project, "SPEC-001", true));
+
+    assert!(
+        stdout.contains("Rollback aplicado na SPEC-001: 2 arquivo(s)."),
+        "{stdout}"
+    );
+    assert_eq!(read_source(&project, "src/a.txt"), "antes");
+    assert!(!project.root().join("src/b.txt").exists());
+    assert_eq!(read_source(&project, "src/fora.txt"), "mexido");
+}
+
+#[test]
+fn rollback_keeps_the_committed_file_without_new_change() {
+    let project = running_scenario("in_progress");
+    write_source(&project, "src/a.txt", "commitado");
+    git(&project, &["add", "-A"]);
+    git(&project, &["commit", "-qm", "onda"]);
+
+    let stdout = stdout_of(rollback(&project, "SPEC-001", true));
+
+    assert!(
+        stdout.contains("Nenhum arquivo da SPEC-001 com mudança sem commit."),
+        "{stdout}"
+    );
+    assert_eq!(read_source(&project, "src/a.txt"), "commitado");
+}
+
+#[test]
+fn rollback_restores_from_head_when_a_commit_touched_the_file() {
+    let project = running_scenario("in_progress");
+    write_source(&project, "src/a.txt", "commitado");
+    git(&project, &["add", "-A"]);
+    git(&project, &["commit", "-qm", "onda"]);
+    write_source(&project, "src/a.txt", "sujo");
+
+    rollback(&project, "SPEC-001", true).success();
+
+    assert_eq!(read_source(&project, "src/a.txt"), "commitado");
+}
+
+#[test]
+fn rollback_task_without_baseline_lists_only_created_files() {
+    let project = Project::new();
+    write_source(&project, "src/a.txt", "antes");
+    write_spec(&project, "refined", "SPEC-001", "planned");
+    git_init(&project);
+    write_running_task(
+        &project,
+        "SPEC-001",
+        "TASK-01",
+        "in_progress",
+        None,
+        &[("src/a.txt", "alterar"), ("src/b.txt", "criar")],
+    );
+    write_source(&project, "src/a.txt", "depois");
+    write_source(&project, "src/b.txt", "novo");
+
+    let stdout = stdout_of(rollback(&project, "SPEC-001", false));
+    assert!(
+        stdout.contains("- `src/b.txt` (remover): TASK-01"),
+        "{stdout}"
+    );
+    let skipped = stdout
+        .split("Fora do rollback:")
+        .nth(1)
+        .unwrap_or_default()
+        .to_string();
+    assert!(
+        skipped.contains("- `src/a.txt`: a TASK-01 não tem baseline_commit"),
+        "{stdout}"
+    );
+
+    rollback(&project, "SPEC-001", true).success();
+    assert!(!project.root().join("src/b.txt").exists());
+    assert_eq!(read_source(&project, "src/a.txt"), "depois");
+}
+
+#[test]
+fn rollback_then_the_spec_can_be_cancelled() {
+    let project = running_scenario("in_progress");
+
+    rollback(&project, "SPEC-001", true).success();
+    cancel(&project, "SPEC-001", "x").success();
+
+    assert!(project
+        .harness()
+        .join("work/.archive/SPEC-001/spec.md")
+        .is_file());
+}
+
+#[test]
+fn rollback_confirm_requires_rollback() {
+    let project = running_scenario("in_progress");
+    let before = snapshot(&project);
+
+    project
+        .vostok()
+        .args(["spec", "cancel", "SPEC-001", "--confirmar"])
+        .assert()
+        .failure();
+
+    assert_eq!(snapshot(&project), before);
+}
+
+#[test]
+fn rollback_without_git_is_refused() {
+    let project = Project::new();
+    write_source(&project, "src/a.txt", "antes");
+    write_spec(&project, "refined", "SPEC-001", "planned");
+    write_running_task(
+        &project,
+        "SPEC-001",
+        "TASK-01",
+        "in_progress",
+        None,
+        &[("src/a.txt", "alterar")],
+    );
+
+    let stderr =
+        failure_stderr(
+            project
+                .vostok()
+                .args(["spec", "cancel", "SPEC-001", "--rollback"]),
+        );
+
+    assert!(
+        stderr.contains("o rollback precisa de um repositório git"),
+        "{stderr}"
+    );
 }

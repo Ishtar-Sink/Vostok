@@ -46,6 +46,7 @@ const SPEC_STATUS_ORDER: [&str; 6] = [
     "implemented",
     "archived",
 ];
+pub const SPEC_CANCELLED: &str = "cancelled";
 const DEFAULT_ROUNDS: u32 = 2;
 const DEFAULT_MAX_DEPTH: u32 = 5;
 const HIERARCHY_FILE: &str = "hierarchy.yml";
@@ -369,6 +370,13 @@ pub struct ChildSpec {
     pub title: String,
     pub status: String,
     pub path: PathBuf,
+    pub cancel_reason: Option<String>,
+}
+
+impl ChildSpec {
+    pub fn is_cancelled(&self) -> bool {
+        self.status == SPEC_CANCELLED
+    }
 }
 
 /// Uma spec no disco, com a precedência do arquivo: refinada (0), arquivada (1), rascunho (2).
@@ -422,6 +430,7 @@ fn read_spec(path: &Path, rank: u8) -> Option<SpecFile> {
             title: value("title").unwrap_or_default(),
             status: value("status").unwrap_or_default(),
             path: path.to_path_buf(),
+            cancel_reason: value("cancel_reason").filter(|reason| !reason.is_empty()),
         },
         parent: value("parent").filter(|parent| !parent.is_empty()),
         rank,
@@ -465,6 +474,21 @@ fn children_of(specs: &BTreeMap<String, SpecFile>, project_id: &str) -> Vec<Chil
         .values()
         .filter(|file| file.parent.as_deref() == Some(project_id))
         .map(|file| file.child.clone())
+        .collect()
+}
+
+pub fn cancelled_children(harness: &Harness, project_id: &str) -> Result<Vec<ChildSpec>> {
+    Ok(children(harness, project_id)?
+        .into_iter()
+        .filter(ChildSpec::is_cancelled)
+        .collect())
+}
+
+fn active(children: &[ChildSpec]) -> Vec<ChildSpec> {
+    children
+        .iter()
+        .filter(|child| !child.is_cancelled())
+        .cloned()
         .collect()
 }
 
@@ -570,6 +594,32 @@ fn missing_of(
         .filter_map(|proposed| proposed.spec)
         .filter(|spec| !specs.contains_key(spec))
         .collect()
+}
+
+fn reopened_of(
+    harness: &Harness,
+    project_id: &str,
+    specs: &BTreeMap<String, SpecFile>,
+) -> Vec<String> {
+    let file = project_dir(harness, project_id).join(DECOMPOSITION_FILE);
+    let content = fs::read_to_string(file).unwrap_or_default();
+    proposed_specs(&content)
+        .into_iter()
+        .filter_map(|proposed| {
+            let spec = proposed.spec.clone()?;
+            let cancelled = specs.get(&spec)?.child.is_cancelled();
+            cancelled.then(|| {
+                format!(
+                    "{} volta a ficar pendente: {spec} foi cancelada",
+                    proposed.id
+                )
+            })
+        })
+        .collect()
+}
+
+pub fn reopened_pendencies(harness: &Harness, project_id: &str) -> Result<Vec<String>> {
+    Ok(reopened_of(harness, project_id, &disk_specs(harness)))
 }
 
 /// Texto das pendências abertas da seção `## Pendências` (linhas cujo `#` não é `-`).
@@ -843,7 +893,7 @@ fn list(harness: &Harness, status_filter: Option<&str>) -> Result<()> {
         if status_filter.is_some_and(|wanted| wanted != state.status) {
             continue;
         }
-        let children = children_of(&specs, &project_id);
+        let children = active(&children_of(&specs, &project_id));
         let by_status = status_counts(&children)
             .iter()
             .map(|(status, count)| format!("{count} {status}"))
@@ -874,6 +924,20 @@ fn list(harness: &Harness, status_filter: Option<&str>) -> Result<()> {
     Ok(())
 }
 
+fn cancelled_section(cancelled: &[&ChildSpec]) -> String {
+    let mut section = String::from("\n## Canceladas\n\n| ID | Título | Motivo |\n|---|---|---|\n");
+    for child in cancelled {
+        let reason = child.cancel_reason.as_deref().unwrap_or("-");
+        section.push_str(&format!(
+            "| {} | {} | {} |\n",
+            child.id,
+            table_cell(&child.title),
+            table_cell(reason)
+        ));
+    }
+    section
+}
+
 fn archive_dir(harness: &Harness) -> PathBuf {
     harness
         .path("archive")
@@ -899,7 +963,9 @@ fn status(harness: &Harness, project_id: &str) -> Result<()> {
     }
     let state = ProjectState::load(harness, project_id)?;
     let specs = disk_specs(harness);
-    let children = children_of(&specs, project_id);
+    let all = children_of(&specs, project_id);
+    let children = active(&all);
+    let cancelled: Vec<&ChildSpec> = all.iter().filter(|child| child.is_cancelled()).collect();
     let mut out = format!(
         "# {project_id}: {}\n\nStatus: {}\n\n## Specs filhas\n\n",
         state.title, state.status
@@ -913,9 +979,11 @@ fn status(harness: &Harness, project_id: &str) -> Result<()> {
         }
     }
     let (done, total) = children_tasks(harness, &children);
-    out.push_str(&format!(
-        "\nTarefas: {done} de {total} done\n\n## Ordem das specs\n\n"
-    ));
+    out.push_str(&format!("\nTarefas: {done} de {total} done\n"));
+    if !cancelled.is_empty() {
+        out.push_str(&cancelled_section(&cancelled));
+    }
+    out.push_str("\n## Ordem das specs\n\n");
     for line in order_section(harness, project_id)? {
         out.push_str(&format!("{line}\n"));
     }
@@ -945,6 +1013,7 @@ fn pendencies(
         .into_iter()
         .map(|spec| format!("{spec} citada em {DECOMPOSITION_FILE} não foi encontrada"))
         .collect();
+    out.extend(reopened_of(harness, project_id, specs));
     let brief =
         fs::read_to_string(project_dir(harness, project_id).join(BRIEF_FILE)).unwrap_or_default();
     out.extend(
@@ -2684,7 +2753,9 @@ fn close(harness: &Harness, project_id: &str) -> Result<()> {
             state.status
         );
     }
-    let kids = children(harness, project_id)?;
+    let (cancelled, kids): (Vec<ChildSpec>, Vec<ChildSpec>) = children(harness, project_id)?
+        .into_iter()
+        .partition(ChildSpec::is_cancelled);
     let mut gaps: Vec<String> = missing_children(harness, project_id)?
         .into_iter()
         .map(|spec| format!("{spec} citada em {DECOMPOSITION_FILE} não foi encontrada"))
@@ -2704,7 +2775,10 @@ fn close(harness: &Harness, project_id: &str) -> Result<()> {
     let brief =
         fs::read_to_string(project_dir(harness, project_id).join(BRIEF_FILE)).unwrap_or_default();
     let detached = detached_specs(&brief).len();
-    let summary = format!("arquivadas {}, retiradas {detached}", kids.len());
+    let mut summary = format!("arquivadas {}, retiradas {detached}", kids.len());
+    if !cancelled.is_empty() {
+        summary.push_str(&format!(", canceladas {}", cancelled.len()));
+    }
     append_history(
         harness,
         project_id,

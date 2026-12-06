@@ -41,6 +41,12 @@ pub enum SpecCommand {
         /// Por que a spec foi cancelada; obrigatório.
         #[arg(long, allow_hyphen_values = true)]
         motivo: Option<String>,
+        /// Lista os arquivos das tarefas da spec com mudança sem commit, sem mudar nada.
+        #[arg(long)]
+        rollback: bool,
+        /// Com --rollback, aplica o rollback listado.
+        #[arg(long, requires = "rollback")]
+        confirmar: bool,
     },
     /// Cria a spec refinada com as seções do tipo.
     Refine {
@@ -122,7 +128,18 @@ pub fn run(command: SpecCommand) -> Result<()> {
     match command {
         SpecCommand::New { title } => create_new(&specs, title.unwrap_or_default()),
         SpecCommand::List { status } => list(&specs, status.as_deref()),
-        SpecCommand::Cancel { spec_id, motivo } => cancel(&specs, &spec_id, motivo.as_deref()),
+        SpecCommand::Cancel {
+            spec_id,
+            motivo,
+            rollback,
+            confirmar,
+        } => {
+            if rollback {
+                cancel_rollback(&specs, &spec_id, confirmar)
+            } else {
+                cancel(&specs, &spec_id, motivo.as_deref())
+            }
+        }
         SpecCommand::Refine { spec_id, kind } => refine(&specs, spec_id, kind),
         SpecCommand::Validate { spec_id } => validate_refined(&specs, &spec_id),
         SpecCommand::MarkRefined { spec_id } => mark_refined(&specs, &spec_id),
@@ -1610,6 +1627,7 @@ fn cancel(specs: &Specs, spec_id: &str, motivo: Option<&str>) -> Result<()> {
     if !cancellable_statuses(specs)?.contains(&status) {
         bail!("a {spec_id} está {status}; só specs de draft a planned são canceladas");
     }
+    refuse_running_tasks(specs, spec_id)?;
     let target = specs.harness.path("archive")?.join(spec_id);
     if target.exists() {
         bail!(
@@ -1634,6 +1652,185 @@ fn cancel(specs: &Specs, spec_id: &str, motivo: Option<&str>) -> Result<()> {
     if revoked {
         println!("Aval da {spec_id} revogado.");
     }
+    Ok(())
+}
+
+/// Recusa o cancelamento quando uma tarefa em execução ou executada deixou arquivos sem commit.
+fn refuse_running_tasks(specs: &Specs, spec_id: &str) -> Result<()> {
+    let running = [
+        task_status(&specs.harness, "in_progress")?,
+        task_status(&specs.harness, "executed")?,
+    ];
+    let tasks: Vec<String> = spec_tasks(&specs.harness, spec_id)?
+        .into_iter()
+        .filter(|task| running.contains(&task.status))
+        .map(|task| format!("{} ({})", task.id, task.status))
+        .collect();
+    if tasks.is_empty() {
+        return Ok(());
+    }
+    let plan = rollback_plan(specs, spec_id)?;
+    if plan.items.is_empty() && plan.skipped.is_empty() {
+        return Ok(());
+    }
+    bail!(
+        "a {spec_id} tem tarefa em execução com arquivos sem commit: {}. Veja o rollback com vostok spec cancel {spec_id} --rollback, ou faça o commit, e cancele de novo; nada foi alterado",
+        tasks.join(", ")
+    )
+}
+
+/// O que o rollback faz com um arquivo; `Restore` leva o commit de origem.
+enum RollbackAction {
+    Restore(String),
+    Remove,
+}
+
+struct RollbackItem {
+    path: String,
+    task: String,
+    action: RollbackAction,
+}
+
+/// Arquivos do rollback e os que ficam fora dele, com o motivo.
+struct Rollback {
+    items: Vec<RollbackItem>,
+    skipped: Vec<(String, String)>,
+}
+
+fn git_ok(root: &Path, args: &[&str]) -> bool {
+    Command::new("git")
+        .args(args)
+        .current_dir(root)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status()
+        .is_ok_and(|status| status.success())
+}
+
+/// Commit de início da tarefa, só quando existe no repositório.
+fn task_baseline(
+    specs: &Specs,
+    root: &Path,
+    spec_id: &str,
+    task_id: &str,
+) -> Result<Option<String>> {
+    let dir = specs.harness.path("tasks")?.join(spec_id).join(task_id);
+    Ok(TaskDoc::at(&dir)
+        .get("baseline_commit")
+        .ok()
+        .map(|sha| sha.trim().to_string())
+        .filter(|sha| !sha.is_empty() && sha != "null" && sha != "-")
+        .filter(|sha| git_ok(root, &["cat-file", "-e", &format!("{sha}^{{commit}}")])))
+}
+
+fn rollback_plan(specs: &Specs, spec_id: &str) -> Result<Rollback> {
+    let root = specs.project_root()?;
+    if !git_ok(&root, &["rev-parse", "--is-inside-work-tree"]) {
+        bail!("o rollback precisa de um repositório git; nada foi alterado");
+    }
+    let dirty: BTreeSet<String> = changes::dirty_files(&root)?
+        .into_iter()
+        .map(|(path, _)| path)
+        .collect();
+    let mut plan = Rollback {
+        items: Vec::new(),
+        skipped: Vec::new(),
+    };
+    for task in spec_tasks(&specs.harness, spec_id)? {
+        let mut baseline = None;
+        for path in review::change_paths_of(&specs.harness, spec_id, &task.id)? {
+            let seen = plan.items.iter().any(|item| item.path == path)
+                || plan.skipped.iter().any(|(skipped, _)| *skipped == path);
+            if !dirty.contains(&path) || seen {
+                continue;
+            }
+            let baseline = match &baseline {
+                Some(baseline) => baseline,
+                None => baseline.insert(task_baseline(specs, &root, spec_id, &task.id)?),
+            };
+            let tracked = git_ok(&root, &["cat-file", "-e", &format!("HEAD:{path}")]);
+            let action = match (tracked, baseline) {
+                (false, _) => RollbackAction::Remove,
+                (true, Some(sha)) => {
+                    // Um commit depois do baseline mexeu no arquivo: só a mudança sem commit sai.
+                    if git_ok(&root, &["diff", "--quiet", sha, "HEAD", "--", &path]) {
+                        RollbackAction::Restore(sha.clone())
+                    } else {
+                        RollbackAction::Restore("HEAD".to_string())
+                    }
+                }
+                (true, None) => {
+                    plan.skipped
+                        .push((path, format!("a {} não tem baseline_commit", task.id)));
+                    continue;
+                }
+            };
+            plan.items.push(RollbackItem {
+                path,
+                task: task.id.clone(),
+                action,
+            });
+        }
+    }
+    Ok(plan)
+}
+
+fn print_rollback(plan: &Rollback) {
+    for item in &plan.items {
+        match &item.action {
+            RollbackAction::Restore(commit) => {
+                let short: String = commit.chars().take(7).collect();
+                println!("- `{}` (restaurar de {short}): {}", item.path, item.task);
+            }
+            RollbackAction::Remove => println!("- `{}` (remover): {}", item.path, item.task),
+        }
+    }
+    print_skipped(plan);
+}
+
+fn print_skipped(plan: &Rollback) {
+    if plan.skipped.is_empty() {
+        return;
+    }
+    println!("Fora do rollback:");
+    for (path, reason) in &plan.skipped {
+        println!("- `{path}`: {reason}");
+    }
+}
+
+fn cancel_rollback(specs: &Specs, spec_id: &str, apply: bool) -> Result<()> {
+    if find_spec_any(specs, spec_id)?.is_none() {
+        bail!("spec {spec_id} não encontrada");
+    }
+    let plan = rollback_plan(specs, spec_id)?;
+    let count = plan.items.len();
+    if count == 0 {
+        println!("Nenhum arquivo da {spec_id} com mudança sem commit.");
+        print_skipped(&plan);
+        return Ok(());
+    }
+    if !apply {
+        println!("Rollback da {spec_id}: {count} arquivo(s) com mudança sem commit.");
+        print_rollback(&plan);
+        println!("Para aplicar: vostok spec cancel {spec_id} --rollback --confirmar");
+        return Ok(());
+    }
+    let root = specs.project_root()?;
+    for item in &plan.items {
+        match &item.action {
+            RollbackAction::Restore(commit) => {
+                let source = format!("--source={commit}");
+                let args = ["restore", source.as_str(), "--worktree", "--", &item.path];
+                if !git_ok(&root, &args) {
+                    bail!("falha ao restaurar {} de {commit}", item.path);
+                }
+            }
+            RollbackAction::Remove => fs::remove_file(root.join(&item.path))?,
+        }
+    }
+    println!("Rollback aplicado na {spec_id}: {count} arquivo(s).");
+    print_rollback(&plan);
     Ok(())
 }
 

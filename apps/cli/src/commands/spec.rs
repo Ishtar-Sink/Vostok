@@ -2485,7 +2485,8 @@ fn task_gate(specs: &Specs, spec_id: &str) -> Result<Step> {
         )));
     }
 
-    for task in tasks.iter().filter(|task| task.status == executed) {
+    let finishing = |task: &TaskGate| task.status == executed || task.status == validating;
+    for task in tasks.iter().filter(|task| finishing(task)) {
         let missing = task
             .closes_after
             .iter()
@@ -2510,7 +2511,7 @@ fn task_gate(specs: &Specs, spec_id: &str) -> Result<Step> {
             .cloned()
             .collect()
     };
-    let is_waiting = |task: &TaskGate| task.status == executed && !closers_left(task).is_empty();
+    let is_waiting = |task: &TaskGate| finishing(task) && !closers_left(task).is_empty();
     let mut waves: BTreeMap<usize, Vec<&TaskGate>> = BTreeMap::new();
     for task in &tasks {
         waves.entry(task.wave).or_default().push(task);

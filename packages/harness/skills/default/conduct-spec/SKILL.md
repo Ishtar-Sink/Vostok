@@ -3,7 +3,7 @@ name: conduct-spec
 description: "Conduz uma spec sozinha até um status pelo aval do usuário: transforma o pedido em aval com vostok spec autonomy grant, segue o laço do vostok spec autonomy next portão a portão, commita por onda, revoga o aval no pedido de parar e responde à pergunta de andamento sem agir na spec. Use quando o usuário pedir para conduzir uma spec sozinho, como \"conduza a SPEC-NNN até implemented\", para parar a condução ou perguntar como ela está."
 allowed-tools: Read Edit Write Glob Grep Bash
 metadata:
-  version: "1.3.0"
+  version: "1.3.1"
   author: "Victor Batalha"
   scripts: "vostok context load, vostok spec autonomy grant, vostok spec autonomy next, vostok spec autonomy status, vostok spec autonomy revoke, vostok loops status, vostok decision report, vostok commit check, vostok project status, vostok project plan, vostok project autonomy grant, vostok project autonomy revoke"
   templates: "templates/responses/question.md templates/responses/blocker.md templates/responses/completion.md"
@@ -87,7 +87,7 @@ vostok spec autonomy next <SPEC_ID>
 
 - Código 0: leia a linha `Próximo:` e siga os passos da skill indicada na própria sessão, com os argumentos dela. Ao terminar a skill, rode o `next` de novo. O próximo portão vem só do `next`.
 - Linha `Próximo: approve-commit`: commite pela skill `approve-commit` só os arquivos das tarefas da onda.
-- Tarefa `executed` à espera de fechamento (`closes_after` com tarefas fora de `done`): o `next` pede o commit da onda, segue para as ondas seguintes com a espera citada no `Motivo:` e devolve `finish-task` da tarefa quando as esperadas ficam `done`. Não finalize a tarefa antes desse portão.
+- Tarefa `executed` ou `validating` à espera de fechamento (`closes_after` com tarefas fora de `done`): o `next` pede o commit da onda, segue para as ondas seguintes com a espera citada no `Motivo:` e devolve `finish-task` da tarefa quando as esperadas ficam `done`. Não finalize a tarefa antes desse portão.
 - Quando um portão pergunta ao usuário, a condução espera, e a resposta retoma o laço por este passo.
 - Portão `parar-e-perguntar` na linha `Próximo:` (freio de emergência das voltas): não siga nenhum portão. **PARE** e pergunte ao usuário com o template `question`, com o resumo das voltas: a linha `Motivo:` do `next`, com o sinal e a contagem, e a saída de `vostok loops status <SPEC_ID>`. A resposta do usuário retoma o laço por este passo.
 - Código 1: vá para o passo 6 com a linha `Parar:`.

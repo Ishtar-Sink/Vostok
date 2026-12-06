@@ -446,6 +446,27 @@ fn write_waiting_task(
     fs::write(&estado, text).unwrap();
 }
 
+fn write_validating_waiting_task(
+    project: &Project,
+    spec: &str,
+    task: &str,
+    wave: u32,
+    closes_after: &[&str],
+    mudar: &[&str],
+) {
+    write_waiting_task(project, spec, task, wave, closes_after, mudar);
+    let estado = project
+        .harness()
+        .join("work/tasks")
+        .join(spec)
+        .join(task)
+        .join("estado.yml");
+    let text = fs::read_to_string(&estado)
+        .unwrap()
+        .replace("status: executed", "status: validating");
+    fs::write(&estado, text).unwrap();
+}
+
 fn reason_of(project: &Project, id: &str) -> String {
     let (code, out) = next(project, id);
     assert_eq!(code, 0, "{out}");
@@ -661,6 +682,167 @@ fn autonomy_next_waiting_with_approved_in_the_wave_executes() {
     write_task(&project, "SPEC-001", "TASK-03", "pending", 2, &[]);
 
     assert_gate(&project, "SPEC-001", "execute-task SPEC-001 onda 1");
+}
+
+#[test]
+fn autonomy_next_validating_waiting_commits_the_wave() {
+    let project = shared_project();
+    write_validating_waiting_task(
+        &project,
+        "SPEC-001",
+        "TASK-01",
+        1,
+        &["TASK-02"],
+        &["src/a.rs"],
+    );
+    write_task(
+        &project,
+        "SPEC-001",
+        "TASK-02",
+        "approved",
+        2,
+        &["src/b.rs"],
+    );
+    fs::write(project.root().join("src/a.rs"), "onda 1\n").unwrap();
+
+    assert_gate(&project, "SPEC-001", "approve-commit SPEC-001 onda 1");
+}
+
+#[test]
+fn autonomy_next_validating_waiting_goes_to_the_next_wave() {
+    let project = shared_project();
+    write_validating_waiting_task(
+        &project,
+        "SPEC-001",
+        "TASK-01",
+        1,
+        &["TASK-02"],
+        &["src/a.rs"],
+    );
+    write_task(
+        &project,
+        "SPEC-001",
+        "TASK-02",
+        "approved",
+        2,
+        &["src/b.rs"],
+    );
+
+    let (code, out) = next(&project, "SPEC-001");
+    assert_eq!(code, 0, "{out}");
+    assert!(
+        out.contains("Próximo: execute-task SPEC-001 onda 2\n"),
+        "{out}"
+    );
+    assert!(
+        out.contains(
+            "Motivo: a onda 2 tem tarefas aprovadas para executar; \
+             a TASK-01 espera fechamento por TASK-02, que está na onda 2"
+        ),
+        "{out}"
+    );
+}
+
+#[test]
+fn autonomy_next_validating_waiting_returns_to_finish() {
+    let project = shared_project();
+    write_validating_waiting_task(
+        &project,
+        "SPEC-001",
+        "TASK-01",
+        1,
+        &["TASK-02"],
+        &["src/a.rs"],
+    );
+    write_task(&project, "SPEC-001", "TASK-02", "done", 2, &["src/b.rs"]);
+    write_task(&project, "SPEC-001", "TASK-03", "approved", 3, &[]);
+
+    assert_gate(&project, "SPEC-001", "finish-task SPEC-001 TASK-01");
+}
+
+#[test]
+fn autonomy_next_validating_waiting_for_a_missing_task_stops() {
+    let project = shared_project();
+    write_validating_waiting_task(
+        &project,
+        "SPEC-001",
+        "TASK-01",
+        1,
+        &["TASK-09"],
+        &["src/a.rs"],
+    );
+    write_task(
+        &project,
+        "SPEC-001",
+        "TASK-02",
+        "approved",
+        2,
+        &["src/b.rs"],
+    );
+
+    assert_stop(
+        &project,
+        "SPEC-001",
+        "a TASK-01 espera fechamento por TASK-09, que não existe na SPEC-001",
+    );
+}
+
+#[test]
+fn autonomy_next_validating_waiting_without_work_stops() {
+    let project = shared_project();
+    write_validating_waiting_task(
+        &project,
+        "SPEC-001",
+        "TASK-01",
+        1,
+        &["TASK-02"],
+        &["src/a.rs"],
+    );
+    write_task(
+        &project,
+        "SPEC-001",
+        "TASK-02",
+        "in_progress",
+        2,
+        &["src/b.rs"],
+    );
+
+    assert_stop(
+        &project,
+        "SPEC-001",
+        "a TASK-01 espera fechamento por TASK-02, e nenhuma onda seguinte tem o que fazer",
+    );
+    let (_, out) = next(&project, "SPEC-001");
+    assert!(!out.contains("finish-task"), "{out}");
+}
+
+#[test]
+fn autonomy_next_validating_waiting_with_pending_in_the_wave_approves() {
+    let project = shared_project();
+    write_validating_waiting_task(
+        &project,
+        "SPEC-001",
+        "TASK-01",
+        1,
+        &["TASK-02"],
+        &["src/a.rs"],
+    );
+    write_task(&project, "SPEC-001", "TASK-02", "pending", 1, &["src/b.rs"]);
+
+    assert_gate(&project, "SPEC-001", "approve-task SPEC-001 TASK-02");
+}
+
+#[test]
+fn autonomy_next_skill_names_validating_waiting() {
+    let skill = fs::read_to_string(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../packages/harness/skills/default/conduct-spec/SKILL.md"
+    ))
+    .unwrap();
+    assert!(
+        skill.contains("Tarefa `executed` ou `validating` à espera de fechamento"),
+        "{skill}"
+    );
 }
 
 #[test]

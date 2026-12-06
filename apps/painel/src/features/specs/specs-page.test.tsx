@@ -52,6 +52,20 @@ describe('SpecsPage', () => {
     await waitFor(() => expect(fetchMock.mock.calls.length).toBeGreaterThan(1));
   });
 
+  it('mostra o projeto de cada spec filha', async () => {
+    const second = { meta: { ...meta('SPEC-002'), parent: '' }, plan: false, plan_outdated: false, tasks: [task('TASK-01', 'done')] };
+    const first = { meta: { ...meta('SPEC-001'), parent: 'PRJ-001' }, plan: false, plan_outdated: false, tasks: [task('TASK-01', 'done')] };
+    mockFetch(() => json(overview({ specs: [first, second], archived: [] })));
+    render(<SpecsPage version={0} />);
+    await screen.findByText('Spec SPEC-001');
+    expect(screen.getByRole('columnheader', { name: 'Projeto' })).toBeTruthy();
+    const link = screen.getByRole('link', { name: 'PRJ-001' });
+    expect(link.getAttribute('href')).toBe('/projetos/PRJ-001');
+    const rows = screen.getAllByRole('row');
+    expect(rows.find((row) => row.textContent?.includes('SPEC-001'))?.textContent).toContain('PRJ-001');
+    expect(rows.find((row) => row.textContent?.includes('SPEC-002'))?.textContent).toContain('—');
+  });
+
   it('não oferece Nova spec', async () => {
     mockFetch(() => json(overview()));
     render(<SpecsPage version={0} />);

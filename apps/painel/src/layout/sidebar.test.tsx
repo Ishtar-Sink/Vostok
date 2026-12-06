@@ -27,18 +27,27 @@ const sidebar = (props: { route?: Route; onToggleTheme?: () => void } = {}) =>
 afterEach(() => cleanup());
 
 describe('Sidebar só de leitura', () => {
-  it('mostra só Painel, Specs, Tarefas e Documentos no menu', () => {
+  it('mostra só Painel, Projetos, Specs, Tarefas e Documentos no menu', () => {
     sidebar();
     const nav = screen.getByRole('navigation', { name: 'Principal' });
     const labels = within(nav)
       .getAllByRole('link')
-      .slice(0, 4)
+      .slice(0, 5)
       .map((link) => link.textContent);
-    expect(labels).toEqual(['Painel', 'Specs', 'Tarefas', 'Documentos']);
+    expect(labels).toEqual(['Painel', 'Projetos', 'Specs', 'Tarefas', 'Documentos']);
     for (const name of ['Pendências', 'Perguntas', 'Atividades']) {
       expect(screen.queryByText(name)).toBeNull();
     }
     expect(within(nav).queryByRole('link', { name: 'Configurações' })).toBeNull();
+  });
+
+  it('marca Projetos na lista e na página do projeto', () => {
+    for (const route of [{ page: 'projects' }, { page: 'project', id: 'PRJ-001' }] as Route[]) {
+      const { unmount } = sidebar({ route });
+      expect(screen.getByRole('link', { name: 'Projetos' }).getAttribute('aria-current')).toBe('page');
+      expect(screen.getByRole('link', { name: 'Painel' }).getAttribute('aria-current')).toBeNull();
+      unmount();
+    }
   });
 
   it('não mostra contagem nem aviso do agente', () => {

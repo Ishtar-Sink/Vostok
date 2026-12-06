@@ -2,6 +2,8 @@ import { useEffect, useState } from 'react';
 
 export type Route =
   | { page: 'dashboard' }
+  | { page: 'projects' }
+  | { page: 'project'; id: string }
   | { page: 'specs' }
   | { page: 'spec'; id: string; view: 'documento' | 'plano' }
   | { page: 'tasks' }
@@ -18,6 +20,8 @@ export function parseRoute(pathname: string): Route {
   if (parts.length === 0) return { page: 'dashboard' };
   if (first === 'documentos' && parts.length === 1) return { page: 'documents' };
   if (first === 'configuracoes' && parts.length === 1) return { page: 'settings' };
+  if (first === 'projetos' && parts.length === 1) return { page: 'projects' };
+  if (first === 'projetos' && parts.length === 2) return { page: 'project', id: second };
   if (first === 'specs' && parts.length === 1) return { page: 'specs' };
   if (first === 'specs' && third === 'quadro' && parts.length === 3) return { page: 'tasks' };
   if (first === 'specs' && parts.length <= 3) {

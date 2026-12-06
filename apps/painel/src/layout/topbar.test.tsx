@@ -20,6 +20,15 @@ describe('Topbar', () => {
     expect(screen.getByRole('link', { name: 'Tarefas' }).getAttribute('href')).toBe('/tarefas');
   });
 
+  it('mostra as migalhas do projeto', () => {
+    const { unmount } = render(<Topbar route={{ page: 'projects' }} connected drawer={false} open={false} onToggle={() => {}} />);
+    expect(screen.getByRole('navigation', { name: 'Trilha' }).textContent).toBe('Projetos');
+    unmount();
+    render(<Topbar route={{ page: 'project', id: 'PRJ-001' }} connected drawer={false} open={false} onToggle={() => {}} />);
+    expect(screen.getByRole('link', { name: 'Projetos' }).getAttribute('href')).toBe('/projetos');
+    expect(screen.getByText('PRJ-001')).toBeTruthy();
+  });
+
   it('mostra a migalha Configurações na página de configurações', () => {
     render(<Topbar route={{ page: 'settings' }} connected drawer={false} open={false} onToggle={() => {}} />);
     const trail = screen.getByRole('navigation', { name: 'Trilha' });

@@ -12,6 +12,10 @@ function crumbs(route: Route): Crumb[] {
   switch (route.page) {
     case 'dashboard':
       return [{ label: 'Painel' }];
+    case 'projects':
+      return [{ label: 'Projetos' }];
+    case 'project':
+      return [{ label: 'Projetos', href: '/projetos' }, { label: route.id }];
     case 'specs':
       return [{ label: 'Specs' }];
     case 'spec':

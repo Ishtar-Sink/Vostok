@@ -5,6 +5,9 @@ describe('parseRoute', () => {
   it.each([
     ['/', { page: 'dashboard' }],
     ['/pendencias', { page: 'missing' }],
+    ['/projetos', { page: 'projects' }],
+    ['/projetos/PRJ-001', { page: 'project', id: 'PRJ-001' }],
+    ['/projetos/PRJ-001/x', { page: 'missing' }],
     ['/specs', { page: 'specs' }],
     ['/specs/SPEC-029', { page: 'spec', id: 'SPEC-029', view: 'documento' }],
     ['/specs/SPEC-029/quadro', { page: 'tasks' }],

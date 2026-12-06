@@ -54,6 +54,7 @@ export function SpecsPage({ version }: { version: number }) {
         columns={[
           { id: 'spec', header: 'Spec', primary: true, cell: (row) => <PrimaryCell id={row.meta.id} title={row.meta.title} href={`/specs/${row.meta.id}`} onClick={onLinkClick} /> },
           { id: 'type', header: 'Tipo', width: '120px', cell: (row) => TYPE_LABELS[row.meta.type] ?? (row.meta.type || '—') },
+          { id: 'project', header: 'Projeto', width: '110px', cell: (row) => row.meta.parent ? <a href={`/projetos/${row.meta.parent}`} onClick={onLinkClick}>{row.meta.parent}</a> : '—' },
           { id: 'progress', header: 'Tarefas', width: '150px', cell: (row) => <ProgressCell done={row.done} total={row.total} /> },
           { id: 'updated', header: 'Atualizada', width: '120px', align: 'end', cell: (row) => formatDate(row.meta.updated_at) },
           {

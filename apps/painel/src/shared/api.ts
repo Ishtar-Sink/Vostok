@@ -30,6 +30,54 @@ export interface SpecMeta {
   refined_at: string;
   approved_at: string;
   adjustments: string;
+  parent?: string;
+}
+
+export interface ProjectStatusCount { status: string; count: number }
+
+export interface ProjectSummary {
+  id: string;
+  title: string;
+  status: string;
+  created_at: string;
+  archived: boolean;
+  specs_total: number;
+  by_status: ProjectStatusCount[];
+  tasks_done: number;
+  tasks_total: number;
+}
+
+export interface ProjectList { projects: ProjectSummary[] }
+
+export interface ProjectChild { id: string; title: string; status: string; tasks_done: number; tasks_total: number }
+
+export interface ProjectWaveSpec { proposed: string; title: string; spec: string; status: string }
+
+export interface ProjectWave { wave: number; specs: ProjectWaveSpec[] }
+
+export interface ProjectAutonomy {
+  desde: string;
+  ate: string;
+  motivo: string;
+  data: string;
+  correlation_hash: string;
+  children_hash: string;
+  revogado: string;
+}
+
+export interface ProjectDetail {
+  meta: { id: string; title: string; status: string; created_at: string; research: string; research_reason: string };
+  path: string;
+  archived: boolean;
+  brief: string;
+  children: ProjectChild[];
+  by_status: ProjectStatusCount[];
+  tasks_done: number;
+  tasks_total: number;
+  waves: ProjectWave[];
+  pendencies: string[];
+  loops: LoopItem[];
+  autonomy: ProjectAutonomy | null;
 }
 
 export interface OpenSpec {

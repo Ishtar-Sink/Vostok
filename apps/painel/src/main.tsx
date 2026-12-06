@@ -8,6 +8,8 @@ import { onLinkClick, useRoute } from './shared/router';
 import { Sidebar } from './layout/sidebar';
 import { Topbar } from './layout/topbar';
 import { DashboardPage } from './features/dashboard/dashboard-page';
+import { ProjectsPage } from './features/projects/projects-page';
+import { ProjectPage } from './features/project/project-page';
 import { SpecsPage } from './features/specs/specs-page';
 import { SpecPage } from './features/spec/spec-page';
 import { TasksPage } from './features/board/tasks-page';
@@ -91,6 +93,8 @@ function App() {
         <main id="conteudo" tabIndex={-1} className={styles.page}>
           <div className={styles.pageInner}>
             {route.page === 'dashboard' && <DashboardPage version={version} name={brandData?.brand.name ?? ''} />}
+            {route.page === 'projects' && <ProjectsPage version={version} />}
+            {route.page === 'project' && <ProjectPage id={route.id} version={version} />}
             {route.page === 'specs' && <SpecsPage version={version} />}
             {route.page === 'spec' && <SpecPage id={route.id} view={route.view} version={version} />}
             {route.page === 'tasks' && <TasksPage version={version} />}

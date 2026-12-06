@@ -1942,3 +1942,227 @@ fn autonomy_detach_ends_the_project_aval() {
         "{out}"
     );
 }
+
+// --- Voltas do projeto (TASK-10) ---
+
+fn set_config(project: &Project, file: &str, from: &str, to: &str) {
+    let path = config_path(project, file);
+    let content = fs::read_to_string(&path).expect("ler a configuração");
+    assert!(content.contains(from), "trecho ausente em {file}: {from}");
+    fs::write(&path, content.replacen(from, to, 1)).expect("gravar a configuração");
+}
+
+fn voltas(project: &Project) -> String {
+    fs::read_to_string(project.harness().join("work/voltas/PRJ-001.md")).unwrap_or_default()
+}
+
+fn validate_fails(project: &Project) -> String {
+    failure_stderr(project.vostok().args(["project", "validate", "PRJ-001"]))
+}
+
+#[test]
+fn loops_rejected_validation_recorded_above_the_limit() {
+    let p = Project::new();
+    new_project(&p, "Loja");
+    set_config(
+        &p,
+        "loops.yml",
+        "validacao-recusada: 3",
+        "validacao-recusada: 2",
+    );
+    for _ in 0..2 {
+        validate_fails(&p);
+    }
+    assert!(!voltas(&p).contains("validacao-recusada"), "{}", voltas(&p));
+    let err = validate_fails(&p);
+    assert!(
+        err.contains("- validacao-recusada em PRJ-001: 3 de 2"),
+        "{err}"
+    );
+    let registry = voltas(&p);
+    assert!(
+        registry.contains("| validacao-recusada | PRJ-001 |"),
+        "{registry}"
+    );
+    assert!(registry.contains("| 3 | 2 |"), "{registry}");
+
+    valid_decomposition(&p, "PRJ-001");
+    stdout_of(p.vostok().args(["project", "validate", "PRJ-001"]));
+    edit_project_file(
+        &p,
+        "PRJ-001",
+        "decomposicao.md",
+        &proposed_row("P-03", "improvement", "RP-03", "-"),
+        &proposed_row("P-03", "epico", "RP-03", "-"),
+    );
+    for _ in 0..2 {
+        validate_fails(&p);
+    }
+    assert_eq!(
+        voltas(&p).matches("| validacao-recusada |").count(),
+        1,
+        "{}",
+        voltas(&p)
+    );
+}
+
+#[test]
+fn loops_repeated_approve_counts_reopened_cycle() {
+    let p = Project::new();
+    new_project(&p, "Loja");
+    valid_decomposition(&p, "PRJ-001");
+    stdout_of(p.vostok().args(["project", "mark-proposed", "PRJ-001"]));
+    stdout_of(p.vostok().args(["project", "approve", "PRJ-001"]));
+    assert!(!voltas(&p).contains("ciclo-reaberto"), "{}", voltas(&p));
+
+    let err = failure_stderr(p.vostok().args(["project", "approve", "PRJ-001"]));
+    assert!(
+        err.contains(
+            "o projeto PRJ-001 está com status 'approved'; só um projeto em proposed é aprovado"
+        ),
+        "{err}"
+    );
+    assert!(
+        err.contains("- ciclo-reaberto em portão project-approve: 2 de 2"),
+        "{err}"
+    );
+    assert!(!err.contains("Freio:"), "{err}");
+    let registry = voltas(&p);
+    assert!(
+        registry.contains("| ciclo-reaberto | portão project-approve |"),
+        "{registry}"
+    );
+    assert!(registry.contains("| 2 | 2 |"), "{registry}");
+}
+
+#[test]
+fn loops_analyze_without_fewer_blockers_counts_a_stalled_round() {
+    let p = Project::new();
+    stalled_round_scenario(&p);
+    analyze(&p, "PRJ-001");
+    assert!(
+        !voltas(&p).contains("rodada-sem-progresso"),
+        "{}",
+        voltas(&p)
+    );
+    let out = analyze(&p, "PRJ-001");
+    assert!(
+        out.contains("- rodada-sem-progresso em PRJ-001: 2 de 1"),
+        "{out}"
+    );
+    let registry = voltas(&p);
+    assert!(
+        registry.contains("| rodada-sem-progresso | PRJ-001 |"),
+        "{registry}"
+    );
+    assert!(registry.contains("| 2 | 1 |"), "{registry}");
+
+    let q = Project::new();
+    stalled_round_scenario(&q);
+    analyze(&q, "PRJ-001");
+    let path = q.harness().join("work/specs/refined/SPEC-002-filha-2.md");
+    let content = read(path.clone());
+    assert!(content.contains("exportar o relatório"));
+    fs::write(
+        path,
+        content.replacen("exportar o relatório", "importar o relatório", 1),
+    )
+    .expect("gravar a filha");
+    let out = analyze(&q, "PRJ-001");
+    assert!(!out.contains("rodada-sem-progresso"), "{out}");
+    assert!(
+        !voltas(&q).contains("rodada-sem-progresso"),
+        "{}",
+        voltas(&q)
+    );
+}
+
+fn stalled_round_scenario(project: &Project) {
+    new_project(project, "Loja");
+    set_project_line(project, "PRJ-001", "status:", "status: approved");
+    refined_child(
+        project,
+        1,
+        "PRJ-001",
+        "refined",
+        "O sistema deve exportar o relatório em CSV.",
+        "apps/cli/src/commands/report.rs",
+    );
+    refined_child(
+        project,
+        2,
+        "PRJ-001",
+        "refined",
+        "O sistema deve exportar o relatório em CSV.",
+        "apps/cli/src/commands/import.rs",
+    );
+}
+
+/// O freio só aparece com a contagem no teto vezes o multiplicador, que não desce de 2.
+fn repeat_approve_until_brake(project: &Project) -> String {
+    set_config(
+        project,
+        "loops.yml",
+        "brake_multiplier: 3",
+        "brake_multiplier: 2",
+    );
+    let mut err = String::new();
+    for _ in 0..3 {
+        err = failure_stderr(project.vostok().args(["project", "approve", "PRJ-001"]));
+    }
+    err
+}
+
+#[test]
+fn loops_project_brake_hidden_under_the_project_aval() {
+    let p = Project::new();
+    new_project(&p, "Loja");
+    valid_decomposition(&p, "PRJ-001");
+    stdout_of(p.vostok().args(["project", "mark-proposed", "PRJ-001"]));
+    stdout_of(p.vostok().args(["project", "approve", "PRJ-001"]));
+    let err = repeat_approve_until_brake(&p);
+    assert!(
+        err.contains("- ciclo-reaberto em portão project-approve: 4 de 2"),
+        "{err}"
+    );
+    assert!(
+        err.contains("Freio: pergunte ao usuário antes de seguir."),
+        "{err}"
+    );
+
+    let q = Project::new();
+    clear_project(&q);
+    stdout_of(q.vostok().args([
+        "project",
+        "autonomy",
+        "grant",
+        "PRJ-001",
+        "--ate",
+        "implemented",
+        "--motivo",
+        "conduza",
+    ]));
+    let err = repeat_approve_until_brake(&q);
+    assert!(
+        err.contains("- ciclo-reaberto em portão project-approve: 4 de 2"),
+        "{err}"
+    );
+    assert!(!err.contains("Freio:"), "{err}");
+}
+
+#[test]
+fn loops_suggest_ignores_archived_projects() {
+    let p = Project::new();
+    let archived = p.harness().join("work/.archive/PRJ-001");
+    fs::create_dir_all(&archived).expect("pasta do projeto arquivado");
+    fs::write(
+        archived.join("estado.yml"),
+        "id: PRJ-001\nstatus: archived\n",
+    )
+    .expect("gravar o estado");
+    let out = stdout_of(p.vostok().args(["loops", "suggest"]));
+    assert!(
+        out.contains("Sem histórico: nenhuma spec arquivada em work/.archive."),
+        "{out}"
+    );
+}

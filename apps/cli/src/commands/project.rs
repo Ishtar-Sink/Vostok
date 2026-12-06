@@ -49,6 +49,7 @@ const SPEC_STATUS_ORDER: [&str; 6] = [
 const DEFAULT_ROUNDS: u32 = 2;
 const DEFAULT_MAX_DEPTH: u32 = 5;
 const HIERARCHY_FILE: &str = "hierarchy.yml";
+const APPROVE_GATE: &str = "project-approve";
 const SEQUENCE_KEY: &str = "projects";
 const NEW_USAGE: &str = "título inválido. Uso: vostok project new \"Título do projeto\"";
 
@@ -1208,14 +1209,78 @@ fn research(harness: &Harness, project_id: &str, mode: &str, reason: Option<&str
     Ok(())
 }
 
+/// Acrescenta o bloco de voltas, separado por uma linha vazia, ao fim da mensagem de erro.
+fn with_loops_block(message: String, block: String) -> String {
+    if block.is_empty() {
+        message
+    } else {
+        format!("{message}\n\n{}", block.trim_end())
+    }
+}
+
+/// Soma as recusas seguidas do `project validate` e devolve o bloco de voltas, se houver.
+fn count_validation(harness: &Harness, project_id: &str, refused: Option<usize>) -> String {
+    let scope = Scope::Project(project_id.to_string());
+    let target = Target::Project(project_id.to_string());
+    let mut counters = Counters::open(harness, &scope);
+    let key = loops::counter_key(Signal::RejectedValidation, &target);
+    let Some(problems) = refused else {
+        counters.reset(&key);
+        counters.save();
+        return String::new();
+    };
+    let count = counters.streak(&key, "recusada");
+    counters.save();
+    let found = loops::observe(
+        harness,
+        &scope,
+        Observation {
+            signal: Signal::RejectedValidation,
+            target,
+            signature: loops::signature(&["validacao-recusada", project_id]),
+            count,
+            detail: format!(
+                "project validate recusado {count} vezes seguidas: {problems} problemas"
+            ),
+        },
+    );
+    loops::block_for(harness, &scope, &found.into_iter().collect::<Vec<_>>())
+}
+
+/// Soma as aprovações repetidas e devolve o bloco de voltas; a primeira repetição conta 2.
+fn count_repeated_approve(harness: &Harness, project_id: &str, status: &str) -> String {
+    let scope = Scope::Project(project_id.to_string());
+    let target = Target::Gate(APPROVE_GATE.to_string());
+    let mut counters = Counters::open(harness, &scope);
+    let count = counters.tally(&loops::counter_key(Signal::ReopenedCycle, &target)) + 1;
+    counters.save();
+    let found = loops::record(
+        harness,
+        &scope,
+        Observation {
+            signal: Signal::ReopenedCycle,
+            target,
+            signature: loops::signature(&[APPROVE_GATE, project_id]),
+            count,
+            detail: format!("project approve repetido com o projeto em {status}"),
+        },
+    );
+    loops::block_for(harness, &scope, &found.into_iter().collect::<Vec<_>>())
+}
+
 fn validate(harness: &Harness, project_id: &str) -> Result<()> {
     let problems = decomposition_errors(harness, project_id)?;
     if !problems.is_empty() {
-        bail!(
-            "a decomposição de {project_id} tem problemas:\n{}",
-            problem_lines(&problems)
-        );
+        let block = count_validation(harness, project_id, Some(problems.len()));
+        bail!(with_loops_block(
+            format!(
+                "a decomposição de {project_id} tem problemas:\n{}",
+                problem_lines(&problems)
+            ),
+            block
+        ));
     }
+    count_validation(harness, project_id, None);
     let count = current_ids(harness, project_id)?.len();
     println!("Decomposição de {project_id} válida: {count} specs propostas.");
     Ok(())
@@ -1546,10 +1611,18 @@ fn frontmatter_remove(path: &Path, key: &str) -> Result<()> {
 fn approve(harness: &Harness, project_id: &str) -> Result<()> {
     let mut state = ProjectState::load(harness, project_id)?;
     if state.status != "proposed" {
-        bail!(
-            "o projeto {project_id} está com status '{}'; só um projeto em proposed é aprovado",
-            state.status
-        );
+        let block = if state.status == "draft" {
+            String::new()
+        } else {
+            count_repeated_approve(harness, project_id, &state.status)
+        };
+        bail!(with_loops_block(
+            format!(
+                "o projeto {project_id} está com status '{}'; só um projeto em proposed é aprovado",
+                state.status
+            ),
+            block
+        ));
     }
     if state.decomposition_hash.as_deref()
         != Some(decomposition_hash(harness, project_id)?.as_str())
@@ -2308,6 +2381,43 @@ fn remember_analysis(harness: &Harness, project_id: &str, current: &AnalysisRoun
     counters.save();
 }
 
+/// Soma as rodadas seguidas sem queda dos achados que bloqueiam e devolve o bloco de voltas.
+fn count_stalled_round(
+    harness: &Harness,
+    project_id: &str,
+    round: u32,
+    current: usize,
+    previous: Option<&AnalysisRound>,
+) -> String {
+    let scope = Scope::Project(project_id.to_string());
+    let target = Target::Project(project_id.to_string());
+    let mut counters = Counters::open(harness, &scope);
+    let key = loops::counter_key(Signal::StalledRound, &target);
+    let stalled = previous.filter(|last| current > 0 && current >= last.blockers());
+    let Some(last) = stalled else {
+        counters.reset(&key);
+        counters.save();
+        return String::new();
+    };
+    let count = counters.streak(&key, "sem-queda") + 1;
+    counters.save();
+    let found = loops::observe(
+        harness,
+        &scope,
+        Observation {
+            signal: Signal::StalledRound,
+            target,
+            signature: loops::signature(&["rodada-sem-progresso", project_id]),
+            count,
+            detail: format!(
+                "project analyze rodada {round}: {current} achados bloqueia, {} na rodada anterior",
+                last.blockers()
+            ),
+        },
+    );
+    loops::block_for(harness, &scope, &found.into_iter().collect::<Vec<_>>())
+}
+
 fn analyze(harness: &Harness, project_id: &str) -> Result<()> {
     let mut state = ProjectState::load(harness, project_id)?;
     if refined_children(harness, project_id)?.is_empty() {
@@ -2318,9 +2428,11 @@ fn analyze(harness: &Harness, project_id: &str) -> Result<()> {
     let rounds = next_round(&state.rounds, "analyze", ceiling, None).map_err(anyhow::Error::msg)?;
     let n = rounds.analyze;
     let findings = analysis_findings(harness, project_id)?;
-    let previous: Vec<String> = previous_analysis(harness, project_id)
-        .map(|last| last.findings.into_iter().map(|(id, _)| id).collect())
-        .unwrap_or_default();
+    let last_round = previous_analysis(harness, project_id);
+    let previous: Vec<String> = last_round
+        .iter()
+        .flat_map(|last| last.findings.iter().map(|(id, _)| id.clone()))
+        .collect();
     let repeated: Vec<&str> = findings
         .iter()
         .filter(|item| previous.contains(&item.id))
@@ -2378,7 +2490,15 @@ fn analyze(harness: &Harness, project_id: &str) -> Result<()> {
             .map(|item| (item.id.clone(), item.severity.clone()))
             .collect(),
     };
+    let block = count_stalled_round(
+        harness,
+        project_id,
+        n,
+        current.blockers(),
+        last_round.as_ref(),
+    );
     remember_analysis(harness, project_id, &current);
+    print!("{block}");
     Ok(())
 }
 

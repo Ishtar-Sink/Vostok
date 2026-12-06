@@ -14,7 +14,7 @@ use anyhow::{bail, Result};
 use clap::Subcommand;
 use serde_json::{Map, Value};
 
-use crate::commands::project;
+use crate::commands::project::{self, ProjectAutonomyState};
 use crate::commands::spec::{self, AutonomyState};
 use crate::harness::Harness;
 use crate::support::{config_get, markdown_cell, markdown_table_rows, sha256_hex, utc_datetime};
@@ -373,14 +373,18 @@ pub fn render_block(loops: &[Loop], under_aval: bool) -> String {
     lines.join("\n") + "\n"
 }
 
-/// Bloco da saída do comando: sem a linha do freio sob o aval ativo da spec, que a condução trata.
+/// Bloco da saída do comando: sem a linha do freio sob o aval ativo da spec ou do projeto, que a condução trata.
 pub fn block_for(harness: &Harness, scope: &Scope, loops: &[Loop]) -> String {
     let under_aval = match scope {
         Scope::Spec(id) => matches!(
             spec::autonomy_state(harness, id),
             Ok((AutonomyState::Active, _, _))
         ),
-        Scope::Project(_) | Scope::Harness => false,
+        Scope::Project(id) => matches!(
+            project::project_autonomy_state(harness, id),
+            Ok((ProjectAutonomyState::Active, _))
+        ),
+        Scope::Harness => false,
     };
     render_block(loops, under_aval)
 }
@@ -711,6 +715,9 @@ fn archived_samples(harness: &Harness) -> Vec<BTreeMap<Signal, u32>> {
     dirs.iter()
         .filter_map(|dir| {
             let id = dir.file_name()?.to_str()?.to_string();
+            if project::is_project_id(&id) {
+                return None;
+            }
             Some(spec_sample(harness, &id, dir))
         })
         .collect()

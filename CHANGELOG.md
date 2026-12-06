@@ -2,6 +2,23 @@
 
 Mudanças de cada versão publicada do vostok. A versão mais recente fica no topo.
 
+## [0.15.0] - 2026-12-06
+
+### Recursos
+
+- Projetos acima da spec: `vostok project new` cria um projeto `PRJ-NNN` com o brief, os insumos e a decomposição em specs propostas, e `vostok project list` e `vostok project status` mostram o andamento calculado das specs filhas, ligadas pelo campo `parent`. (SPEC-098)
+- A decomposição é validada com `vostok project validate` e aprovada com `vostok project approve`, que cria uma spec em rascunho por spec proposta; as specs filhas são refinadas juntas, com as perguntas deduplicadas numa rodada do projeto, e `vostok project analyze` cruza as specs e aponta conflitos e contratos sem consumidor. (SPEC-098)
+- Aval do projeto inteiro: `vostok project autonomy grant` conduz as specs filhas em ondas pela ordem do `vostok project plan`, só com o projeto `clear`, e o aval acaba sozinho quando um contrato entre as specs muda. O projeto também é fechado e arquivado, e as voltas dele são contadas. (SPEC-098)
+- O painel ganha a lista de projetos e a página de cada projeto, com as specs filhas, a ordem, as pendências, as voltas e o aval; skills novas `create-project`, `decompose-project`, `adjust-project`, `approve-project` e `refine-project`. (SPEC-098)
+- Cancelar uma spec: `vostok spec cancel <SPEC_ID> --motivo "..."` encerra uma spec de `draft` a `planned`, arquiva a spec com as tarefas sem documentos finais e revoga o aval. Com tarefa em execução, o comando recusa e oferece o rollback dos arquivos, aplicado só com `--confirmar`. (SPEC-100)
+- A tela da spec no painel oferece cancelar com o motivo, a lista mostra o status `cancelled`, o projeto pai ignora a filha cancelada no andamento e lista as canceladas com o motivo; skill nova `cancel-spec`. (SPEC-100)
+- Espaço das pastas de build: `vostok build space` soma as pastas de build do checkout e das worktrees contra o limite (20 GB por padrão), marca as cópias com tarefa em execução e sai com código 1 acima do limite. As pastas e o limite ficam no grupo Tarefas da tela Configurações; sem pastas configuradas, cada `target` ao lado de um `Cargo.toml` é detectada. (SPEC-099)
+- `vostok build clean --maiores | --todas | --atual` limpa as pastas rodando o comando de cada uma: as maiores primeiro, só até ficar abaixo do limite e pulando as worktrees em execução, ou todas, ou só as da cópia atual, com o espaço liberado por pasta e no total. No fim de cada onda acima do limite, o `vostok task finish` mostra o bloco `## Espaço de build` e a `finish-task` pergunta onde limpar. (SPEC-099)
+
+### Correções
+
+- Na condução autônoma, a tarefa que fica em `validating` à espera de fechamento por outra tarefa conta como à espera, como a `executed`: o `vostok spec autonomy next` pede o commit da onda e segue, em vez de parar com "nada a avançar sozinho". (SPEC-101)
+
 ## [0.14.0] - 2026-12-05
 
 ### Recursos

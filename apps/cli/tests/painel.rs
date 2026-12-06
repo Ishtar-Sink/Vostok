@@ -1356,3 +1356,124 @@ fn projects_list_without_projects_is_empty() {
     assert_status(&response, "200");
     assert_eq!(body(&response), serde_json::json!({"projects": []}));
 }
+
+fn cancelled_child(project: &Project, id: &str, title: &str, parent: &str, reason: &str) {
+    write(
+        project,
+        &format!("vostok/work/.archive/{id}/spec.md"),
+        &format!(
+            "---\nid: {id}\ntitle: \"{title}\"\nstatus: cancelled\ntype: feature\nparent: {parent}\ncancelled_at: 2026-12-06T18:00:00Z\ncancel_reason: \"{reason}\"\n---\n\n# Spec\n"
+        ),
+    );
+    write(
+        project,
+        &format!("vostok/work/.archive/{id}/tasks/TASK-01/estado.yml"),
+        &format!("id: TASK-01\nspec: {id}\nstatus: done\n"),
+    );
+}
+
+#[test]
+fn cancelled_spec_meta_carries_the_status_and_the_reason() {
+    let project = Project::new();
+    cancelled_child(&project, "SPEC-110", "Relatórios", "", "fora do roadmap");
+    let running = start(project.root());
+
+    let response = get(running.address, "/api/specs/SPEC-110");
+    assert_status(&response, "200");
+    let value = body(&response);
+    assert_eq!(value["meta"]["status"], "cancelled", "{response}");
+    assert_eq!(value["meta"]["cancel_reason"], "fora do roadmap");
+    assert_eq!(value["meta"]["cancelled_at"], "2026-12-06T18:00:00Z");
+    assert_eq!(value["archived"], true);
+
+    let response = get(running.address, "/api/visao");
+    assert_status(&response, "200");
+    let value = body(&response);
+    let item = value["archived"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|item| item["meta"]["id"] == "SPEC-110")
+        .unwrap_or_else(|| panic!("{response}"))
+        .clone();
+    assert_eq!(item["meta"]["status"], "cancelled");
+    assert_eq!(item["tasks_total"], 1);
+    assert_eq!(item["tasks_done"], 1);
+}
+
+#[test]
+fn cancelled_child_is_out_of_the_project_progress_and_listed_with_the_reason() {
+    let project = project_fixture();
+    cancelled_child(
+        &project,
+        "SPEC-150",
+        "Sumida",
+        "PRJ-001",
+        "o cliente desistiu",
+    );
+    let running = start(project.root());
+
+    let response = get(running.address, "/api/projetos/PRJ-001");
+    assert_status(&response, "200");
+    let value = body(&response);
+    let ids: Vec<&str> = value["children"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|child| child["id"].as_str().unwrap())
+        .collect();
+    assert_eq!(ids, ["SPEC-101", "SPEC-102"], "{response}");
+    assert_eq!(value["tasks_done"], 1, "{response}");
+    assert_eq!(value["tasks_total"], 2, "{response}");
+    assert!(
+        !value["by_status"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|item| item["status"] == "cancelled"),
+        "{response}"
+    );
+    assert_eq!(
+        value["cancelled"],
+        serde_json::json!([{"id": "SPEC-150", "title": "Sumida", "reason": "o cliente desistiu"}])
+    );
+    let pendencies = value["pendencies"].as_array().unwrap();
+    assert!(
+        pendencies
+            .iter()
+            .any(|line| line == "P-03 volta a ficar pendente: SPEC-150 foi cancelada"),
+        "{response}"
+    );
+    assert!(
+        !pendencies
+            .iter()
+            .any(|line| line == "SPEC-150 citada em decomposicao.md não foi encontrada"),
+        "{response}"
+    );
+    let cancelled_wave = value["waves"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .flat_map(|wave| wave["specs"].as_array().unwrap().iter())
+        .find(|item| item["spec"] == "SPEC-150")
+        .unwrap_or_else(|| panic!("{response}"))
+        .clone();
+    assert_eq!(cancelled_wave["status"], "cancelled");
+
+    let response = get(running.address, "/api/projetos");
+    let value = body(&response);
+    let first = &value["projects"][0];
+    assert_eq!(first["id"], "PRJ-001");
+    assert_eq!(first["specs_total"], 2, "{response}");
+    assert_eq!(first["tasks_total"], 2, "{response}");
+}
+
+#[test]
+fn project_without_cancelled_children_has_an_empty_cancelled_list() {
+    let project = project_fixture();
+    let running = start(project.root());
+
+    let response = get(running.address, "/api/projetos/PRJ-002");
+    assert_status(&response, "200");
+    assert_eq!(body(&response)["cancelled"], serde_json::json!([]));
+}

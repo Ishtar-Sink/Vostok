@@ -1,4 +1,4 @@
-//! Servidor HTTP do painel: escuta só em `127.0.0.1`, serve o bundle de `apps/painel` com o token da sessão, despacha os GET para a leitura e o aviso ao vivo e aceita POST só nas três rotas de conferência de evidências (DEC-006), na de configurações das evidências (DEC-007) e na de todas as configurações (SPEC-092); os demais métodos e rotas respondem 405.
+//! Servidor HTTP do painel: escuta só em `127.0.0.1`, serve o bundle de `apps/painel` com o token da sessão, despacha os GET para a leitura e o aviso ao vivo e aceita POST só nas três rotas de conferência de evidências (DEC-006), na de configurações das evidências (DEC-007) e na de todas as configurações (SPEC-092) e na de cancelamento de spec (SPEC-100); os demais métodos e rotas respondem 405.
 
 use std::fs::File;
 use std::io::{self, Read, Seek, SeekFrom};
@@ -150,7 +150,8 @@ impl PostHeaders {
 }
 
 /// Despacha um POST: a rota de todas as configurações (SPEC-092), a de configurações das
-/// evidências (DEC-007) ou as três de conferência (DEC-006); o resto responde 405 em `review_post`.
+/// evidências (DEC-007), a de cancelamento de spec (SPEC-100) ou as três de conferência (DEC-006);
+/// o resto responde 405 em `review_post`.
 pub fn post_route(
     painel: &Painel,
     session: &Session,
@@ -158,11 +159,69 @@ pub fn post_route(
     headers: &PostHeaders,
     body: &[u8],
 ) -> Reply {
-    let path = url.split('?').next().unwrap_or_default();
-    match path.trim_matches('/') {
-        "api/configuracoes" => all_settings_post(painel, session, headers, body),
-        "api/configuracoes/evidencias" => settings_post(painel, session, headers, body),
+    let path = url.split('?').next().unwrap_or_default().trim_matches('/');
+    match path.split('/').collect::<Vec<_>>().as_slice() {
+        ["api", "configuracoes"] => all_settings_post(painel, session, headers, body),
+        ["api", "configuracoes", "evidencias"] => settings_post(painel, session, headers, body),
+        ["api", "specs", spec, "cancelar"] => cancel_post(painel, session, spec, headers, body),
         _ => review_post(painel, session, url, headers, body),
+    }
+}
+
+/// POST de cancelamento de spec (SPEC-100), com o token da sessão e `Host` e `Origin` do próprio
+/// painel; cancela pela mesma função do `vostok spec cancel` e responde a spec arquivada.
+pub fn cancel_post(
+    painel: &Painel,
+    session: &Session,
+    spec: &str,
+    headers: &PostHeaders,
+    body: &[u8],
+) -> Reply {
+    if !trusted_request(session, headers) {
+        return text(403, "token ou origem recusados; nada foi alterado");
+    }
+    let Ok(spec) = safe_segment(spec) else {
+        return not_found();
+    };
+    let motivo = serde_json::from_slice::<serde_json::Value>(body)
+        .ok()
+        .and_then(|value| {
+            value
+                .get("motivo")?
+                .as_str()
+                .map(|text| text.trim().to_string())
+        })
+        .filter(|motivo| !motivo.is_empty());
+    let Some(motivo) = motivo else {
+        return text(
+            400,
+            "corpo inválido; envie {\"motivo\": \"...\"}; nada foi alterado",
+        );
+    };
+    if read::spec_status(painel, spec).is_none() {
+        return not_found();
+    }
+    let result = {
+        let _guard = WRITE_LOCK
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        crate::commands::spec::cancel_spec(
+            &Harness {
+                root: painel.root.clone(),
+            },
+            spec,
+            &motivo,
+        )
+    };
+    match result {
+        Ok(()) => read::route(painel, &["api", "specs", spec], "").unwrap_or_else(not_found),
+        Err(error) => json_reply(
+            409,
+            serde_json::json!({
+                "erro": error.to_string(),
+                "tarefas": read::running_tasks(painel, spec),
+            }),
+        ),
     }
 }
 
@@ -658,6 +717,42 @@ mod tests {
         assert!(String::from_utf8(reply.body)
             .unwrap()
             .contains("\"valores\""));
+    }
+
+    #[test]
+    fn cancelar_post_sem_token_e_403() {
+        let untrusted = PostHeaders {
+            host: None,
+            origin: None,
+            token: None,
+        };
+        let reply = post_route(
+            &painel(),
+            &session(),
+            "/api/specs/SPEC-001/cancelar",
+            &untrusted,
+            br#"{"motivo":"fora do roadmap"}"#,
+        );
+        assert_eq!(reply.status, 403);
+    }
+
+    #[test]
+    fn cancelar_post_sem_motivo_e_400() {
+        for body in [
+            b"{}".as_slice(),
+            br#"{"motivo": "   "}"#.as_slice(),
+            br#"{"motivo": 5}"#.as_slice(),
+            "não é json".as_bytes(),
+        ] {
+            let reply = post_route(
+                &painel(),
+                &session(),
+                "/api/specs/SPEC-001/cancelar",
+                &trusted_headers(),
+                body,
+            );
+            assert_eq!(reply.status, 400, "{body:?}");
+        }
     }
 
     #[test]

@@ -1057,6 +1057,210 @@ fn conferencia_post_pagina_entrega_o_token_da_sessao() {
     assert_ne!(page_token(other.address), token);
 }
 
+// --- Cancelamento de spec (SPEC-100) ---
+
+#[cfg(painel_bundle)]
+const CANCEL_ROUTE: &str = "/api/specs/SPEC-001/cancelar";
+
+#[cfg(painel_bundle)]
+const CANCEL_SPEC_FILE: &str = "vostok/work/specs/refined/SPEC-001-cancelar.md";
+
+#[cfg(painel_bundle)]
+fn spec_to_cancel(project: &common::Project, status: &str) {
+    let file = project.root().join(CANCEL_SPEC_FILE);
+    fs::create_dir_all(file.parent().unwrap()).unwrap();
+    fs::write(
+        file,
+        format!("---\nid: SPEC-001\ntitle: \"Cancelar\"\nstatus: {status}\ntype: feature\n---\n\n# Cancelar\n"),
+    )
+    .unwrap();
+}
+
+#[cfg(painel_bundle)]
+fn cancel_spec_text(project: &common::Project) -> String {
+    fs::read_to_string(project.root().join(CANCEL_SPEC_FILE)).unwrap_or_default()
+}
+
+#[cfg(painel_bundle)]
+fn body_json(raw: &Raw) -> serde_json::Value {
+    serde_json::from_slice(&raw.body).unwrap_or_else(|_| panic!("{}", body_text(raw)))
+}
+
+#[cfg(painel_bundle)]
+#[test]
+fn cancelar_post_arquiva_a_spec_com_o_motivo() {
+    let project = common::Project::new();
+    spec_to_cancel(&project, "refined");
+    let painel = start(project.root());
+    let token = page_token(painel.address);
+
+    let response = post(
+        painel.address,
+        CANCEL_ROUTE,
+        &trusted(painel.address, "127.0.0.1", &token),
+        r#"{"motivo": "fora do roadmap"}"#,
+    );
+    assert!(response.status().contains(" 200 "), "{}", response.head);
+    let value = body_json(&response);
+    assert_eq!(value["meta"]["status"], "cancelled", "{value}");
+    assert_eq!(value["meta"]["cancel_reason"], "fora do roadmap");
+    assert_eq!(value["archived"], true);
+    let archived =
+        fs::read_to_string(project.root().join("vostok/work/.archive/SPEC-001/spec.md")).unwrap();
+    assert!(archived.contains("status: cancelled"), "{archived}");
+    assert!(archived.contains("fora do roadmap"), "{archived}");
+    assert!(!project.root().join(CANCEL_SPEC_FILE).exists());
+}
+
+#[cfg(painel_bundle)]
+#[test]
+fn cancelar_post_recusa_sem_token_ou_de_outra_origem() {
+    let project = common::Project::new();
+    spec_to_cancel(&project, "refined");
+    let painel = start(project.root());
+    let token = page_token(painel.address);
+    let port = painel.address.port();
+    let good = trusted(painel.address, "127.0.0.1", &token);
+    let without_token: Vec<_> = good
+        .iter()
+        .filter(|(name, _)| name != "X-Vostok-Token")
+        .cloned()
+        .collect();
+    let wrong_token = trusted(painel.address, "127.0.0.1", &"0".repeat(64));
+    let mut evil_origin = good.clone();
+    evil_origin[1].1 = "http://evil.example".to_string();
+    let without_origin: Vec<_> = good
+        .iter()
+        .filter(|(name, _)| name != "Origin")
+        .cloned()
+        .collect();
+    let mut evil_host = good.clone();
+    evil_host[0].1 = format!("evil.example:{port}");
+    for headers in [
+        without_token,
+        wrong_token,
+        evil_origin,
+        without_origin,
+        evil_host,
+    ] {
+        let response = post(
+            painel.address,
+            CANCEL_ROUTE,
+            &headers,
+            r#"{"motivo": "fora do roadmap"}"#,
+        );
+        assert!(
+            response.status().contains(" 403 "),
+            "{:?} {}",
+            headers,
+            response.head
+        );
+        assert!(cancel_spec_text(&project).contains("status: refined"));
+    }
+}
+
+#[cfg(painel_bundle)]
+#[test]
+fn cancelar_post_recusa_motivo_vazio() {
+    let project = common::Project::new();
+    spec_to_cancel(&project, "refined");
+    let painel = start(project.root());
+    let token = page_token(painel.address);
+    for body in [r#"{"motivo": ""}"#, "{}"] {
+        let response = post(
+            painel.address,
+            CANCEL_ROUTE,
+            &trusted(painel.address, "127.0.0.1", &token),
+            body,
+        );
+        assert!(
+            response.status().contains(" 400 "),
+            "{body} {}",
+            response.head
+        );
+        assert!(cancel_spec_text(&project).contains("status: refined"));
+    }
+}
+
+#[cfg(painel_bundle)]
+#[test]
+fn cancelar_post_recusa_spec_com_tarefa_em_execucao() {
+    let project = writable_project();
+    spec_to_cancel(&project, "planned");
+    let root = project.root();
+    for args in [
+        ["init", "-q"].as_slice(),
+        ["add", "-A"].as_slice(),
+        [
+            "-c",
+            "user.name=Teste",
+            "-c",
+            "user.email=teste@example.com",
+            "commit",
+            "-qm",
+            "inicial",
+        ]
+        .as_slice(),
+    ] {
+        let status = Command::new("git")
+            .args(args)
+            .current_dir(root)
+            .status()
+            .unwrap();
+        assert!(status.success(), "git {args:?}");
+    }
+    fs::write(root.join("novo.txt"), "novo\n").unwrap();
+    let painel = start(root);
+    let token = page_token(painel.address);
+
+    let response = post(
+        painel.address,
+        CANCEL_ROUTE,
+        &trusted(painel.address, "127.0.0.1", &token),
+        r#"{"motivo": "fora do roadmap"}"#,
+    );
+    assert!(response.status().contains(" 409 "), "{}", response.head);
+    let value = body_json(&response);
+    assert_eq!(value["tarefas"], serde_json::json!(["TASK-01"]), "{value}");
+    assert!(
+        value["erro"]
+            .as_str()
+            .unwrap_or_default()
+            .contains("tem tarefa em execução com arquivos sem commit"),
+        "{value}"
+    );
+    assert!(cancel_spec_text(&project).contains("status: planned"));
+    assert!(root.join(WRITABLE_TASK).is_dir());
+    assert!(!root.join("vostok/work/.archive/SPEC-001").exists());
+}
+
+#[cfg(painel_bundle)]
+#[test]
+fn cancelar_post_spec_inexistente_e_404_e_terminada_e_409() {
+    let project = common::Project::new();
+    let painel = start(project.root());
+    let token = page_token(painel.address);
+    let headers = trusted(painel.address, "127.0.0.1", &token);
+
+    let missing = post(
+        painel.address,
+        "/api/specs/SPEC-999/cancelar",
+        &headers,
+        r#"{"motivo": "fora do roadmap"}"#,
+    );
+    assert!(missing.status().contains(" 404 "), "{}", missing.head);
+
+    spec_to_cancel(&project, "implemented");
+    let finished = post(
+        painel.address,
+        CANCEL_ROUTE,
+        &headers,
+        r#"{"motivo": "fora do roadmap"}"#,
+    );
+    assert!(finished.status().contains(" 409 "), "{}", finished.head);
+    assert!(cancel_spec_text(&project).contains("status: implemented"));
+}
+
 // --- Configurações das evidências (SPEC-052) ---
 
 const SETTINGS_ROUTE: &str = "/api/configuracoes/evidencias";

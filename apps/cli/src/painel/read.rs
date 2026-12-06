@@ -57,6 +57,8 @@ const SPEC_FIELDS: &[&str] = &[
     "approved_at",
     "adjustments",
     "parent",
+    "cancelled_at",
+    "cancel_reason",
 ];
 
 /// Quantas linhas do registro de execução entram na atividade recente da visão.
@@ -373,10 +375,17 @@ impl Layout<'_> {
             .archived()
             .iter()
             .map(|(dir, file)| {
-                let tasks = task_dirs(&dir.join("tasks")).len();
+                let tasks = task_dirs(&dir.join("tasks"));
+                let done = tasks
+                    .iter()
+                    .filter(|task| {
+                        pair_value(&estado_pairs(&task.join("estado.yml")), "status") == "done"
+                    })
+                    .count();
                 format!(
-                    "{{\"meta\":{},\"tasks_total\":{tasks},\"archived\":true}}",
-                    frontmatter_json(file, SPEC_FIELDS)
+                    "{{\"meta\":{},\"tasks_done\":{done},\"tasks_total\":{},\"archived\":true}}",
+                    frontmatter_json(file, SPEC_FIELDS),
+                    tasks.len()
                 )
             })
             .collect();
@@ -826,6 +835,7 @@ impl Layout<'_> {
         let (mut tasks_done, mut tasks_total) = (0, 0);
         let items = children
             .iter()
+            .filter(|child| !child.is_cancelled())
             .map(|child| {
                 let (done, total) = project::task_progress(&harness, &child.id);
                 tasks_done += done;
@@ -861,6 +871,7 @@ impl Layout<'_> {
         let state = estado_pairs(&state_file);
         let brief = fs::read_to_string(dir.join(project::BRIEF_FILE)).unwrap_or_default();
         let (children, by_status, tasks_done, tasks_total) = self.children_progress(safe_id);
+        let all_children = project::children(&harness, safe_id).unwrap_or_default();
         let meta: serde_json::Map<String, serde_json::Value> = [
             "id",
             "title",
@@ -878,11 +889,12 @@ impl Layout<'_> {
                 "path": self.relative(&dir),
                 "archived": archived,
                 "brief": strip_frontmatter(&brief),
-                "waves": self.project_waves(&dir, &children),
+                "waves": self.project_waves(&dir, &all_children),
                 "pendencies": self.project_pendencies(safe_id, &brief),
                 "loops": loops_value(&loops::list(&harness, &loops::Scope::Project(safe_id.to_string()))),
                 "autonomy": project_autonomy_json(&state_text),
                 "children": children,
+                "cancelled": self.cancelled_json(safe_id),
                 "by_status": by_status,
                 "tasks_done": tasks_done,
                 "tasks_total": tasks_total,
@@ -892,7 +904,7 @@ impl Layout<'_> {
     }
 
     /// Specs propostas por onda das dependências; vazio com ciclo ou sem decomposição.
-    fn project_waves(&self, dir: &Path, children: &[serde_json::Value]) -> Vec<serde_json::Value> {
+    fn project_waves(&self, dir: &Path, children: &[ChildSpec]) -> Vec<serde_json::Value> {
         let decomposition =
             fs::read_to_string(dir.join(project::DECOMPOSITION_FILE)).unwrap_or_default();
         let Ok(ordered) = project::spec_waves(&project::proposed_specs(&decomposition)) else {
@@ -901,8 +913,8 @@ impl Layout<'_> {
         let status_of = |spec: &str| {
             children
                 .iter()
-                .find(|child| child["id"] == spec)
-                .map_or("", |child| child["status"].as_str().unwrap_or_default())
+                .find(|child| child.id == spec)
+                .map_or("", |child| child.status.as_str())
         };
         let mut waves: Vec<(usize, Vec<serde_json::Value>)> = Vec::new();
         for ordered_spec in &ordered {
@@ -925,6 +937,21 @@ impl Layout<'_> {
             .collect()
     }
 
+    /// Filhas canceladas do projeto, com o motivo do cancelamento (SPEC-100).
+    fn cancelled_json(&self, id: &str) -> Vec<serde_json::Value> {
+        project::cancelled_children(&self.harness(), id)
+            .unwrap_or_default()
+            .into_iter()
+            .map(|child| {
+                serde_json::json!({
+                    "id": child.id,
+                    "title": child.title,
+                    "reason": child.cancel_reason.unwrap_or_default(),
+                })
+            })
+            .collect()
+    }
+
     /// As mesmas linhas do `vostok project status`: filhas ausentes, pendências do projeto e das filhas.
     fn project_pendencies(&self, id: &str, brief: &str) -> Vec<String> {
         let harness = self.harness();
@@ -938,13 +965,14 @@ impl Layout<'_> {
                 )
             })
             .collect();
+        lines.extend(project::reopened_pendencies(&harness, id).unwrap_or_default());
         lines.extend(
             project::open_pendencies(brief)
                 .into_iter()
                 .map(|text| format!("{id}: {text}")),
         );
         let children: Vec<ChildSpec> = project::children(&harness, id).unwrap_or_default();
-        for child in &children {
+        for child in children.iter().filter(|child| !child.is_cancelled()) {
             let content = fs::read_to_string(&child.path).unwrap_or_default();
             lines.extend(
                 project::open_pendencies(&content)
@@ -954,6 +982,31 @@ impl Layout<'_> {
         }
         lines
     }
+}
+
+/// Status da spec aberta ou arquivada; `None` quando ela não existe.
+pub fn spec_status(painel: &Painel, id: &str) -> Option<String> {
+    let layout = Layout::new(painel);
+    if let Some(spec) = layout.specs().into_iter().find(|spec| spec.id == id) {
+        return Some(spec.status);
+    }
+    frontmatter_get(&layout.archive.join(id).join("spec.md"), "status").ok()
+}
+
+/// Tarefas da spec em execução (`in_progress` ou `executed`), em ordem de ID.
+pub fn running_tasks(painel: &Painel, spec: &str) -> Vec<String> {
+    let layout = Layout::new(painel);
+    task_dirs(&layout.tasks.join(spec))
+        .iter()
+        .filter(|dir| {
+            let status = pair_value(&estado_pairs(&dir.join("estado.yml")), "status");
+            status == "in_progress" || status == "executed"
+        })
+        .filter_map(|dir| {
+            dir.file_name()
+                .map(|name| name.to_string_lossy().into_owned())
+        })
+        .collect()
 }
 
 /// Pastas `PRJ-NNN` de um diretório.

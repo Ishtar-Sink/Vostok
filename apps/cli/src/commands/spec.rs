@@ -1655,6 +1655,14 @@ fn cancel(specs: &Specs, spec_id: &str, motivo: Option<&str>) -> Result<()> {
     Ok(())
 }
 
+/// Cancela a spec com o motivo pela mesma regra do vostok spec cancel; usado pela rota do painel (SPEC-100).
+pub fn cancel_spec(harness: &Harness, spec_id: &str, motivo: &str) -> Result<()> {
+    let specs = Specs {
+        harness: harness.clone(),
+    };
+    cancel(&specs, spec_id, Some(motivo))
+}
+
 /// Recusa o cancelamento quando uma tarefa em execução ou executada deixou arquivos sem commit.
 fn refuse_running_tasks(specs: &Specs, spec_id: &str) -> Result<()> {
     let running = [

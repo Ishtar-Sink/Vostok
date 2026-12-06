@@ -425,6 +425,7 @@ const CATALOG: &[CatalogEntry] = &[
     status("specs.status.planned", SPECS, "Status de planejada", "Valor do status da spec com as tarefas criadas."),
     status("specs.status.implemented", SPECS, "Status de implementada", "Valor do status da spec com todas as tarefas concluídas."),
     status("specs.status.archived", SPECS, "Status de arquivada", "Valor do status da spec finalizada e arquivada."),
+    status("specs.status.cancelled", SPECS, "Status de cancelada", "Valor do status da spec cancelada com motivo e arquivada sem documentos."),
     text("specs.template", SPECS, "Template do rascunho", "Template da nova spec, relativo à pasta dos templates."),
     path("specs.draft_dir", SPECS, "Pasta dos rascunhos", "Pasta, dentro da pasta das specs, onde o rascunho é criado."),
     path("specs.file_name", SPECS, "Nome do arquivo da spec", "Nome do arquivo da spec, com #{SPEC_ID} e #{SPEC_SLUG}."),

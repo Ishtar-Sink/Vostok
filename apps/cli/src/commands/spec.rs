@@ -35,6 +35,13 @@ pub enum SpecCommand {
     New { title: Option<String> },
     /// Lista as specs, opcionalmente filtradas por status.
     List { status: Option<String> },
+    /// Cancela a spec, de draft a planned, com o motivo, e a arquiva sem documentos.
+    Cancel {
+        spec_id: String,
+        /// Por que a spec foi cancelada; obrigatório.
+        #[arg(long, allow_hyphen_values = true)]
+        motivo: Option<String>,
+    },
     /// Cria a spec refinada com as seções do tipo.
     Refine {
         #[arg(allow_hyphen_values = true)]
@@ -115,6 +122,7 @@ pub fn run(command: SpecCommand) -> Result<()> {
     match command {
         SpecCommand::New { title } => create_new(&specs, title.unwrap_or_default()),
         SpecCommand::List { status } => list(&specs, status.as_deref()),
+        SpecCommand::Cancel { spec_id, motivo } => cancel(&specs, &spec_id, motivo.as_deref()),
         SpecCommand::Refine { spec_id, kind } => refine(&specs, spec_id, kind),
         SpecCommand::Validate { spec_id } => validate_refined(&specs, &spec_id),
         SpecCommand::MarkRefined { spec_id } => mark_refined(&specs, &spec_id),
@@ -346,6 +354,7 @@ fn list(specs: &Specs, status_filter: Option<&str>) -> Result<()> {
             table_cell(&status)
         ));
     }
+    rows.extend(cancelled_rows(specs, status_filter)?);
     if rows.is_empty() {
         println!("Nenhuma spec encontrada.");
         return Ok(());
@@ -356,6 +365,40 @@ fn list(specs: &Specs, status_filter: Option<&str>) -> Result<()> {
         println!("{row}");
     }
     Ok(())
+}
+
+/// Linhas das specs canceladas, que ficam no arquivo; as finalizadas continuam fora da lista.
+fn cancelled_rows(specs: &Specs, status_filter: Option<&str>) -> Result<Vec<String>> {
+    let cancelled = cancelled_status(specs);
+    if status_filter.is_some_and(|wanted| !wanted.is_empty() && wanted != cancelled) {
+        return Ok(Vec::new());
+    }
+    let Ok(entries) = fs::read_dir(specs.harness.path("archive")?) else {
+        return Ok(Vec::new());
+    };
+    let mut files: Vec<PathBuf> = entries
+        .flatten()
+        .map(|entry| entry.path().join("spec.md"))
+        .filter(|file| file.is_file())
+        .collect();
+    files.sort();
+    let rows = files
+        .iter()
+        .filter(|file| frontmatter_get(file, "status").is_ok_and(|status| status == cancelled))
+        .filter_map(|file| {
+            let id = frontmatter_get(file, "id").ok()?;
+            let title = frontmatter_get(file, "title").unwrap_or_default();
+            let relative = file.strip_prefix(&specs.harness.root).unwrap_or(file);
+            Some(format!(
+                "| {} | {} | {} | {} |",
+                table_cell(&id),
+                table_cell(&title),
+                table_cell(&cancelled),
+                relative.display()
+            ))
+        })
+        .collect();
+    Ok(rows)
 }
 
 fn table_cell(value: &str) -> String {
@@ -1458,6 +1501,179 @@ pub(crate) fn frontmatter_put(path: &Path, key: &str, value: &str) -> Result<()>
     }
     fs::write(path, out)?;
     Ok(())
+}
+
+// --- cancel ---
+
+fn cancelled_status(specs: &Specs) -> String {
+    specs
+        .status("cancelled")
+        .unwrap_or_else(|_| "cancelled".to_string())
+}
+
+fn cancellable_statuses(specs: &Specs) -> Result<Vec<String>> {
+    ["draft", "refined", "approved", "planned"]
+        .iter()
+        .map(|name| specs.status(name))
+        .collect()
+}
+
+/// Caminho relativo à raiz do projeto, para as mensagens; fora dela, o caminho inteiro.
+fn project_relative(specs: &Specs, path: &Path) -> String {
+    let path = normalize_lexically(path);
+    specs
+        .project_root()
+        .ok()
+        .and_then(|root| path.strip_prefix(root).ok().map(Path::to_path_buf))
+        .unwrap_or(path)
+        .display()
+        .to_string()
+        .trim_start_matches('/')
+        .to_string()
+}
+
+fn copy_tree(source: &Path, target: &Path) -> io::Result<()> {
+    fs::create_dir_all(target)?;
+    for entry in fs::read_dir(source)? {
+        let entry = entry?;
+        let destination = target.join(entry.file_name());
+        if entry.file_type()?.is_dir() {
+            copy_tree(&entry.path(), &destination)?;
+        } else {
+            fs::copy(entry.path(), destination)?;
+        }
+    }
+    Ok(())
+}
+
+/// O que acompanha a spec cancelada para o arquivo; cada item só quando existe.
+struct CancelSources {
+    spec: PathBuf,
+    draft: Option<PathBuf>,
+    tasks: Option<PathBuf>,
+    plan: Option<PathBuf>,
+    decisions: Option<PathBuf>,
+}
+
+impl CancelSources {
+    fn collect(specs: &Specs, spec_id: &str, spec: PathBuf) -> Result<Self> {
+        let tasks = specs.harness.path("tasks")?.join(spec_id);
+        let plan = specs.harness.path("plans")?.join(format!("{spec_id}.md"));
+        let decisions = decisions_file(&specs.harness, spec_id)?;
+        let draft = find_by_id(&specs.draft_dir()?, spec_id).filter(|draft| *draft != spec);
+        Ok(Self {
+            spec,
+            draft,
+            tasks: tasks.is_dir().then_some(tasks),
+            plan: plan.is_file().then_some(plan),
+            decisions: decisions.is_file().then_some(decisions),
+        })
+    }
+
+    fn remove_originals(&self) -> Result<()> {
+        fs::remove_file(&self.spec)?;
+        if let Some(draft) = &self.draft {
+            fs::remove_file(draft)?;
+        }
+        if let Some(tasks) = &self.tasks {
+            fs::remove_dir_all(tasks)?;
+        }
+        for file in [&self.plan, &self.decisions].into_iter().flatten() {
+            fs::remove_file(file)?;
+        }
+        Ok(())
+    }
+}
+
+fn cancel(specs: &Specs, spec_id: &str, motivo: Option<&str>) -> Result<()> {
+    let motivo = motivo.map(str::trim).unwrap_or_default();
+    if motivo.is_empty() {
+        bail!("o cancelamento precisa do motivo em --motivo; nada foi alterado");
+    }
+    let Some(spec) = find_spec_any(specs, spec_id)? else {
+        match archived_spec(specs, spec_id)? {
+            Some(archived) => {
+                let status = frontmatter_get(&archived, "status").unwrap_or_default();
+                bail!("a {spec_id} já terminou ({status}); nada foi alterado")
+            }
+            None => bail!("spec {spec_id} não encontrada"),
+        }
+    };
+    let status = frontmatter_get(&spec, "status").unwrap_or_default();
+    let cancelled = cancelled_status(specs);
+    if status == specs.status("implemented")? {
+        bail!("a {spec_id} está {status}; uma spec implementada segue pelo vostok finalize");
+    }
+    if status == specs.status("archived")? || status == cancelled {
+        bail!("a {spec_id} já terminou ({status}); nada foi alterado");
+    }
+    if !cancellable_statuses(specs)?.contains(&status) {
+        bail!("a {spec_id} está {status}; só specs de draft a planned são canceladas");
+    }
+    let target = specs.harness.path("archive")?.join(spec_id);
+    if target.exists() {
+        bail!(
+            "o destino do arquivo já existe: {}; nada foi alterado",
+            project_relative(specs, &target)
+        );
+    }
+    let sources = CancelSources::collect(specs, spec_id, spec)?;
+    let revoked = match copy_cancelled(&sources, &target, &cancelled, motivo) {
+        Ok(revoked) => revoked,
+        Err(error) => {
+            let _ = fs::remove_dir_all(&target);
+            bail!("{error}\nfalha ao copiar para o arquivo; nada foi removido");
+        }
+    };
+    sources.remove_originals()?;
+    println!(
+        "Spec {spec_id} cancelada e arquivada em {}, com status '{cancelled}'.",
+        project_relative(specs, &target)
+    );
+    println!("Motivo: {motivo}");
+    if revoked {
+        println!("Aval da {spec_id} revogado.");
+    }
+    Ok(())
+}
+
+/// Copia a spec e o que a acompanha para o arquivo e marca a cópia como cancelada; devolve se o
+/// aval foi revogado. Os originais só são removidos depois, para nada se perder numa falha.
+fn copy_cancelled(
+    sources: &CancelSources,
+    target: &Path,
+    cancelled: &str,
+    motivo: &str,
+) -> Result<bool> {
+    fs::create_dir_all(target)?;
+    let spec = target.join("spec.md");
+    fs::copy(&sources.spec, &spec)?;
+    if let Some(tasks) = &sources.tasks {
+        copy_tree(tasks, &target.join("tasks"))?;
+    }
+    if let Some(plan) = &sources.plan {
+        fs::copy(plan, target.join("plan.md"))?;
+    }
+    if let Some(decisions) = &sources.decisions {
+        fs::copy(decisions, target.join("decisoes.md"))?;
+    }
+    let now = utc_now();
+    frontmatter_put(&spec, "status", cancelled)?;
+    frontmatter_put(&spec, "updated_at", &now)?;
+    frontmatter_put(&spec, "cancelled_at", &now)?;
+    frontmatter_put(
+        &spec,
+        "cancel_reason",
+        &format!("\"{}\"", yaml_escape(motivo)),
+    )?;
+    record_status(&spec, cancelled)?;
+    match read_autonomy(&spec).filter(|aval| aval.revogado.is_none()) {
+        Some(autonomy) => {
+            revoke_block(&spec, autonomy, motivo)?;
+            Ok(true)
+        }
+        None => Ok(false),
+    }
 }
 
 // --- autonomy ---

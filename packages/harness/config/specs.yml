@@ -15,6 +15,7 @@ status:
   planned: planned
   implemented: implemented   # todas as tarefas da spec concluídas (vostok task finish)
   archived: archived         # spec finalizada e arquivada (vostok finalize archive)
+  cancelled: cancelled       # spec cancelada com motivo e arquivada sem documentos (vostok spec cancel)
 
 # --- Rascunho (vostok spec new) ---
 

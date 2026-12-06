@@ -161,7 +161,7 @@ fn ct13_skills_and_skill_templates_call_vostok() {
         .iter()
         .filter(|file| file.starts_with("skills/default/") && file.ends_with("/SKILL.md"))
         .collect();
-    assert_eq!(skills.len(), 29, "skills padrão embutidas: {skills:?}");
+    assert_eq!(skills.len(), 30, "skills padrão embutidas: {skills:?}");
     let templates: Vec<&String> = files
         .iter()
         .filter(|file| file.starts_with("templates/skill/") && file.ends_with(".md"))
@@ -264,6 +264,61 @@ fn create_spec_skill_creates_the_draft_without_refining() {
     assert!(catalog
         .lines()
         .any(|line| line.starts_with("| create-spec |")));
+}
+
+#[test]
+fn cancel_spec_skill_confirms_the_reason_and_the_rollback() {
+    let skill = String::from_utf8(
+        embedded::file("skills/default/cancel-spec/SKILL.md")
+            .expect("cancel-spec embutida")
+            .to_vec(),
+    )
+    .unwrap();
+    assert!(skill.starts_with("---\nname: cancel-spec\n"));
+    for required in [
+        "vostok spec cancel <SPEC_ID> --motivo \"<motivo>\"",
+        "vostok spec cancel <SPEC_ID> --rollback",
+        "vostok spec cancel <SPEC_ID> --rollback --confirmar",
+        "template `question`",
+        "Nunca cancele uma spec por iniciativa própria",
+        "Nunca aplique o rollback sem a confirmação do usuário",
+    ] {
+        assert!(skill.contains(required), "{required}");
+    }
+    let step_reason = skill.find("### 3. Confirmar o motivo").unwrap();
+    let first_cancel = skill.find("vostok spec cancel <SPEC_ID> --motivo").unwrap();
+    assert!(first_cancel > step_reason);
+    let step_rollback = skill.find("### 6. Confirmar o rollback").unwrap();
+    let first_confirm = skill.find("--rollback --confirmar").unwrap();
+    assert!(first_confirm > step_rollback);
+    for forbidden in ["## Sob o aval", "--persona"] {
+        assert!(!skill.contains(forbidden), "{forbidden}");
+    }
+}
+
+#[test]
+fn cancel_spec_skill_is_installed_with_the_catalog_and_its_context() {
+    let dir = TempDir::new().unwrap();
+    let init = vostok_at(dir.path())
+        .args(["init", "--yes"])
+        .output()
+        .unwrap();
+    assert!(init.status.success());
+    let redirect = fs::read_to_string(dir.path().join(".claude/skills/cancel-spec/SKILL.md"))
+        .expect("atalho da skill");
+    assert!(redirect.contains("`vostok/skills/default/cancel-spec/SKILL.md`"));
+    let catalog = fs::read_to_string(dir.path().join("vostok/context/skill-catalog.md")).unwrap();
+    assert!(catalog
+        .lines()
+        .any(|line| line.starts_with("| cancel-spec |")
+            && line.contains("`../skills/default/cancel-spec`")));
+    let context = vostok_at(dir.path())
+        .args(["context", "load", "--skill", "cancel-spec"])
+        .output()
+        .unwrap();
+    let text = String::from_utf8(context.stdout).unwrap();
+    assert!(text.contains("# Contexto adicional"));
+    assert!(text.contains("--- arquivo: config/specs.yml ---"));
 }
 
 #[test]

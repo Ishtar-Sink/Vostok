@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 use anyhow::{bail, Context, Result};
 use clap::Subcommand;
 
-use crate::commands::loops::{self, Counters, Scope};
+use crate::commands::loops::{self, Counters, Observation, Scope, Signal, Target};
 use crate::commands::spec::frontmatter_put;
 use crate::commands::task::{task_entries, TaskDoc};
 use crate::harness::Harness;
@@ -96,6 +96,12 @@ pub enum ProjectCommand {
     Plan { project_id: String },
     /// Cruza as specs filhas e lista os achados, sem alterar os documentos; cada execução é uma rodada.
     Analyze { project_id: String },
+    /// Marca o projeto como clear quando nada falta.
+    MarkClear { project_id: String },
+    /// Fecha o projeto com todas as specs filhas arquivadas.
+    Close { project_id: String },
+    /// Move o projeto fechado para a pasta de arquivo.
+    Archive { project_id: String },
 }
 
 #[derive(Debug, Subcommand)]
@@ -146,6 +152,9 @@ pub fn run(command: ProjectCommand) -> Result<()> {
         } => round(&harness, &project_id, &step, abertas),
         ProjectCommand::Plan { project_id } => plan(&harness, &project_id),
         ProjectCommand::Analyze { project_id } => analyze(&harness, &project_id),
+        ProjectCommand::MarkClear { project_id } => mark_clear(&harness, &project_id),
+        ProjectCommand::Close { project_id } => close(&harness, &project_id),
+        ProjectCommand::Archive { project_id } => archive(&harness, &project_id),
     }
 }
 
@@ -192,10 +201,7 @@ pub struct ProjectState {
 
 impl ProjectState {
     pub fn load(harness: &Harness, project_id: &str) -> Result<ProjectState> {
-        let file = existing_project(harness, project_id)?.join(STATE_FILE);
-        let content = fs::read_to_string(&file)
-            .with_context(|| format!("não foi possível ler {}", file.display()))?;
-        Ok(parse_state(&content))
+        read_state(&existing_project(harness, project_id)?.join(STATE_FILE))
     }
 
     /// Regrava o `estado.yml` inteiro, nas chaves e na ordem do template.
@@ -235,6 +241,12 @@ impl ProjectState {
         }
         out
     }
+}
+
+fn read_state(file: &Path) -> Result<ProjectState> {
+    let content = fs::read_to_string(file)
+        .with_context(|| format!("não foi possível ler {}", file.display()))?;
+    Ok(parse_state(&content))
 }
 
 fn existing_project(harness: &Harness, project_id: &str) -> Result<PathBuf> {
@@ -784,10 +796,20 @@ fn list(harness: &Harness, status_filter: Option<&str>) -> Result<()> {
             );
         }
     }
+    let mut states = Vec::new();
+    for project_id in project_ids(harness) {
+        reopen_if_changed(harness, &project_id)?;
+        states.push(ProjectState::load(harness, &project_id)?);
+    }
+    for project_id in archived_ids(harness) {
+        let file = archive_dir(harness).join(&project_id).join(STATE_FILE);
+        states.push(read_state(&file)?);
+    }
+    states.sort_by(|a, b| a.id.cmp(&b.id));
     let specs = disk_specs(harness);
     let mut rows = Vec::new();
-    for project_id in project_ids(harness) {
-        let state = ProjectState::load(harness, &project_id)?;
+    for state in states {
+        let project_id = state.id.clone();
         if status_filter.is_some_and(|wanted| wanted != state.status) {
             continue;
         }
@@ -822,7 +844,29 @@ fn list(harness: &Harness, status_filter: Option<&str>) -> Result<()> {
     Ok(())
 }
 
+fn archive_dir(harness: &Harness) -> PathBuf {
+    harness
+        .path("archive")
+        .unwrap_or_else(|_| harness.root.join("work/.archive"))
+}
+
+fn archived_ids(harness: &Harness) -> Vec<String> {
+    let mut ids: Vec<String> = fs::read_dir(archive_dir(harness))
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter(|entry| entry.path().join(STATE_FILE).is_file())
+        .map(|entry| entry.file_name().to_string_lossy().into_owned())
+        .filter(|name| is_project_id(name))
+        .collect();
+    ids.sort();
+    ids
+}
+
 fn status(harness: &Harness, project_id: &str) -> Result<()> {
+    if project_dir(harness, project_id).join(STATE_FILE).is_file() {
+        reopen_if_changed(harness, project_id)?;
+    }
     let state = ProjectState::load(harness, project_id)?;
     let specs = disk_specs(harness);
     let children = children_of(&specs, project_id);
@@ -897,6 +941,11 @@ pub const HISTORY_MANUAL: &str = "manual";
 pub const HISTORY_APPROVAL: &str = "aprovação";
 pub const HISTORY_ATTACH: &str = "vínculo";
 pub const HISTORY_DETACH: &str = "retirada";
+pub const HISTORY_CLEAR: &str = "clear";
+pub const HISTORY_REOPEN: &str = "reabertura";
+pub const HISTORY_CLOSE: &str = "fechamento";
+const CLEAR_MARKER: &str = "(contratos: ";
+const CLEAR_MARKER_MIDDLE: &str = ", specs filhas: ";
 const PROPOSED_MARKER: &str = "(specs propostas: ";
 const DEFAULT_SPEC_TYPES: [&str; 5] = ["feature", "improvement", "fix", "study", "analysis"];
 
@@ -1583,6 +1632,7 @@ fn attach(harness: &Harness, project_id: &str, spec_id: &str) -> Result<()> {
         &format!("{spec_id} entrou no projeto"),
     )?;
     println!("{spec_id} vinculada a {project_id}.");
+    reopen_if_changed(harness, project_id)?;
     Ok(())
 }
 
@@ -1610,6 +1660,7 @@ fn detach(harness: &Harness, project_id: &str, spec_id: &str, reason: &str) -> R
         &format!("{spec_id} saiu do projeto: {reason}"),
     )?;
     println!("{spec_id} retirada de {project_id}: {reason}");
+    reopen_if_changed(harness, project_id)?;
     Ok(())
 }
 
@@ -2297,5 +2348,244 @@ fn analyze(harness: &Harness, project_id: &str) -> Result<()> {
             .collect(),
     };
     remember_analysis(harness, project_id, &current);
+    Ok(())
+}
+
+// --- Clear, fechamento e arquivo ---
+
+/// Doze primeiros caracteres do SHA-256 do texto.
+fn short_hash(text: &str) -> String {
+    sha256_hex(text.as_bytes())[..12].to_string()
+}
+
+/// Hash da seção "Contratos entre specs" de `correlacao.md` (vazio sem a seção ou o arquivo).
+pub fn contracts_hash(harness: &Harness, project_id: &str) -> Result<String> {
+    let dir = existing_project(harness, project_id)?;
+    let content = fs::read_to_string(dir.join(CORRELATION_FILE)).unwrap_or_default();
+    let section = markdown_section(&content, "Contratos entre specs").unwrap_or_default();
+    Ok(short_hash(&section))
+}
+
+/// Hash dos IDs das specs filhas, em ordem.
+pub fn children_hash(harness: &Harness, project_id: &str) -> Result<String> {
+    let ids: Vec<String> = children(harness, project_id)?
+        .into_iter()
+        .map(|child| child.id)
+        .collect();
+    Ok(short_hash(&ids.join("\n")))
+}
+
+/// Os dois hashes gravados na última linha `clear` do histórico.
+fn clear_snapshot(brief: &str) -> Option<(String, String)> {
+    let section = markdown_section(brief, HISTORY_HEADING)?;
+    let row = markdown_table_rows(&section)
+        .into_iter()
+        .rev()
+        .find(|row| markdown_cell(row, 3) == HISTORY_CLEAR)?;
+    let summary = markdown_cell(&row, 4);
+    let summary = summary.strip_suffix(')')?;
+    let start = summary.rfind(CLEAR_MARKER)? + CLEAR_MARKER.len();
+    let (contracts, children) = summary[start..].split_once(CLEAR_MARKER_MIDDLE)?;
+    Some((contracts.to_string(), children.to_string()))
+}
+
+/// Volta o projeto de `clear` a `approved` quando um contrato ou o conjunto de filhas mudou.
+pub fn reopen_if_changed(harness: &Harness, project_id: &str) -> Result<bool> {
+    let mut state = ProjectState::load(harness, project_id)?;
+    if state.status != "clear" {
+        return Ok(false);
+    }
+    let brief =
+        fs::read_to_string(project_dir(harness, project_id).join(BRIEF_FILE)).unwrap_or_default();
+    let reason = match clear_snapshot(&brief) {
+        Some((contracts, kids)) => {
+            if contracts != contracts_hash(harness, project_id)? {
+                "um contrato de correlacao.md mudou"
+            } else if kids != children_hash(harness, project_id)? {
+                "o conjunto de specs filhas mudou"
+            } else {
+                return Ok(false);
+            }
+        }
+        None => "o marcador do clear sumiu de projeto.md",
+    };
+    state.status = "approved".to_string();
+    state.save(harness)?;
+    append_history(
+        harness,
+        project_id,
+        HISTORY_REOPEN,
+        &format!("Projeto voltou de clear a approved: {reason}"),
+    )?;
+    let scope = Scope::Project(project_id.to_string());
+    let target = Target::Project(project_id.to_string());
+    let mut counters = Counters::open(harness, &scope);
+    let count = counters.tally(&loops::counter_key(Signal::ReopenedCycle, &target));
+    counters.save();
+    let recorded: Vec<_> = loops::record(
+        harness,
+        &scope,
+        Observation {
+            signal: Signal::ReopenedCycle,
+            target,
+            signature: loops::signature(&["clear", project_id]),
+            count,
+            detail: format!("{project_id} voltou de clear a approved: {reason}"),
+        },
+    )
+    .into_iter()
+    .collect();
+    println!("O {project_id} voltou de clear a approved: {reason}.");
+    print!("{}", loops::block_for(harness, &scope, &recorded));
+    Ok(true)
+}
+
+/// O que impede o clear, na ordem fixa do contrato.
+pub fn clear_gaps(harness: &Harness, project_id: &str) -> Result<Vec<String>> {
+    let kids = children(harness, project_id)?;
+    let mut gaps = Vec::new();
+    if kids.is_empty() {
+        gaps.push("o projeto não tem specs filhas".to_string());
+    }
+    for spec in missing_children(harness, project_id)? {
+        gaps.push(format!(
+            "{spec} citada em {DECOMPOSITION_FILE} não foi encontrada"
+        ));
+    }
+    for child in &kids {
+        if child.status != "refined" && child.status != "approved" {
+            gaps.push(format!(
+                "{} está em {}; o clear pede refined ou approved",
+                child.id, child.status
+            ));
+        }
+    }
+    let brief =
+        fs::read_to_string(project_dir(harness, project_id).join(BRIEF_FILE)).unwrap_or_default();
+    for text in open_pendencies(&brief) {
+        gaps.push(format!("{project_id}: pendência aberta: {text}"));
+    }
+    for child in &kids {
+        let content = fs::read_to_string(&child.path).unwrap_or_default();
+        for text in open_pendencies(&content) {
+            gaps.push(format!("{}: pendência aberta: {text}", child.id));
+        }
+    }
+    for item in analysis_findings(harness, project_id)? {
+        if item.severity == "bloqueia" {
+            gaps.push(format!(
+                "achado {} ({}): {}",
+                item.id, item.kind, item.detail
+            ));
+        }
+    }
+    Ok(gaps)
+}
+
+fn gap_lines(gaps: &[String]) -> String {
+    gaps.iter()
+        .map(|gap| format!("\n- {gap}"))
+        .collect::<String>()
+}
+
+fn mark_clear(harness: &Harness, project_id: &str) -> Result<()> {
+    let mut state = ProjectState::load(harness, project_id)?;
+    if state.status == "clear" {
+        bail!("o {project_id} já está clear");
+    }
+    if state.status != "approved" {
+        bail!(
+            "o {project_id} está com status '{}'; só um projeto approved vai a clear",
+            state.status
+        );
+    }
+    let gaps = clear_gaps(harness, project_id)?;
+    if !gaps.is_empty() {
+        bail!(
+            "o {project_id} continua em approved; falta para o clear:{}",
+            gap_lines(&gaps)
+        );
+    }
+    append_history(
+        harness,
+        project_id,
+        HISTORY_CLEAR,
+        &format!(
+            "Projeto marcado como clear {CLEAR_MARKER}{}{CLEAR_MARKER_MIDDLE}{})",
+            contracts_hash(harness, project_id)?,
+            children_hash(harness, project_id)?
+        ),
+    )?;
+    state.status = "clear".to_string();
+    state.save(harness)?;
+    println!(
+        "{project_id} marcado como clear: {} specs filhas prontas.",
+        children(harness, project_id)?.len()
+    );
+    Ok(())
+}
+
+fn close(harness: &Harness, project_id: &str) -> Result<()> {
+    let mut state = ProjectState::load(harness, project_id)?;
+    if state.status != "approved" && state.status != "clear" {
+        bail!(
+            "o {project_id} está com status '{}'; só um projeto approved ou clear é fechado",
+            state.status
+        );
+    }
+    let kids = children(harness, project_id)?;
+    let mut gaps: Vec<String> = missing_children(harness, project_id)?
+        .into_iter()
+        .map(|spec| format!("{spec} citada em {DECOMPOSITION_FILE} não foi encontrada"))
+        .collect();
+    for child in kids.iter().filter(|child| child.status != "archived") {
+        gaps.push(format!(
+            "{} está em {}; o fechamento pede archived",
+            child.id, child.status
+        ));
+    }
+    if !gaps.is_empty() {
+        bail!(
+            "o {project_id} não pode ser fechado; falta:{}",
+            gap_lines(&gaps)
+        );
+    }
+    let brief =
+        fs::read_to_string(project_dir(harness, project_id).join(BRIEF_FILE)).unwrap_or_default();
+    let detached = detached_specs(&brief).len();
+    let summary = format!("arquivadas {}, retiradas {detached}", kids.len());
+    append_history(
+        harness,
+        project_id,
+        HISTORY_CLOSE,
+        &format!("Projeto fechado: {summary}"),
+    )?;
+    state.status = "closed".to_string();
+    state.save(harness)?;
+    println!("{project_id} fechado: {summary}.");
+    Ok(())
+}
+
+fn archive(harness: &Harness, project_id: &str) -> Result<()> {
+    let mut state = ProjectState::load(harness, project_id)?;
+    if state.status != "closed" {
+        bail!(
+            "o {project_id} está com status '{}'; só um projeto closed é arquivado",
+            state.status
+        );
+    }
+    let target = archive_dir(harness).join(project_id);
+    if target.exists() {
+        bail!("{} já existe", target.display());
+    }
+    state.status = "archived".to_string();
+    state.save(harness)?;
+    if let Some(parent) = target.parent() {
+        fs::create_dir_all(parent)
+            .with_context(|| format!("não foi possível criar {}", parent.display()))?;
+    }
+    fs::rename(project_dir(harness, project_id), &target)
+        .with_context(|| format!("não foi possível mover para {}", target.display()))?;
+    println!("{project_id} arquivado em {}.", target.display());
     Ok(())
 }

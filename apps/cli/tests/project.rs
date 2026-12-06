@@ -1363,3 +1363,310 @@ fn analyze_of_an_unknown_project_is_refused() {
     let err = failure_stderr(p.vostok().args(["project", "analyze", "PRJ-999"]));
     assert!(err.contains("projeto PRJ-999 não encontrado"), "{err}");
 }
+
+// --- Clear e fechamento (TASK-08) ---
+
+fn archived_child(project: &Project, number: u32, parent: &str) -> String {
+    let id = format!("SPEC-{number:03}");
+    let dir = project.harness().join("work/.archive").join(&id);
+    fs::create_dir_all(&dir).expect("pasta do arquivo");
+    let content = format!(
+        "---\nid: {id}\ntitle: \"Arquivada {number}\"\nstatus: archived\nparent: {parent}\n---\n\n# Arquivada\n"
+    );
+    fs::write(dir.join("spec.md"), content).expect("gravar a arquivada");
+    id
+}
+
+fn ready_project(project: &Project) {
+    new_project(project, "Loja");
+    set_project_line(project, "PRJ-001", "status:", "status: approved");
+    refined_child(
+        project,
+        1,
+        "PRJ-001",
+        "refined",
+        "O sistema deve exportar em CSV.",
+        "apps/cli/src/report.rs",
+    );
+    refined_child(
+        project,
+        2,
+        "PRJ-001",
+        "approved",
+        "O sistema deve importar em CSV.",
+        "apps/cli/src/import.rs",
+    );
+    add_row(
+        project,
+        "PRJ-001",
+        "correlacao.md",
+        "Contratos entre specs",
+        "| 1 | API de relatório | SPEC-001 | SPEC-002 | leitura |",
+    );
+}
+
+fn mark_clear(project: &Project) {
+    stdout_of(project.vostok().args(["project", "mark-clear", "PRJ-001"]));
+}
+
+#[test]
+fn clear_refuses_and_lists_what_is_missing() {
+    let p = Project::new();
+    new_project(&p, "Loja");
+    set_project_line(&p, "PRJ-001", "status:", "status: approved");
+    child_spec(&p, "Rascunho", "PRJ-001", "draft");
+    refined_child(
+        &p,
+        2,
+        "PRJ-001",
+        "refined",
+        "O sistema deve exportar em CSV.",
+        "apps/cli/src/report.rs",
+    );
+    let err = failure_stderr(p.vostok().args(["project", "mark-clear", "PRJ-001"]));
+    assert!(
+        err.contains("o PRJ-001 continua em approved; falta para o clear:"),
+        "{err}"
+    );
+    assert!(
+        err.contains("- SPEC-001 está em draft; o clear pede refined ou approved"),
+        "{err}"
+    );
+    assert_eq!(state_of(&p, "PRJ-001").status, "approved");
+    let draft = draft_of(&p, "SPEC-001");
+    let content = read(draft.clone());
+    fs::write(
+        &draft,
+        content.replacen("\nstatus: draft\n", "\nstatus: refined\n", 1),
+    )
+    .expect("gravar a spec");
+    let out = stdout_of(p.vostok().args(["project", "mark-clear", "PRJ-001"]));
+    assert!(
+        out.contains("PRJ-001 marcado como clear: 2 specs filhas prontas."),
+        "{out}"
+    );
+    assert_eq!(state_of(&p, "PRJ-001").status, "clear");
+    assert!(project_file(&p, "PRJ-001", "projeto.md")
+        .contains("| clear | Projeto marcado como clear (contratos: "));
+}
+
+#[test]
+fn clear_refuses_pendencies_and_blocking_findings() {
+    let p = Project::new();
+    ready_project(&p);
+    let child = p.harness().join("work/specs/refined/SPEC-001-filha-1.md");
+    let content = read(child.clone());
+    fs::write(
+        &child,
+        content.replacen(
+            "| - | Nenhuma | - |",
+            "| 1 | Qual o formato? | CSV ou JSON |",
+            1,
+        ),
+    )
+    .expect("gravar a filha");
+    add_row(
+        &p,
+        "PRJ-001",
+        "projeto.md",
+        "Pendências",
+        "| 1 | Prazo da entrega | - |",
+    );
+    add_row(
+        &p,
+        "PRJ-001",
+        "correlacao.md",
+        "Contratos entre specs",
+        "| 2 | Fila de envio | SPEC-002 | - | sem consumidor |",
+    );
+    let err = failure_stderr(p.vostok().args(["project", "mark-clear", "PRJ-001"]));
+    assert!(
+        err.contains("- PRJ-001: pendência aberta: Prazo da entrega"),
+        "{err}"
+    );
+    assert!(
+        err.contains("- SPEC-001: pendência aberta: Qual o formato?"),
+        "{err}"
+    );
+    assert!(err.contains("contrato-sem-consumidor"), "{err}");
+    assert_eq!(state_of(&p, "PRJ-001").status, "approved");
+}
+
+#[test]
+fn clear_refuses_a_project_outside_approved() {
+    let p = Project::new();
+    new_project(&p, "Loja");
+    let err = failure_stderr(p.vostok().args(["project", "mark-clear", "PRJ-001"]));
+    assert!(
+        err.contains("o PRJ-001 está com status 'draft'; só um projeto approved vai a clear"),
+        "{err}"
+    );
+    let q = Project::new();
+    ready_project(&q);
+    mark_clear(&q);
+    let err = failure_stderr(q.vostok().args(["project", "mark-clear", "PRJ-001"]));
+    assert!(err.contains("o PRJ-001 já está clear"), "{err}");
+}
+
+#[test]
+fn clear_returns_to_approved_when_a_contract_changes() {
+    let p = Project::new();
+    ready_project(&p);
+    mark_clear(&p);
+    add_row(
+        &p,
+        "PRJ-001",
+        "correlacao.md",
+        "Contratos entre specs",
+        "| 2 | Fila de envio | SPEC-002 | SPEC-001 | envio |",
+    );
+    let out = stdout_of(p.vostok().args(["project", "status", "PRJ-001"]));
+    assert!(
+        out.contains("O PRJ-001 voltou de clear a approved: um contrato de correlacao.md mudou."),
+        "{out}"
+    );
+    assert!(out.contains("Status: approved"), "{out}");
+    let loops = read(p.harness().join("work/voltas/PRJ-001.md"));
+    assert!(loops.contains("| ciclo-reaberto | PRJ-001 |"), "{loops}");
+    assert!(project_file(&p, "PRJ-001", "projeto.md").contains(
+        "| reabertura | Projeto voltou de clear a approved: um contrato de correlacao.md mudou |"
+    ));
+    let again = stdout_of(p.vostok().args(["project", "status", "PRJ-001"]));
+    assert!(!again.contains("voltou de clear"), "{again}");
+}
+
+#[test]
+fn clear_returns_to_approved_when_a_spec_enters_or_leaves() {
+    let p = Project::new();
+    new_project(&p, "Loja");
+    stdout_of(p.vostok().args(["spec", "new", "Avulsa"]));
+    refined_child(
+        &p,
+        2,
+        "PRJ-001",
+        "refined",
+        "O sistema deve exportar em CSV.",
+        "apps/cli/src/report.rs",
+    );
+    refined_child(
+        &p,
+        3,
+        "PRJ-001",
+        "refined",
+        "O sistema deve importar em CSV.",
+        "apps/cli/src/import.rs",
+    );
+    set_project_line(&p, "PRJ-001", "status:", "status: approved");
+    mark_clear(&p);
+    let out = stdout_of(
+        p.vostok()
+            .args(["project", "attach", "PRJ-001", "SPEC-001"]),
+    );
+    assert!(out.contains("SPEC-001 vinculada a PRJ-001."), "{out}");
+    assert!(
+        out.contains("O PRJ-001 voltou de clear a approved: o conjunto de specs filhas mudou."),
+        "{out}"
+    );
+    assert_eq!(state_of(&p, "PRJ-001").status, "approved");
+
+    let q = Project::new();
+    ready_project(&q);
+    mark_clear(&q);
+    let out = stdout_of(q.vostok().args([
+        "project",
+        "detach",
+        "PRJ-001",
+        "SPEC-002",
+        "--motivo",
+        "fora do recorte",
+    ]));
+    assert!(
+        out.contains("O PRJ-001 voltou de clear a approved: o conjunto de specs filhas mudou."),
+        "{out}"
+    );
+}
+
+#[test]
+fn clear_close_and_archive_with_archived_children() {
+    let p = Project::new();
+    new_project(&p, "Loja");
+    set_project_line(&p, "PRJ-001", "status:", "status: approved");
+    archived_child(&p, 1, "PRJ-001");
+    archived_child(&p, 2, "PRJ-001");
+    let out = stdout_of(p.vostok().args(["project", "close", "PRJ-001"]));
+    assert!(
+        out.contains("PRJ-001 fechado: arquivadas 2, retiradas 0."),
+        "{out}"
+    );
+    assert_eq!(state_of(&p, "PRJ-001").status, "closed");
+    let out = stdout_of(p.vostok().args(["project", "archive", "PRJ-001"]));
+    assert!(out.contains("PRJ-001 arquivado em"), "{out}");
+    assert!(!project_dir(&p, "PRJ-001").exists());
+    let archived = p.harness().join("work/.archive/PRJ-001");
+    assert!(read(archived.join("estado.yml")).contains("status: archived"));
+    assert!(archived.join("decomposicao.md").is_file());
+    let listed = stdout_of(p.vostok().args(["project", "list", "archived"]));
+    assert!(listed.contains("| PRJ-001 | Loja | archived |"), "{listed}");
+    let all = stdout_of(p.vostok().args(["project", "list"]));
+    assert!(all.contains("| PRJ-001 | Loja | archived |"), "{all}");
+}
+
+#[test]
+fn clear_close_refuses_an_unfinished_child() {
+    let p = Project::new();
+    new_project(&p, "Loja");
+    set_project_line(&p, "PRJ-001", "status:", "status: approved");
+    archived_child(&p, 1, "PRJ-001");
+    refined_child(
+        &p,
+        2,
+        "PRJ-001",
+        "implemented",
+        "O sistema deve importar.",
+        "apps/cli/src/import.rs",
+    );
+    let err = failure_stderr(p.vostok().args(["project", "close", "PRJ-001"]));
+    assert!(
+        err.contains("o PRJ-001 não pode ser fechado; falta:"),
+        "{err}"
+    );
+    assert!(
+        err.contains("- SPEC-002 está em implemented; o fechamento pede archived"),
+        "{err}"
+    );
+    assert_eq!(state_of(&p, "PRJ-001").status, "approved");
+    stdout_of(p.vostok().args([
+        "project",
+        "detach",
+        "PRJ-001",
+        "SPEC-002",
+        "--motivo",
+        "vai para outro projeto",
+    ]));
+    let out = stdout_of(p.vostok().args(["project", "close", "PRJ-001"]));
+    assert!(
+        out.contains("PRJ-001 fechado: arquivadas 1, retiradas 1."),
+        "{out}"
+    );
+}
+
+#[test]
+fn clear_archive_refuses_a_project_not_closed() {
+    let p = Project::new();
+    new_project(&p, "Loja");
+    set_project_line(&p, "PRJ-001", "status:", "status: approved");
+    let err = failure_stderr(p.vostok().args(["project", "archive", "PRJ-001"]));
+    assert!(
+        err.contains("o PRJ-001 está com status 'approved'; só um projeto closed é arquivado"),
+        "{err}"
+    );
+    let q = Project::new();
+    new_project(&q, "Loja");
+    let err = failure_stderr(q.vostok().args(["project", "close", "PRJ-001"]));
+    assert!(
+        err.contains(
+            "o PRJ-001 está com status 'draft'; só um projeto approved ou clear é fechado"
+        ),
+        "{err}"
+    );
+}

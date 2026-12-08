@@ -1470,3 +1470,49 @@ fn impressao_submodulo_so_versionados() {
     reaproveita_gravar(&project, "lib/sm/v.txt", "v2\n");
     assert!(!impressao_reaproveitou(&project));
 }
+
+// --- Mudança durante a rodada (SPEC-102) ---
+
+/// O comando troca o valor e o restaura com um `mv`, que deixa o mesmo conteúdo com outro inode.
+const RODADA_MUDA_LOG: &str = "- `saida.txt` (automática): `echo x >> rodadas.txt; cp valor.txt v.bak; printf z > valor.txt; cat v.bak; mv v.bak valor.txt`\n  - Título: O valor é lido\n  - Prova: o valor é lido.\n  - Depende: `valor.txt`\n  - Trecho: a linha `a`.\n  - Falha: se aparecer `ausente`, o arquivo sumiu.";
+
+#[test]
+fn rodada_muda_entrada_fica_fora_do_indice_e_roda_de_novo() {
+    let project = reaproveita_uma(RODADA_MUDA_LOG);
+    let output = reaproveita_comando(
+        &project,
+        &["task", "evidence", "SPEC-001", "TASK-01", "--antecipada"],
+    )
+    .assert()
+    .success()
+    .get_output()
+    .clone();
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(stderr.contains("mudou durante a rodada"), "{stderr}");
+    assert!(stderr.contains("valor.txt"), "{stderr}");
+    let saida = reaproveita_ler(
+        &project,
+        "vostok/work/tasks/SPEC-001/TASK-01/evidencias/saida.txt",
+    );
+    assert!(saida.lines().any(|line| line == "a"), "{saida}");
+    assert!(reaproveita_objetos(&project).is_empty());
+    let second = reaproveita_antecipada(&project, "SPEC-001", "TASK-01", &[]);
+    assert!(!second.contains("reaproveitada"), "{second}");
+    assert_eq!(reaproveita_rodadas(&project), 2);
+}
+
+#[test]
+fn rodada_muda_entrada_no_baseline_fica_fora_do_indice() {
+    let project = reaproveita_projeto();
+    reaproveita_config(&project, "evidence_baseline_dir", "evidence");
+    reaproveita_tarefa(&project, "SPEC-001", "TASK-01", RODADA_MUDA_LOG, "pending");
+    reaproveita_iniciar(&project, "SPEC-001", "TASK-01");
+    assert!(reaproveita_objetos(&project).is_empty());
+}
+
+#[test]
+fn rodada_sem_mudanca_continua_no_indice() {
+    let project = reaproveita_uma(REAPROVEITA_LOG);
+    reaproveita_antecipada(&project, "SPEC-001", "TASK-01", &[]);
+    assert_eq!(reaproveita_objetos(&project).len(), 1);
+}

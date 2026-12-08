@@ -14,7 +14,7 @@ use clap::Subcommand;
 
 use crate::commands::loops::{self, Counters, Loop, Observation, Scope, Signal, Target};
 use crate::commands::rehearsal::{self, Finding, Record, Recorded};
-use crate::evidence_reuse::{self, Entry, ReuseIndex};
+use crate::evidence_reuse::{self, Entry, InputStamp, ReuseIndex};
 use crate::harness::Harness;
 use crate::models;
 use crate::support::{
@@ -3204,31 +3204,41 @@ impl Tasks {
 
     /// Caminhos do `Depende:` (ordenados, sem repetidos) e impressão das entradas de cada evidência;
     /// a da árvore do projeto é calculada uma vez só.
-    fn reuse_inputs(
-        &self,
-        text: &str,
-        names: &[String],
-    ) -> Result<HashMap<String, (Vec<String>, String)>> {
+    fn reuse_inputs(&self, text: &str, names: &[String]) -> Result<HashMap<String, ReuseInput>> {
         let dependencies = evidence_dependencies(text, &self.evidence_from_verify());
-        let mut tree: Option<String> = None;
+        let root = self.project_root()?;
+        let mut tree: Option<(String, Vec<InputStamp>)> = None;
         let mut inputs = HashMap::new();
         for name in names {
             let mut depends = dependencies.get(name).cloned().unwrap_or_default();
             depends.sort();
             depends.dedup();
-            let fingerprint = if depends.is_empty() {
+            let (fingerprint, stamps) = if depends.is_empty() {
                 match &tree {
-                    Some(fingerprint) => fingerprint.clone(),
+                    Some(found) => found.clone(),
                     None => {
-                        let fingerprint = self.tree_fingerprint()?;
-                        tree = Some(fingerprint.clone());
-                        fingerprint
+                        let print = self.inputs_print(&depends)?;
+                        let found = (
+                            print.fingerprint,
+                            evidence_reuse::stamps(&root, &print.files),
+                        );
+                        tree = Some(found.clone());
+                        found
                     }
                 }
             } else {
-                self.inputs_fingerprint(&depends)?
+                let print = self.inputs_print(&depends)?;
+                let stamps = evidence_reuse::stamps(&root, &print.files);
+                (print.fingerprint, stamps)
             };
-            inputs.insert(name.clone(), (depends, fingerprint));
+            inputs.insert(
+                name.clone(),
+                ReuseInput {
+                    depends,
+                    fingerprint,
+                    stamps,
+                },
+            );
         }
         Ok(inputs)
     }
@@ -3395,7 +3405,7 @@ impl Tasks {
                 }
                 let input = inputs.get(&name);
                 let key =
-                    input.map(|(_, fingerprint)| evidence_reuse::reuse_key(&command, fingerprint));
+                    input.map(|input| evidence_reuse::reuse_key(&command, &input.fingerprint));
                 let position = entries
                     .iter()
                     .position(|entry| entry.name == name)
@@ -3428,8 +3438,7 @@ impl Tasks {
                     println!("- [evidência {name}] {command} (tempo-limite {seconds} s)");
                 }
                 let record = recorded_run_with_timeout(&command, &root, seconds)?;
-                if let (true, Some(key), Some((depends, fingerprint))) = (mode.writes(), key, input)
-                {
+                if let (true, Some(key), Some(input)) = (mode.writes(), key, input) {
                     let output = record
                         .splitn(3, |byte| *byte == b'\n')
                         .nth(2)
@@ -3442,14 +3451,18 @@ impl Tasks {
                         .get(position)
                         .filter(|entry| entry.name == name)
                         .is_some_and(|entry| falha_found(entry, &output));
-                    if recorded_exit_code(&record) == Some(0) && expected && !falha {
+                    if recorded_exit_code(&record) == Some(0)
+                        && expected
+                        && !falha
+                        && !input_changed(&root, &name, input)
+                    {
                         candidates.push(ReuseCandidate {
                             name: name.clone(),
                             kind: "log".to_string(),
                             command: command.clone(),
                             key,
-                            depends: depends.clone(),
-                            inputs: fingerprint.clone(),
+                            depends: input.depends.clone(),
+                            inputs: input.fingerprint.clone(),
                             exit_code: 0,
                             content: output,
                             evidence_id: evidence_id(position),
@@ -4923,8 +4936,7 @@ impl Tasks {
                     .filter(|command| !command.is_empty())
                     .ok_or_else(|| anyhow!("print sem comando: {item}"))?;
                 let input = inputs.get(name);
-                let key =
-                    input.map(|(_, fingerprint)| evidence_reuse::reuse_key(command, fingerprint));
+                let key = input.map(|input| evidence_reuse::reuse_key(command, &input.fingerprint));
                 if let (true, Some(key)) = (mode.reads(), &key) {
                     if let Some((entry, bytes)) = self.reuse_lookup(name, key) {
                         fs::write(&target, &bytes)?;
@@ -4938,16 +4950,16 @@ impl Tasks {
                 let (code, output) =
                     shell_output_with(command, &root, &[("VOSTOK_EVIDENCE", dir)])?;
                 if code == 0 && mode.writes() {
-                    if let (Some(key), Some((depends, fingerprint))) = (key, input) {
+                    if let (Some(key), Some(input)) = (key, input) {
                         let content = fs::read(&target).unwrap_or_default();
-                        if !content.is_empty() {
+                        if !content.is_empty() && !input_changed(&root, name, input) {
                             candidates.push(ReuseCandidate {
                                 name: name.to_string(),
                                 kind: index_kind(kind, name, &print).to_string(),
                                 command: command.to_string(),
                                 key,
-                                depends: depends.clone(),
-                                inputs: fingerprint.clone(),
+                                depends: input.depends.clone(),
+                                inputs: input.fingerprint.clone(),
                                 exit_code: 0,
                                 content,
                                 evidence_id: evidence_id(index),
@@ -4997,8 +5009,7 @@ impl Tasks {
                     .filter(|command| !command.is_empty())
                     .ok_or_else(|| anyhow!("evidência automática sem comando: {item}"))?;
                 let input = inputs.get(name);
-                let key =
-                    input.map(|(_, fingerprint)| evidence_reuse::reuse_key(command, fingerprint));
+                let key = input.map(|input| evidence_reuse::reuse_key(command, &input.fingerprint));
                 if let (true, Some(key)) = (mode.reads(), &key) {
                     if let Some((entry, bytes)) = self.reuse_lookup(name, key) {
                         if same_as_baseline(baseline_dir.as_ref(), name, &bytes, &ignore) {
@@ -5018,20 +5029,20 @@ impl Tasks {
                     if same_as_baseline(baseline_dir.as_ref(), name, &output, &ignore) {
                         same.push((name.to_string(), command.to_string()));
                     }
-                    if let (true, Some(key), Some((depends, fingerprint))) =
-                        (mode.writes(), key, input)
-                    {
-                        candidates.push(ReuseCandidate {
-                            name: name.to_string(),
-                            kind: index_kind(kind, name, &print).to_string(),
-                            command: command.to_string(),
-                            key,
-                            depends: depends.clone(),
-                            inputs: fingerprint.clone(),
-                            exit_code: 0,
-                            content: output.clone(),
-                            evidence_id: evidence_id(index),
-                        });
+                    if let (true, Some(key), Some(input)) = (mode.writes(), key, input) {
+                        if !input_changed(&root, name, input) {
+                            candidates.push(ReuseCandidate {
+                                name: name.to_string(),
+                                kind: index_kind(kind, name, &print).to_string(),
+                                command: command.to_string(),
+                                key,
+                                depends: input.depends.clone(),
+                                inputs: input.fingerprint.clone(),
+                                exit_code: 0,
+                                content: output.clone(),
+                                evidence_id: evidence_id(index),
+                            });
+                        }
                     }
                     let mut log = log_header(command, code, &root);
                     log.extend_from_slice(&output);
@@ -8256,6 +8267,28 @@ fn reuse_detail(name: &str, entry: &Entry) -> String {
         entry.evidence_id,
         &entry.key[..entry.key.len().min(8)]
     )
+}
+
+/// Entradas de uma evidência: os caminhos do `Depende:`, a impressão e os carimbos tirados logo
+/// depois dela, para acusar a entrada que muda durante a rodada.
+struct ReuseInput {
+    depends: Vec<String>,
+    fingerprint: String,
+    stamps: Vec<InputStamp>,
+}
+
+/// Avisa e devolve `true` quando uma entrada da evidência mudou desde o carimbo; a evidência segue
+/// gravada, mas fica fora do índice.
+fn input_changed(root: &Path, name: &str, input: &ReuseInput) -> bool {
+    match evidence_reuse::changed_input(root, &input.stamps) {
+        Some(path) => {
+            eprintln!(
+                "Aviso: a entrada {path} da evidência {name} mudou durante a rodada; a evidência foi gravada, mas fica fora do índice de reaproveitamento."
+            );
+            true
+        }
+        None => false,
+    }
 }
 
 /// Evidência que passou e vai para o índice de reaproveitamento.

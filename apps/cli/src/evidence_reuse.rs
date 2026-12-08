@@ -2,6 +2,7 @@
 
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::time::SystemTime;
 
 use anyhow::{bail, Context, Result};
 use serde_json::{json, Value};
@@ -22,6 +23,70 @@ pub fn command_hash(command: &str) -> String {
 /// para que a fronteira entre os dois não seja ambígua.
 pub fn reuse_key(command: &str, inputs: &str) -> String {
     sha256_hex(format!("{command}\0{inputs}").as_bytes())
+}
+
+/// Carimbo de um item no disco: tamanho, data de modificação e, no unix, data de mudança e inode,
+/// que acusam até a troca restaurada com o mesmo conteúdo.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Stamp {
+    size: u64,
+    modified: Option<SystemTime>,
+    changed: (i64, i64),
+    inode: u64,
+}
+
+impl Stamp {
+    fn of(meta: &fs::Metadata) -> Stamp {
+        #[cfg(unix)]
+        let (changed, inode) = {
+            use std::os::unix::fs::MetadataExt;
+            ((meta.ctime(), meta.ctime_nsec()), meta.ino())
+        };
+        #[cfg(not(unix))]
+        let (changed, inode) = ((0, 0), 0);
+        Stamp {
+            size: meta.len(),
+            modified: meta.modified().ok(),
+            changed,
+            inode,
+        }
+    }
+}
+
+/// Carimbo de uma entrada da evidência: o do item e, quando ele é link, o do destino.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct InputStamp {
+    path: String,
+    entry: Option<Stamp>,
+    target: Option<Stamp>,
+}
+
+fn input_stamp(root: &Path, path: &str) -> InputStamp {
+    let full = root.join(path);
+    let meta = fs::symlink_metadata(&full).ok();
+    let target = meta
+        .as_ref()
+        .filter(|meta| meta.file_type().is_symlink())
+        .and_then(|_| fs::metadata(&full).ok())
+        .map(|meta| Stamp::of(&meta));
+    InputStamp {
+        path: path.to_string(),
+        entry: meta.map(|meta| Stamp::of(&meta)),
+        target,
+    }
+}
+
+/// Um carimbo por caminho relativo à raiz, na ordem dada.
+pub fn stamps(root: &Path, files: &[String]) -> Vec<InputStamp> {
+    files.iter().map(|path| input_stamp(root, path)).collect()
+}
+
+/// O primeiro caminho cujo carimbo de agora difere do guardado.
+pub fn changed_input(root: &Path, before: &[InputStamp]) -> Option<String> {
+    before
+        .iter()
+        .find(|stamp| input_stamp(root, &stamp.path) != **stamp)
+        .map(|stamp| stamp.path.clone())
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

@@ -2514,6 +2514,14 @@ fn is_sha256(value: Option<String>) -> bool {
     value.is_some_and(|hash| hash.len() == 64 && hash.chars().all(|c| c.is_ascii_hexdigit()))
 }
 
+fn is_fingerprint_v2(value: Option<String>) -> bool {
+    value.is_some_and(|print| {
+        print
+            .strip_prefix("v2:")
+            .is_some_and(|hash| is_sha256(Some(hash.to_string())))
+    })
+}
+
 #[test]
 fn rodada_grava_check_que_passa() {
     let project = run_task();
@@ -2529,7 +2537,7 @@ fn rodada_grava_check_que_passa() {
     assert!(run_field(&project, "at").is_some_and(|at| !at.is_empty()));
     assert!(run_field(&project, "commit").is_some());
     assert!(is_sha256(run_field(&project, "checks_hash")));
-    assert!(is_sha256(run_field(&project, "code_hash")));
+    assert!(is_fingerprint_v2(run_field(&project, "code_hash")));
     assert_eq!(read(&project, &format!("{VERIFY_DIR}/saida.txt")), "um\n");
     assert_eq!(read(&project, TASK_PATH), before);
 }
@@ -4660,14 +4668,17 @@ fn adjust_record(project: &Project) -> String {
 #[test]
 fn ajuste_mantem_testes_com_verificacao_igual() {
     let project = folder_tested();
-    for key in ["tests_code_hash", "tests_checks_hash"] {
-        assert_eq!(
-            folder_field(&project, key).len(),
-            64,
-            "{}",
-            folder_state(&project)
-        );
-    }
+    assert!(
+        is_fingerprint_v2(Some(folder_field(&project, "tests_code_hash"))),
+        "{}",
+        folder_state(&project)
+    );
+    assert_eq!(
+        folder_field(&project, "tests_checks_hash").len(),
+        64,
+        "{}",
+        folder_state(&project)
+    );
     adjust_trecho(&project);
     let output = adjust_record(&project);
     assert!(

@@ -2,7 +2,7 @@
 //! Reproduzem `load-task.sh`, `check-done.sh`, `approve-task.sh`, `adjust-task.sh`, `execute-task.sh`
 //! e `finish-task.sh`, com as mesmas mensagens, recusas e códigos de saída (SPEC-005, RN-03).
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fs::{self, File};
 use std::io::Read;
 use std::path::{Path, PathBuf};
@@ -2443,8 +2443,7 @@ impl Tasks {
         }
     }
 
-    /// Impressão do código: o SHA-256 de `caminho\0conteúdo\0` de cada item de "Mudar", em ordem,
-    /// lido da raiz do projeto. A pasta entra com os arquivos dela; o arquivo ausente, como `<ausente>`.
+    /// Impressão do código (formato 2): a impressão dos itens de "Mudar", lidos da raiz do projeto.
     fn code_fingerprint(&self, file: &Path) -> Result<String> {
         let content = TaskDoc::at(file).text()?;
         let paths: Vec<String> = change_items(&self.subsection(&content, "change_subsection")?)
@@ -2454,26 +2453,81 @@ impl Tasks {
         self.paths_fingerprint(paths)
     }
 
-    /// SHA-256 de `caminho\0conteúdo\0` de cada caminho, em ordem e sem repetidos.
-    fn paths_fingerprint(&self, mut paths: Vec<String>) -> Result<String> {
-        paths.sort();
-        paths.dedup();
-        let root = self.project_root()?;
-        let mut data = Vec::new();
-        for path in paths {
-            append_fingerprint(&mut data, &root, &path)?;
-        }
-        Ok(sha256_hex(&data))
+    /// Impressão (formato 2) dos caminhos citados, em ordem e sem repetidos.
+    fn paths_fingerprint(&self, paths: Vec<String>) -> Result<String> {
+        Ok(self.cited_inputs(paths)?.fingerprint)
     }
 
-    /// Impressão das entradas de uma evidência: a árvore do projeto sem `Depende:`, senão os
-    /// caminhos dele.
+    /// Impressão (formato 2) das entradas de uma evidência: a árvore do projeto sem `Depende:`,
+    /// senão os caminhos dele.
     fn inputs_fingerprint(&self, depends: &[String]) -> Result<String> {
+        Ok(self.inputs_print(depends)?.fingerprint)
+    }
+
+    /// Impressão das entradas e os arquivos lidos: a árvore sem `Depende:`, senão os caminhos dele.
+    pub(super) fn inputs_print(&self, depends: &[String]) -> Result<InputsPrint> {
         if depends.is_empty() {
-            self.tree_fingerprint()
+            self.tree_inputs()
         } else {
-            self.paths_fingerprint(depends.to_vec())
+            self.cited_inputs(depends.to_vec())
         }
+    }
+
+    /// Itens dos caminhos citados: o arquivo citado conta mesmo ignorado e o link citado é seguido
+    /// uma vez; a pasta conta com os arquivos não ignorados, e a pasta ignorada é percorrida no
+    /// disco sem as pastas pesadas, com um aviso. Fora do git, as pastas são percorridas no disco.
+    fn cited_inputs(&self, paths: Vec<String>) -> Result<InputsPrint> {
+        let root = self.project_root()?;
+        let mut paths: Vec<String> = paths.iter().map(|path| normalized_cited(path)).collect();
+        paths.sort();
+        paths.dedup();
+        let git = inside_git(&root);
+        let mut items = BTreeMap::new();
+        let mut listed_dirs = Vec::new();
+        for path in paths {
+            let full = root.join(&path);
+            let Ok(metadata) = fs::symlink_metadata(&full) else {
+                items.insert(path, ItemRead::Cited);
+                continue;
+            };
+            if metadata.file_type().is_symlink() {
+                let points_to_dir = fs::metadata(&full).is_ok_and(|target| target.is_dir());
+                items.insert(path.clone(), ItemRead::Cited);
+                if points_to_dir {
+                    walk_files(&root, &path, &mut items, &mut Vec::new())?;
+                }
+            } else if !metadata.is_dir() {
+                items.insert(path, ItemRead::Cited);
+            } else if !git {
+                walk_files(&root, &path, &mut items, &mut Vec::new())?;
+            } else if git_ignored(&root, &path) {
+                let mut skipped = Vec::new();
+                walk_files(&root, &path, &mut items, &mut skipped)?;
+                if !skipped.is_empty() {
+                    eprintln!(
+                        "Aviso: a pasta {path} está no .gitignore e foi percorrida sem {}.",
+                        skipped.join(", ")
+                    );
+                }
+            } else {
+                listed_dirs.push(path);
+            }
+        }
+        if !listed_dirs.is_empty() {
+            let mut args = vec![
+                "ls-files",
+                "-z",
+                "--cached",
+                "--others",
+                "--exclude-standard",
+                "--",
+            ];
+            args.extend(listed_dirs.iter().map(String::as_str));
+            let entries = git_listing(&root, &args).unwrap_or_default();
+            add_git_entries(&root, "", entries, &mut items);
+        }
+        self.drop_listed_work_items(&root, &mut items);
+        Ok(print_items(&root, &items))
     }
 
     /// SHA-256 do Baseline seguido da Verificação, sem as Evidências, que um ajuste pode mudar
@@ -2541,43 +2595,46 @@ impl Tasks {
         TaskDoc::at(file).put("structure_hash", &hash)
     }
 
-    /// Impressão da árvore do projeto: os arquivos versionados e os não ignorados, fora da pasta de
-    /// trabalho do harness, que muda a cada comando da tarefa. Fora do git, todos os arquivos.
+    /// Impressão da árvore do projeto (formato 2).
     fn tree_fingerprint(&self) -> Result<String> {
+        Ok(self.tree_inputs()?.fingerprint)
+    }
+
+    /// Itens da árvore do projeto: os arquivos versionados e os não ignorados, fora da pasta de
+    /// trabalho do harness, que muda a cada comando da tarefa. Fora do git, todos os arquivos, sem
+    /// as pastas pesadas.
+    fn tree_inputs(&self) -> Result<InputsPrint> {
         let root = self.project_root()?;
-        let mut paths: Vec<String> = match git_text(
-            &root,
-            &[
-                "ls-files",
-                "-z",
-                "--cached",
-                "--others",
-                "--exclude-standard",
-            ],
-        ) {
-            Some(listing) => listing
-                .split('\0')
-                .filter(|path| !path.is_empty())
-                .map(str::to_string)
-                .collect(),
-            None => {
-                let mut found = Vec::new();
-                collect_files(&root, Path::new(""), &mut found)?;
-                found
-            }
-        };
-        let work = self.work_dir_relative(&root);
-        paths.retain(|path| {
-            work.as_ref()
-                .is_none_or(|work| path != work && !path.starts_with(&format!("{work}/")))
-        });
-        paths.sort();
-        paths.dedup();
-        let mut data = Vec::new();
-        for path in paths {
-            append_fingerprint(&mut data, &root, &path)?;
+        let mut items = BTreeMap::new();
+        if inside_git(&root) {
+            let entries = git_listing(
+                &root,
+                &[
+                    "ls-files",
+                    "-z",
+                    "--cached",
+                    "--others",
+                    "--exclude-standard",
+                ],
+            )
+            .unwrap_or_default();
+            add_git_entries(&root, "", entries, &mut items);
+        } else {
+            walk_files(&root, "", &mut items, &mut Vec::new())?;
         }
-        Ok(sha256_hex(&data))
+        self.drop_listed_work_items(&root, &mut items);
+        Ok(print_items(&root, &items))
+    }
+
+    /// Tira os itens listados dentro da pasta de trabalho do harness; os citados ficam.
+    fn drop_listed_work_items(&self, root: &Path, items: &mut BTreeMap<String, ItemRead>) {
+        let Some(work) = self.work_dir_relative(root) else {
+            return;
+        };
+        let inside = format!("{work}/");
+        items.retain(|path, read| {
+            matches!(read, ItemRead::Cited) || (*path != work && !path.starts_with(&inside))
+        });
     }
 
     /// Pasta de trabalho do harness (a que contém as tarefas), relativa à raiz do projeto.
@@ -8136,27 +8193,6 @@ fn recorded_hash(doc: &TaskDoc, key: &str) -> Option<String> {
         .filter(|value| !value.is_empty() && value != "null")
 }
 
-/// Arquivos de `dir`, relativos à raiz, sem a pasta `.git`.
-fn collect_files(root: &Path, dir: &Path, found: &mut Vec<String>) -> Result<()> {
-    let full = root.join(dir);
-    for entry in fs::read_dir(&full)
-        .with_context(|| format!("não foi possível ler {}", full.display()))?
-        .flatten()
-    {
-        let name = entry.file_name();
-        if name == ".git" {
-            continue;
-        }
-        let relative = dir.join(&name);
-        if entry.file_type()?.is_dir() {
-            collect_files(root, &relative, found)?;
-        } else {
-            found.push(relative.to_string_lossy().replace('\\', "/"));
-        }
-    }
-    Ok(())
-}
-
 /// A saída da evidência é igual à gravada no baseline, sem os trechos de `regression_ignore`.
 fn same_as_baseline(
     baseline_dir: Option<&PathBuf>,
@@ -8261,28 +8297,231 @@ impl ReuseMode {
     }
 }
 
-fn append_fingerprint(data: &mut Vec<u8>, root: &Path, relative: &str) -> Result<()> {
-    let full = root.join(relative);
-    if full.is_dir() {
-        let mut names: Vec<String> = fs::read_dir(&full)
-            .with_context(|| format!("não foi possível ler {}", full.display()))?
-            .flatten()
-            .map(|entry| entry.file_name().to_string_lossy().into_owned())
-            .collect();
-        names.sort();
-        for name in names {
-            append_fingerprint(data, root, &format!("{relative}/{name}"))?;
+/// Pastas pesadas que não entram quando a impressão percorre o disco em vez de listar pelo git.
+const HEAVY_DIRS: [&str; 3] = [".git", "node_modules", "target"];
+/// Prefixo da impressão das entradas; uma impressão sem ele (formato antigo) nunca é reaproveitada.
+const FINGERPRINT_VERSION: &str = "v2:";
+/// Tamanho do bloco lido de cada arquivo, para a memória não crescer com o tamanho dele.
+const READ_BLOCK: usize = 64 * 1024;
+
+/// Impressão das entradas e os caminhos, relativos à raiz, dos itens resumidos que existiam.
+pub struct InputsPrint {
+    pub fingerprint: String,
+    pub files: Vec<String>,
+}
+
+/// Como um item entrou na impressão: listado de uma pasta (o link não é seguido) ou citado
+/// diretamente (o link é seguido uma vez).
+enum ItemRead {
+    Listed,
+    Cited,
+}
+
+/// Saída de um comando `git` sem erro, separada por `\0`, sem os itens vazios.
+fn git_listing(dir: &Path, args: &[&str]) -> Option<Vec<String>> {
+    let output = Command::new("git")
+        .args(args)
+        .current_dir(dir)
+        .stdin(Stdio::null())
+        .output()
+        .ok()?;
+    output.status.success().then(|| {
+        String::from_utf8_lossy(&output.stdout)
+            .split('\0')
+            .filter(|item| !item.is_empty())
+            .map(str::to_string)
+            .collect()
+    })
+}
+
+fn inside_git(root: &Path) -> bool {
+    git_text(root, &["rev-parse", "--is-inside-work-tree"]).as_deref() == Some("true")
+}
+
+fn git_ignored(root: &Path, path: &str) -> bool {
+    Command::new("git")
+        .args(["check-ignore", "-q", "--no-index", "--", path])
+        .current_dir(root)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status()
+        .is_ok_and(|status| status.success())
+}
+
+/// Percorre `dir` no disco sem seguir links; as pastas de `HEAVY_DIRS` ficam de fora e vão para
+/// `skipped`, com o caminho relativo à raiz.
+fn walk_files(
+    root: &Path,
+    dir: &str,
+    items: &mut BTreeMap<String, ItemRead>,
+    skipped: &mut Vec<String>,
+) -> Result<()> {
+    let full = root.join(dir);
+    let prefix = match dir {
+        "" | "." => String::new(),
+        _ => format!("{}/", dir.trim_end_matches('/')),
+    };
+    for entry in fs::read_dir(&full)
+        .with_context(|| format!("não foi possível ler {}", full.display()))?
+        .flatten()
+    {
+        let name = entry.file_name().to_string_lossy().into_owned();
+        let relative = format!("{prefix}{name}");
+        let Ok(metadata) = fs::symlink_metadata(root.join(&relative)) else {
+            continue;
+        };
+        if metadata.is_dir() {
+            if HEAVY_DIRS.contains(&name.as_str()) {
+                skipped.push(relative);
+            } else {
+                walk_files(root, &relative, items, skipped)?;
+            }
+        } else {
+            items.insert(relative, ItemRead::Listed);
         }
-        return Ok(());
     }
-    data.extend_from_slice(relative.as_bytes());
-    data.push(0);
-    match fs::read(&full) {
-        Ok(bytes) => data.extend_from_slice(&bytes),
-        Err(_) => data.extend_from_slice(b"<ausente>"),
-    }
-    data.push(0);
     Ok(())
+}
+
+/// Junta os caminhos listados pelo git; um submódulo ou repositório aninhado entra com os arquivos
+/// listados pelo git dele, e o submódulo não inicializado fica de fora.
+fn add_git_entries(
+    root: &Path,
+    prefix: &str,
+    entries: Vec<String>,
+    items: &mut BTreeMap<String, ItemRead>,
+) {
+    for entry in entries {
+        let path = format!("{prefix}{}", entry.trim_end_matches('/'));
+        let full = root.join(&path);
+        if !fs::symlink_metadata(&full).is_ok_and(|metadata| metadata.is_dir()) {
+            items.insert(path, ItemRead::Listed);
+            continue;
+        }
+        if !full.join(".git").exists() {
+            continue;
+        }
+        let nested = git_listing(
+            &full,
+            &[
+                "ls-files",
+                "-z",
+                "--cached",
+                "--others",
+                "--exclude-standard",
+            ],
+        )
+        .unwrap_or_default();
+        add_git_entries(root, &format!("{path}/"), nested, items);
+    }
+}
+
+fn feed_path(hasher: &mut blake3::Hasher, kind: &[u8], path: &str) {
+    hasher.update(kind);
+    hasher.update(path.as_bytes());
+    hasher.update(b"\0");
+}
+
+fn feed_missing(hasher: &mut blake3::Hasher, path: &str) {
+    feed_path(hasher, b"a", path);
+}
+
+#[cfg(unix)]
+fn link_text_bytes(target: &Path) -> Vec<u8> {
+    use std::os::unix::ffi::OsStrExt;
+    target.as_os_str().as_bytes().to_vec()
+}
+
+#[cfg(not(unix))]
+fn link_text_bytes(target: &Path) -> Vec<u8> {
+    target.to_string_lossy().into_owned().into_bytes()
+}
+
+/// Resume um item pelo tipo, caminho, tamanho e conteúdo; o link conta pelo texto do destino.
+fn feed_item(
+    hasher: &mut blake3::Hasher,
+    root: &Path,
+    path: &str,
+    read: &ItemRead,
+    files: &mut Vec<String>,
+) {
+    let full = root.join(path);
+    let Ok(metadata) = fs::symlink_metadata(&full) else {
+        feed_missing(hasher, path);
+        return;
+    };
+    if metadata.file_type().is_symlink() {
+        let text = fs::read_link(&full)
+            .map(|target| link_text_bytes(&target))
+            .unwrap_or_default();
+        feed_path(hasher, b"l", path);
+        hasher.update(&(text.len() as u64).to_le_bytes());
+        hasher.update(&text);
+        if matches!(read, ItemRead::Cited)
+            && fs::metadata(&full).is_ok_and(|target| target.is_file())
+        {
+            feed_file(hasher, &full, path);
+        }
+    } else if metadata.is_file() {
+        feed_file(hasher, &full, path);
+    }
+    files.push(path.to_string());
+}
+
+/// Resume o arquivo lido em blocos; se a leitura falhar ou vier curta, completa com zeros até o
+/// tamanho e marca o caminho como ausente, para a impressão não coincidir com a do arquivo íntegro.
+fn feed_file(hasher: &mut blake3::Hasher, full: &Path, path: &str) {
+    let size = fs::metadata(full)
+        .map(|metadata| metadata.len())
+        .unwrap_or(0);
+    feed_path(hasher, b"f", path);
+    hasher.update(&size.to_le_bytes());
+    let mut read_total: u64 = 0;
+    let mut failed = false;
+    match File::open(full) {
+        Ok(file) => {
+            let mut reader = file.take(size);
+            let mut buffer = vec![0u8; READ_BLOCK];
+            loop {
+                match reader.read(&mut buffer) {
+                    Ok(0) => break,
+                    Ok(count) => {
+                        hasher.update(&buffer[..count]);
+                        read_total += count as u64;
+                    }
+                    Err(error) if error.kind() == std::io::ErrorKind::Interrupted => {}
+                    Err(_) => {
+                        failed = true;
+                        break;
+                    }
+                }
+            }
+        }
+        Err(_) => failed = true,
+    }
+    if failed || read_total < size {
+        let zeros = [0u8; READ_BLOCK];
+        let mut missing = size - read_total;
+        while missing > 0 {
+            let count = missing.min(READ_BLOCK as u64) as usize;
+            hasher.update(&zeros[..count]);
+            missing -= count as u64;
+        }
+        feed_missing(hasher, path);
+    }
+}
+
+fn print_items(root: &Path, items: &BTreeMap<String, ItemRead>) -> InputsPrint {
+    let mut hasher = blake3::Hasher::new();
+    let mut files = Vec::new();
+    for (path, read) in items {
+        feed_item(&mut hasher, root, path, read, &mut files);
+    }
+    InputsPrint {
+        fingerprint: format!("{FINGERPRINT_VERSION}{}", hasher.finalize().to_hex()),
+        files,
+    }
 }
 
 fn reset_results(file: &Path) -> Result<()> {
@@ -10179,6 +10418,20 @@ fn log_header(command: &str, code: i32, root: &Path) -> Vec<u8> {
         utc_now()
     )
     .into_bytes()
+}
+
+/// Caminho citado sem `./` inicial nem `/` final; o vazio é a raiz.
+fn normalized_cited(path: &str) -> String {
+    let mut path = path;
+    while let Some(rest) = path.strip_prefix("./") {
+        path = rest;
+    }
+    let path = path.trim_end_matches('/');
+    if path.is_empty() {
+        ".".to_string()
+    } else {
+        path.to_string()
+    }
 }
 
 /// Saída de um comando `git` sem erro, sem os espaços das pontas.

@@ -1148,3 +1148,325 @@ fn candidatas_desligado() {
         "{stderr}"
     );
 }
+
+// --- Impressão das entradas, versão 2 (SPEC-102) ---
+
+const IMPRESSAO_LIMITE_BYTES: u64 = 1_000_000_000;
+
+fn impressao_git(root: &std::path::Path, args: &[&str]) {
+    let output = std::process::Command::new("git")
+        .arg("-C")
+        .arg(root)
+        .args(args)
+        .envs([
+            ("GIT_AUTHOR_NAME", "T"),
+            ("GIT_AUTHOR_EMAIL", "t@t"),
+            ("GIT_COMMITTER_NAME", "T"),
+            ("GIT_COMMITTER_EMAIL", "t@t"),
+        ])
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "git {args:?}: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+}
+
+fn impressao_evidencia(depende: &str) -> String {
+    let mut item = String::from("- `saida.txt` (automática): `cat valor.txt`\n  - Título: O valor é lido\n  - Prova: o valor é lido.\n");
+    if !depende.is_empty() {
+        item.push_str(&format!("  - Depende: {depende}\n"));
+    }
+    item.push_str("  - Trecho: a linha `a`.\n  - Falha: se aparecer `ausente`, o arquivo sumiu.");
+    item
+}
+
+fn impressao_projeto(git: bool, gitignore: &str, depende: &str) -> Project {
+    let project = reaproveita_projeto();
+    if git {
+        impressao_git(project.root(), &["init", "-q"]);
+        reaproveita_gravar(&project, ".gitignore", gitignore);
+    }
+    reaproveita_tarefa(
+        &project,
+        "SPEC-001",
+        "TASK-01",
+        &impressao_evidencia(depende),
+        "pending",
+    );
+    project
+}
+
+fn impressao_iniciar(project: &Project) {
+    reaproveita_iniciar(project, "SPEC-001", "TASK-01");
+}
+
+fn impressao_reaproveitou(project: &Project) -> bool {
+    reaproveita_antecipada(project, "SPEC-001", "TASK-01", &[]).contains("reaproveitada")
+}
+
+fn impressao_stderr(project: &Project) -> String {
+    let output = reaproveita_comando(
+        project,
+        &["task", "evidence", "SPEC-001", "TASK-01", "--antecipada"],
+    )
+    .assert()
+    .success()
+    .get_output()
+    .stderr
+    .clone();
+    String::from_utf8(output).unwrap()
+}
+
+/// Roda a evidência e devolve o pico de memória dos processos filhos, em bytes.
+#[cfg(unix)]
+fn impressao_rodar_medindo(project: &Project) -> u64 {
+    let mut command = std::process::Command::new(assert_cmd::cargo::cargo_bin("vostok"));
+    command
+        .args(["task", "evidence", "SPEC-001", "TASK-01", "--antecipada"])
+        .current_dir(project.root())
+        .env("PWD", project.root());
+    // Com o teto, uma regressão falha por falta de memória em vez de travar a máquina.
+    #[cfg(target_os = "linux")]
+    unsafe {
+        use std::os::unix::process::CommandExt;
+        command.pre_exec(|| {
+            let limit = libc::rlimit {
+                rlim_cur: 3 << 30,
+                rlim_max: 3 << 30,
+            };
+            if libc::setrlimit(libc::RLIMIT_AS, &limit) != 0 {
+                return Err(std::io::Error::last_os_error());
+            }
+            Ok(())
+        });
+    }
+    let output = command.output().unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let mut usage: libc::rusage = unsafe { std::mem::zeroed() };
+    assert_eq!(
+        unsafe { libc::getrusage(libc::RUSAGE_CHILDREN, &mut usage) },
+        0
+    );
+    let peak = usage.ru_maxrss as u64;
+    if cfg!(target_os = "macos") {
+        peak
+    } else {
+        peak * 1024
+    }
+}
+
+#[cfg(unix)]
+fn impressao_escrever_byte(project: &Project, relative: &str, position: u64) {
+    use std::io::{Seek, SeekFrom, Write};
+    let mut file = fs::OpenOptions::new()
+        .write(true)
+        .open(project.root().join(relative))
+        .unwrap();
+    file.seek(SeekFrom::Start(position)).unwrap();
+    file.write_all(b"z").unwrap();
+}
+
+#[cfg(unix)]
+fn impressao_esparso(project: &Project, relative: &str, size: u64) {
+    let path = project.root().join(relative);
+    fs::create_dir_all(path.parent().unwrap()).unwrap();
+    fs::File::create(path).unwrap().set_len(size).unwrap();
+}
+
+#[cfg(unix)]
+#[test]
+fn impressao_memoria_arquivo_ignorado_esparso_de_4_gb() {
+    let project = impressao_projeto(true, "target/\n", "`.`");
+    impressao_esparso(&project, "target/grande.bin", 4 << 30);
+    impressao_iniciar(&project);
+    let peak = impressao_rodar_medindo(&project);
+    println!("pico={peak}");
+    assert!(peak < IMPRESSAO_LIMITE_BYTES, "pico de {peak} bytes");
+    impressao_escrever_byte(&project, "target/grande.bin", 1 << 30);
+    assert!(impressao_reaproveitou(&project));
+}
+
+#[cfg(unix)]
+#[test]
+fn impressao_memoria_arquivo_versionado_de_2_gb() {
+    let project = impressao_projeto(false, "", "`grande.bin`");
+    impressao_esparso(&project, "grande.bin", 2 << 30);
+    impressao_iniciar(&project);
+    let peak = impressao_rodar_medindo(&project);
+    println!("pico={peak}");
+    assert!(peak < IMPRESSAO_LIMITE_BYTES, "pico de {peak} bytes");
+    impressao_escrever_byte(&project, "grande.bin", 1 << 30);
+    assert!(!impressao_reaproveitou(&project));
+}
+
+#[test]
+fn impressao_formato_v2_e_entrada_antiga_nao_reaproveitada() {
+    let project = impressao_projeto(false, "", "`valor.txt`");
+    impressao_iniciar(&project);
+    reaproveita_antecipada(&project, "SPEC-001", "TASK-01", &[]);
+    let index: serde_json::Value = serde_json::from_str(&reaproveita_indice(&project)).unwrap();
+    let entries = index["entries"].as_array().unwrap();
+    assert_eq!(entries.len(), 1, "{index}");
+    let inputs = entries[0]["inputs"].as_str().unwrap().to_string();
+    let old = inputs
+        .strip_prefix("v2:")
+        .unwrap_or_else(|| panic!("impressão sem v2: {inputs}"))
+        .to_string();
+    fs::remove_dir_all(project.root().join("vostok/work/evidence-index")).unwrap();
+    let content = b"a\n";
+    let old_entry = Entry {
+        key: reuse_key("cat valor.txt", &old),
+        command_hash: command_hash("cat valor.txt"),
+        depends: vec!["valor.txt".into()],
+        inputs: old,
+        content_sha256: sha256_hex(content),
+        kind: "log".into(),
+        exit_code: 0,
+        spec: "SPEC-001".into(),
+        task: "TASK-01".into(),
+        evidence_id: "EV-01".into(),
+        date: "2026-11-19T05:00:00Z".into(),
+    };
+    ReuseIndex::at(&project.root().join("vostok/work"))
+        .record(old_entry, content)
+        .unwrap();
+    assert!(!impressao_reaproveitou(&project));
+}
+
+#[test]
+fn impressao_itens_sem_ambiguidade() {
+    let project = impressao_projeto(false, "", "`p`");
+    reaproveita_gravar(&project, "p/a", "X");
+    reaproveita_gravar(&project, "p/b", "Y");
+    impressao_iniciar(&project);
+    reaproveita_antecipada(&project, "SPEC-001", "TASK-01", &[]);
+    fs::remove_file(project.root().join("p/b")).unwrap();
+    reaproveita_gravar(&project, "p/a", "X\0p/b\0Y");
+    assert!(!impressao_reaproveitou(&project));
+}
+
+#[test]
+fn impressao_pasta_mista_so_nao_ignorados() {
+    let project = impressao_projeto(true, "*.log\n", "`pasta/`");
+    reaproveita_gravar(&project, "pasta/a.txt", "a\n");
+    reaproveita_gravar(&project, "pasta/b.log", "b\n");
+    impressao_iniciar(&project);
+    reaproveita_antecipada(&project, "SPEC-001", "TASK-01", &[]);
+    reaproveita_gravar(&project, "pasta/b.log", "b2\n");
+    assert!(impressao_reaproveitou(&project));
+    reaproveita_gravar(&project, "pasta/a.txt", "a2\n");
+    assert!(!impressao_reaproveitou(&project));
+}
+
+#[test]
+fn impressao_pasta_ignorada_percorrida_sem_node_modules() {
+    let project = impressao_projeto(true, "dist/\n", "`dist`");
+    reaproveita_gravar(&project, "dist/app.js", "app\n");
+    reaproveita_gravar(&project, "dist/node_modules/x.js", "x\n");
+    impressao_iniciar(&project);
+    let stderr = impressao_stderr(&project);
+    assert!(stderr.contains("dist/node_modules"), "{stderr}");
+    reaproveita_gravar(&project, "dist/node_modules/x.js", "x2\n");
+    assert!(impressao_reaproveitou(&project));
+    reaproveita_gravar(&project, "dist/app.js", "app2\n");
+    assert!(!impressao_reaproveitou(&project));
+}
+
+#[test]
+fn impressao_caminho_dentro_de_target() {
+    let project = impressao_projeto(true, "target/\n", "`target/release`");
+    reaproveita_gravar(&project, "target/release/app", "1\n");
+    impressao_iniciar(&project);
+    reaproveita_antecipada(&project, "SPEC-001", "TASK-01", &[]);
+    reaproveita_gravar(&project, "target/release/app", "2\n");
+    assert!(!impressao_reaproveitou(&project));
+}
+
+#[test]
+fn impressao_fora_do_git_sem_node_modules_e_target() {
+    for depende in ["`.`", ""] {
+        let project = impressao_projeto(false, "", depende);
+        reaproveita_gravar(&project, "node_modules/x.js", "x\n");
+        reaproveita_gravar(&project, "target/y.bin", "y\n");
+        impressao_iniciar(&project);
+        reaproveita_antecipada(&project, "SPEC-001", "TASK-01", &[]);
+        reaproveita_gravar(&project, "node_modules/x.js", "x2\n");
+        assert!(impressao_reaproveitou(&project), "Depende: {depende}");
+        reaproveita_gravar(&project, "target/y.bin", "y2\n");
+        assert!(impressao_reaproveitou(&project), "Depende: {depende}");
+        reaproveita_gravar(&project, "valor.txt", "b\n");
+        assert!(!impressao_reaproveitou(&project), "Depende: {depende}");
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn impressao_ciclo_de_links_termina() {
+    let project = impressao_projeto(false, "", "`pasta`");
+    reaproveita_gravar(&project, "pasta/f.txt", "f\n");
+    let link = project.root().join("pasta/laco");
+    std::os::unix::fs::symlink(".", &link).unwrap();
+    impressao_iniciar(&project);
+    reaproveita_antecipada(&project, "SPEC-001", "TASK-01", &[]);
+    fs::remove_file(&link).unwrap();
+    std::os::unix::fs::symlink("f.txt", &link).unwrap();
+    assert!(!impressao_reaproveitou(&project));
+}
+
+#[cfg(unix)]
+#[test]
+fn impressao_link_citado_seguido() {
+    let project = impressao_projeto(false, "", "`config.yml`");
+    reaproveita_gravar(&project, "conf/real.yml", "a: 1\n");
+    std::os::unix::fs::symlink("conf/real.yml", project.root().join("config.yml")).unwrap();
+    impressao_iniciar(&project);
+    reaproveita_antecipada(&project, "SPEC-001", "TASK-01", &[]);
+    reaproveita_gravar(&project, "conf/real.yml", "a: 2\n");
+    assert!(!impressao_reaproveitou(&project));
+}
+
+#[test]
+fn impressao_ignorado_citado_diretamente() {
+    let project = impressao_projeto(true, ".env.local\n", "`.env.local`");
+    reaproveita_gravar(&project, ".env.local", "CHAVE=teste\n");
+    impressao_iniciar(&project);
+    reaproveita_antecipada(&project, "SPEC-001", "TASK-01", &[]);
+    reaproveita_gravar(&project, ".env.local", "CHAVE=outra\n");
+    assert!(!impressao_reaproveitou(&project));
+}
+
+#[test]
+fn impressao_submodulo_so_versionados() {
+    let repo = TempDir::new().unwrap();
+    impressao_git(repo.path(), &["init", "-q"]);
+    fs::write(repo.path().join(".gitignore"), "x.tmp\n").unwrap();
+    fs::write(repo.path().join("v.txt"), "v\n").unwrap();
+    impressao_git(repo.path(), &["add", "."]);
+    impressao_git(repo.path(), &["commit", "-q", "-m", "inicio"]);
+    let project = impressao_projeto(true, "", "`lib`");
+    impressao_git(
+        project.root(),
+        &[
+            "-c",
+            "protocol.file.allow=always",
+            "submodule",
+            "add",
+            "-q",
+            repo.path().to_str().unwrap(),
+            "lib/sm",
+        ],
+    );
+    reaproveita_gravar(&project, "lib/sm/x.tmp", "t\n");
+    impressao_iniciar(&project);
+    reaproveita_antecipada(&project, "SPEC-001", "TASK-01", &[]);
+    reaproveita_gravar(&project, "lib/sm/x.tmp", "t2\n");
+    assert!(impressao_reaproveitou(&project));
+    reaproveita_gravar(&project, "lib/sm/v.txt", "v2\n");
+    assert!(!impressao_reaproveitou(&project));
+}

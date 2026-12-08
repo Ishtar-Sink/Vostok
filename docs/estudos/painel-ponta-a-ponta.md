@@ -136,7 +136,7 @@ Os avais seguem a mesma lógica: um arquivo só de acréscimo por spec (`avais/S
 
 No painel, a limpeza fica nas Configurações, com um botão "Limpar pedidos arquivados". Ela não passa pelo agente: o painel chama a mesma função do `prune` diretamente, como já faz nas aprovações. Primeiro mostra a lista do que vai apagar e só apaga depois que você confirma ali mesmo.
 
-Hoje as pastas `pedidos/` e `perguntas/` estão vazias no ai-hub e no app de produção; o `avais.log` existente é dividido por spec na primeira execução da versão nova, numa migração única.
+Hoje as pastas `pedidos/` e `perguntas/` estão vazias no ai-hub; o `avais.log` existente é dividido por spec na primeira execução da versão nova, numa migração única.
 
 ## Fontes de atividade
 

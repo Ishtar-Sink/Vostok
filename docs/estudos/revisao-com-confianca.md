@@ -84,7 +84,7 @@ Três leituras:
 | Inconsistência entre tarefas (contrato suposto de tarefa anterior, conflito na onda) | sim, lendo todas juntas | alto sem revisão, quase zero com ela |
 | Limite de tamanho de arquivo, compilação | talvez | médio |
 | Defeito visual visto só no print | não | ≈ 12 recusas em 7 tarefas |
-| Ambiente e ferramenta (simulador, arquitetura, rede) | não | maior categoria do projeto de trabalho |
+| Ambiente e ferramenta (simulador, arquitetura, rede) | não | varia por projeto |
 | Requisito novo ou decisão do usuário | não: não é escape | ≈ 30 casos |
 
 O principal achado: **as três primeiras categorias se descobrem rodando o comando, não lendo**. Hoje o revisor só lê. A Verificação e o baseline são executados pela primeira vez no `start`, já depois da aprovação, e é aí que esses defeitos aparecem.

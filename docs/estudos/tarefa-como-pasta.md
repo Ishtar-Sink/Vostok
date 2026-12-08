@@ -90,7 +90,7 @@ As contas de tokens usam cerca de 4 caracteres por token. É uma estimativa, nã
 ## Contras
 
 1. **Mudança grande no código:** o formato atual está espalhado por `task.rs` (4.860 linhas), `plan.rs` e `finalize.rs`. São 40 chamadas de `subsection`, 23 de `markdown_section`, 16 de `evidence_dir`, 14 de `markdown_files` (que lista tarefas como arquivos `.md`) e 12 de `content_hash`, além dos 126 casos golden do grupo `task`.
-2. **Compatibilidade:** a v0.1.x já é usada num projeto real (`app-prod`), então tarefas no formato antigo precisam ser lidas ou migradas. São dois formatos no código por um tempo, ou um comando de migração.
+2. **Compatibilidade:** a v0.1.x já é usada em projetos reais, então tarefas no formato antigo precisam ser lidas ou migradas. São dois formatos no código por um tempo, ou um comando de migração.
 3. **Hash e aprovação:** hoje o hash é de um arquivo. Com uma pasta, é preciso definir quais arquivos entram na aprovação. Os de execução sim. Os de pessoas talvez não, para que melhorar o texto não exija aprovar de novo.
 4. **Edição manual sem registro:** o `adjust record-manual` detecta mudança num arquivo. Numa pasta, ele precisa conferir vários arquivos e dizer qual mudou.
 5. **Mais arquivos para navegar e commitar:** uma spec de 7 tarefas passa de 7 arquivos para algo como 35 a 50. Sem um índice, a pessoa não sabe por onde começar.

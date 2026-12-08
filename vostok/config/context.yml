@@ -61,10 +61,12 @@ skills:
     - rules/project/architecture.md
     - rules/project/stack.md
     - rules/project/development-methodology.md
+    - rules/project/code-style.md
   refine-spec:
     - rules/project/naming-convention.md
     - rules/project/architecture.md
     - rules/project/stack.md
+    - rules/project/code-style.md
   init-harness:
     - rules/project/naming-convention.md
     - templates/rules/category.md

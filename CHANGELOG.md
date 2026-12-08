@@ -2,6 +2,15 @@
 
 Mudanças de cada versão publicada do vostok. A versão mais recente fica no topo.
 
+## [0.15.1] - 2026-12-08
+
+### Correções
+
+- O `vostok task evidence` não esgota mais a memória ao calcular a impressão das entradas: cada arquivo é lido em blocos de 64 KiB com o BLAKE3, sem guardar o conteúdo. Com `Depende: .` num projeto com uma pasta de build de 25 GB, o processo passava de 14 GB e travava a máquina; nos testes com arquivos de 2 e 4 GB, o pico fica abaixo de 1 GB. (SPEC-102)
+- As pastas citadas em `Depende:` e em `Mudar` são listadas pelo git, sem os arquivos ignorados, inclusive nos submódulos; os links simbólicos entram pelo destino, sem ser seguidos, e o link citado diretamente é seguido uma vez. Uma pasta citada inteira no `.gitignore` é percorrida sem `.git`, `node_modules` e `target` abaixo dela, com um aviso, e um arquivo ignorado conta quando citado pelo nome. (SPEC-102)
+- A impressão ganha o prefixo `v2:`: depois da atualização, as evidências e as verificações já guardadas rodam de novo uma vez. (SPEC-102)
+- Uma evidência cujo arquivo de entrada muda durante a rodada é gravada com um aviso, mas fica fora do índice de reaproveitamento e roda de novo na vez seguinte. (SPEC-102)
+
 ## [0.15.0] - 2026-12-06
 
 ### Recursos

@@ -185,17 +185,13 @@ fn ct19_cancelled_dependency_counts_as_closed() {
 #[test]
 fn ct20_conduct_spec_follows_the_adjust_task_gate() {
     let project = Project::new();
-    let skill = std::fs::read_to_string(
-        project
-            .harness()
-            .join("skills/default/conduct-spec/SKILL.md"),
-    )
-    .unwrap();
+    let skill =
+        std::fs::read_to_string(project.harness().join("skills/default/conduct/SKILL.md")).unwrap();
     for expected in [
         "Portão `adjust-task <SPEC_ID> <TASK_ID>...`",
         "caminho \"detalhar\" da skill `adjust-task`",
         "--etapa adjust-task",
-        "version: \"1.5.0\"",
+        "version: \"1.0.0\"",
     ] {
         assert!(skill.contains(expected), "{expected}");
     }

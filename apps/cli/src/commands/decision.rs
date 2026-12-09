@@ -8,14 +8,13 @@ use std::process::Command;
 use anyhow::{bail, Context, Result};
 use clap::Subcommand;
 
+use super::decision_config::{external_effects, required_checks};
 use crate::commands::loops::{self, Observation, Scope, Signal, Target};
 use crate::commands::project::{self, ProjectState};
 use crate::commands::spec::{self, AutonomyState};
 use crate::harness::Harness;
 use crate::support::{is_kebab_case, markdown_cell, markdown_table_rows, utc_datetime};
 
-const DEFAULT_CHECKS: [&str; 6] = ["C1", "C2", "C3", "C4", "C5", "C6"];
-const DEFAULT_EFFECTS: [&str; 5] = ["push", "tag", "release", "issue_comment", "issue_close"];
 const DECISIONS_HEADER: &str =
     "| # | Data | Etapa | Decisão | Checagens | Fonte |\n|---|---|---|---|---|---|\n";
 const ANSWER_STAGE: &str = "resposta";
@@ -42,6 +41,9 @@ pub enum DecisionCommand {
         /// Efeito externo da decisão, que precisa estar ligado em external_effects.
         #[arg(long, value_name = "EFEITO")]
         efeito: Option<String>,
+        /// Item sob o aval a que a decisão se refere (TASK-NN ou a própria spec).
+        #[arg(long, value_name = "ID")]
+        item: Option<String>,
     },
     /// Registra a resposta do usuário a uma pergunta da spec ou do projeto (PRJ-NNN), com a assinatura da pergunta; avisa quando ela já tem resposta vigente na spec ou no projeto da spec.
     Answer {
@@ -70,6 +72,7 @@ pub fn run(command: DecisionCommand) -> Result<()> {
             etapa,
             fonte,
             efeito,
+            item,
         } => log(
             &harness,
             &spec_id,
@@ -77,7 +80,10 @@ pub fn run(command: DecisionCommand) -> Result<()> {
             &checks,
             &etapa,
             &fonte,
-            efeito.as_deref(),
+            LogScope {
+                efeito: efeito.as_deref(),
+                item: item.as_deref(),
+            },
         ),
         DecisionCommand::Answer {
             spec_id,
@@ -128,47 +134,6 @@ pub(crate) fn require_autonomy(harness: &Harness, spec_id: &str, refused: &str) 
     }
 }
 
-/// Chaves e valores recuados logo abaixo de `<group>:` em `config/autonomy.yml`.
-fn group_entries(harness: &Harness, group: &str) -> Option<Vec<(String, String)>> {
-    let content = fs::read_to_string(harness.config_file("autonomy.yml")).ok()?;
-    let header = format!("{group}:");
-    let entries = content
-        .lines()
-        .skip_while(|line| line.trim_end() != header)
-        .skip(1)
-        .take_while(|line| {
-            line.starts_with(' ') || line.trim().is_empty() || line.trim_start().starts_with('#')
-        })
-        .filter(|line| !line.trim_start().starts_with('#'))
-        .filter_map(|line| line.trim().split_once(':'))
-        .map(|(name, value)| {
-            let value = value.split('#').next().unwrap_or_default().trim();
-            (name.trim().to_string(), value.to_string())
-        })
-        .collect();
-    Some(entries)
-}
-
-fn required_checks(harness: &Harness) -> Vec<String> {
-    match group_entries(harness, "checks") {
-        Some(entries) if !entries.is_empty() => entries.into_iter().map(|(name, _)| name).collect(),
-        _ => DEFAULT_CHECKS.iter().map(|name| name.to_string()).collect(),
-    }
-}
-
-fn external_effects(harness: &Harness) -> Vec<(String, bool)> {
-    match group_entries(harness, "external_effects") {
-        Some(entries) => entries
-            .into_iter()
-            .map(|(name, value)| (name, value == "true"))
-            .collect(),
-        None => DEFAULT_EFFECTS
-            .iter()
-            .map(|name| (name.to_string(), false))
-            .collect(),
-    }
-}
-
 /// C6: a validação do harness da etapa, nas que têm uma.
 fn stage_check(harness: &Harness, spec_id: &str, etapa: &str) -> Result<()> {
     let args: Vec<&str> = match etapa {
@@ -209,6 +174,12 @@ fn cell(text: &str) -> String {
         .replace('|', "\\|")
 }
 
+/// O efeito externo e o item sob o aval a que a decisão se refere.
+struct LogScope<'a> {
+    efeito: Option<&'a str>,
+    item: Option<&'a str>,
+}
+
 fn log(
     harness: &Harness,
     spec_id: &str,
@@ -216,8 +187,9 @@ fn log(
     checks: &str,
     etapa: &str,
     fonte: &str,
-    efeito: Option<&str>,
+    scope: LogScope,
 ) -> Result<()> {
+    let LogScope { efeito, item } = scope;
     let text = text.trim();
     if text.is_empty() {
         bail!("a decisão não pode ficar vazia");
@@ -229,7 +201,7 @@ fn log(
     if fonte.is_empty() {
         bail!("a fonte não pode ficar vazia: cite o ID da spec, da regra ou da memória, ou a mensagem do usuário (C1); a decisão não foi registrada.");
     }
-    require_autonomy(harness, spec_id, "a decisão não foi registrada")?;
+    super::autonomy::gate::decision_scope(harness, spec_id, item, "a decisão não foi registrada")?;
 
     let required = required_checks(harness);
     let given: Vec<&str> = checks
@@ -271,6 +243,9 @@ fn log(
     stage_check(harness, spec_id, etapa)?;
 
     let mut decision = cell(text);
+    if let Some(item) = item {
+        decision = format!("{item}: {decision}");
+    }
     if let Some(effect) = efeito {
         decision.push_str(&format!(" (efeito: {effect})"));
     }

@@ -17,6 +17,14 @@ use crate::commands::{
 pub struct Cli {
     #[command(subcommand)]
     pub command: Command,
+    /// Palavras do usuário que liberam um portão fora do aval da tarefa.
+    #[arg(
+        long,
+        global = true,
+        value_name = "PALAVRAS",
+        allow_hyphen_values = true
+    )]
+    pub pedido: Option<String>,
 }
 
 #[derive(Debug, Subcommand)]
@@ -91,6 +99,9 @@ pub enum Command {
 
 pub fn run(cli: Cli) -> Result<()> {
     crate::output_budget::guard(outside_budget(&cli.command))?;
+    if let Ok(harness) = crate::harness::Harness::from_current_dir() {
+        autonomy::gate_command::guard(&harness, &cli.command, cli.pedido.as_deref())?;
+    }
     match cli.command {
         Command::Context(command) => context::run(command),
         Command::Hook(command) => hook::run(command),

@@ -7,6 +7,7 @@ pub mod child_autonomy;
 pub mod commit;
 pub mod context;
 pub mod decision;
+mod decision_config;
 pub mod documents;
 pub mod finalize;
 pub mod finalize_cancelled;

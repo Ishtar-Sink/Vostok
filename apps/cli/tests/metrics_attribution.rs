@@ -136,3 +136,15 @@ fn attribution_keeps_task_state_untouched() {
         b"status: in_progress\n"
     );
 }
+
+#[test]
+fn conduct_skill_belongs_to_the_execution_stage() {
+    assert_eq!(
+        vostok::commands::metrics::attribution::stage_of("conduct"),
+        Some("execucao")
+    );
+    assert_eq!(
+        vostok::commands::metrics::attribution::stage_of("conduct-spec"),
+        Some("execucao")
+    );
+}

@@ -660,7 +660,7 @@ pub(crate) struct Tasks {
 }
 
 impl Tasks {
-    fn new(harness: Harness) -> Result<Self> {
+    pub(crate) fn new(harness: Harness) -> Result<Self> {
         let tasks_root = harness.path("tasks")?;
         let config = harness.config_file("tasks.yml");
         let status = |name: &str| config_get(&config, &format!("status.{name}"));

@@ -1,9 +1,9 @@
 # Regra de confiança da condução autônoma (SPEC-082).
 #
-# O aval é dado por spec, com `vostok spec autonomy grant <SPEC_ID>`, e vale só para ela:
-# nunca é reaproveitado em outra spec. O aval guarda a impressão (SHA-256) deste arquivo;
-# mudar o arquivo depois do aval faz o `vostok spec autonomy status` sair com código 1 até
-# o usuário dar um novo aval.
+# O aval é dado por tarefa, spec ou projeto, com `vostok conduct grant <ID>`, e vale só para o
+# ID dado: nunca é reaproveitado em outro escopo. O aval guarda a impressão (SHA-256) deste
+# arquivo; mudar o arquivo depois do aval faz o `vostok conduct status <ID>` sair com código 1
+# até o usuário dar um novo aval.
 
 # Checagens que toda decisão tomada sob o aval precisa passar, citadas no registro de decisões.
 checks:

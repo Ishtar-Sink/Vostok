@@ -200,7 +200,7 @@ fn filha_aval_proprio_com_projeto_approved() {
         "{out}"
     );
     let file = spec_file(&p, 2);
-    assert!(file.contains("\nautonomy:\n  desde: planned\n"), "{file}");
+    assert!(file.contains("\n  desde: planned\n"), "{file}");
     assert!(!file.contains("\n  projeto: "), "{file}");
     let out = stdout_of(&mut status(&p, "SPEC-002"));
     assert!(

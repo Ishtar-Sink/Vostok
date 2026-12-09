@@ -53,7 +53,7 @@ pub fn stage_of(skill: &str) -> Option<&'static str> {
         "refine-spec" | "adjust-spec" | "approve-spec" | "plan-tasks" | "adjust-plan"
         | "approve-plan" => Some("preparo"),
         "execute-task" | "finish-task" | "adjust-task" | "approve-task" | "review-evidence"
-        | "conduct-spec" => Some("execucao"),
+        | "conduct" | "conduct-spec" => Some("execucao"),
         "finalize-spec" => Some("fechamento"),
         _ => None,
     }

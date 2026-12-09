@@ -86,13 +86,13 @@ fn plan_tasks_reads_the_project_of_a_child_spec() {
 #[test]
 fn conduct_spec_conducts_a_project_child_by_child() {
     assert_contains(
-        "conduct-spec",
-        &installed_skill("conduct-spec"),
+        "conduct",
+        &installed_skill("conduct"),
         &[
-            "vostok project autonomy grant <PRJ_ID> --ate <status> --motivo \"<palavras do usuário>\"",
+            "vostok conduct grant <PRJ_ID> --ate <status> --versao <hash> --motivo \"<palavras do usuário>\"",
             "vostok project plan <PRJ_ID>",
             "uma spec filha por vez",
-            "vostok project autonomy revoke <PRJ_ID> --motivo \"<palavras do usuário>\"",
+            "vostok conduct revoke <PRJ_ID> --motivo \"<palavras do usuário>\"",
             "sem contorno",
         ],
     );

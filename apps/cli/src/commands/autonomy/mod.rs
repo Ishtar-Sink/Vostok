@@ -2,6 +2,8 @@
 
 pub mod conduct;
 pub mod context_block;
+pub mod gate;
+pub mod gate_command;
 pub mod grant;
 pub mod level;
 pub mod level_project;
@@ -11,6 +13,7 @@ pub mod propose;
 pub mod record;
 pub mod rule;
 pub mod scope;
+pub mod shortcut;
 pub mod store;
 
 #[cfg(test)]

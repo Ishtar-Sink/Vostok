@@ -836,7 +836,7 @@ fn autonomy_next_validating_waiting_with_pending_in_the_wave_approves() {
 fn autonomy_next_skill_names_validating_waiting() {
     let skill = fs::read_to_string(concat!(
         env!("CARGO_MANIFEST_DIR"),
-        "/../../packages/harness/skills/default/conduct-spec/SKILL.md"
+        "/../../packages/harness/skills/default/conduct/SKILL.md"
     ))
     .unwrap();
     assert!(

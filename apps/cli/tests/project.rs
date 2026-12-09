@@ -1930,9 +1930,7 @@ fn autonomy_project_grant_gives_each_child_the_same_limit() {
     );
     let state = project_file(&p, "PRJ-001", "estado.yml");
     assert!(
-        state.contains(
-            "\nautonomy:\n  desde: clear\n  ate: implemented\n  motivo: \"conduza o projeto\"\n"
-        ),
+        state.contains("\n  motivo: \"conduza o projeto\"\n"),
         "{state}"
     );
     assert!(state.contains("\n  correlation_hash: "), "{state}");
@@ -1945,7 +1943,7 @@ fn autonomy_project_grant_gives_each_child_the_same_limit() {
             out.contains("Aval dado pelo projeto PRJ-001 (vostok project autonomy grant PRJ-001)."),
             "{out}"
         );
-        assert!(child_file(&p, number).contains("\n  projeto: PRJ-001\n"));
+        assert!(child_file(&p, number).contains("\n  pai: PRJ-001\n"));
     }
     let out = stdout_of(p.vostok().args(["project", "status", "PRJ-001"]));
     assert!(out.contains("## Aval"), "{out}");

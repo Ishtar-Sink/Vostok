@@ -2,6 +2,24 @@
 
 Mudanças de cada versão publicada do vostok. A versão mais recente fica no topo.
 
+## [0.17.0] - 2026-12-09
+
+### Recursos
+
+- Condução pelo aval em três níveis: `vostok conduct propose|grant|next|status|revoke` conduz uma tarefa, uma spec ou um projeto até o status pedido, com o aval preso à versão do plano mostrado ao usuário, um único bloco "Sob o aval" no `vostok context load` e o gancho de parada que avisa commits sem liberação. A skill `conduct` substitui a `conduct-spec`, que vira atalho. (SPEC-103)
+- Detalhamento por dependências: o plano é aprovado com só as tarefas cujas dependências estão fechadas, e `vostok task detail ready|brief|validate|record` listam, preparam, validam e registram as tarefas prontas para detalhar, inclusive na condução. (SPEC-109)
+- Uma spec filha de projeto aprovado pode ter aval próprio antes do `clear`. (SPEC-120)
+- Preparo proporcional: o pacote já traz a passada única para os perfis mecânica e padrão e o modelo pelo perfil, e o `vostok update` troca os valores de fábrica antigos, com uma linha por troca. O `vostok task detail brief` traz recortados os IDs cobertos, os contratos, as dependências concluídas e os trechos de código, dividido em partes. O `validate` imprime `Parcial:` com os arquivos que faltam, as skills de detalhamento mandam gravar cada arquivo ao fechar e limitam as tarefas por subagente, e o relatório de métricas separa preparo e execução por tarefa e avisa quando o preparo passa a execução. (SPEC-123)
+
+### Melhorias
+
+- Saída dos comandos com teto: `--parte` no `context load` e no `task brief`, confirmações curtas com `--detalhe`, formatos do plano em `references/` e mapas de contexto medidos contra o limite. (SPEC-106)
+- Configurações › Tarefas no painel ganha as cinco chaves do detalhamento, e o perfil fora de `profile_levels` é recusado. (SPEC-123)
+
+### Correções
+
+- O `vostok update` troca nos mapas instalados os itens movidos para `references/` e remove os itens que o contexto obrigatório já carrega, listando cada mudança. (SPEC-121, SPEC-122)
+
 ## [0.16.0] - 2026-12-09
 
 ### Recursos

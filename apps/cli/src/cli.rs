@@ -4,8 +4,8 @@ use anyhow::Result;
 use clap::{Parser, Subcommand};
 
 use crate::commands::{
-    bug, build, commit, context, decision, documents, finalize, hook, init, loops, memory, metrics,
-    painel, plan, project, review, rules, skill, spec, suggest, task, update,
+    autonomy, bug, build, commit, context, decision, documents, finalize, hook, init, loops,
+    memory, metrics, painel, plan, project, review, rules, skill, spec, suggest, task, update,
 };
 
 #[derive(Debug, Parser)]
@@ -39,6 +39,9 @@ pub enum Command {
     /// Projetos: iniciativas acima da spec.
     #[command(subcommand)]
     Project(project::ProjectCommand),
+    /// Condução sob o aval por tarefa, spec ou projeto.
+    #[command(subcommand)]
+    Conduct(autonomy::conduct::ConductCommand),
     /// Decisões da condução autônoma, respostas do usuário e relatório da condução.
     #[command(subcommand)]
     Decision(decision::DecisionCommand),
@@ -95,6 +98,7 @@ pub fn run(cli: Cli) -> Result<()> {
         Command::Rules(command) => rules::run(command),
         Command::Spec(command) => spec::run(command),
         Command::Project(command) => project::run(command),
+        Command::Conduct(command) => autonomy::conduct::run(command),
         Command::Decision(command) => decision::run(command),
         Command::Loops(command) => loops::run(command),
         Command::Metrics(command) => metrics::run(command),

@@ -2682,7 +2682,7 @@ pub fn clear_gaps(harness: &Harness, project_id: &str) -> Result<Vec<String>> {
     Ok(gaps)
 }
 
-fn gap_lines(gaps: &[String]) -> String {
+pub(crate) fn gap_lines(gaps: &[String]) -> String {
     gaps.iter()
         .map(|gap| format!("\n- {gap}"))
         .collect::<String>()

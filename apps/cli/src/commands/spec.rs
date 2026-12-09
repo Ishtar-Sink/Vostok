@@ -13,6 +13,7 @@ use anyhow::{bail, Result};
 use clap::Subcommand;
 
 use crate::changes;
+use crate::commands::autonomy::{self, conduct::Gate};
 use crate::commands::loops::{self, Counters, Loop, Observation, Scope, Signal, Target};
 use crate::commands::task::{task_entries, TaskDoc};
 use crate::commands::task_cancel::is_closed;
@@ -219,7 +220,7 @@ impl Specs {
         Ok(self.dir()?.join(self.setting("draft_dir")?))
     }
 
-    fn refined_dir(&self) -> Result<PathBuf> {
+    pub(crate) fn refined_dir(&self) -> Result<PathBuf> {
         Ok(self.dir()?.join(self.setting("refined_dir")?))
     }
 
@@ -435,7 +436,7 @@ fn table_cell(value: &str) -> String {
 }
 
 /// Arquivos `.md` da pasta e das subpastas, em ordem de bytes do caminho.
-fn markdown_files(dir: &Path) -> Vec<String> {
+pub(crate) fn markdown_files(dir: &Path) -> Vec<String> {
     let mut files = Vec::new();
     let mut pending = vec![dir.to_path_buf()];
     while let Some(current) = pending.pop() {
@@ -2390,29 +2391,15 @@ struct TaskGate {
 fn autonomy_next(specs: &Specs, spec_id: &str, detalhe: bool) -> Result<()> {
     match next_gate(specs, spec_id)? {
         Step::Gate { next, reason } => {
-            let harness = &specs.harness;
-            let (_, autonomy, _) = autonomy_state(harness, spec_id)?;
+            let (_, autonomy, _) = autonomy_state(&specs.harness, spec_id)?;
             let since = autonomy.map(|autonomy| autonomy.data).unwrap_or_default();
-            if let Some(brake) = loops::brake_since(harness, spec_id, &since) {
-                print!(
-                    "{}",
-                    short_output::park_gate(harness, spec_id, &next, &brake, &since)
-                );
-                return Ok(());
-            }
-            let found = count_gate(specs, spec_id, &next);
-            if let Some(brake) = loops::brake_since(harness, spec_id, &since) {
-                print!(
-                    "{}",
-                    short_output::park_gate(harness, spec_id, &next, &brake, &since)
-                );
-                return Ok(());
-            }
-            let block = loops::block_for(harness, &Scope::Spec(spec_id.to_string()), &found);
-            print!(
-                "{}",
-                short_output::next_gate(&next, &reason, &block, detalhe)
-            );
+            let gate = Gate {
+                spec_id,
+                since: &since,
+                next: &next,
+                reason: &reason,
+            };
+            autonomy::conduct::print_gate(specs, &gate, detalhe);
             Ok(())
         }
         Step::Stop(reason) => {
@@ -2879,7 +2866,7 @@ fn ordered<'a>(first: &'a str, second: &'a str) -> (&'a str, &'a str) {
 }
 
 /// Conta os sinais `portao-repetido` e `alternancia` do portão devolvido e grava o último portão.
-fn count_gate(specs: &Specs, spec_id: &str, gate: &str) -> Vec<Loop> {
+pub(crate) fn count_gate(specs: &Specs, spec_id: &str, gate: &str) -> Vec<Loop> {
     let harness = &specs.harness;
     let scope = Scope::Spec(spec_id.to_string());
     let limits = loops::limits(harness);

@@ -1,6 +1,8 @@
 //! Aval da condução por tarefa, spec ou projeto (SPEC-103): registro comum, regra, gravação e níveis.
 
+pub mod conduct;
 pub mod context_block;
+pub mod grant;
 pub mod level;
 pub mod level_project;
 pub mod level_spec;

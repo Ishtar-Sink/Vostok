@@ -2,6 +2,22 @@
 
 Mudanças de cada versão publicada do vostok. A versão mais recente fica no topo.
 
+## [0.16.0] - 2026-12-09
+
+### Recursos
+
+- Cancelar tarefas de uma spec planejada: `vostok task cancel <SPEC_ID> <TASK_ID...> --motivo "..."` marca as tarefas como `cancelled`, grava a data e o motivo no estado e no registro e mostra as canceladas, os IDs da spec que ficaram sem entrega e o que ainda falta. Quando só restam tarefas concluídas ou canceladas, com ao menos uma concluída, a spec passa a `implemented`. (SPEC-119, issue #35)
+- O comando recusa, sem alterar nada, tarefa já concluída ou cancelada, tarefa da qual outra fora da lista depende, o cancelamento de todas as tarefas da spec (caminho do `vostok spec cancel`) e tarefa iniciada com arquivos sem commit. Nesse último caso, `--rollback` lista os arquivos com a tarefa de cada um e `--rollback --confirmar` desfaz só os das tarefas citadas. (SPEC-119)
+- A tarefa cancelada conta como fechada na onda, nas dependências do `task start`, no `closes_after`, na condução (`vostok spec autonomy next`) e na finalização, e o `vostok task status` mostra as canceladas e os IDs sem entrega. Os documentos finais listam cada cancelada com o motivo e os requisitos sem entrega. (SPEC-119)
+- O painel mostra a raia "Canceladas" no quadro, fecha a onda com tarefas canceladas e conta as concluídas sem as canceladas; skill nova `cancel-task`. (SPEC-119)
+- Medição de consumo por tarefa: `vostok metrics collect`, ligado pelos hooks Stop e SubagentStop, soma tokens, chamadas e tempo de cada tarefa a partir das transcrições do Claude Code, divide o custo comum entre as tarefas paralelas e atribui o resto à etapa da spec. Falhas só avisam. No Codex, o consumo é estimado pelo tamanho do texto e marcado como estimativa. O `vostok init` e o `vostok update` instalam os hooks. (SPEC-104)
+- `vostok metrics report` mostra o consumo por tarefa, spec e projeto, com voltas, retrabalho e perguntas ao usuário, em texto ou `--json`; `--compare` compara a média por tarefa antes e depois de uma versão do harness, e o relatório aponta contexto grande, preparo caro e respostas cortadas, com limites por projeto. (SPEC-104)
+- Os documentos finais trazem o consumo total e a média por tarefa contra a referência, quando houver medição, e o registro de execução grava a data e a hora UTC de cada linha. (SPEC-104)
+
+### Melhorias
+
+- O rollback do `vostok spec cancel` passou para um módulo compartilhado com o `vostok task cancel`, com as mesmas mensagens; fora de um repositório git, a conferência de arquivos sem commit é pulada. (SPEC-119)
+
 ## [0.15.2] - 2026-12-09
 
 ### Correções

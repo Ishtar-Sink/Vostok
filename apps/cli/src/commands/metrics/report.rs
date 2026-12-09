@@ -7,7 +7,9 @@ use std::path::Path;
 use anyhow::{bail, Result};
 use serde_json::{json, Value};
 
+use super::alarms::{self, Alert};
 use super::attribution::Ids;
+use super::compare::{self, Comparison};
 use super::counters::{self, TaskCounters};
 use super::store::{self, MetricsFile};
 use crate::commands::project::{self, is_project_id};
@@ -32,6 +34,10 @@ pub struct ReportArgs {
     pub projeto: Option<String>,
     #[arg(long)]
     pub json: bool,
+    #[arg(long, conflicts_with = "desde")]
+    pub compare: Option<String>,
+    #[arg(long)]
+    pub desde: Option<String>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -83,6 +89,8 @@ pub struct SpecReport {
 pub struct Report {
     pub scope: String,
     pub specs: Vec<SpecReport>,
+    pub compare: Option<Comparison>,
+    pub alerts: Vec<Alert>,
 }
 
 impl Report {
@@ -91,8 +99,8 @@ impl Report {
         json!({
             "scope": self.scope,
             "specs": self.specs.iter().map(spec_json).collect::<Vec<_>>(),
-            "compare": [],
-            "alerts": [],
+            "compare": self.compare.as_ref().map_or(json!([]), compare::to_json),
+            "alerts": alarms::to_json(&self.alerts),
         })
     }
 
@@ -101,16 +109,18 @@ impl Report {
         if is_project_id(&self.scope) {
             let mut sum = Totals::default();
             self.specs.iter().for_each(|spec| sum.add(&spec.totals));
-            lines.push(format!(
-                "{}{SEPARATOR}{} specs",
-                self.scope,
-                self.specs.len()
-            ));
+            let (scope, count) = (&self.scope, self.specs.len());
+            lines.push(format!("{scope}{SEPARATOR}{count} specs"));
             lines.push(measured_total(&sum));
         }
         self.specs
             .iter()
             .for_each(|spec| spec_lines(spec, &mut lines));
+        lines.extend(alarms::section(&self.alerts));
+        if let Some(comparison) = &self.compare {
+            lines.push(String::new());
+            lines.extend(compare::lines(comparison));
+        }
         lines.iter().map(|line| format!("{line}\n")).collect()
     }
 }
@@ -165,7 +175,14 @@ fn build(harness: &Harness, args: &ReportArgs) -> Result<Report> {
         }
         spec.tasks.retain(|task| task.id == *task_id);
     }
-    Ok(Report { scope, specs })
+    let alerts = alarms::report_alerts(harness, &ids)?;
+    let compare = compare::requested(harness, args.compare.as_deref(), args.desde.as_deref())?;
+    Ok(Report {
+        scope,
+        specs,
+        compare,
+        alerts,
+    })
 }
 
 fn project_specs(harness: &Harness, project_id: &str) -> Result<Vec<String>> {
@@ -202,19 +219,17 @@ pub fn spec_report(harness: &Harness, spec_id: &str) -> Result<SpecReport> {
         bail!("spec {spec_id} sem métricas, tarefas nem arquivo de spec; confira o ID");
     }
     let tasks = task_lines(&files, counters);
-    let mut totals = Totals {
+    let sum = |value: fn(&MetricsFile) -> u64| files.iter().map(value).sum();
+    let totals = Totals {
+        calls: sum(|file| file.calls),
+        equivalent: sum(|file| file.equivalent),
+        turns: sum(|file| file.turns),
+        active_seconds: sum(|file| file.active_seconds),
+        waits: sum(|file| file.waits),
+        loops: tasks.iter().map(|task| task.loops).sum(),
+        rework: tasks.iter().map(|task| task.rework).sum(),
         questions: counters::questions(harness, spec_id),
-        ..Totals::default()
     };
-    for file in &files {
-        totals.calls += file.calls;
-        totals.equivalent += file.equivalent;
-        totals.turns += file.turns;
-        totals.active_seconds += file.active_seconds;
-        totals.waits += file.waits;
-    }
-    totals.loops = tasks.iter().map(|task| task.loops).sum();
-    totals.rework = tasks.iter().map(|task| task.rework).sum();
     Ok(SpecReport {
         id: spec_id.to_string(),
         source: source_of(&files),
@@ -228,18 +243,14 @@ pub fn spec_report(harness: &Harness, spec_id: &str) -> Result<SpecReport> {
 fn task_lines(files: &[MetricsFile], counters: Vec<TaskCounters>) -> Vec<TaskLine> {
     let mut lines: BTreeMap<String, TaskLine> = BTreeMap::new();
     for file in files {
-        let Some(task) = &file.task else {
-            continue;
-        };
-        let line = lines.entry(task.clone()).or_default();
-        line.id = task.clone();
-        line.metrics = Some(file.clone());
+        if let Some(task) = &file.task {
+            let line = lines.entry(task.clone()).or_default();
+            (line.id, line.metrics) = (task.clone(), Some(file.clone()));
+        }
     }
     for counter in counters {
         let line = lines.entry(counter.id.clone()).or_default();
-        line.id = counter.id;
-        line.loops = counter.loops;
-        line.rework = counter.rework;
+        (line.id, line.loops, line.rework) = (counter.id, counter.loops, counter.rework);
         line.record_seconds = counter.record_seconds;
     }
     lines.into_values().collect()
@@ -247,18 +258,16 @@ fn task_lines(files: &[MetricsFile], counters: Vec<TaskCounters>) -> Vec<TaskLin
 
 /// Fonte comum dos arquivos, `mixed` quando diferem e `none` sem arquivos.
 fn source_of(files: &[MetricsFile]) -> String {
-    let Some(first) = files.first() else {
-        return NO_SOURCE.to_string();
-    };
-    if files.iter().all(|file| file.source == first.source) {
-        first.source.clone()
-    } else {
-        MIXED.to_string()
+    match files.first() {
+        None => NO_SOURCE,
+        Some(first) if files.iter().all(|file| file.source == first.source) => &first.source,
+        Some(_) => MIXED,
     }
+    .to_string()
 }
 
 /// Preparo e fechamento do `spec.yml`; a execução soma a etapa da spec e todas as tarefas.
-fn stages_of(files: &[MetricsFile]) -> (u64, u64, u64) {
+pub(crate) fn stages_of(files: &[MetricsFile]) -> (u64, u64, u64) {
     let stage = |file: &MetricsFile, name: &str| file.stages.get(name).map_or(0, |s| s.equivalent);
     let mut stages = (0, 0, 0);
     for file in files {
@@ -289,12 +298,10 @@ fn has_spec_file(dir: &Path, prefix: &str) -> bool {
         return false;
     };
     entries.flatten().any(|entry| {
-        let path = entry.path();
-        let name = entry.file_name().to_string_lossy().into_owned();
-        if path.is_dir() {
-            return has_spec_file(&path, prefix);
-        }
-        name.starts_with(prefix) && name.ends_with(".md")
+        let (path, name) = (entry.path(), entry.file_name());
+        let name = name.to_string_lossy();
+        (path.is_dir() && has_spec_file(&path, prefix))
+            || (name.starts_with(prefix) && name.ends_with(".md"))
     })
 }
 
@@ -333,11 +340,9 @@ fn stage_line((prep, execution, closing): (u64, u64, u64)) -> Option<String> {
         return None;
     }
     let share = |value: u64| (value as f64 * 100.0 / sum as f64).round() as u64;
+    let (prep, execution, closing) = (share(prep), share(execution), share(closing));
     Some(format!(
-        "  etapas: preparo {}% · execução {}% · fechamento {}%",
-        share(prep),
-        share(execution),
-        share(closing)
+        "  etapas: preparo {prep}% · execução {execution}% · fechamento {closing}%"
     ))
 }
 

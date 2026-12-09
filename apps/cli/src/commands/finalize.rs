@@ -13,6 +13,7 @@ use anyhow::{bail, Context, Result};
 use clap::Subcommand;
 
 use crate::changes::change_item;
+use crate::commands::metrics::consumption::{self, plural};
 use crate::commands::record_time::{record_day, seconds_of};
 use crate::commands::task::{accepted_diff_name, accepted_regressions, review_kinds_of};
 use crate::harness::Harness;
@@ -673,8 +674,9 @@ impl Finalization {
         self.sources_spec(&mut out)?;
         if self.study_model() {
             out.push_str("\n## Métricas\n\n");
-            for line in metrics_lines(&self.metrics()?) {
-                push_line(&mut out, &line);
+            let consumption = consumption::lines(&self.harness, &self.id);
+            for line in metrics_lines(&self.metrics()?).iter().chain(&consumption) {
+                push_line(&mut out, line);
             }
         }
         out.push('\n');
@@ -1334,11 +1336,6 @@ impl Finalization {
             removed,
         })
     }
-}
-
-/// `1 ajuste`, `2 ajustes`.
-fn plural(count: usize, one: &str, many: &str) -> String {
-    format!("{count} {}", if count == 1 { one } else { many })
 }
 
 /// Linhas do bloco "## Métricas", no formato do contrato.

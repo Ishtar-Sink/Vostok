@@ -1,7 +1,10 @@
 //! Medição de tokens, chamadas e tempo por tarefa e etapa da spec (SPEC-104).
 
+pub mod alarms;
 pub mod attribution;
 pub mod collect;
+pub mod compare;
+pub mod consumption;
 pub mod counters;
 pub mod cursors;
 pub mod estimate;

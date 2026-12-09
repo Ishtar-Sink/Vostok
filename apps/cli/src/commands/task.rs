@@ -1707,17 +1707,11 @@ impl Tasks {
             if !ids.is_empty() {
                 bail!("use --all ou TASK_IDs, não os dois");
             }
-            let pending: Vec<PathBuf> = task_entries(&dir)?
-                .into_iter()
-                .filter(|file| status_of(file) == self.status.pending)
-                .collect();
-            if pending.is_empty() {
-                bail!(
-                    "a spec {spec} não tem tarefas com status '{}'",
-                    self.status.pending
-                );
-            }
-            return Ok(pending);
+            return super::task_detail::autonomy::approvable_pending(
+                &dir,
+                &self.status.pending,
+                spec,
+            );
         }
         if ids.is_empty() {
             bail!("informe as tarefas a aprovar ou --all (só com pedido explícito de aprovar todas)\n{APPROVE_USAGE}");

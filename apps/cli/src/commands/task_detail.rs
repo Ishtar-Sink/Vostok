@@ -1,5 +1,6 @@
 //! Detalhamento das tarefas por dependências (SPEC-109).
 
+pub(crate) mod autonomy;
 mod record;
 
 use std::collections::HashSet;

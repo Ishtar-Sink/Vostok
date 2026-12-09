@@ -16,6 +16,7 @@ use crate::changes;
 use crate::commands::loops::{self, Counters, Loop, Observation, Scope, Signal, Target};
 use crate::commands::task::{task_entries, TaskDoc};
 use crate::commands::task_cancel::is_closed;
+use crate::commands::task_detail::autonomy::wave_gate;
 use crate::commands::{child_autonomy, plan, project, review, short_output, task_cancel_rollback};
 use crate::harness::Harness;
 use crate::support::{
@@ -2670,12 +2671,8 @@ fn task_gate(specs: &Specs, spec_id: &str) -> Result<Step> {
                     ),
                 };
             }
-            let pending_ids = ids_with(&pending);
-            if !pending_ids.is_empty() {
-                break 'waves Step::Gate {
-                    next: format!("approve-task {spec_id} {}", pending_ids.join(" ")),
-                    reason: format!("a onda {wave} tem tarefas pendentes de aprovação"),
-                };
+            if let Some((next, reason)) = wave_gate(harness, spec_id, wave, &ids_with(&pending))? {
+                break 'waves Step::Gate { next, reason };
             }
             if !ids_with(&approved).is_empty() {
                 break 'waves Step::Gate {

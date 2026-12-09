@@ -1,5 +1,7 @@
 //! Detalhamento das tarefas por dependências (SPEC-109).
 
+mod record;
+
 use std::collections::HashSet;
 use std::fs;
 use std::path::Path;
@@ -25,12 +27,35 @@ pub enum DetailCommand {
     Ready { spec_id: String },
     /// Indica as personas, o perfil, o modelo e o contexto do detalhamento da tarefa.
     Brief { spec_id: String, task_id: String },
+    /// Valida as tarefas detalhadas, como o vostok plan approve validate.
+    Validate {
+        spec_id: String,
+        #[arg(required = true)]
+        task_ids: Vec<String>,
+    },
+    /// Registra o detalhamento: hash e linha no registro, sem ajuste.
+    Record {
+        spec_id: String,
+        #[arg(required = true)]
+        task_ids: Vec<String>,
+        /// Detalhamento a pedido do usuário com dependência fora de done.
+        #[arg(long)]
+        antecipado: bool,
+    },
 }
 
 pub(crate) fn run(tasks: &Tasks, command: DetailCommand) -> Result<()> {
     let report = match command {
         DetailCommand::Ready { spec_id } => ready_report(tasks, &spec_id)?,
         DetailCommand::Brief { spec_id, task_id } => brief_report(tasks, &spec_id, &task_id)?,
+        DetailCommand::Validate { spec_id, task_ids } => {
+            return record::validate(tasks, &spec_id, &task_ids)
+        }
+        DetailCommand::Record {
+            spec_id,
+            task_ids,
+            antecipado,
+        } => return record::record(tasks, &spec_id, &task_ids, antecipado),
     };
     print!("{report}");
     Ok(())
@@ -145,8 +170,22 @@ fn single_pass_profiles(harness: &Harness) -> Result<Vec<String>> {
 
 fn brief_report(tasks: &Tasks, spec: &str, task: &str) -> Result<String> {
     let file = tasks.find_task(spec, task)?;
+    let profile = crate::models::task_profile(&tasks.harness, &file);
+    let (personas, model) = personas_and_model(tasks, &profile)?;
+    let dir = tasks.tasks_root.join(spec);
+    let context = match joined(&dependencies_with_status(&dir, &file)) {
+        text if text.is_empty() => "-".to_string(),
+        text => text,
+    };
+    Ok(format!(
+        "Tarefa: {task} ({profile})\nPersonas: {personas}\nModelo do detalhamento: {model}\nContexto: {context}\nComando de contexto: {CONTEXT_COMMAND}\n"
+    ))
+}
+
+/// Texto de `Personas:` e de `Modelo do detalhamento:` do perfil, usado no brief e no registro.
+pub(super) fn personas_and_model(tasks: &Tasks, profile: &str) -> Result<(String, String)> {
     let harness = &tasks.harness;
-    let profile = crate::models::task_profile(harness, &file);
+    let profile = profile.to_string();
     let personas = if single_pass_profiles(harness)?.contains(&profile) {
         "engenheiro (passada única)"
     } else {
@@ -161,14 +200,7 @@ fn brief_report(tasks: &Tasks, spec: &str, task: &str) -> Result<String> {
     } else {
         "o mais capaz".to_string()
     };
-    let dir = tasks.tasks_root.join(spec);
-    let context = match joined(&dependencies_with_status(&dir, &file)) {
-        text if text.is_empty() => "-".to_string(),
-        text => text,
-    };
-    Ok(format!(
-        "Tarefa: {task} ({profile})\nPersonas: {personas}\nModelo do detalhamento: {model}\nContexto: {context}\nComando de contexto: {CONTEXT_COMMAND}\n"
-    ))
+    Ok((personas.to_string(), model))
 }
 
 /// Variáveis `#{NOME}` da linha, na ordem, sem as precedidas de crase (a regra de `has_leftover`).

@@ -631,7 +631,7 @@ fn filled(
 
 /// Como a validação trata o nome de evidência com caminho.
 #[derive(Clone, Copy, PartialEq)]
-enum EvidenceNames {
+pub(crate) enum EvidenceNames {
     /// Recusa: a tarefa aprovada não é reescrita fora do ajuste (aprovação).
     Strict,
     /// Aceita o nome normalizável, que o `vostok task adjust record` troca pelo nome do arquivo.
@@ -6805,7 +6805,7 @@ impl Tasks {
         Ok(stored == self.task_hash(file)? && !(doc.folder() && doc.state_edited()?))
     }
 
-    fn store_hash(&self, file: &Path) -> Result<()> {
+    pub(crate) fn store_hash(&self, file: &Path) -> Result<()> {
         let doc = TaskDoc::at(file);
         let field = self.spec_cfg("content_hash_field")?;
         if doc.folder() {
@@ -6895,7 +6895,12 @@ impl Tasks {
     // --- Validação da tarefa ---
 
     /// Problemas da tarefa, prefixados pelo ID. A cobertura é a da própria tarefa, que não muda aqui.
-    fn errors_of(&self, spec: &str, file: &Path, names: EvidenceNames) -> Result<Vec<String>> {
+    pub(crate) fn errors_of(
+        &self,
+        spec: &str,
+        file: &Path,
+        names: EvidenceNames,
+    ) -> Result<Vec<String>> {
         let upstream = upstream_paths(&self.tasks_root.join(spec), &task_id_of(file), |file| {
             self.created_paths(file)
         })?;
@@ -7227,7 +7232,7 @@ impl Tasks {
     }
 
     /// Tarefa com o nome de evidência com caminho trocado pelo nome do arquivo, e os avisos.
-    fn evidence_renames(&self, file: &Path) -> Result<(String, Vec<String>)> {
+    pub(crate) fn evidence_renames(&self, file: &Path) -> Result<(String, Vec<String>)> {
         Ok(renamed_evidence(
             &TaskDoc::at(file).text()?,
             &self.cfg("execution_section")?,

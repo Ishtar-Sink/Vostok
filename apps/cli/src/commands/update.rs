@@ -8,6 +8,7 @@ use std::path::{Path, PathBuf};
 use anyhow::{Context, Result};
 
 use crate::commands::skill::{self, Scope};
+use crate::commands::tool_hooks;
 use crate::embedded;
 use crate::harness::Harness;
 use crate::manifest::{self, Manifest};
@@ -709,22 +710,6 @@ const TOOL_HOOKS: &[(&str, &str, Option<&str>)] = &[
     ("copilot", "GitHub Copilot", None),
 ];
 
-/// Hooks que o harness mantém no formato do Claude Code, que o Codex também usa: evento, matcher
-/// e comando (SPEC-050); o `pre-edit` trava a edição da configuração do harness (SPEC-092).
-const CLAUDE_HOOKS: &[(&str, &str, &str)] = &[
-    (
-        "SessionStart",
-        "startup|resume|clear|compact",
-        "vostok hook session-start",
-    ),
-    ("PreToolUse", "Bash", "vostok hook pre-bash"),
-    (
-        "PreToolUse",
-        "Edit|Write|MultiEdit|NotebookEdit",
-        "vostok hook pre-edit",
-    ),
-];
-
 pub(crate) enum ToolHooks {
     Skipped,
     Unchanged,
@@ -756,47 +741,13 @@ pub(crate) fn write_tool_hooks(harness: &Harness) -> Result<ToolHooks> {
     let Ok(serde_json::Value::Object(mut settings)) = serde_json::from_str(&content) else {
         return Ok(ToolHooks::Invalid(path));
     };
-    if !add_claude_hooks(&mut settings) {
+    if !tool_hooks::add_harness_hooks(&mut settings, &tool) {
         return Ok(ToolHooks::Unchanged);
     }
     let mut text = serde_json::to_string_pretty(&serde_json::Value::Object(settings))?;
     text.push('\n');
     write(&path, text.as_bytes())?;
     Ok(ToolHooks::Written(label, path))
-}
-
-/// Acrescenta os hooks do harness que faltam e diz se acrescentou algum. `hooks` ou uma lista de
-/// evento que não seja do tipo esperado é trocada, porque o Claude Code não a leria.
-fn add_claude_hooks(settings: &mut serde_json::Map<String, serde_json::Value>) -> bool {
-    let hooks = settings
-        .entry("hooks")
-        .or_insert_with(|| serde_json::json!({}));
-    if !hooks.is_object() {
-        *hooks = serde_json::json!({});
-    }
-    let hooks = hooks.as_object_mut().expect("hooks é objeto");
-    let mut added = false;
-    for (event, matcher, command) in CLAUDE_HOOKS {
-        let entries = hooks.entry(*event).or_insert_with(|| serde_json::json!([]));
-        if !entries.is_array() {
-            *entries = serde_json::json!([]);
-        }
-        let entries = entries.as_array_mut().expect("lista de hooks");
-        if !entries.iter().any(|entry| has_command(entry, command)) {
-            entries.push(serde_json::json!({
-                "matcher": matcher,
-                "hooks": [{ "type": "command", "command": command }],
-            }));
-            added = true;
-        }
-    }
-    added
-}
-
-fn has_command(entry: &serde_json::Value, command: &str) -> bool {
-    entry["hooks"]
-        .as_array()
-        .is_some_and(|hooks| hooks.iter().any(|hook| hook["command"] == command))
 }
 
 pub(crate) fn gap_warning(label: &str) -> String {

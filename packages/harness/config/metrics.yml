@@ -1,0 +1,31 @@
+# Medição de tokens, chamadas e tempo por tarefa e etapa da spec (SPEC-104): vostok metrics collect,
+# chamado pelos hooks Stop e SubagentStop, e vostok metrics report.
+# Mudados pelo usuário no painel; o agente não edita este arquivo.
+
+# Liga ou desliga a coleta; desligada, o hook sai sem gravar nada.
+enabled: true
+
+# Pesos dos tokens equivalentes: entrada, leitura do cache, escrita do cache e saída.
+weights:
+  input: 1          # tokens de entrada
+  cache_read: 0.1   # tokens lidos do cache
+  cache_write: 2    # tokens gravados no cache
+  output: 5         # tokens de saída
+
+# Intervalo máximo, em segundos, entre duas chamadas que ainda conta como tempo ativo; acima, é espera.
+active_gap_seconds: 300
+
+# Tetos dos alertas do relatório.
+alarms:
+  coordinator_context: 150000   # maior contexto de uma chamada da sessão principal
+  prep_share: 0.5               # fração do custo da spec gasta no preparo
+
+# Números de antes da medição, usados como o "antes" na comparação entre versões.
+baseline:
+  version: 0.15.1               # versão medida
+  equivalent_per_task: 1950000  # tokens equivalentes por tarefa
+  calls_per_task: 88            # chamadas por tarefa
+  median_context: 200000        # mediana do contexto por chamada
+  prep_share: 0.54              # fração do custo gasta no preparo
+  questions_per_task: 2.0       # perguntas ao usuário por tarefa
+  tasks: 79                     # tarefas medidas

@@ -1645,7 +1645,7 @@ fn tool_hooks_codex_keeps_the_user_settings() {
 
     workspace.update();
     let value = json(&workspace, CODEX_HOOKS);
-    assert_eq!(harness_commands(&value, "Stop"), ["meu-aviso"]);
+    assert_eq!(harness_commands(&value, "Stop")[0], "meu-aviso");
     assert_eq!(
         harness_commands(&value, "SessionStart"),
         ["vostok hook session-start"]

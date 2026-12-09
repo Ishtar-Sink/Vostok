@@ -13,6 +13,7 @@ use anyhow::{bail, Context, Result};
 use clap::Subcommand;
 
 use crate::changes::change_item;
+use crate::commands::record_time::{record_day, seconds_of};
 use crate::commands::task::{accepted_diff_name, accepted_regressions, review_kinds_of};
 use crate::harness::Harness;
 use crate::support::{
@@ -489,7 +490,7 @@ impl Finalization {
             }
             let cells: Vec<&str> = line.split('|').collect();
             if awk_trim(cells.get(3).copied().unwrap_or("")) == "conclusão" {
-                date = awk_trim(cells.get(2).copied().unwrap_or("")).to_string();
+                date = record_day(awk_trim(cells.get(2).copied().unwrap_or(""))).to_string();
             }
         }
         Ok(date)
@@ -4368,54 +4369,6 @@ fn civil_from_days(days: i64) -> (i64, i64, i64) {
     };
     let year = year_of_era + era * 400 + i64::from(month <= 2);
     (year, month, day)
-}
-
-/// Dias desde 1970-01-01 de uma data civil; inverso de `civil_from_days`.
-fn days_from_civil(year: i64, month: i64, day: i64) -> i64 {
-    let year = year - i64::from(month <= 2);
-    let era = year.div_euclid(400);
-    let year_of_era = year.rem_euclid(400);
-    let month_index = if month > 2 { month - 3 } else { month + 9 };
-    let day_of_year = (153 * month_index + 2) / 5 + day - 1;
-    let day_of_era = year_of_era * 365 + year_of_era / 4 - year_of_era / 100 + day_of_year;
-    era * 146_097 + day_of_era - 719_468
-}
-
-/// Segundos desde 1970-01-01 de um `AAAA-MM-DDTHH:MM:SSZ`; `None` em qualquer outro formato.
-fn seconds_of(text: &str) -> Option<i64> {
-    let bytes = text.as_bytes();
-    if bytes.len() != 20 {
-        return None;
-    }
-    let separators = [
-        (4, b'-'),
-        (7, b'-'),
-        (10, b'T'),
-        (13, b':'),
-        (16, b':'),
-        (19, b'Z'),
-    ];
-    if separators.iter().any(|&(at, byte)| bytes[at] != byte) {
-        return None;
-    }
-    let number = |from: usize, to: usize| -> Option<i64> {
-        let part = &text[from..to];
-        part.bytes()
-            .all(|b| b.is_ascii_digit())
-            .then(|| part.parse().ok())
-            .flatten()
-    };
-    let (year, month, day) = (number(0, 4)?, number(5, 7)?, number(8, 10)?);
-    let (hour, minute, second) = (number(11, 13)?, number(14, 16)?, number(17, 19)?);
-    if !(1..=12).contains(&month)
-        || !(1..=31).contains(&day)
-        || hour > 23
-        || minute > 59
-        || second > 60
-    {
-        return None;
-    }
-    Some(days_from_civil(year, month, day) * 86_400 + hour * 3600 + minute * 60 + second)
 }
 
 /// Hora do dia em UTC, `HH:MM`.

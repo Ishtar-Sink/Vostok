@@ -4,8 +4,8 @@ use anyhow::Result;
 use clap::{Parser, Subcommand};
 
 use crate::commands::{
-    bug, build, commit, context, decision, documents, finalize, hook, init, loops, memory, painel,
-    plan, project, review, rules, skill, spec, suggest, task, update,
+    bug, build, commit, context, decision, documents, finalize, hook, init, loops, memory, metrics,
+    painel, plan, project, review, rules, skill, spec, suggest, task, update,
 };
 
 #[derive(Debug, Parser)]
@@ -45,6 +45,9 @@ pub enum Command {
     /// Voltas do agente: registro, tetos e sugestão.
     #[command(subcommand)]
     Loops(loops::LoopsCommand),
+    /// Medição de tokens, chamadas e tempo por tarefa e etapa da spec.
+    #[command(subcommand)]
+    Metrics(metrics::MetricsCommand),
     /// Planos de tarefas.
     #[command(subcommand)]
     Plan(plan::PlanCommand),
@@ -93,6 +96,7 @@ pub fn run(cli: Cli) -> Result<()> {
         Command::Project(command) => project::run(command),
         Command::Decision(command) => decision::run(command),
         Command::Loops(command) => loops::run(command),
+        Command::Metrics(command) => metrics::run(command),
         Command::Plan(command) => plan::run(command),
         Command::Task(command) => task::run(command),
         Command::Build(command) => build::run(command),

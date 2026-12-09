@@ -531,7 +531,7 @@ pub fn normalize(text: &str, root: &Path) -> String {
     let text = text
         .replace(root.to_str().unwrap(), "<ROOT>")
         .replace(GOLDEN_ROOT, "<ROOT>");
-    let text = replace_volatile(&replace_tmp(&text));
+    let text = replace_volatile(&replace_tmp(&text)).replace("| <DATETIME> |", "| <DATE> |");
     // Os scripts bash nunca gravaram o histórico de status, o commit do baseline nem as impressões
     // dos testes (SPEC-057), nem a impressão da estrutura e a do núcleo da Verificação (SPEC-075),
     // que só a CLI grava.

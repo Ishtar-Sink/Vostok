@@ -11,7 +11,6 @@ use clap::Subcommand;
 
 use crate::commands::loops::{self, Counters, Observation, Scope, Signal, Target};
 use crate::commands::spec::{self, frontmatter_put};
-use crate::commands::task::{task_entries, TaskDoc};
 use crate::harness::Harness;
 use crate::support::{
     clean_title, config_get, config_list, config_set, frontmatter_get, frontmatter_lines,
@@ -503,27 +502,7 @@ pub fn spec_parent(content: &str) -> Option<String> {
     front_value(&lines, "parent").filter(|parent| !parent.is_empty())
 }
 
-/// Tarefas `done` e o total da spec, nas tarefas em andamento e nas arquivadas.
-pub fn task_progress(harness: &Harness, spec_id: &str) -> (usize, usize) {
-    let mut dirs = Vec::new();
-    if let Ok(tasks) = harness.path("tasks") {
-        dirs.push(tasks.join(spec_id));
-    }
-    if let Ok(archive) = harness.path("archive") {
-        dirs.push(archive.join(spec_id).join("tasks"));
-    }
-    let mut done = 0;
-    let mut total = 0;
-    for dir in dirs.iter().filter(|dir| dir.is_dir()) {
-        for entry in task_entries(dir).unwrap_or_default() {
-            total += 1;
-            if TaskDoc::at(&entry).get("status").is_ok_and(|s| s == "done") {
-                done += 1;
-            }
-        }
-    }
-    (done, total)
-}
+pub use crate::commands::finalize_cancelled::task_progress;
 
 // --- Decomposição e pendências ---
 

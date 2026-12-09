@@ -13,6 +13,7 @@ use anyhow::{bail, Context, Result};
 use clap::Subcommand;
 
 use crate::changes::change_item;
+use crate::commands::finalize_cancelled::{self, CancelledTask};
 use crate::commands::metrics::consumption::{self, plural};
 use crate::commands::record_time::{record_day, seconds_of};
 use crate::commands::task::{accepted_diff_name, accepted_regressions, review_kinds_of};
@@ -283,6 +284,7 @@ struct Finalization {
     spec: PathBuf,
     tasks_dir: PathBuf,
     tasks: Vec<Task>,
+    cancelled: Vec<Task>,
 }
 
 impl Finalization {
@@ -304,7 +306,10 @@ impl Finalization {
         };
         let tasks_dir = harness.path("tasks")?.join(id);
         let files = TaskFiles::read(&harness.config_file("tasks.yml"));
-        let tasks = load_tasks(&tasks_dir, &files)?;
+        let cancelled_status = crate::commands::task_cancel::cancelled_status(&harness);
+        let (cancelled, tasks): (Vec<Task>, Vec<Task>) = load_tasks(&tasks_dir, &files)?
+            .into_iter()
+            .partition(|task| task.status() == cancelled_status);
         let root = harness.path("root")?;
         let root = crate::support::lexical(&root);
         let finalization = Self {
@@ -314,6 +319,7 @@ impl Finalization {
             spec,
             tasks_dir,
             tasks,
+            cancelled,
         };
         let problems = finalization.check()?;
         if !problems.is_empty() {
@@ -335,9 +341,10 @@ impl Finalization {
                 "a spec está com status '{status}'; só specs com status '{implemented}' são finalizadas"
             ));
         }
-        for task in &self.tasks {
+        let cancelled = crate::commands::task_cancel::cancelled_status(&self.harness);
+        for task in self.tasks.iter().chain(&self.cancelled) {
             let status = task.status();
-            if status != done {
+            if !crate::commands::task_cancel::is_closed(&status, &done, &cancelled) {
                 let id = task.field("id").unwrap_or_else(|| task.stem());
                 problems.push(format!("{id}: status '{status}', não '{done}'"));
             }
@@ -349,6 +356,51 @@ impl Finalization {
             ));
         }
         Ok(problems)
+    }
+
+    fn cancelled_tasks(&self) -> Vec<CancelledTask> {
+        self.cancelled
+            .iter()
+            .map(|task| CancelledTask {
+                id: task.id(),
+                title: task.title(),
+                reason: task.field("cancel_reason").unwrap_or_default(),
+            })
+            .collect()
+    }
+
+    /// IDs cobertos só por tarefas canceladas.
+    fn undelivered(&self) -> Vec<String> {
+        let pairs: Vec<(String, Vec<String>)> = self
+            .tasks
+            .iter()
+            .chain(&self.cancelled)
+            .map(|task| {
+                let covers =
+                    finalize_cancelled::covers_list(&task.field("covers").unwrap_or_default());
+                (task.status(), covers)
+            })
+            .collect();
+        let cancelled = crate::commands::task_cancel::cancelled_status(&self.harness);
+        crate::commands::task_cancel::undelivered_from(&pairs, &cancelled)
+    }
+
+    /// Mapa de requisitos das tarefas entregues e o bloco das canceladas.
+    fn requirements_block(&self) -> String {
+        let pairs: Vec<(String, String)> = self
+            .tasks
+            .iter()
+            .map(|task| (task.id(), task.field("covers").unwrap_or_default()))
+            .collect();
+        let spec = fs::read_to_string(&self.spec).unwrap_or_default();
+        format!(
+            "{}{}",
+            finalize_cancelled::requirements_html(
+                finalize_cancelled::requirement_map(&pairs),
+                &spec
+            ),
+            finalize_cancelled::cancelled_html(&self.cancelled_tasks(), &self.undelivered())
+        )
     }
 
     fn spec_setting(&self, key: &str) -> Result<String> {
@@ -630,11 +682,11 @@ fn is_numbered_row(line: &str) -> bool {
     digits > 0 && rest[digits..].trim_start_matches(' ').starts_with('|')
 }
 
-fn awk_trim(text: &str) -> &str {
+pub(crate) fn awk_trim(text: &str) -> &str {
     text.trim_matches([' ', '\t'])
 }
 
-fn strip_cr(line: &str) -> &str {
+pub(crate) fn strip_cr(line: &str) -> &str {
     line.strip_suffix('\r').unwrap_or(line)
 }
 
@@ -682,6 +734,13 @@ impl Finalization {
         out.push('\n');
         self.sources_tasks(&mut out)?;
         out.push('\n');
+        let block = finalize_cancelled::sources_lines(&self.cancelled_tasks(), &self.undelivered());
+        for line in &block {
+            push_line(&mut out, line);
+        }
+        if !block.is_empty() {
+            out.push('\n');
+        }
         self.sources_paths(&mut out)?;
         out.push('\n');
         self.sources_memory(&mut out)?;
@@ -1051,11 +1110,13 @@ enum Volume {
     },
 }
 
-struct SpecMetrics {
+pub(crate) struct SpecMetrics {
+    pub(crate) cancelled: usize,
+    pub(crate) undelivered: Vec<String>,
     cycle: Vec<CycleMark>,
     approval_to_implementation: Option<i64>,
-    tasks: usize,
-    waves: usize,
+    pub(crate) tasks: usize,
+    pub(crate) waves: usize,
     adjustments: usize,
     reviewer_adjustments: usize,
     extra_attempts: usize,
@@ -1257,6 +1318,8 @@ impl Finalization {
         };
         let reviewer_adjustments = self.reviewer_adjustments()?;
         Ok(SpecMetrics {
+            cancelled: self.cancelled.len(),
+            undelivered: self.undelivered(),
             cycle,
             approval_to_implementation,
             tasks: self.tasks.len(),
@@ -1347,7 +1410,7 @@ fn reviewer_adjustments_text(metrics: &SpecMetrics) -> String {
     )
 }
 
-fn metrics_lines(metrics: &SpecMetrics) -> Vec<String> {
+pub(crate) fn metrics_lines(metrics: &SpecMetrics) -> Vec<String> {
     let mut lines = Vec::new();
     let mut marks: Vec<String> = Vec::new();
     let mut previous_day = String::new();
@@ -1372,15 +1435,22 @@ fn metrics_lines(metrics: &SpecMetrics) -> Vec<String> {
             .approval_to_implementation
             .map_or("sem registro de hora".to_string(), duration_text)
     ));
+    let extra = finalize_cancelled::cancelled_suffix(metrics.cancelled);
     lines.push(if metrics.waves == 0 {
-        format!("- Tarefas: {}", metrics.tasks)
+        format!("- Tarefas: {}{extra}", metrics.tasks)
     } else {
         format!(
-            "- Tarefas: {} em {}",
+            "- Tarefas: {} em {}{extra}",
             metrics.tasks,
             plural(metrics.waves, "onda", "ondas")
         )
     });
+    if !metrics.undelivered.is_empty() {
+        lines.push(format!(
+            "- Sem entrega por cancelamento: {}",
+            metrics.undelivered.join(", ")
+        ));
+    }
     lines.push(format!(
         "- Retrabalho: {} em execução, {}, {}, {}",
         plural(metrics.adjustments, "ajuste", "ajustes"),
@@ -1766,33 +1836,6 @@ fn evidence_bar_html(metrics: &SpecMetrics) -> String {
             ]
         )
     )
-}
-
-/// Bloco "Como foi executado": tarefas e ondas, retrabalho e volume.
-fn execution_html(metrics: &SpecMetrics) -> String {
-    let mut items = vec![if metrics.waves == 0 {
-        plural(metrics.tasks, "tarefa", "tarefas")
-    } else {
-        format!(
-            "{} em {}",
-            plural(metrics.tasks, "tarefa", "tarefas"),
-            plural(metrics.waves, "onda", "ondas")
-        )
-    }];
-    let lines = metrics_lines(metrics);
-    for prefix in ["- Retrabalho: ", "- Revisão: ", "- Volume: "] {
-        items.extend(
-            lines
-                .iter()
-                .find_map(|line| line.strip_prefix(prefix))
-                .map(str::to_string),
-        );
-    }
-    let items: String = items
-        .iter()
-        .map(|item| format!("<li>{}</li>\n", html_escape(item)))
-        .collect();
-    format!("<ul class=\"facts-list\">\n{items}</ul>")
 }
 
 /// Primeira linha de prosa de uma seção, em HTML de uma linha, dentro do elemento dado (vazio sem texto).
@@ -2513,7 +2556,7 @@ fn is_table_separator(line: &str) -> bool {
 
 // --- Markdown restrito para HTML ---
 
-fn html_escape(text: &str) -> String {
+pub(crate) fn html_escape(text: &str) -> String {
     text.replace('&', "&amp;")
         .replace('<', "&lt;")
         .replace('>', "&gt;")
@@ -2768,7 +2811,7 @@ fn block_html_at(markdown: &str, level: usize) -> String {
 }
 
 /// HTML de uma linha de Markdown restrito, sem o parágrafo em volta.
-fn inline_html(text: &str) -> String {
+pub(crate) fn inline_html(text: &str) -> String {
     let html: String = markdown_html(&format!("{text}\n"))
         .lines()
         .map(|line| {
@@ -3153,7 +3196,7 @@ impl Finalization {
             ("CARDS", captured(&cards_html(&metrics, &part))),
             ("CYCLE_BAR", cycle_bar_html(&metrics)),
             ("EVIDENCE_BAR", evidence_bar_html(&metrics)),
-            ("EXECUTION", execution_html(&metrics)),
+            ("EXECUTION", finalize_cancelled::execution_html(&metrics)),
             ("INDICATORS", captured(&self.indicators_html()?)),
             ("TIMELINE", captured(&self.timeline_html()?)),
         ]);
@@ -3183,7 +3226,7 @@ impl Finalization {
                 section_html(&part, "Arquitetura e componentes"),
             ),
             ("DONE", self.done_html(&part)),
-            ("REQUIREMENTS", captured(&self.requirements_html()?)),
+            ("REQUIREMENTS", captured(&self.requirements_block())),
             ("FILES", captured(&self.files_html()?)),
             ("DIFFS", DIFFS_MARKER.to_string()),
             ("COMMITS", captured(&self.commits_html()?)),
@@ -3326,56 +3369,6 @@ impl Finalization {
                 html_escape(&task.title())
             ));
         }
-        Ok(out)
-    }
-
-    /// Requisitos cobertos pelas tarefas, na ordem da primeira aparição, com as tarefas de cada um.
-    fn requirement_map(&self) -> Vec<(String, Vec<String>)> {
-        let mut map: Vec<(String, Vec<String>)> = Vec::new();
-        for task in &self.tasks {
-            let id = task.id();
-            let covers = task
-                .field("covers")
-                .unwrap_or_default()
-                .replace(['[', ']'], "");
-            for requirement in covers
-                .split(',')
-                .map(|r| r.trim())
-                .filter(|r| !r.is_empty())
-            {
-                match map.iter_mut().find(|(req, _)| req == requirement) {
-                    Some((_, tasks)) => tasks.push(id.clone()),
-                    None => map.push((requirement.to_string(), vec![id.clone()])),
-                }
-            }
-        }
-        map
-    }
-
-    fn requirements_html(&self) -> Result<String> {
-        let map = self.requirement_map();
-        if map.is_empty() {
-            return Ok(
-                "<p class=\"na\">Não se aplica. Nenhum requisito coberto pelas tarefas.</p>\n"
-                    .to_string(),
-            );
-        }
-        let spec = fs::read_to_string(&self.spec).unwrap_or_default();
-        let mut out = String::from(
-            "<div class=\"tw\"><table>\n<thead><tr><th>Requisito</th><th>Descrição</th><th>Tarefas</th></tr></thead>\n<tbody>\n",
-        );
-        for (requirement, tasks) in map {
-            let chips: String = tasks
-                .iter()
-                .map(|task| format!("<span class=\"chip\">{}</span>", html_escape(task)))
-                .collect();
-            out.push_str(&format!(
-                "<tr><td class=\"mono\">{}</td><td>{}</td><td>{chips}</td></tr>\n",
-                html_escape(&requirement),
-                inline_html(&requirement_text(&spec, &requirement))
-            ));
-        }
-        out.push_str("</tbody>\n</table></div>\n");
         Ok(out)
     }
 
@@ -3602,18 +3595,6 @@ fn config_value(raw: &str) -> String {
     } else {
         value.to_string()
     }
-}
-
-/// Descrição de um requisito: a segunda célula da primeira linha cuja primeira célula é o ID.
-fn requirement_text(spec: &str, requirement: &str) -> String {
-    spec.lines()
-        .map(strip_cr)
-        .find_map(|line| {
-            let cells: Vec<&str> = line.split('|').collect();
-            (awk_trim(cells.get(1).copied().unwrap_or("")) == requirement)
-                .then(|| awk_trim(cells.get(2).copied().unwrap_or("")).to_string())
-        })
-        .unwrap_or_default()
 }
 
 /// Linha "- `hash` data mensagem" do bloco de commits.

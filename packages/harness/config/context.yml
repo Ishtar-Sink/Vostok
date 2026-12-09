@@ -39,6 +39,8 @@ skills:
     - config/tasks.yml
   cancel-spec:
     - config/specs.yml
+  cancel-task:
+    - config/tasks.yml
   create-skill:
     - rules/project/naming-convention.md
     - templates/skill/skill.md

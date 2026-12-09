@@ -109,3 +109,22 @@ fn conduct_spec_never_skips_gates() {
         &["O próximo portão vem só do `next`", "seção \"Sob o aval\""],
     );
 }
+
+#[test]
+fn conduct_spec_grants_own_aval_to_a_child_of_an_approved_project() {
+    let content = skill();
+    assert_contains(
+        "conduct-spec",
+        &content,
+        &[
+            "spec filha (com `parent` no front-matter) de um projeto `approved`",
+            "dê o aval próprio da spec com o `vostok spec autonomy grant`",
+            "o aval vale só para essa spec, não para as specs irmãs nem para o projeto",
+            "Com o projeto em `draft` ou `proposed`, ou com a spec em `draft`, a recusa do `grant` é mostrada ao usuário, sem contorno.",
+        ],
+    );
+    assert!(
+        !content.contains("porque o projeto não está `clear`"),
+        "a recusa da filha não depende mais do clear"
+    );
+}

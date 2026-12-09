@@ -2,6 +2,7 @@
 
 pub mod bug;
 pub mod build;
+pub mod child_autonomy;
 pub mod commit;
 pub mod context;
 pub mod decision;

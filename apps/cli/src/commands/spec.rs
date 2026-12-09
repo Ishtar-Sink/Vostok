@@ -16,7 +16,7 @@ use crate::changes;
 use crate::commands::loops::{self, Counters, Loop, Observation, Scope, Signal, Target};
 use crate::commands::task::{task_entries, TaskDoc};
 use crate::commands::task_cancel::is_closed;
-use crate::commands::{plan, project, review, short_output, task_cancel_rollback};
+use crate::commands::{child_autonomy, plan, project, review, short_output, task_cancel_rollback};
 use crate::harness::Harness;
 use crate::support::{
     clean_title, config_block, config_get, config_list, config_set, exit_failure, frontmatter_get,
@@ -2136,14 +2136,14 @@ pub(crate) fn active_autonomies(harness: &Harness) -> Vec<(String, Autonomy, usi
 /// Motivo pelo qual o projeto encerra o aval da spec filha, lendo o parent do arquivo.
 fn project_block(harness: &Harness, file: &Path, autonomy: &Autonomy) -> Option<String> {
     let content = fs::read_to_string(file).unwrap_or_default();
-    project::child_autonomy_block(
+    child_autonomy::end_reason(
         harness,
         project::spec_parent(&content).as_deref(),
         autonomy.projeto.as_deref(),
     )
 }
 
-/// Confere o arquivo, o --ate, a trava do projeto e o aval ativo; devolve o arquivo, o status
+/// Confere o arquivo, o --ate e o aval ativo; devolve o arquivo, o status
 /// atual e o aval anterior.
 fn grant_checks(
     specs: &Specs,
@@ -2178,16 +2178,7 @@ fn grant_checks(
         bail!("o --ate {ate} precisa vir depois do status atual; o status atual é {status}");
     }
 
-    let harness = &specs.harness;
-    let content = fs::read_to_string(&file).unwrap_or_default();
-    if let Some(parent) = project::spec_parent(&content) {
-        if let Some(project_status) = project::project_status(harness, &parent) {
-            if project_status != "clear" {
-                bail!("aval recusado para a {spec_id}: projeto não está clear ({parent} em {project_status}); o aval de uma spec filha vem pelo projeto: vostok project autonomy grant {parent}");
-            }
-        }
-    }
-    let (state, previous, _) = autonomy_state(harness, spec_id)?;
+    let (state, previous, _) = autonomy_state(&specs.harness, spec_id)?;
     if state == AutonomyState::Active {
         let previous_ate = previous.map(|autonomy| autonomy.ate).unwrap_or_default();
         bail!("a {spec_id} já está sob o aval até {previous_ate}; revogue antes com vostok spec autonomy revoke {spec_id}");
@@ -2227,6 +2218,7 @@ fn autonomy_grant(specs: &Specs, spec_id: &str, ate: &str, motivo: &str) -> Resu
         bail!("o aval precisa das palavras do usuário em --motivo");
     }
     let (file, status, previous) = grant_checks(specs, spec_id, ate)?;
+    child_autonomy::check_own_grant(&specs.harness, spec_id, &file, &specs.status("draft")?)?;
     let autonomy = write_grant(&specs.harness, &file, status, previous, ate, motivo, None)?;
     println!(
         "Aval de condução autônoma gravado na {spec_id}: desde {}, até {ate}. Vale só para a {spec_id}.",
@@ -2338,10 +2330,10 @@ fn autonomy_status(specs: &Specs, spec_id: &str) -> Result<()> {
             println!("Limite de decisões: {limit}");
             println!("Conferência das evidências: {}", evidence_review(harness));
             println!("Efeitos externos autorizados: {effects}");
-            if let Some(project_id) = &autonomy.projeto {
-                println!(
-                    "Aval dado pelo projeto {project_id} (vostok project autonomy grant {project_id})."
-                );
+            let file = find_spec_any(specs, spec_id)?;
+            let projeto = autonomy.projeto.as_deref();
+            if let Some(line) = child_autonomy::origin_line(spec_id, file.as_deref(), projeto) {
+                println!("{line}");
             }
             println!("O aval vale só para a {spec_id}.");
             return Ok(());

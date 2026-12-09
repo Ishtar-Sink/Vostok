@@ -9,6 +9,7 @@ use std::path::{Path, PathBuf};
 use anyhow::{bail, Context, Result};
 use clap::Subcommand;
 
+use crate::commands::child_autonomy;
 use crate::commands::loops::{self, Counters, Observation, Scope, Signal, Target};
 use crate::commands::spec::{self, frontmatter_put};
 use crate::harness::Harness;
@@ -2905,33 +2906,6 @@ pub fn project_status(harness: &Harness, project_id: &str) -> Option<String> {
         .map(|state| state.status)
 }
 
-/// Motivo do fim do aval de uma spec filha pelo projeto; None quando o projeto não o encerra.
-pub fn child_autonomy_block(
-    harness: &Harness,
-    parent: Option<&str>,
-    granted_by: Option<&str>,
-) -> Option<String> {
-    if let Some(project_id) = granted_by {
-        let reason = match project_autonomy_state(harness, project_id) {
-            Ok((ProjectAutonomyState::Active, _)) => None,
-            Ok((ProjectAutonomyState::Missing, _)) => {
-                Some(format!("o projeto {project_id} não tem aval"))
-            }
-            Ok((ProjectAutonomyState::Revoked, _)) => {
-                Some(format!("o aval do projeto {project_id} foi revogado"))
-            }
-            Ok((ProjectAutonomyState::Ended(reason), _)) => Some(reason),
-            Err(_) => Some(format!("o projeto {project_id} não foi encontrado")),
-        };
-        if reason.is_some() {
-            return reason;
-        }
-    }
-    let project_id = parent?;
-    let status = project_status(harness, project_id)?;
-    (status != "clear").then(|| format!("o projeto {project_id} não está clear ({status})"))
-}
-
 fn id_list(ids: &[String]) -> String {
     if ids.is_empty() {
         "nenhuma".to_string()
@@ -2966,7 +2940,7 @@ fn autonomy_grant(harness: &Harness, project_id: &str, ate: &str, motivo: &str) 
             current.ate
         );
     }
-    let kids = children(harness, project_id)?;
+    let (kids, skipped) = child_autonomy::split_own(harness, children(harness, project_id)?);
     for child in &kids {
         spec::check_grant(harness, &child.id, ate).map_err(|error| {
             anyhow::anyhow!(
@@ -2996,6 +2970,9 @@ fn autonomy_grant(harness: &Harness, project_id: &str, ate: &str, motivo: &str) 
         ids.len(),
         ids.join(", ")
     );
+    if let Some(line) = child_autonomy::skipped_line(&skipped) {
+        println!("{line}");
+    }
     Ok(())
 }
 

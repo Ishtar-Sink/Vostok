@@ -1814,6 +1814,7 @@ fn child_file(project: &Project, number: u32) -> String {
 fn autonomy_child_spec_refused_outside_clear() {
     let p = Project::new();
     ready_project(&p);
+    set_project_line(&p, "PRJ-001", "status:", "status: proposed");
     let err = failure_stderr(p.vostok().args([
         "spec",
         "autonomy",
@@ -1825,16 +1826,15 @@ fn autonomy_child_spec_refused_outside_clear() {
         "pode seguir",
     ]));
     assert!(
-        err.contains("aval recusado para a SPEC-001: projeto não está clear (PRJ-001 em approved)"),
+        err.contains(
+            "aval recusado para a SPEC-001: o projeto PRJ-001 está em proposed e a spec em refined"
+        ),
         "{err}"
     );
-    assert!(
-        err.contains("vostok project autonomy grant PRJ-001"),
-        "{err}"
-    );
+    assert!(err.contains("pede o projeto approved ou clear"), "{err}");
     assert!(!child_file(&p, 1).contains("\nautonomy:\n"));
 
-    mark_clear(&p);
+    set_project_line(&p, "PRJ-001", "status:", "status: clear");
     let out = stdout_of(p.vostok().args([
         "spec",
         "autonomy",

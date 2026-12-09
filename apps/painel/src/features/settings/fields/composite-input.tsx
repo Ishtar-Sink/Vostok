@@ -59,7 +59,7 @@ function Scalar({ node, path, label, ctx }: { node: YamlScalar; path: Path; labe
   if (typeof node.value === 'number') {
     field = <NumberField label={label} value={node.value} step={1} min={0} onChange={(next) => change(next ?? 0)} />;
   } else if (typeof node.value === 'boolean') {
-    field = <Switch label={label} checked={node.value} onChange={(next) => change(next)} />;
+    field = <Switch label={label} checked={node.value} onCheckedChange={(next) => change(next)} />;
   } else {
     if (COLOR_PATTERN.test(node.value)) ctx.colors.add(key);
     field = ctx.colors.has(key)
@@ -77,16 +77,16 @@ function Combinations({ node, path, ctx }: { node: Extract<YamlNode, { kind: 'li
         <div key={index} className={styles.combo}>
           <TagField
             label={`Combinação ${index + 1}`}
-            values={item.items}
+            value={item.items}
             onChange={(values) => set(node.items.map((other, at) => (at === index ? { ...other, items: values } : other)))}
           />
-          <Button size="small" variant="ghost" aria-label={`Remover combinação ${index + 1}`} onClick={() => set(node.items.filter((_, at) => at !== index))}>
+          <Button variant="ghost" aria-label={`Remover combinação ${index + 1}`} onClick={() => set(node.items.filter((_, at) => at !== index))}>
             Remover
           </Button>
         </div>
       ))}
       <div>
-        <Button size="small" onClick={() => set([...node.items, emptyList()])}>Incluir combinação</Button>
+        <Button onClick={() => set([...node.items, emptyList()])}>Incluir combinação</Button>
       </div>
     </div>
   );
@@ -99,7 +99,7 @@ function Node({ node, path, label, ctx }: { node: YamlNode; path: Path; label: s
     case 'lista':
       return (
         <div data-campo={campo(path)}>
-          <TagField label={label} values={node.items} onChange={(items) => update(ctx, path, () => ({ ...node, items }))} />
+          <TagField label={label} value={node.items} onChange={(items) => update(ctx, path, () => ({ ...node, items }))} />
         </div>
       );
     case 'listas':
@@ -178,14 +178,14 @@ function Items({ node, chave, ctx }: { node: YamlMap; chave: string; ctx: Ctx })
         <fieldset key={entry.key} className={styles.group} data-campo={entry.key}>
           <legend>{entry.key}</legend>
           <div className={styles.itemHead}>
-            <Button size="small" variant="ghost" aria-label={`Remover ${entry.key}`} onClick={() => remove(entry.key)}>Remover</Button>
+            <Button variant="ghost" aria-label={`Remover ${entry.key}`} onClick={() => remove(entry.key)}>Remover</Button>
           </div>
           {entry.node.kind === 'mapa' ? (
             <Entries node={entry.node} path={[entry.key]} ctx={ctx} />
           ) : entry.node.kind === 'lista' ? (
             <TagField
               label={entry.key}
-              values={entry.node.items}
+              value={entry.node.items}
               onChange={(items) => update(ctx, [entry.key], (found) => (found.kind === 'lista' ? { ...found, items } : found))}
             />
           ) : (

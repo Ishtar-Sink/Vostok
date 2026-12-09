@@ -1,0 +1,102 @@
+.root {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s2);
+  min-width: 0;
+}
+
+.inline {
+  flex-direction: row;
+  align-items: center;
+  gap: var(--s3);
+}
+
+.inline .bar {
+  flex: 1;
+}
+
+.bar {
+  display: flex;
+  gap: calc(var(--space) / 2);
+  height: calc(var(--space) * 2);
+  min-width: 0;
+  overflow: hidden;
+  border-radius: var(--radius-pill);
+  background: var(--surface-muted);
+}
+
+.segment {
+  flex-basis: 0;
+  min-width: 0;
+  height: 100%;
+  padding: 0;
+  border: 0;
+}
+
+button.segment {
+  cursor: pointer;
+}
+
+button.segment:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+
+.segment[data-tone='neutral'],
+.mark[data-tone='neutral'] {
+  background: var(--border-strong);
+}
+
+.segment[data-tone='primary'],
+.mark[data-tone='primary'] {
+  background: var(--primary-bright);
+}
+
+.segment[data-tone='accent'],
+.mark[data-tone='accent'] {
+  background: var(--accent-fill);
+}
+
+.segment[data-tone='info'],
+.mark[data-tone='info'] {
+  background: var(--info);
+}
+
+.segment[data-tone='success'],
+.mark[data-tone='success'] {
+  background: var(--success);
+}
+
+.segment[data-tone='warning'],
+.mark[data-tone='warning'] {
+  background: var(--warning);
+}
+
+.segment[data-tone='danger'],
+.mark[data-tone='danger'] {
+  background: var(--danger);
+}
+
+.legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s1) var(--s3);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  color: var(--text-muted);
+  font-size: var(--font-size-xs);
+}
+
+.legendItem {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s1);
+}
+
+.mark {
+  display: inline-block;
+  width: calc(var(--space) * 2.5);
+  height: calc(var(--space) * 2.5);
+  border-radius: calc(var(--space) * 0.75);
+}

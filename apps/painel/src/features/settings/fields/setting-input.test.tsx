@@ -59,7 +59,7 @@ describe('SettingInput', () => {
     render(<Harness onChange={onChange} setting={key({ chave: 'tasks.regression_alert', tipo: 'lista', rotulo: 'Palavras de alerta', valor: ['FAILED', 'error'] })} />);
     fireEvent.click(screen.getByRole('button', { name: 'Remover error' }));
     expect(onChange).toHaveBeenLastCalledWith(['FAILED']);
-    const input = screen.getByRole('combobox', { name: 'Palavras de alerta' });
+    const input = screen.getByRole('textbox', { name: 'Palavras de alerta' });
     fireEvent.input(input, { target: { value: 'panicked' } });
     fireEvent.keyDown(input, { key: 'Enter' });
     expect(onChange).toHaveBeenLastCalledWith(['FAILED', 'panicked']);

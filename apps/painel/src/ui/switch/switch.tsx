@@ -1,36 +1,47 @@
 import { useId } from 'react';
-import type { ComponentPropsWithoutRef } from 'react';
+import type { MouseEvent } from 'react';
 import styles from './switch.module.css';
+import type { SwitchProps } from './switch.types';
 
-export interface SwitchProps extends Omit<
-  ComponentPropsWithoutRef<'div'>,
-  'onChange' | 'children'
-> {
-  /** Texto do interruptor, lido como nome acessível. */
-  label: string;
-  /** Explicação curta, ligada por `aria-describedby`. */
-  help?: string;
-  /** Estado atual; quem usa guarda o estado. */
-  checked: boolean;
-  /** Recebe o estado oposto ao atual a cada clique. */
-  onChange: (checked: boolean) => void;
-}
+export type { SwitchProps } from './switch.types';
 
-export function Switch({ label, help, checked, onChange, className, ...rest }: SwitchProps) {
-  const base = useId();
-  const controlId = `${base}-control`;
-  const helpId = `${base}-help`;
+export function Switch({
+  label,
+  help,
+  checked,
+  onCheckedChange,
+  id,
+  className,
+  style,
+  disabled,
+  onClick,
+  'aria-describedby': describedByProp,
+  ...rest
+}: SwitchProps) {
+  const generated = useId();
+  const controlId = id ?? generated;
+  const helpId = `${controlId}-help`;
+  const describedBy = [describedByProp, help ? helpId : null].filter(Boolean).join(' ');
+
+  function handleClick(event: MouseEvent<HTMLButtonElement>) {
+    onClick?.(event);
+    if (event.defaultPrevented) return;
+    onCheckedChange(!checked);
+  }
 
   return (
-    <div {...rest} className={[styles.field, className].filter(Boolean).join(' ')}>
+    <div className={styles.field}>
       <button
+        {...rest}
         id={controlId}
         type="button"
         role="switch"
         aria-checked={checked}
-        aria-describedby={help ? helpId : undefined}
-        className={styles.root}
-        onClick={() => onChange(!checked)}
+        aria-describedby={describedBy || undefined}
+        disabled={disabled}
+        className={[styles.root, className].filter(Boolean).join(' ')}
+        style={style}
+        onClick={handleClick}
       >
         <span className={styles.track} aria-hidden="true">
           <span className={styles.thumb} />

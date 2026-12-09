@@ -38,6 +38,12 @@ describe('Markdown', () => {
     const { container } = render(<Markdown prefix="x-" source={'## Casos de teste\n\n| ID |\n|---|\n| CT-01 |\n'} />);
     expect(container.querySelector('h2')!.id).toBe('x-casos-de-teste');
   });
+
+  it('monta o texto dentro do Prose', () => {
+    const { container } = render(<Markdown source="# Título" />);
+    expect(container.firstElementChild!.className).toMatch(/base/);
+    expect(container.querySelector('h1')!.textContent).toBe('Título');
+  });
 });
 
 const ALLOWED_TAGS = new Set(['DIV', 'P', 'A', 'H1', 'H2', 'H3', 'H4', 'H5', 'H6', 'STRONG', 'EM', 'DEL', 'CODE', 'PRE', 'BLOCKQUOTE', 'UL', 'OL', 'LI', 'INPUT', 'HR', 'BR', 'TABLE', 'THEAD', 'TBODY', 'TR', 'TH', 'TD']);

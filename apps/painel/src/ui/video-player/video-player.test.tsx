@@ -1,6 +1,8 @@
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { VideoPlayer } from './video-player';
+import axe from 'axe-core';
+import css from './video-player.module.css?raw';
 
 const play = vi.fn(() => Promise.resolve());
 const pause = vi.fn();
@@ -122,5 +124,17 @@ describe('VideoPlayer', () => {
     }
     expect(screen.getByRole('slider', { name: 'Progresso' })).toBeTruthy();
     expect(screen.queryByRole('combobox')).toBeNull();
+  });
+
+  it('o player não tem violações de axe', async () => {
+    const { video } = setup();
+    load(video, 120);
+    const { violations } = await axe.run(document.body, { rules: { region: { enabled: false } } });
+    expect(violations).toEqual([]);
+  });
+
+  it('os botões usam o anel de foco e o alvo mínimo', () => {
+    expect(css).toMatch(/\.action:focus-visible\s*\{[^}]*var\(--focus-ring\)/);
+    expect(css).toMatch(/\.action\s*\{[^}]*min-width:\s*var\(--target-min\)/);
   });
 });

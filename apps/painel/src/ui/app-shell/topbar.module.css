@@ -1,0 +1,37 @@
+.root {
+  position: sticky;
+  top: 0;
+  /* Abaixo do fundo da gaveta, para ele cobrir também a barra. */
+  z-index: calc(var(--z-dropdown, 40) - 1);
+  display: flex;
+  align-items: center;
+  gap: var(--s3);
+  min-height: calc(var(--space) * 14);
+  padding: var(--s2) var(--s6);
+  border-bottom: calc(var(--space) / 4) solid var(--border);
+  background: var(--bg-elevated);
+  color: var(--text);
+}
+
+.start,
+.end {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--s2);
+}
+
+.center {
+  flex: 1;
+  min-width: 0;
+}
+
+.end {
+  margin-left: auto;
+}
+
+@media (max-width: 719.98px) {
+  .root {
+    padding: var(--s2) var(--s3);
+  }
+}

@@ -77,12 +77,12 @@ describe('CompositeInput', () => {
   it('revisores viram um bloco de campos por item com incluir e remover', () => {
     const { last } = show('reviews.load_personas', SHAPES.load_personas!);
     const group = screen.getByRole('group', { name: 'ui-ux-designer' });
-    expect(within(group).getByRole('combobox', { name: 'quando' })).toBeTruthy();
-    expect(within(group).getByRole('combobox', { name: 'etapas' })).toBeTruthy();
+    expect(within(group).getByRole('textbox', { name: 'quando' })).toBeTruthy();
+    expect(within(group).getByRole('textbox', { name: 'etapas' })).toBeTruthy();
     fireEvent.input(screen.getByRole('textbox', { name: 'Nome do novo item' }), { target: { value: 'revisor-novo' } });
     fireEvent.click(screen.getByRole('button', { name: 'Incluir' }));
     const added = screen.getByRole('group', { name: 'revisor-novo' });
-    expect(within(added).getByRole('combobox', { name: 'quando' })).toBeTruthy();
+    expect(within(added).getByRole('textbox', { name: 'quando' })).toBeTruthy();
     expect(last()).toContain('revisor-novo:');
     fireEvent.click(screen.getByRole('button', { name: 'Remover revisor-novo' }));
     expect(screen.queryByRole('group', { name: 'revisor-novo' })).toBeNull();
@@ -94,7 +94,7 @@ describe('CompositeInput', () => {
     fireEvent.input(screen.getByRole('textbox', { name: 'Nome do novo item' }), { target: { value: 'rev-ui' } });
     fireEvent.click(screen.getByRole('button', { name: 'Incluir' }));
     const group = screen.getByRole('group', { name: 'rev-ui' });
-    expect(within(group).getByRole('combobox', { name: 'quando' })).toBeTruthy();
+    expect(within(group).getByRole('textbox', { name: 'quando' })).toBeTruthy();
     expect(within(group).getByRole('textbox', { name: 'momento' })).toBeTruthy();
     expect(within(group).getByRole('switch', { name: 'bloqueia' })).toBeTruthy();
     expect(last()).toBe('rev-ui:\n  quando: []\n  momento: after_check\n  bloqueia: false');
@@ -114,8 +114,8 @@ describe('CompositeInput', () => {
 
   it('combinações viram uma lista por item', () => {
     const { last } = show('tasks.profile_judgment', SHAPES.profile_judgment!);
-    expect(screen.getByRole('combobox', { name: 'Combinação 1' })).toBeTruthy();
-    expect(screen.getByRole('combobox', { name: 'Combinação 2' })).toBeTruthy();
+    expect(screen.getByRole('textbox', { name: 'Combinação 1' })).toBeTruthy();
+    expect(screen.getByRole('textbox', { name: 'Combinação 2' })).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Remover combinação 2' }));
     expect(last()).toBe('- [high_risk, public_contract]');
     fireEvent.click(screen.getByRole('button', { name: 'Incluir combinação' }));

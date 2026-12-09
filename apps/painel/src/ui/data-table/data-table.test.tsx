@@ -1,0 +1,84 @@
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import axe from 'axe-core';
+import { afterEach, describe, expect, it } from 'vitest';
+import { DataTable, PrimaryCell, ProgressCell, type Column } from './data-table';
+import css from './data-table.module.css?raw';
+
+afterEach(cleanup);
+
+interface Row { id: string; n: number }
+
+const colunas: Column<Row>[] = [
+  { id: 'id', header: 'ID', cell: (r) => r.id, primary: true },
+  { id: 'n', header: 'Total', cell: (r) => String(r.n), align: 'end' },
+];
+const linhas: Row[] = [{ id: 'SPEC-1', n: 3 }, { id: 'SPEC-2', n: 5 }];
+
+function tabela(extra: Partial<Parameters<typeof DataTable<Row>>[0]> = {}) {
+  return <DataTable caption="Specs" columns={colunas} rows={linhas} rowKey={(r) => r.id} {...extra} />;
+}
+
+describe('DataTable', () => {
+  it('a tabela tem legenda, cabeçalhos de coluna e uma linha por item', () => {
+    render(tabela());
+    expect(screen.getByRole('table', { name: 'Specs' })).toBeTruthy();
+    expect(screen.getAllByRole('columnheader')).toHaveLength(2);
+    expect(screen.getAllByRole('row')).toHaveLength(3);
+  });
+
+  it('a coluna alinhada ao fim marca data-align', () => {
+    render(tabela());
+    expect(screen.getByRole('cell', { name: '3' }).getAttribute('data-align')).toBe('end');
+  });
+
+  it('cada célula leva o rótulo da coluna', () => {
+    render(tabela());
+    expect(screen.getByRole('cell', { name: '3' }).getAttribute('data-label')).toBe('Total');
+  });
+
+  it('a coluna principal marca data-primary', () => {
+    render(tabela());
+    expect(screen.getByRole('cell', { name: 'SPEC-1' }).hasAttribute('data-primary')).toBe(true);
+    expect(screen.getByRole('cell', { name: '3' }).hasAttribute('data-primary')).toBe(false);
+  });
+
+  it('sem linhas mostra o conteúdo de empty', () => {
+    render(tabela({ rows: [], empty: <p>Vazio</p> }));
+    expect(screen.getByText('Vazio')).toBeTruthy();
+    expect(screen.queryByRole('table')).toBeNull();
+  });
+
+  it('rowHref navega ao clicar fora de links', () => {
+    render(tabela({ rowHref: (r) => '/specs/' + r.id }));
+    fireEvent.click(screen.getByText('5'));
+    expect(window.location.pathname).toBe('/specs/SPEC-2');
+    window.history.replaceState(null, '', '/');
+  });
+
+  it('PrimaryCell mostra o ID e o título com link', () => {
+    render(<PrimaryCell id="SPEC-1" title="Casca" href="/specs/SPEC-1" />);
+    const link = screen.getByRole('link');
+    expect(link.getAttribute('href')).toBe('/specs/SPEC-1');
+    expect(within(link).getByText('SPEC-1')).toBeTruthy();
+    expect(within(link).getByText('Casca')).toBeTruthy();
+  });
+
+  it('ProgressCell mostra a contagem e a dica', () => {
+    const { unmount } = render(<ProgressCell done={2} total={5} />);
+    expect(screen.getByText('2/5').closest('[title]')?.getAttribute('title')).toBe('2 de 5 concluídas');
+    unmount();
+    render(<ProgressCell done={0} total={0} />);
+    expect(screen.getByText('—')).toBeTruthy();
+  });
+
+  it('a fonte do ID e o raio vêm dos tokens', () => {
+    expect(css).toContain('font-family: var(--font-mono)');
+    expect(css).toMatch(/\.frame\s*\{[^}]*border-radius:\s*var\(--radius-lg\)/);
+  });
+
+  it('não tem violação de acessibilidade', async () => {
+    const { container } = render(<main>{tabela({ rowHref: (r) => '/specs/' + r.id })}</main>);
+    const resultado = await axe.run(container, { rules: { 'color-contrast': { enabled: false } } });
+    expect(resultado.violations).toEqual([]);
+  });
+});

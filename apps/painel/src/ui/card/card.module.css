@@ -1,6 +1,6 @@
 .root {
   padding: calc(var(--space) * 5);
-  border: 1px solid var(--border);
+  border: calc(var(--space) / 4) solid var(--border);
   border-radius: var(--radius-lg);
   background: var(--elevation-1);
   box-shadow: var(--shadow-md);

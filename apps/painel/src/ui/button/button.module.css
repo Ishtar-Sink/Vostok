@@ -5,17 +5,29 @@
   gap: calc(var(--space) * 2);
   min-height: calc(var(--space) * 10);
   padding: calc(var(--space) * 2) calc(var(--space) * 4);
-  border: 1px solid var(--border-strong);
+  border: calc(var(--space) / 4) solid var(--border-strong);
   border-radius: var(--radius-md);
   background: var(--surface);
   color: var(--text);
   font-family: var(--font-body);
   font-size: var(--font-size-md);
-  font-weight: 600;
+  font-weight: var(--font-weight-semibold, 600);
   cursor: pointer;
   transition:
     background var(--motion-fast) var(--motion-ease-standard),
     color var(--motion-fast) var(--motion-ease-standard);
+}
+
+.lg {
+  min-height: calc(var(--space) * 12);
+  padding: calc(var(--space) * 3) calc(var(--space) * 5);
+  font-size: var(--font-size-base);
+}
+
+.block {
+  box-sizing: border-box;
+  display: flex;
+  width: 100%;
 }
 
 .root:hover:not(:disabled) {
@@ -23,20 +35,14 @@
 }
 
 .root:focus-visible {
-  outline: 2px solid var(--primary);
-  outline-offset: 2px;
+  outline: calc(var(--space) / 2) solid var(--primary);
+  outline-offset: calc(var(--space) / 2);
 }
 
 .root:disabled {
   background: var(--surface-muted);
   color: var(--text-muted);
   cursor: not-allowed;
-}
-
-.small {
-  min-height: calc(var(--space) * 8);
-  padding: calc(var(--space) * 1) calc(var(--space) * 3);
-  font-size: var(--font-size-sm);
 }
 
 .primary {
@@ -120,15 +126,30 @@
   background: color-mix(in srgb, var(--success) 85%, var(--text));
 }
 
+.danger {
+  border-color: var(--danger);
+  background: var(--surface);
+  color: var(--danger);
+}
+
+.danger:hover:not(:disabled) {
+  background: var(--danger-soft);
+}
+
 /* Com "reduzir movimento", --motion-slow vale 0 e o anel fica parado, ainda visível. */
 .spinner {
   flex: none;
   width: calc(var(--space) * 4);
   height: calc(var(--space) * 4);
-  border: 2px solid currentColor;
+  border: calc(var(--space) / 2) solid currentColor;
   border-right-color: transparent;
   border-radius: var(--radius-pill);
   animation: button-spin var(--motion-slow) var(--motion-ease-linear) infinite;
+}
+
+.icon {
+  display: inline-flex;
+  flex: none;
 }
 
 @keyframes button-spin {
@@ -146,4 +167,10 @@
   border-color: var(--primary);
   background: var(--primary);
   color: var(--primary-on);
+}
+
+.danger[aria-busy='true'] {
+  border-color: var(--danger);
+  background: var(--surface);
+  color: var(--danger);
 }

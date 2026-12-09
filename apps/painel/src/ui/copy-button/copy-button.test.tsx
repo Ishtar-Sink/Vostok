@@ -1,6 +1,9 @@
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { CopyButton } from './copy-button';
+import userEvent from '@testing-library/user-event';
+import axe from 'axe-core';
+import css from './copy-button.module.css?raw';
 
 function stubClipboard(value: unknown) {
   Object.defineProperty(navigator, 'clipboard', { value, configurable: true });
@@ -74,5 +77,29 @@ describe('CopyButton', () => {
     expect(document.activeElement).toBe(button);
     fireEvent.click(button);
     expect(writeText).toHaveBeenCalledWith('x');
+  });
+
+  it('o peso da fonte vem do token', () => {
+    expect(css).toContain('font-weight: var(--font-weight-semibold, 600)');
+  });
+
+  it('Enter no botão copia', async () => {
+    const writeText = vi.fn(() => Promise.resolve());
+    const user = userEvent.setup();
+    stubClipboard({ writeText });
+    render(<CopyButton text="x" />);
+    screen.getByRole('button', { name: 'Copiar' }).focus();
+    await user.keyboard('{Enter}');
+    expect(writeText).toHaveBeenCalledOnce();
+  });
+
+  it('não tem violação de acessibilidade', async () => {
+    const { container } = render(
+      <main>
+        <CopyButton text="x" />
+      </main>,
+    );
+    const resultado = await axe.run(container, { rules: { 'color-contrast': { enabled: false } } });
+    expect(resultado.violations).toEqual([]);
   });
 });

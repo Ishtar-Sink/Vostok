@@ -63,7 +63,7 @@ button.item:focus-visible {
 }
 
 .text {
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-family: var(--font-mono);
   font-size: var(--font-size-xs);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
@@ -71,7 +71,7 @@ button.item:focus-visible {
 
 .result {
   font-size: var(--font-size-xs);
-  font-weight: 600;
+  font-weight: var(--font-weight-semibold, 600);
   white-space: nowrap;
 }
 

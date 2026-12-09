@@ -81,7 +81,6 @@ export function NumberField({
           <span className={styles.stepper}>
             <Button
               variant="secondary"
-              size="small"
               aria-label={`Diminuir ${label}`}
               disabled={min !== undefined && (value ?? min) <= min}
               onClick={() => onChange(clamp((value ?? min ?? 0) - step, min, max))}
@@ -90,7 +89,6 @@ export function NumberField({
             </Button>
             <Button
               variant="secondary"
-              size="small"
               aria-label={`Aumentar ${label}`}
               disabled={max !== undefined && (value ?? 0) >= max}
               onClick={() => onChange(clamp((value ?? min ?? 0) + step, min, max))}

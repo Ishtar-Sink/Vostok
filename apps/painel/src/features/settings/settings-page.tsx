@@ -191,7 +191,7 @@ export function SettingsPage() {
         {notice?.tone === 'danger' ? (
           <div role="alert" className={styles.alert}>
             <span>{notice.text}</span>
-            {notice.conflict ? <Button size="small" onClick={reloadFromDisk}>Recarregar</Button> : null}
+            {notice.conflict ? <Button onClick={reloadFromDisk}>Recarregar</Button> : null}
           </div>
         ) : null}
         <Button variant="ghost" disabled={changeCount === 0 || saving} onClick={discard}>

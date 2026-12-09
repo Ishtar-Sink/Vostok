@@ -1,8 +1,7 @@
 .root {
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr);
-  column-gap: calc(var(--space) * 2);
+  display: flex;
   align-items: center;
+  gap: calc(var(--space) * 2);
 }
 
 .control {
@@ -23,17 +22,4 @@
   font-size: var(--font-size-base);
   color: var(--text);
   cursor: pointer;
-}
-
-.help {
-  grid-column: 2;
-  margin: 0;
-  font-size: var(--font-size-sm);
-  color: var(--text-muted);
-}
-
-.control:disabled,
-.control:disabled + .label {
-  cursor: not-allowed;
-  opacity: 0.5;
 }

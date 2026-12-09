@@ -3,19 +3,19 @@
   flex-wrap: wrap;
   gap: var(--space);
   margin-bottom: calc(var(--space) * 4);
-  border-bottom: 1px solid var(--border);
+  border-bottom: calc(var(--space) / 4) solid var(--border);
 }
 
 .tab {
-  margin-bottom: -1px;
+  margin-bottom: calc(var(--space) / -4);
   padding: calc(var(--space) * 2) calc(var(--space) * 4);
   border: 0;
-  border-bottom: 2px solid transparent;
+  border-bottom: calc(var(--space) / 2) solid transparent;
   background: transparent;
   color: var(--text-muted);
   font-family: var(--font-body);
   font-size: var(--font-size-md);
-  font-weight: 600;
+  font-weight: var(--font-weight-semibold, 600);
   cursor: pointer;
   transition: color var(--motion-fast) var(--motion-ease-standard);
 }
@@ -30,10 +30,65 @@
 }
 
 .tab:focus-visible {
-  outline: 2px solid var(--primary);
-  outline-offset: -2px;
+  outline: calc(var(--space) / 2) solid var(--primary);
+  outline-offset: calc(var(--space) / -2);
+}
+
+/* Pílula: sem a linha de baixo, cada aba com borda e fundo próprios. */
+.pillList {
+  gap: var(--s2);
+  border-bottom: 0;
+}
+
+.pill {
+  margin-bottom: 0;
+  padding: var(--s1) var(--s3);
+  border: calc(var(--space) / 4) solid var(--border);
+  border-radius: var(--radius-pill);
+  font-size: var(--font-size-sm);
+  transition:
+    color var(--motion-fast) var(--motion-ease-standard),
+    background var(--motion-fast) var(--motion-ease-standard),
+    border-color var(--motion-fast) var(--motion-ease-standard);
+}
+
+.pill:hover {
+  background: var(--surface-hover);
+}
+
+.pill[aria-selected='true'] {
+  border-color: var(--primary);
+  background: var(--primary-soft);
+  color: var(--primary);
+}
+
+.pill:focus-visible {
+  outline-offset: calc(var(--space) / 4);
+}
+
+.count {
+  font-variant-numeric: tabular-nums;
+  display: inline-block;
+  margin-left: var(--s2);
+  padding: 0 var(--s2);
+  border-radius: var(--radius-pill);
+  background: var(--surface-muted);
+  color: var(--text-muted);
+  font-size: var(--font-size-xs);
+  font-weight: var(--font-weight-semibold, 600);
+}
+
+.tab[aria-selected='true'] .count {
+  background: var(--primary);
+  color: var(--primary-on);
 }
 
 .panel {
   color: var(--text);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tab {
+    transition: none;
+  }
 }

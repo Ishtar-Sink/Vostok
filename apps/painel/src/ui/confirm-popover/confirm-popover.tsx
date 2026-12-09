@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState } from 'react';
-import type { ComponentPropsWithoutRef, KeyboardEvent } from 'react';
+import type { ComponentPropsWithoutRef } from 'react';
 import { Button } from '../button/button';
+import { Popover } from '../popover/popover';
 import styles from './confirm-popover.module.css';
 
 export type ConfirmPopoverTone = 'primary' | 'danger' | 'neutral';
@@ -80,29 +81,21 @@ export function ConfirmPopover({
     onConfirm(value);
   }
 
-  function onKeyDown(event: KeyboardEvent<HTMLDivElement>) {
-    rest.onKeyDown?.(event);
-    if (event.key !== 'Escape') return;
-    event.preventDefault();
-    event.stopPropagation();
-    onCancel();
-  }
-
   if (!open) return null;
 
   const message = missing ? requiredMessage : error;
 
   return (
-    <div
+    <Popover
       {...rest}
-      role="dialog"
-      aria-modal="false"
-      aria-labelledby={`${base}-title`}
+      open
+      label={title}
+      onClose={onCancel}
+      closeOnOutside={false}
       aria-describedby={`${base}-desc`}
       className={[styles.root, className].filter(Boolean).join(' ')}
-      onKeyDown={onKeyDown}
     >
-      <h3 id={`${base}-title`} className={styles.title}>
+      <h3 className={styles.title}>
         {title}
       </h3>
       <p id={`${base}-desc`} className={styles.description}>
@@ -140,6 +133,6 @@ export function ConfirmPopover({
           {confirmLabel}
         </Button>
       </div>
-    </div>
+    </Popover>
   );
 }

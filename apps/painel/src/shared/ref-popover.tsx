@@ -1,9 +1,9 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { createPortal } from 'react-dom';
+import { useCallback, useRef, useState } from 'react';
 import { onLinkClick } from './router';
 import type { Reference, ReferenceIndex } from './references';
 import { statusLabel, statusTone } from './status';
 import { Badge } from '../ui/badge/badge';
+import { Popover } from '../ui/popover/popover';
 import styles from './ref-popover.module.css';
 
 interface Open {
@@ -65,53 +65,21 @@ export function useReferencePopover(index: ReferenceIndex) {
     [show],
   );
 
-  const popover = open ? <Popover open={open} onClose={close} onKeep={() => window.clearTimeout(timer.current)} /> : null;
+  const popover = open ? <ReferenceCard open={open} onClose={close} onKeep={() => window.clearTimeout(timer.current)} /> : null;
   return { bind, popover };
 }
 
-function Popover({ open, onClose, onKeep }: { open: Open; onClose: () => void; onKeep: () => void }) {
-  const box = useRef<HTMLDivElement>(null);
-  const [position, setPosition] = useState<{ top: number; left: number } | null>(null);
+function ReferenceCard({ open, onClose, onKeep }: { open: Open; onClose: () => void; onKeep: () => void }) {
   const { ref } = open;
 
-  useLayoutEffect(() => {
-    const rect = open.anchor.getBoundingClientRect();
-    const height = box.current?.offsetHeight ?? 0;
-    const width = box.current?.offsetWidth ?? 360;
-    const below = rect.bottom + 8 + height < window.innerHeight;
-    setPosition({
-      top: below ? rect.bottom + 8 : Math.max(8, rect.top - 8 - height),
-      left: Math.min(Math.max(8, rect.left), window.innerWidth - width - 8),
-    });
-  }, [open]);
-
-  useEffect(() => {
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
-        onClose();
-        open.anchor.focus();
-      }
-    };
-    const onDown = (event: MouseEvent) => {
-      if (!box.current?.contains(event.target as Node) && event.target !== open.anchor) onClose();
-    };
-    window.addEventListener('keydown', onKey);
-    window.addEventListener('mousedown', onDown);
-    window.addEventListener('scroll', onClose, { passive: true, once: true });
-    return () => {
-      window.removeEventListener('keydown', onKey);
-      window.removeEventListener('mousedown', onDown);
-      window.removeEventListener('scroll', onClose);
-    };
-  }, [open, onClose]);
-
-  return createPortal(
-    <div
-      ref={box}
-      role="dialog"
-      aria-label={`Referência ${ref.id}`}
+  return (
+    <Popover
+      open
+      onClose={onClose}
+      anchor={open.anchor}
+      label={`Referência ${ref.id}`}
+      closeOnScroll
       className={styles.popover}
-      style={position ? { top: position.top, left: position.left } : { visibility: 'hidden' }}
       onMouseEnter={onKeep}
     >
       <header className={styles.header}>
@@ -138,7 +106,6 @@ function Popover({ open, onClose, onKeep }: { open: Open; onClose: () => void; o
           Abrir a tarefa
         </a>
       ) : null}
-    </div>,
-    document.body,
+    </Popover>
   );
 }

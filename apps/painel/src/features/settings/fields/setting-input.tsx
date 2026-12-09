@@ -30,12 +30,12 @@ export function SettingInput({ setting, value, error, onChange }: {
     case 'booleano':
       return (
         <div className={styles.field}>
-          <Switch label={label} checked={value === true} onChange={onChange} />
+          <Switch label={label} checked={value === true} onCheckedChange={onChange} />
           {alert}
         </div>
       );
     case 'lista':
-      return <TagField label={label} values={Array.isArray(value) ? value : []} error={error} onChange={onChange} />;
+      return <TagField label={label} value={Array.isArray(value) ? value : []} error={error} onChange={onChange} />;
     case 'opcoes':
       return <SelectInput label={label} value={textOf(value)} options={setting.opcoes ?? []} error={error} onChange={onChange} />;
     case 'bloco':

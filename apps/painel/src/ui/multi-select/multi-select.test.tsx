@@ -2,6 +2,8 @@ import { cleanup, fireEvent, render, screen, within } from '@testing-library/rea
 import { useState } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { MultiSelect } from './multi-select';
+import axe from 'axe-core';
+import css from './multi-select.module.css?raw';
 
 const OPTIONS = [{ value: 'a', label: 'Alfa' }, { value: 'b', label: 'Beta' }, { value: 'c', label: 'Gama' }];
 const SHORTCUTS = [{ label: 'Ativas', values: ['a'] }, { label: 'Todas', values: ['a', 'b', 'c'] }];
@@ -79,5 +81,19 @@ describe('MultiSelect', () => {
     expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Todas' }));
     fireEvent.keyDown(menu, { key: 'Tab' });
     expect(screen.queryByRole('group', { name: 'Etapas' })).toBeNull();
+  });
+
+  it('o peso da fonte vem do token', () => {
+    expect(css).toContain('font-weight: var(--font-weight-semibold, 600)');
+  });
+
+  it('não tem violação de acessibilidade', async () => {
+    const { container } = render(
+      <main>
+        <Harness />
+      </main>,
+    );
+    const resultado = await axe.run(container, { rules: { 'color-contrast': { enabled: false } } });
+    expect(resultado.violations).toEqual([]);
   });
 });

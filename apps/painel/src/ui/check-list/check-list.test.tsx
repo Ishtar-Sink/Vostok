@@ -1,6 +1,8 @@
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { CheckList, type CheckItem } from './check-list';
+import axe from 'axe-core';
+import css from './check-list.module.css?raw';
 
 afterEach(cleanup);
 
@@ -72,5 +74,24 @@ describe('CheckList', () => {
     const list = screen.getByTestId('lista');
     expect(list.tagName).toBe('UL');
     expect(list.className).toContain('extra');
+  });
+
+  it('o peso da fonte vem do token', () => {
+    expect(css).toContain('font-weight: var(--font-weight-semibold, 600)');
+  });
+
+  it('a fonte mono vem do token', () => {
+    expect(css).toContain('font-family: var(--font-mono)');
+    expect(css).not.toMatch(/ui-monospace/);
+  });
+
+  it('não tem violação de acessibilidade', async () => {
+    const { container } = render(
+      <main>
+        <CheckList label="Trecho esperado" items={ITEMS} onSelect={() => undefined} />
+      </main>,
+    );
+    const resultado = await axe.run(container, { rules: { 'color-contrast': { enabled: false } } });
+    expect(resultado.violations).toEqual([]);
   });
 });

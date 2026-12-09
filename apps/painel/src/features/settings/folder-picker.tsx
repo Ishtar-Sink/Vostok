@@ -86,7 +86,7 @@ export function FolderPicker({ open, target, title, onChoose, onClose }: {
       </header>
       <div className={styles.body}>
         {listing ? (
-          <Button size="small" aria-label="Pasta acima" disabled={listing.pai === null} onClick={() => go(listing.pai ?? '')}>
+          <Button aria-label="Pasta acima" disabled={listing.pai === null} onClick={() => go(listing.pai ?? '')}>
             ↑ Pasta acima
           </Button>
         ) : null}

@@ -8,6 +8,7 @@
     "test": "vitest run"
   },
   "dependencies": {
+    "lucide-react": "^1.89.0",
     "marked": "^16.4.2",
     "react": "^19.3.1",
     "react-dom": "^19.3.1"

@@ -33,7 +33,7 @@
 }
 
 .eyebrow {
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-family: var(--font-mono);
   font-size: var(--font-size-sm);
   color: var(--primary);
   white-space: nowrap;
@@ -59,8 +59,8 @@
 .close {
   display: grid;
   place-items: center;
-  width: 34px;
-  height: 34px;
+  width: var(--tap-min);
+  height: var(--tap-min);
   border: 1px solid var(--border);
   border-radius: var(--radius-sm);
   background: var(--surface);
@@ -73,8 +73,8 @@
 }
 
 .close:focus-visible {
-  outline: 2px solid var(--primary);
-  outline-offset: 2px;
+  outline: none;
+  box-shadow: var(--focus-ring);
 }
 
 .tabs {
@@ -103,7 +103,7 @@
   margin: 0 0 var(--s2);
   color: var(--text-faint);
   font-family: var(--font-body);
-  font-size: 11px;
+  font-size: var(--font-size-xs);
   font-weight: 600;
   letter-spacing: 0.06em;
   text-transform: uppercase;

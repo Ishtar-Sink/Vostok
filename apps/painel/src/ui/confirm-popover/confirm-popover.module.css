@@ -1,16 +1,9 @@
 .root {
-  position: absolute;
   right: var(--s6);
   bottom: calc(100% + var(--s2));
-  z-index: 3;
   display: grid;
   gap: var(--s3);
   width: min(380px, calc(100% - var(--s8)));
-  padding: var(--s4);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-md);
-  background: var(--surface);
-  box-shadow: var(--shadow-lg);
 }
 
 .title {
@@ -39,14 +32,13 @@
   font: inherit;
 }
 
-.field:focus {
-  outline: 2px solid var(--primary);
-  outline-offset: -1px;
+.field:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
 }
 
 .field[aria-invalid='true'] {
-  outline: 2px solid var(--danger);
-  outline-offset: -1px;
+  box-shadow: 0 0 0 2px var(--danger);
 }
 
 .message {

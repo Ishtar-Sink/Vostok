@@ -2,6 +2,8 @@ import { cleanup, fireEvent, render, screen, within } from '@testing-library/rea
 import { useState } from 'react';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { SplitDialog, type SplitDialogProps } from './split-dialog';
+import axe from 'axe-core';
+import css from './split-dialog.module.css?raw';
 
 beforeAll(() => {
   HTMLDialogElement.prototype.showModal = function showModal() {
@@ -151,5 +153,21 @@ describe('SplitDialog', () => {
     const dialog = screen.getByTestId('modal');
     expect(dialog.tagName).toBe('DIALOG');
     expect(dialog.className).toContain('extra');
+  });
+
+  it('o diálogo aberto não tem violações de axe', async () => {
+    render(<Harness />);
+    openDialog();
+    const { violations } = await axe.run(document.body, { rules: { region: { enabled: false } } });
+    expect(violations).toEqual([]);
+  });
+
+  it('o rótulo usa a fonte mono do token', () => {
+    expect(css).toMatch(/\.eyebrow\s*\{[^}]*font-family:\s*var\(--font-mono\)/);
+  });
+
+  it('o botão de fechar usa o alvo e o anel do token', () => {
+    expect(css).toMatch(/\.close\s*\{[^}]*width:\s*var\(--tap-min\)/);
+    expect(css).toMatch(/\.close:focus-visible\s*\{[^}]*var\(--focus-ring\)/);
   });
 });

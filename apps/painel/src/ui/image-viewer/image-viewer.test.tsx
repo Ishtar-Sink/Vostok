@@ -1,6 +1,8 @@
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { ImageViewer } from './image-viewer';
+import axe from 'axe-core';
+import css from './image-viewer.module.css?raw';
 
 beforeAll(() => {
   HTMLDialogElement.prototype.showModal = function showModal() { this.setAttribute('open', ''); };
@@ -162,5 +164,26 @@ describe('ImageViewer', () => {
       fireEvent.keyDown(dialog, { key: 'Escape' });
       expect(screen.queryByRole('dialog')).toBeNull();
     });
+  });
+
+  it('o botão de fechar usa o anel de foco e o alvo mínimo', () => {
+    expect(css).toMatch(/\.close:focus-visible\s*\{[^}]*var\(--focus-ring\)/);
+    expect(css).toMatch(/\.close\s*\{[^}]*min-width:\s*var\(--tap-min\)/);
+  });
+
+  it('o diálogo aberto não tem violações de axe', async () => {
+    openViewer();
+    const { violations } = await axe.run(document.body, { rules: { region: { enabled: false } } });
+    expect(violations).toEqual([]);
+  });
+
+  it('Esc fecha o diálogo e o foco volta à miniatura', () => {
+    render(<ImageViewer src="/x/tela.png" alt="Evidência tela.png" />);
+    const thumb = screen.getByRole('button', { name: THUMB });
+    thumb.focus();
+    fireEvent.click(thumb);
+    fireEvent.keyDown(screen.getByRole('dialog', { name: 'Evidência tela.png' }), { key: 'Escape' });
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(document.activeElement).toBe(thumb);
   });
 });

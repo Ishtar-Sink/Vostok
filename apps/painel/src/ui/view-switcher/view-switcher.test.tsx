@@ -1,7 +1,9 @@
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import axe from 'axe-core';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { BlocksIcon, ListIcon } from './view-icons';
 import { ViewSwitcher } from './view-switcher';
+import css from './view-switcher.module.css?raw';
 
 afterEach(cleanup);
 
@@ -64,5 +66,19 @@ describe('ViewSwitcher', () => {
       expect(icon.getAttribute('width')).toBe('18');
       expect(icon.getAttribute('height')).toBe('18');
     });
+  });
+
+  it('o peso da fonte vem do token', () => {
+    expect(css).toContain('font-weight: var(--font-weight-semibold, 600)');
+  });
+
+  it('não tem violação de acessibilidade', async () => {
+    const { container } = render(
+      <main>
+        <ViewSwitcher label="Visualização" options={options} value="lista" onChange={() => {}} />
+      </main>,
+    );
+    const resultado = await axe.run(container, { rules: { 'color-contrast': { enabled: false } } });
+    expect(resultado.violations).toEqual([]);
   });
 });

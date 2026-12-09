@@ -8,8 +8,8 @@
 }
 
 .trigger:focus-visible {
-  outline: 2px solid var(--primary);
-  outline-offset: 2px;
+  outline: none;
+  box-shadow: var(--focus-ring);
 }
 
 .thumb {
@@ -126,6 +126,10 @@
   top: var(--s3);
   right: var(--s3);
   display: inline-flex;
+  min-width: var(--tap-min);
+  min-height: var(--tap-min);
+  align-items: center;
+  justify-content: center;
   padding: var(--s2);
   border: 0;
   border-radius: var(--radius-sm);
@@ -142,8 +146,8 @@
 }
 
 .close:focus-visible {
-  outline: 2px solid var(--primary);
-  outline-offset: 2px;
+  outline: none;
+  box-shadow: var(--focus-ring);
 }
 
 .icon {

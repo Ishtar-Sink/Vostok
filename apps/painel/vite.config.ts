@@ -19,5 +19,5 @@ export default defineConfig({
     modulePreload: { polyfill: false },
     assetsInlineLimit: 0,
   },
-  test: { environment: 'jsdom', globals: false, css: { include: [/(tokens|app)\.css(\?|$)/, /data-table\.module\.css(\?|$)/] } },
+  test: { environment: 'jsdom', globals: false, css: { include: [/(tokens|app)\.css(\?|$)/, /data-table\.module\.css(\?|$)/, /\.module\.css\?raw$/] } },
 });

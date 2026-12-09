@@ -2,7 +2,7 @@
   height: calc(var(--space) * 2);
   overflow: hidden;
   border-radius: var(--radius-pill);
-  background: var(--surface-muted);
+  background: var(--surface-hover);
 }
 
 .fill {
@@ -11,4 +11,54 @@
   border-radius: var(--radius-pill);
   background: var(--primary);
   transition: width var(--motion-slow) var(--motion-ease-standard);
+}
+
+.success .fill {
+  background: var(--success);
+}
+
+.compact {
+  height: var(--space);
+}
+
+.labeled {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space);
+}
+
+.inline {
+  flex-direction: row;
+  align-items: center;
+  gap: var(--s2);
+}
+
+.inline > .root {
+  flex: 1;
+}
+
+.valueText {
+  font-size: var(--font-size-sm);
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.indeterminate .fill {
+  width: 40%;
+  animation: progress-indeterminate var(--motion-slow) var(--motion-ease-linear) infinite alternate;
+}
+
+@keyframes progress-indeterminate {
+  from {
+    transform: translateX(0);
+  }
+  to {
+    transform: translateX(150%);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .indeterminate .fill {
+    animation: none;
+  }
 }

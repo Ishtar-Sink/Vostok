@@ -8,14 +8,10 @@
 .label {
   font-family: var(--font-display);
   font-size: var(--font-size-xs);
-  font-weight: 600;
+  font-weight: var(--font-weight-semibold, 600);
   letter-spacing: calc(var(--space) / 4);
   text-transform: uppercase;
   color: var(--text-muted);
-}
-
-.combo {
-  position: relative;
 }
 
 .control {
@@ -41,42 +37,8 @@
   border-color: var(--danger);
 }
 
-.listbox {
-  position: absolute;
-  top: calc(100% + var(--space));
-  left: 0;
-  right: 0;
-  z-index: 20;
-  box-sizing: border-box;
-  max-height: calc(var(--space) * 60);
-  overflow-y: auto;
-  margin: 0;
-  padding: var(--space);
-  list-style: none;
-  border: 1px solid var(--border-strong);
-  border-radius: var(--radius-md);
-  background: var(--surface);
-  box-shadow: var(--shadow-lg);
-}
-
-.option {
-  padding: var(--s2) var(--s3);
-  border-radius: var(--radius-sm);
-  color: var(--text);
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-  font-size: var(--font-size-sm);
-  cursor: pointer;
-}
-
-.option:hover {
-  background: var(--surface-hover);
-}
-
-.option[aria-selected='true'] {
-  background: var(--primary-soft);
-  color: var(--primary);
-}
-
+/* Como o protótipo: etiquetas 12 px abaixo do campo (4 do gap mais 8 da margem), 4 px entre elas
+   e a ajuda 4 px abaixo (Bug 19). */
 .pills {
   display: flex;
   flex-wrap: wrap;
@@ -95,9 +57,8 @@
   border-radius: var(--radius-pill);
   background: var(--primary-soft);
   color: var(--primary);
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
   font-size: var(--font-size-sm);
-  font-weight: 600;
+  font-weight: var(--font-weight-semibold, 600);
 }
 
 .remove {

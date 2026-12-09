@@ -109,7 +109,7 @@ function WaveBar({ spec, task, wave, tasks, onReview }: { spec: string; task: st
       {previous && <a href={`/tarefas/${spec}/${previous.id}`} onClick={onLinkClick} aria-label={`Tarefa anterior: ${previous.id}`} className={styles.waveStep}><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="m15 18-6-6 6-6" /></svg></a>}
       <span className={styles.wavePosition}>{wave ? `${task} · Onda ${wave} · ${index + 1} de ${list.length}` : `${task} · Sem onda`}</span>
       {next && <a href={`/tarefas/${spec}/${next.id}`} onClick={onLinkClick} aria-label={`Próxima tarefa: ${next.id}`} className={styles.waveStep}><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="m9 18 6-6-6-6" /></svg></a>}
-      {list.length > 1 && <Button variant="ghost" size="small" className={styles.waveAction} loading={searching} onClick={nextToReview}>Próxima a conferir</Button>}
+      {list.length > 1 && <Button variant="ghost" className={styles.waveAction} loading={searching} onClick={nextToReview}>Próxima a conferir</Button>}
       {list.length > 1 && <p role="status" className={styles.waveMessage}>{message}</p>}
     </nav>
   );

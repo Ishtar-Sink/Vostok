@@ -2,6 +2,8 @@ import { useState } from 'react';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { NumberField } from './number-field';
+import axe from 'axe-core';
+import css from './number-field.module.css?raw';
 
 afterEach(cleanup);
 
@@ -133,5 +135,19 @@ describe('NumberField', () => {
       fireEvent.click(screen.getByRole('button', { name: 'Aumentar Limite' }));
       expect(field().value).toBe('2');
     });
+  });
+
+  it('o peso da fonte vem do token', () => {
+    expect(css).toContain('font-weight: var(--font-weight-semibold, 600)');
+  });
+
+  it('não tem violação de acessibilidade', async () => {
+    const { container } = render(
+      <main>
+        <NumberField label={LABEL} value={1} min={0} max={3600} unit="s" step={1} onChange={() => undefined} />
+      </main>,
+    );
+    const resultado = await axe.run(container, { rules: { 'color-contrast': { enabled: false } } });
+    expect(resultado.violations).toEqual([]);
   });
 });

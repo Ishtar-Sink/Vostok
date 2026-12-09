@@ -2,6 +2,7 @@ import { marked, type Tokens } from 'marked';
 import { useLayoutEffect, useMemo, useRef } from 'react';
 import { linkReferences, type ReferenceIndex } from './references';
 import styles from './markdown.module.css';
+import { Prose } from '../ui/prose';
 
 export interface Heading {
   id: string;
@@ -94,5 +95,5 @@ export function Markdown({ source, prefix = '', references, bind, untrusted = fa
     bind?.(ref.current);
   }, [html, references, bind]);
 
-  return <div ref={ref} className={styles.root} />;
+  return <Prose ref={ref} className={styles.root} />;
 }

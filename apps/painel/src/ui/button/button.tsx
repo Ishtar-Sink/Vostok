@@ -1,21 +1,30 @@
-import type { ComponentPropsWithRef, CSSProperties } from 'react';
+import type { ComponentPropsWithRef, CSSProperties, ReactNode } from 'react';
 import styles from './button.module.css';
 
-export type ButtonVariant = 'primary' | 'secondary' | 'ghost' | 'muted' | 'success';
+export type ButtonVariant = 'primary' | 'secondary' | 'ghost' | 'muted' | 'success' | 'danger';
 
 export interface ButtonProps extends ComponentPropsWithRef<'button'> {
+  /** Variação visual. Padrão: `secondary`. */
   variant?: ButtonVariant;
-  size?: 'default' | 'small';
+  /** Mostra o indicador, anuncia `aria-busy` e bloqueia o clique. */
   loading?: boolean;
-  /** Cor CSS (por exemplo, a da raia) usada pela variação `muted`. */
+  /** Cor CSS usada pela variação `muted` (ex.: a cor de uma categoria). */
   tint?: string;
+  /** `lg`: altura mínima de 48 px. Padrão: `md`. */
+  size?: 'md' | 'lg';
+  /** Ocupa a largura toda do contêiner. */
+  block?: boolean;
+  /** Ícone desenhado antes do rótulo, escondido do leitor de tela; carregando, o indicador ocupa o lugar dele. */
+  icon?: ReactNode;
 }
 
 export function Button({
   variant = 'secondary',
-  size = 'default',
   loading = false,
   tint,
+  size = 'md',
+  block = false,
+  icon,
   type = 'button',
   disabled,
   className,
@@ -25,7 +34,14 @@ export function Button({
 }: ButtonProps) {
   const unavailable = disabled === true || loading;
   const tinted = variant === 'muted' && tint !== undefined;
-  const classes = [styles.root, styles[variant], size === 'small' ? styles.small : '', tinted ? styles.tinted : '', className]
+  const classes = [
+    styles.root,
+    styles[variant],
+    tinted ? styles.tinted : '',
+    size === 'lg' ? styles.lg : '',
+    block ? styles.block : '',
+    className,
+  ]
     .filter(Boolean)
     .join(' ');
   return (
@@ -40,6 +56,10 @@ export function Button({
     >
       {loading ? (
         <span className={styles.spinner} aria-hidden="true" data-button-spinner="" />
+      ) : icon !== undefined && icon !== null ? (
+        <span className={styles.icon} aria-hidden="true" data-button-icon="">
+          {icon}
+        </span>
       ) : null}
       {children}
     </button>

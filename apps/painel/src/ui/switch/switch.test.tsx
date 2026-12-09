@@ -1,65 +1,82 @@
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import axe from 'axe-core';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { Switch } from './switch';
+import css from './switch.module.css?raw';
 
 afterEach(cleanup);
 
-const LABEL = 'Copiar as evidências para o projeto';
-
 describe('Switch', () => {
-  it('expõe role switch com aria-checked', () => {
-    const { unmount } = render(<Switch label={LABEL} checked={false} onChange={() => undefined} />);
-    expect(screen.getByRole('switch', { name: LABEL }).getAttribute('aria-checked')).toBe('false');
-    unmount();
-    render(<Switch label={LABEL} checked onChange={() => undefined} />);
-    expect(screen.getByRole('switch', { name: LABEL }).getAttribute('aria-checked')).toBe('true');
+  it('é um switch com o rótulo como nome', () => {
+    render(<Switch label="Ativo" checked={false} onCheckedChange={() => {}} />);
+    expect(screen.getByRole('switch', { name: 'Ativo' })).toBeTruthy();
   });
 
-  it('alterna no clique chamando onChange com o oposto', () => {
-    const onChange = vi.fn();
-    const { unmount } = render(<Switch label={LABEL} checked={false} onChange={onChange} />);
-    fireEvent.click(screen.getByRole('switch'));
-    expect(onChange).toHaveBeenLastCalledWith(true);
-    unmount();
-    render(<Switch label={LABEL} checked onChange={onChange} />);
-    fireEvent.click(screen.getByRole('switch'));
-    expect(onChange).toHaveBeenLastCalledWith(false);
+  it('clique chama onCheckedChange com o estado oposto', async () => {
+    const user = userEvent.setup();
+    const onCheckedChange = vi.fn();
+    const { rerender } = render(<Switch label="Ativo" checked={false} onCheckedChange={onCheckedChange} />);
+    await user.click(screen.getByRole('switch', { name: 'Ativo' }));
+    expect(onCheckedChange).toHaveBeenLastCalledWith(true);
+    rerender(<Switch label="Ativo" checked onCheckedChange={onCheckedChange} />);
+    await user.click(screen.getByRole('switch', { name: 'Ativo' }));
+    expect(onCheckedChange).toHaveBeenLastCalledWith(false);
   });
 
-  it('liga a ajuda por aria-describedby', () => {
+  it('Espaço e Enter alternam', async () => {
+    const user = userEvent.setup();
+    const onCheckedChange = vi.fn();
+    render(<Switch label="Ativo" checked={false} onCheckedChange={onCheckedChange} />);
+    screen.getByRole('switch', { name: 'Ativo' }).focus();
+    await user.keyboard(' ');
+    await user.keyboard('{Enter}');
+    expect(onCheckedChange).toHaveBeenCalledTimes(2);
+  });
+
+  it('onClick que cancela o evento impede a troca', async () => {
+    const user = userEvent.setup();
+    const onCheckedChange = vi.fn();
     render(
       <Switch
-        label={LABEL}
-        help="Desligado, a pasta de destino fica vazia."
-        checked
-        onChange={() => undefined}
+        label="Ativo"
+        checked={false}
+        onCheckedChange={onCheckedChange}
+        onClick={(evento) => evento.preventDefault()}
       />,
     );
-    const id = screen.getByRole('switch').getAttribute('aria-describedby') ?? '';
-    expect(document.getElementById(id)?.textContent).toBe(
-      'Desligado, a pasta de destino fica vazia.',
-    );
+    await user.click(screen.getByRole('switch', { name: 'Ativo' }));
+    expect(onCheckedChange).not.toHaveBeenCalled();
   });
 
-  it('é um botão que não envia formulário', () => {
-    render(<Switch label={LABEL} checked onChange={() => undefined} />);
-    const control = screen.getByRole('switch');
-    expect(control.tagName).toBe('BUTTON');
-    expect(control.getAttribute('type')).toBe('button');
+  it('desabilitado não chama e tem o estado', async () => {
+    const user = userEvent.setup();
+    const onCheckedChange = vi.fn();
+    render(<Switch label="Ativo" checked={false} disabled onCheckedChange={onCheckedChange} />);
+    const botao = screen.getByRole('switch', { name: 'Ativo' }) as HTMLButtonElement;
+    await user.click(botao);
+    expect(botao.disabled).toBe(true);
+    expect(onCheckedChange).not.toHaveBeenCalled();
   });
 
-  it('passa className e atributos para a raiz', () => {
-    render(
-      <Switch
-        label={LABEL}
-        checked
-        onChange={() => undefined}
-        className="extra"
-        data-testid="interruptor"
-      />,
+  it('help liga o texto por aria-describedby', () => {
+    render(<Switch label="Ativo" help="Liga o recurso" checked onCheckedChange={() => {}} />);
+    const id = screen.getByRole('switch', { name: 'Ativo' }).getAttribute('aria-describedby');
+    expect(id).toBeTruthy();
+    expect(document.getElementById(id as string)?.textContent).toBe('Liga o recurso');
+  });
+
+  it('o estilo desabilitado existe', () => {
+    expect(css).toMatch(/\.root:disabled\s*\{[^}]*cursor:\s*not-allowed/);
+  });
+
+  it('não tem violação de acessibilidade', async () => {
+    const { container } = render(
+      <main>
+        <Switch label="Ativo" help="Liga o recurso" checked onCheckedChange={() => {}} />
+      </main>,
     );
-    const root = screen.getByTestId('interruptor');
-    expect(root.classList.contains('extra')).toBe(true);
-    expect(root.contains(screen.getByRole('switch'))).toBe(true);
+    const resultado = await axe.run(container, { rules: { 'color-contrast': { enabled: false } } });
+    expect(resultado.violations).toEqual([]);
   });
 });

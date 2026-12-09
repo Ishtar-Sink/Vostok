@@ -52,6 +52,14 @@
   outline-offset: calc(var(--space) / 2);
 }
 
+.root:disabled {
+  cursor: not-allowed;
+}
+
+.root:disabled .track {
+  opacity: 0.5;
+}
+
 .text {
   display: flex;
   flex-direction: column;

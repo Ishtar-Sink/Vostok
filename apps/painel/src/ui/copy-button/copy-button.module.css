@@ -15,7 +15,7 @@
   color: var(--text-muted);
   font: inherit;
   font-size: var(--font-size-xs);
-  font-weight: 600;
+  font-weight: var(--font-weight-semibold, 600);
   cursor: pointer;
   transition: color var(--motion-fast) var(--motion-ease-standard);
 }

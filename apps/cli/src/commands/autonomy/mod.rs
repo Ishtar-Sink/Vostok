@@ -1,6 +1,7 @@
 //! Aval da condução por tarefa, spec ou projeto (SPEC-103): registro comum, regra, gravação e níveis.
 
 pub mod context_block;
+pub mod level;
 pub mod level_project;
 pub mod level_spec;
 pub mod level_task;
@@ -10,6 +11,12 @@ pub mod rule;
 pub mod scope;
 pub mod store;
 
+#[cfg(test)]
+mod level_project_tests;
+#[cfg(test)]
+mod level_spec_tests;
+#[cfg(test)]
+mod level_task_tests;
 #[cfg(test)]
 mod record_tests;
 #[cfg(test)]

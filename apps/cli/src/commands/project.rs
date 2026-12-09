@@ -809,7 +809,7 @@ fn advance_sequence(sequences: &Path, has_key: bool, next: u64) -> Result<()> {
 
 // --- list e status ---
 
-fn project_ids(harness: &Harness) -> Vec<String> {
+pub(crate) fn project_ids(harness: &Harness) -> Vec<String> {
     let mut ids: Vec<String> = fs::read_dir(projects_dir(harness))
         .into_iter()
         .flatten()
@@ -1899,7 +1899,7 @@ pub fn spec_waves(proposed: &[ProposedSpec]) -> std::result::Result<Vec<OrderedS
     Ok(ordered)
 }
 
-fn project_proposed(harness: &Harness, project_id: &str) -> Result<Vec<ProposedSpec>> {
+pub(crate) fn project_proposed(harness: &Harness, project_id: &str) -> Result<Vec<ProposedSpec>> {
     let dir = existing_project(harness, project_id)?;
     Ok(proposed_specs(&read_project_file(
         &dir,

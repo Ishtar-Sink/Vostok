@@ -1,5 +1,10 @@
 //! Execução, commit e finalização sob o aval da própria spec (SPEC-082, TASK-08).
 
+mod common;
+
+use std::fs;
+
+use common::Project;
 use vostok::embedded;
 
 const SKILLS: [&str; 4] = [
@@ -15,6 +20,52 @@ fn text(path: &str) -> String {
 
 fn skill(name: &str) -> String {
     text(&format!("skills/default/{name}/SKILL.md"))
+}
+
+fn load_skill(project: &Project, name: &str) -> String {
+    let run = |part: Option<usize>| {
+        let mut command = project.vostok();
+        command.args(["context", "load", "--skill", name]);
+        if let Some(part) = part {
+            command.args(["--parte", &part.to_string()]);
+        }
+        String::from_utf8(command.assert().success().get_output().stdout.clone()).unwrap()
+    };
+    let first = run(None);
+    let total = first
+        .lines()
+        .next()
+        .and_then(|line| line.split(" (parte 1 de ").nth(1))
+        .and_then(|rest| rest.trim_end_matches(')').parse::<usize>().ok())
+        .unwrap_or(1);
+    (2..=total).fold(first, |out, part| out + &run(Some(part)))
+}
+
+/// Saída do `context load --skill` de uma spec sob o aval.
+fn aval_block(name: &str) -> String {
+    let project = Project::new();
+    let folder = project.harness().join("work/specs/refined");
+    fs::create_dir_all(&folder).unwrap();
+    fs::write(
+        folder.join("SPEC-001-x.md"),
+        "---\nid: SPEC-001\ntitle: \"X\"\nstatus: planned\n---\n\n# X\n",
+    )
+    .unwrap();
+    project
+        .vostok()
+        .args([
+            "spec",
+            "autonomy",
+            "grant",
+            "SPEC-001",
+            "--ate",
+            "implemented",
+            "--motivo",
+            "vai",
+        ])
+        .assert()
+        .success();
+    load_skill(&project, name)
 }
 
 fn boundaries() -> String {
@@ -36,10 +87,16 @@ fn autonomy_conduct_skills_share_the_gate_wording() {
             .unwrap_or_else(|| panic!("{name}: sem a seção Sob o aval"));
         let checklist = content.find("\n## Checklist\n").unwrap();
         assert!(aval < checklist, "{name}: a seção vem antes do Checklist");
+        let remission = format!("vostok context load --skill {name}");
+        assert_contains(name, &content, &[&remission]);
+        assert!(
+            !content.contains("Só o código 0 libera."),
+            "{name}: a cópia da seção ficou na skill"
+        );
         let etapa = format!("--etapa {name} ");
         assert_contains(
             name,
-            &content,
+            &aval_block(name),
             &[
                 "Só o código 0 libera.",
                 "O aval de outra spec nunca conta, nem o da spec que estava em condução.",

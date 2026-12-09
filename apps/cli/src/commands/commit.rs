@@ -297,13 +297,13 @@ fn sorted(mut values: Vec<String>) -> Vec<String> {
 }
 
 #[derive(Debug, PartialEq, Eq)]
-enum Change {
+pub(crate) enum Change {
     New(String),
     Removed(String),
 }
 
 impl Change {
-    fn hash(&self) -> &str {
+    pub(crate) fn hash(&self) -> &str {
         match self {
             Change::New(hash) | Change::Removed(hash) => hash,
         }
@@ -311,13 +311,13 @@ impl Change {
 }
 
 /// O repositório git da raiz do projeto e o arquivo com a foto das refs liberadas.
-struct Repo {
+pub(crate) struct Repo {
     root: PathBuf,
-    ack: PathBuf,
+    pub(crate) ack: PathBuf,
 }
 
 impl Repo {
-    fn open(harness: &Harness) -> Result<Self> {
+    pub(crate) fn open(harness: &Harness) -> Result<Self> {
         let root = harness.path("root")?;
         let root = crate::support::existing_dir(&root)
             .with_context(|| format!("raiz do projeto inexistente: {}", root.display()))?;
@@ -343,7 +343,7 @@ impl Repo {
         command
     }
 
-    fn has_git(&self) -> bool {
+    pub(crate) fn has_git(&self) -> bool {
         self.git(&["rev-parse", "--git-dir"])
             .stdout(Stdio::null())
             .stderr(Stdio::null())
@@ -352,7 +352,7 @@ impl Repo {
     }
 
     /// Saída do git sem as quebras de linha do fim; vazia se o comando falhar.
-    fn query(&self, args: &[&str]) -> Result<String> {
+    pub(crate) fn query(&self, args: &[&str]) -> Result<String> {
         let output = self
             .git(args)
             .stderr(Stdio::null())
@@ -483,7 +483,7 @@ impl Repo {
     }
 
     /// Problemas da referência, um por linha: linha fora do formato ou commit inexistente.
-    fn ack_errors(&self) -> Result<Vec<String>> {
+    pub(crate) fn ack_errors(&self) -> Result<Vec<String>> {
         let mut errors = Vec::new();
         for line in self.read_ack()?.lines().filter(|line| !line.is_empty()) {
             match line.split_once(' ') {
@@ -512,7 +512,7 @@ impl Repo {
     }
 
     /// Commits novos e removidos em relação à referência, os novos primeiro.
-    fn changes(&self) -> Result<Vec<Change>> {
+    pub(crate) fn changes(&self) -> Result<Vec<Change>> {
         let current = tips(&self.snapshot()?);
         let released = tips(&self.read_ack()?);
         let mut changes: Vec<Change> = self

@@ -190,8 +190,8 @@ pub fn run(command: SpecCommand) -> Result<()> {
 }
 
 /// Caminhos e configurações das specs, lidos de `config/main.yml` e `config/specs.yml`.
-struct Specs {
-    harness: Harness,
+pub(crate) struct Specs {
+    pub(crate) harness: Harness,
 }
 
 impl Specs {
@@ -1964,7 +1964,7 @@ fn rewrite_front_matter(file: &Path, edit: impl FnOnce(&mut Vec<String>)) -> Res
 }
 
 /// Status do ciclo de vida da spec, na ordem.
-fn lifecycle(specs: &Specs) -> Result<Vec<String>> {
+pub(crate) fn lifecycle(specs: &Specs) -> Result<Vec<String>> {
     [
         "draft",
         "refined",
@@ -2032,7 +2032,7 @@ pub(crate) fn max_decisions(harness: &Harness) -> Result<u64> {
     }
 }
 
-fn evidence_review(harness: &Harness) -> String {
+pub(crate) fn evidence_review(harness: &Harness) -> String {
     config_get(&autonomy_config(harness), "evidence_review")
         .ok()
         .filter(|value| !value.is_empty())
@@ -2374,7 +2374,7 @@ fn autonomy_status(specs: &Specs, spec_id: &str) -> Result<()> {
 }
 
 /// Próximo passo da condução autônoma: o portão a dar ou a parada com o motivo.
-enum Step {
+pub(crate) enum Step {
     Gate { next: String, reason: String },
     Stop(String),
 }
@@ -2423,7 +2423,7 @@ fn autonomy_next(specs: &Specs, spec_id: &str, detalhe: bool) -> Result<()> {
 }
 
 /// Calcula o próximo portão da spec sob o aval, só lendo arquivos.
-fn next_gate(specs: &Specs, spec_id: &str) -> Result<Step> {
+pub(crate) fn next_gate(specs: &Specs, spec_id: &str) -> Result<Step> {
     let harness = &specs.harness;
     let (state, autonomy, status) = autonomy_state(harness, spec_id)?;
     let stop = match state {

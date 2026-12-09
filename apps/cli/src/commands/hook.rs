@@ -9,9 +9,9 @@ use anyhow::Result;
 use clap::Subcommand;
 
 use crate::commands::hook_commit::{self, simple_commands};
-use crate::commands::hook_refusals::{self, CONFIG_RULE, LOAD_RULE};
+use crate::commands::hook_refusals::{self, deny_with, refuse, CONFIG_RULE, LOAD_RULE};
 use crate::commands::loops::{self, Counters, Scope, LAST_GATE_KEY};
-use crate::commands::{spec, task};
+use crate::commands::{hook_stop, spec, task};
 use crate::harness::Harness;
 use crate::settings_catalog::{locate, Location};
 
@@ -32,6 +32,8 @@ pub enum HookCommand {
     /// Lê o JSON do hook PreToolUse das ferramentas de edição no stdin e recusa a edição dos
     /// arquivos de config/ do harness, com o local no painel (SPEC-092).
     PreEdit,
+    /// Confere os commits sem liberação no fim da resposta e só avisa, por systemMessage (SPEC-103).
+    Stop,
 }
 
 pub fn run(command: HookCommand) -> Result<()> {
@@ -88,6 +90,7 @@ pub fn run(command: HookCommand) -> Result<()> {
             }
             Ok(())
         }
+        HookCommand::Stop => hook_stop::run(),
     }
 }
 
@@ -131,22 +134,6 @@ fn config_reason(location: &Location) -> String {
 
 fn config_deny(location: &Location) -> serde_json::Value {
     deny_with(config_reason(location))
-}
-
-/// Recusa do `pre-bash`: o motivo, com o bloco de voltas quando a regra repetiu acima do teto.
-fn refuse(
-    command: &str,
-    cwd: &Path,
-    rule: &str,
-    detail: &str,
-    reason: String,
-) -> serde_json::Value {
-    let block = hook_refusals::hook_loop_block(command, cwd, rule, detail);
-    if block.is_empty() {
-        deny_with(reason)
-    } else {
-        deny_with(format!("{reason}\n\n{block}"))
-    }
 }
 
 /// Origem da sessão (`source`) no JSON do stdin do hook `SessionStart`; sem stdin ou com
@@ -294,16 +281,6 @@ fn working_tasks(harness: &Harness) -> BTreeMap<String, TasksByStatus> {
         }
     }
     result
-}
-
-fn deny_with(reason: String) -> serde_json::Value {
-    serde_json::json!({
-        "hookSpecificOutput": {
-            "hookEventName": "PreToolUse",
-            "permissionDecision": "deny",
-            "permissionDecisionReason": reason
-        }
-    })
 }
 
 /// Arquivo de `config/` do harness do projeto que `path` aponta, relativo a `config/`; a fonte do

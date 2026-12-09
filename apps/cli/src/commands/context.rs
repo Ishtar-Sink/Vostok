@@ -144,26 +144,10 @@ fn load_required(harness: &Harness, printer: &mut Printer) -> Result<bool> {
             eprintln!("Aviso: '{source}' não encontrado em {}", printer.root);
         }
     }
-    if let Some(block) = active_autonomies_block(harness) {
+    if let Some(block) = crate::commands::autonomy::context_block::render(harness, None) {
         printer.blocks.push(block);
     }
     Ok(true)
-}
-
-/// Cada aval ativo, citado pelo ID da spec que o recebeu: ele nunca vale para outra spec.
-fn active_autonomies_block(harness: &Harness) -> Option<String> {
-    let autonomies = crate::commands::spec::active_autonomies(harness);
-    if autonomies.is_empty() {
-        return None;
-    }
-    let mut block = String::from("\n# Aval de condução autônoma\n\n");
-    for (spec_id, autonomy, decisions) in autonomies {
-        block.push_str(&format!(
-            "- {spec_id}: desde {}, até {}, dado em {}. Decisões registradas: {decisions}. O aval vale só para a {spec_id}; qualquer outra spec segue os portões normais e o agente pergunta antes de agir nela.\n",
-            autonomy.desde, autonomy.ate, autonomy.data
-        ));
-    }
-    Some(block)
 }
 
 /// Contexto adicional: os caminhos pedidos, mesmo depois de um ausente.
@@ -204,6 +188,9 @@ fn load_skill(harness: &Harness, printer: &mut Printer, skill: &str) -> Result<b
             eprintln!("skills.{skill}: '{source}' não existe");
             complete = false;
         }
+    }
+    if let Some(block) = crate::commands::autonomy::context_block::render(harness, Some(skill)) {
+        printer.blocks.push(block);
     }
     Ok(complete)
 }

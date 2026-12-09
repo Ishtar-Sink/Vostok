@@ -1,1 +1,272 @@
-//! Aval de tarefa: status, destinos e portões (TASK-02).
+//! Aval de tarefa: status, destinos e portões, do `pending` ao `done` e ao commit (SPEC-103, RF-07 a RF-09).
+
+use std::path::PathBuf;
+
+use anyhow::{anyhow, bail, Result};
+
+use super::level::{Destinations, Standing, Step};
+use super::record::Target;
+use super::{rule, store};
+use crate::changes;
+use crate::commands::{review, spec, task, task_cancel, task_detail};
+use crate::harness::Harness;
+use crate::support::config_get;
+
+const CYCLE: [&str; 8] = [
+    "pending",
+    "approved",
+    "queued",
+    "in_progress",
+    "executed",
+    "validating",
+    "awaiting_review",
+    "done",
+];
+const DESTINATIONS: [&str; 3] = ["approved", "executed", "done"];
+const GATES: [(&str, &str); 3] = [
+    ("approve-task", "approved"),
+    ("execute-task", "executed"),
+    ("finish-task", "done"),
+];
+const ADJUST_GATE: &str = "adjust-task";
+const COMMIT_GATE: &str = "approve-commit";
+const COORDINATOR_REVIEW: &str = "coordenador";
+
+fn status_name(harness: &Harness, key: &str) -> Result<String> {
+    config_get(&harness.config_file("tasks.yml"), &format!("status.{key}"))
+        .map_err(|_| anyhow!("status.{key} ausente em config/tasks.yml"))
+}
+
+fn cycle(harness: &Harness) -> Result<Vec<String>> {
+    CYCLE.iter().map(|key| status_name(harness, key)).collect()
+}
+
+fn task_path(harness: &Harness, spec: &str, task: &str) -> Result<PathBuf> {
+    task::init_layout(harness);
+    let dir = harness.path("tasks")?.join(spec);
+    let folder = dir.join(task);
+    if folder.is_dir() {
+        return Ok(folder);
+    }
+    let single = dir.join(format!("{task}.md"));
+    if single.is_file() {
+        return Ok(single);
+    }
+    bail!("a tarefa {task} da {spec} não foi encontrada")
+}
+
+pub fn current_status(harness: &Harness, spec: &str, task: &str) -> Result<String> {
+    Ok(task::status_of(&task_path(harness, spec, task)?))
+}
+
+/// Arquivos de "Mudar" da tarefa que o git ainda mostra como mudados.
+fn pending_commit(harness: &Harness, spec: &str, task: &str) -> Result<Vec<String>> {
+    let paths = review::change_paths_of(harness, spec, task)?;
+    let dirty = changes::dirty_files(&harness.path("root")?)?;
+    Ok(paths
+        .into_iter()
+        .filter(|path| dirty.iter().any(|(file, _)| file == path))
+        .collect())
+}
+
+fn position(cycle: &[String], status: &str, what: &str) -> Result<usize> {
+    cycle
+        .iter()
+        .position(|name| name == status)
+        .ok_or_else(|| anyhow!("{what}"))
+}
+
+fn ate_position(harness: &Harness, spec: &str, task: &str, ate: &str) -> Result<usize> {
+    let what = format!("o ate {ate} do aval de {spec}/{task} não é status de tarefa");
+    position(&cycle(harness)?, ate, &what)
+}
+
+/// Motivo de o aval ter terminado pelo status da tarefa, ou `None` se ele segue.
+fn ended(
+    harness: &Harness,
+    spec: &str,
+    task: &str,
+    status: &str,
+    ate: &str,
+) -> Result<Option<String>> {
+    if status == task_cancel::cancelled_status(harness) {
+        return Ok(Some(format!("a {task} foi cancelada")));
+    }
+    let cycle = cycle(harness)?;
+    let Some(at) = cycle.iter().position(|name| name == status) else {
+        return Ok(None);
+    };
+    if at < ate_position(harness, spec, task, ate)? {
+        return Ok(None);
+    }
+    let done = status_name(harness, "done")?;
+    if status == done && ate == done && !pending_commit(harness, spec, task)?.is_empty() {
+        return Ok(None);
+    }
+    Ok(Some(format!("a {task} chegou a {status}")))
+}
+
+pub fn standing(harness: &Harness, spec_id: &str, task: &str) -> Result<Standing> {
+    let target = Target::Task {
+        spec: spec_id.into(),
+        task: task.into(),
+    };
+    let Some(record) = store::load(harness, &target)? else {
+        return Ok(Standing::Missing);
+    };
+    if record.is_revoked() {
+        return Ok(Standing::Revoked);
+    }
+    let status = current_status(harness, spec_id, task)?;
+    if let Some(reason) = ended(harness, spec_id, task, &status, &record.ate)? {
+        return Ok(Standing::Ended(reason));
+    }
+    if !rule::matches(harness, &record.regra) {
+        return Ok(Standing::RuleChanged);
+    }
+    let limit = spec::max_decisions(harness)?;
+    let used = spec::decisions_count(harness, spec_id, &record.data) as u64;
+    Ok(if limit > 0 && used >= limit {
+        Standing::LimitReached
+    } else {
+        Standing::Active
+    })
+}
+
+fn gate(skill: &str, spec: &str, task: &str, reason: String) -> Step {
+    Step::Gate {
+        next: format!("{skill} {spec} {task}"),
+        reason,
+    }
+}
+
+/// Chave de `status.*` do status da tarefa, entre as do ciclo e `blocked`.
+fn key_of(harness: &Harness, status: &str) -> Result<Option<&'static str>> {
+    for key in CYCLE.iter().chain(["blocked"].iter()) {
+        if status_name(harness, key)? == status {
+            return Ok(Some(key));
+        }
+    }
+    Ok(None)
+}
+
+fn detail_step(harness: &Harness, spec: &str, task: &str) -> Result<Option<Step>> {
+    let path = task_path(harness, spec, task)?;
+    let pending = status_name(harness, "pending")?;
+    if !task_detail::is_to_detail(&path, &pending) {
+        return Ok(None);
+    }
+    let dir = harness.path("tasks")?.join(spec);
+    let open = task_detail::open_dependencies(&dir, &path, harness);
+    if open.is_empty() {
+        let reason = format!("a {task} ainda está a detalhar");
+        return Ok(Some(gate(ADJUST_GATE, spec, task, reason)));
+    }
+    let listed: Vec<String> = open
+        .iter()
+        .map(|(id, status)| format!("{id} ({status})"))
+        .collect();
+    Ok(Some(Step::Stop(format!(
+        "a {task} espera as dependências: {}",
+        listed.join(", ")
+    ))))
+}
+
+fn done_step(harness: &Harness, spec: &str, task: &str) -> Result<Step> {
+    let files = pending_commit(harness, spec, task)?;
+    if files.is_empty() {
+        return Ok(Step::Stop(format!(
+            "a {task} está em done; nada a avançar sozinho"
+        )));
+    }
+    let reason = format!(
+        "a {task} terminou com arquivos sem commit: {}",
+        files.join(", ")
+    );
+    Ok(gate(COMMIT_GATE, spec, task, reason))
+}
+
+pub fn next(harness: &Harness, spec_id: &str, task: &str) -> Result<Step> {
+    let state = standing(harness, spec_id, task)?;
+    if state != Standing::Active {
+        return Ok(Step::Stop(state.reason(&format!("{spec_id}/{task}"))));
+    }
+    let status = current_status(harness, spec_id, task)?;
+    let reason = format!("a {task} está em {status}");
+    let skill = |name: &str| gate(name, spec_id, task, reason.clone());
+    let step = match key_of(harness, &status)? {
+        Some("blocked") => Step::Stop(format!("a {task} está bloqueada; a decisão é do usuário")),
+        Some("pending") => match detail_step(harness, spec_id, task)? {
+            Some(step) => step,
+            None => skill("approve-task"),
+        },
+        Some("approved" | "queued") => skill("execute-task"),
+        Some("in_progress") => {
+            Step::Stop(format!("a {task} está em {status}; nada a avançar sozinho"))
+        }
+        Some("executed" | "validating") => skill("finish-task"),
+        Some("awaiting_review") if spec::evidence_review(harness) == COORDINATOR_REVIEW => {
+            skill("finish-task")
+        }
+        Some("awaiting_review") => Step::Stop(format!(
+            "a {task} espera a conferência das evidências pelo usuário"
+        )),
+        Some(_) => done_step(harness, spec_id, task)?,
+        None => Step::Stop(format!("a {task} tem status desconhecido: \"{status}\"")),
+    };
+    Ok(step)
+}
+
+pub fn destinations(harness: &Harness, spec_id: &str, task: &str) -> Result<Destinations> {
+    let cycle = cycle(harness)?;
+    let status = current_status(harness, spec_id, task)?;
+    let current = position(
+        &cycle,
+        &status,
+        &format!("a {task} está em {status}, fora do ciclo da tarefa"),
+    )?;
+    let mut accepted = Vec::new();
+    for key in DESTINATIONS {
+        let name = status_name(harness, key)?;
+        if position(&cycle, &name, "destino fora do ciclo")? > current {
+            accepted.push(name);
+        }
+    }
+    let executed = status_name(harness, "executed")?;
+    Ok(Destinations {
+        alternative: accepted.contains(&executed).then_some(executed),
+        suggested: status_name(harness, "done")?,
+        accepted,
+    })
+}
+
+pub fn planned_gates(
+    harness: &Harness,
+    spec_id: &str,
+    task: &str,
+    ate: &str,
+) -> Result<Vec<String>> {
+    let cycle = cycle(harness)?;
+    let status = current_status(harness, spec_id, task)?;
+    let from = position(
+        &cycle,
+        &status,
+        &format!("a {task} está em {status}, fora do ciclo da tarefa"),
+    )?;
+    let until = ate_position(harness, spec_id, task, ate)?;
+    let mut gates = Vec::new();
+    let pending = status_name(harness, "pending")?;
+    if task_detail::is_to_detail(&task_path(harness, spec_id, task)?, &pending) {
+        gates.push(ADJUST_GATE.to_string());
+    }
+    for (skill, arrival) in GATES {
+        let at = ate_position(harness, spec_id, task, &status_name(harness, arrival)?)?;
+        if at > from && at <= until {
+            gates.push(skill.to_string());
+        }
+    }
+    if ate == status_name(harness, "done")? {
+        gates.push(COMMIT_GATE.to_string());
+    }
+    Ok(gates)
+}

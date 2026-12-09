@@ -11,6 +11,7 @@ const SETTINGS: &str = ".claude/settings.json";
 const CODEX: &str = ".codex/hooks.json";
 const COLLECT: &str = "vostok metrics collect";
 const COLLECT_CODEX: &str = "vostok metrics collect --tool codex";
+const STOP_HOOK: &str = "vostok hook stop";
 
 fn run(dir: &TempDir, args: &[&str]) -> String {
     let output = vostok_at(dir.path())
@@ -72,7 +73,7 @@ fn workspace() -> TempDir {
 fn metrics_hooks_init_writes_stop_and_subagent_stop() {
     let dir = workspace();
     let value = json(&dir, SETTINGS);
-    assert_eq!(commands(&value, "Stop"), [COLLECT]);
+    assert_eq!(commands(&value, "Stop"), [COLLECT, STOP_HOOK]);
     assert_eq!(commands(&value, "SubagentStop"), [COLLECT]);
     let stop = &value["hooks"]["Stop"][0];
     assert!(stop.get("matcher").is_none(), "{stop}");
@@ -88,7 +89,7 @@ fn metrics_hooks_update_twice_keeps_user_hooks_without_duplicating() {
     let first = read(&dir, SETTINGS);
     update(&dir);
     let value = json(&dir, SETTINGS);
-    assert_eq!(commands(&value, "Stop"), ["meu-aviso", COLLECT]);
+    assert_eq!(commands(&value, "Stop"), ["meu-aviso", COLLECT, STOP_HOOK]);
     assert_eq!(commands(&value, "SubagentStop"), [COLLECT]);
     assert_eq!(
         value["permissions"]["allow"],
@@ -107,7 +108,10 @@ fn metrics_hooks_update_restores_a_removed_stop() {
         .remove("Stop");
     write(&dir, SETTINGS, &value.to_string());
     let output = update(&dir);
-    assert_eq!(commands(&json(&dir, SETTINGS), "Stop"), [COLLECT]);
+    assert_eq!(
+        commands(&json(&dir, SETTINGS), "Stop"),
+        [COLLECT, STOP_HOOK]
+    );
     assert!(
         output.contains("Hooks de Claude Code atualizados: .claude/settings.json"),
         "{output}"
@@ -120,7 +124,7 @@ fn metrics_hooks_codex_collects_with_the_tool_flag() {
     use_tool(&dir, "codex");
     update(&dir);
     let value = json(&dir, CODEX);
-    assert_eq!(commands(&value, "Stop"), [COLLECT_CODEX]);
+    assert_eq!(commands(&value, "Stop"), [COLLECT_CODEX, STOP_HOOK]);
     assert_eq!(commands(&value, "SubagentStop"), [COLLECT_CODEX]);
 }
 
@@ -133,4 +137,20 @@ fn metrics_hooks_invalid_settings_get_no_hook() {
         "Aviso: .claude/settings.json não é um JSON válido; os hooks do harness não foram gravados.";
     assert!(output.contains(warning), "{output}");
     assert_eq!(read(&dir, SETTINGS), "{ inválido");
+}
+
+#[test]
+fn metrics_hooks_update_adds_the_stop_hook_to_an_old_install() {
+    let dir = workspace();
+    write(
+        &dir,
+        SETTINGS,
+        r#"{"hooks": {"Stop": [{"hooks": [{"type": "command", "command": "vostok metrics collect"}]}]}}"#,
+    );
+    update(&dir);
+    update(&dir);
+    assert_eq!(
+        commands(&json(&dir, SETTINGS), "Stop"),
+        [COLLECT, STOP_HOOK]
+    );
 }

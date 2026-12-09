@@ -3,7 +3,8 @@
 const METRICS_COLLECT: &str = "vostok metrics collect";
 
 /// Evento, matcher e comando; o `pre-edit` trava a edição da configuração do harness (SPEC-092) e
-/// os de fim de turno coletam as métricas (SPEC-104).
+/// os de fim de turno coletam as métricas (SPEC-104); o `Stop` também avisa dos commits sem
+/// liberação (SPEC-103).
 const HARNESS_HOOKS: &[(&str, Option<&str>, &str)] = &[
     (
         "SessionStart",
@@ -17,6 +18,7 @@ const HARNESS_HOOKS: &[(&str, Option<&str>, &str)] = &[
         "vostok hook pre-edit",
     ),
     ("Stop", None, METRICS_COLLECT),
+    ("Stop", None, "vostok hook stop"),
     ("SubagentStop", None, METRICS_COLLECT),
 ];
 

@@ -437,7 +437,7 @@ fn autonomy_context_load_cites_the_aval_only_by_its_spec() {
     grant(&project, "SPEC-001", "implemented", "vai").success();
 
     let out = context_load(&project);
-    assert!(out.contains("# Aval de condução autônoma"), "{out}");
+    assert!(out.contains("# Sob o aval"), "{out}");
     let line = out
         .lines()
         .find(|line| line.starts_with("- SPEC-001:"))
@@ -456,7 +456,7 @@ fn autonomy_context_load_without_aval_is_unchanged() {
     let project = Project::new();
     write_spec(&project, "refined", "SPEC-001", "planned");
     let out = context_load(&project);
-    assert!(!out.contains("Aval de condução autônoma"), "{out}");
+    assert!(!out.contains("# Sob o aval"), "{out}");
 }
 
 #[test]

@@ -98,3 +98,29 @@ pub fn reset(harness: &Harness, rules: &[&str]) {
         counters.save();
     }
 }
+
+/// Recusa do `pre-bash`: o motivo, com o bloco de voltas quando a regra repetiu acima do teto.
+pub(crate) fn refuse(
+    command: &str,
+    cwd: &Path,
+    rule: &str,
+    detail: &str,
+    reason: String,
+) -> serde_json::Value {
+    let block = hook_loop_block(command, cwd, rule, detail);
+    if block.is_empty() {
+        deny_with(reason)
+    } else {
+        deny_with(format!("{reason}\n\n{block}"))
+    }
+}
+
+pub(crate) fn deny_with(reason: String) -> serde_json::Value {
+    serde_json::json!({
+        "hookSpecificOutput": {
+            "hookEventName": "PreToolUse",
+            "permissionDecision": "deny",
+            "permissionDecisionReason": reason
+        }
+    })
+}

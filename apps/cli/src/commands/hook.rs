@@ -8,7 +8,8 @@ use std::path::{Path, PathBuf};
 use anyhow::Result;
 use clap::Subcommand;
 
-use crate::commands::loops::{self, Counters, Observation, Scope, Signal, Target, LAST_GATE_KEY};
+use crate::commands::hook_refusals::{self, CONFIG_RULE, LOAD_RULE};
+use crate::commands::loops::{self, Counters, Scope, LAST_GATE_KEY};
 use crate::commands::{spec, task};
 use crate::harness::Harness;
 use crate::settings_catalog::{locate, Location};
@@ -36,6 +37,7 @@ pub fn run(command: HookCommand) -> Result<()> {
     match command {
         HookCommand::SessionStart => {
             let harness = Harness::from_current_dir()?;
+            hook_refusals::reset(&harness, &hook_refusals::RULES);
             let mut text = core(&harness);
             if session_source().as_deref() == Some("compact") {
                 text.push('\n');
@@ -98,16 +100,11 @@ fn input_cwd(value: &serde_json::Value) -> Option<PathBuf> {
     }
 }
 
-/// Regra do hook para o carregamento do contexto com a saída descartada.
-const LOAD_RULE: &str = "context-load";
-
-/// Regra do hook para a escrita em `config/` do harness.
-const CONFIG_RULE: &str = "config-harness";
-
 fn deny_reason(discard: Discard) -> String {
     format!(
         "Recusado pelo harness: `vostok context load` com a saída {}. Execute-o sem \
-         redirecionamento, pipe ou captura e leia a saída inteira (SPEC-050 RF-03).",
+         redirecionamento, pipe ou captura e leia a saída inteira. Se a saída for longa e a ferramenta a salvar em \
+         arquivo, leia esse arquivo inteiro em vez de encurtar a saída (SPEC-050 RF-03).",
         discard.reason()
     )
 }
@@ -135,63 +132,12 @@ fn refuse(
     detail: &str,
     reason: String,
 ) -> serde_json::Value {
-    let block = hook_loop_block(command, cwd, rule, detail);
+    let block = hook_refusals::hook_loop_block(command, cwd, rule, detail);
     if block.is_empty() {
         deny_with(reason)
     } else {
         deny_with(format!("{reason}\n\n{block}"))
     }
-}
-
-/// Conta a recusa da regra e, acima do teto, grava a volta na spec citada no comando ou no
-/// registro do harness; sem harness ou sem volta, devolve vazio.
-fn hook_loop_block(command: &str, cwd: &Path, rule: &str, detail: &str) -> String {
-    let Ok(harness) = Harness::locate(&crate::support::lexical(cwd)) else {
-        return String::new();
-    };
-    let scope = cited_spec(&harness, command).map_or(Scope::Harness, Scope::Spec);
-    let target = Target::Rule(rule.to_string());
-    let mut counters = Counters::open(&harness, &scope);
-    let count = counters.tally(&loops::counter_key(Signal::HookRefusal, &target));
-    counters.save();
-    let observation = Observation {
-        signal: Signal::HookRefusal,
-        target,
-        signature: loops::signature(&[rule]),
-        count,
-        detail: detail.to_string(),
-    };
-    match loops::observe(&harness, &scope, observation) {
-        Some(found) => loops::block_for(&harness, &scope, &[found]),
-        None => String::new(),
-    }
-}
-
-/// Primeira spec existente que o texto do comando cita pelo ID.
-fn cited_spec(harness: &Harness, command: &str) -> Option<String> {
-    let prefix = crate::support::config_get(&harness.config_file("specs.yml"), "id.prefix")
-        .unwrap_or_else(|_| "SPEC".to_string());
-    let chars: Vec<char> = command.chars().collect();
-    let needle: Vec<char> = format!("{prefix}-").chars().collect();
-    let mut index = 0;
-    while index + needle.len() <= chars.len() {
-        let before_ok = index == 0 || !chars[index - 1].is_alphanumeric();
-        if before_ok && chars[index..index + needle.len()] == needle[..] {
-            let start = index + needle.len();
-            let digits: String = chars[start..]
-                .iter()
-                .take_while(|c| c.is_ascii_digit())
-                .collect();
-            if !digits.is_empty() {
-                let id = format!("{prefix}-{digits}");
-                if spec::autonomy_state(harness, &id).is_ok() {
-                    return Some(id);
-                }
-            }
-        }
-        index += 1;
-    }
-    None
 }
 
 /// Origem da sessão (`source`) no JSON do stdin do hook `SessionStart`; sem stdin ou com

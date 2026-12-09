@@ -146,7 +146,7 @@ impl Scope {
     }
 
     /// `SPEC-NNN`, `PRJ-NNN` ou `harness`; o resto é recusado, porque o nome vira caminho de arquivo.
-    fn parse(text: &str) -> Result<Scope> {
+    pub(crate) fn parse(text: &str) -> Result<Scope> {
         if text == HARNESS_SCOPE {
             return Ok(Scope::Harness);
         }

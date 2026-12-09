@@ -8,6 +8,7 @@ pub mod decision;
 pub mod documents;
 pub mod finalize;
 pub mod hook;
+pub mod hook_refusals;
 pub mod init;
 pub mod loops;
 pub mod memory;

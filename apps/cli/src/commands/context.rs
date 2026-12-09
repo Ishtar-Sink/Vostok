@@ -8,6 +8,7 @@ use std::path::{Path, PathBuf};
 use anyhow::Result;
 use clap::Subcommand;
 
+use crate::commands::hook_refusals::{self, LOAD_RULE};
 use crate::harness::Harness;
 use crate::support::{config_get, config_list, exit_failure, fail, is_kebab_case};
 
@@ -58,6 +59,7 @@ pub fn run(command: ContextCommand) -> Result<()> {
     if !complete {
         exit_failure();
     }
+    hook_refusals::reset(&harness, &[LOAD_RULE]);
     Ok(())
 }
 

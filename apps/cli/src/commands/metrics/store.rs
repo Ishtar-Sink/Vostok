@@ -12,6 +12,8 @@ use super::transcript::Usage;
 use super::Weights;
 use crate::harness::Harness;
 
+const MIXED_SOURCE: &str = "mixed";
+
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct StageTotals {
     pub calls: u64,
@@ -267,10 +269,20 @@ pub fn flush(
         if !file.versions_seen.iter().any(|seen| seen == version) {
             file.versions_seen.push(version.to_string());
         }
-        file.source = source.to_string();
+        file.source = merged_source(&file.source, source);
         write_file(&path, &file)?;
     }
     Ok(())
+}
+
+/// Fonte de um arquivo: a da coleta num arquivo novo, `mixed` quando leitura e estimativa se juntam
+/// (RN-05).
+fn merged_source(old: &str, new: &str) -> String {
+    if old.is_empty() || old == new {
+        new.to_string()
+    } else {
+        MIXED_SOURCE.to_string()
+    }
 }
 
 fn new_file(target: &Target) -> MetricsFile {

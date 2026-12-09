@@ -2,7 +2,10 @@
 
 pub mod attribution;
 pub mod collect;
+pub mod counters;
 pub mod cursors;
+pub mod estimate;
+pub mod report;
 pub mod store;
 pub mod transcript;
 
@@ -16,15 +19,26 @@ use transcript::Usage;
 #[derive(Debug, Subcommand)]
 pub enum MetricsCommand {
     /// Coleta da transcrição (hooks Stop e SubagentStop).
-    Collect,
-    /// Relatório das métricas.
-    Report,
+    Collect {
+        /// --tool codex estima pelos bytes, sem leitor de transcrição.
+        #[arg(long, value_enum, default_value_t = Tool::ClaudeCode)]
+        tool: Tool,
+    },
+    /// Relatório por tarefa, spec e projeto.
+    Report(report::ReportArgs),
+}
+
+/// Ferramenta que chamou a coleta.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, clap::ValueEnum)]
+pub enum Tool {
+    ClaudeCode,
+    Codex,
 }
 
 pub fn run(command: MetricsCommand) -> Result<()> {
     match command {
-        MetricsCommand::Collect => collect::run(),
-        MetricsCommand::Report => crate::commands::not_implemented("metrics report"),
+        MetricsCommand::Collect { tool } => collect::run(tool),
+        MetricsCommand::Report(args) => report::run(args),
     }
 }
 

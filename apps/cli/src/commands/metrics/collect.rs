@@ -8,11 +8,11 @@ use std::path::{Path, PathBuf};
 use anyhow::{bail, Context, Result};
 use serde_json::Value;
 
-use super::attribution::{self, Ids, ScopeState};
+use super::attribution::{self, Ids, ScopeState, Target};
 use super::cursors::{cursors_path, locks_dir, Cursor, Cursors, Lock, RECENT_IDS_WINDOW};
 use super::store::{self, Pending};
-use super::transcript::{read_from, Call, Event};
-use super::{load_config, MetricsConfig};
+use super::transcript::{read_from, read_lines, Call, Event};
+use super::{estimate, load_config, MetricsConfig, Tool};
 use crate::harness::Harness;
 use crate::manifest::VERSION;
 use crate::support::sha256_hex;
@@ -20,8 +20,10 @@ use crate::support::sha256_hex;
 /// Prefixo do SHA-256 que substitui um ID de mensagem com caracteres fora do formato do cursor.
 const HASHED_ID_LEN: usize = 16;
 const STOP_EVENT: &str = "Stop";
+const TRANSCRIPT_SOURCE: &str = "transcript";
+const ESTIMATE_SOURCE: &str = "estimate";
 
-pub fn run() -> Result<()> {
+pub fn run(tool: Tool) -> Result<()> {
     let Ok(harness) = Harness::from_current_dir() else {
         return Ok(());
     };
@@ -33,7 +35,7 @@ pub fn run() -> Result<()> {
     let outcome = std::io::stdin()
         .read_to_string(&mut input)
         .context("stdin do hook não foi lido")
-        .and_then(|_| collect(&harness, &config, &input));
+        .and_then(|_| collect(&harness, &config, &input, tool));
     if let Err(error) = outcome {
         eprintln!("Aviso: a coleta de métricas não gravou nada: {error:#}");
     }
@@ -46,9 +48,27 @@ struct Session<'a> {
     ids: Ids,
     cursors: Cursors,
     pending: Pending,
+    /// Somas das ondas, repartidas entre as tarefas antes da gravação (RF-06).
+    waves: Pending,
 }
 
-fn collect(harness: &Harness, config: &MetricsConfig, input: &str) -> Result<()> {
+impl Session<'_> {
+    fn sink(&mut self, scope: &ScopeState) -> &mut Pending {
+        if scope.is_wave() {
+            &mut self.waves
+        } else {
+            &mut self.pending
+        }
+    }
+}
+
+/// Campos do JSON que o hook entrega no stdin.
+struct Hook {
+    main: PathBuf,
+    stop: bool,
+}
+
+fn parse_hook(input: &str) -> Result<Hook> {
     let hook: Value = serde_json::from_str(input).context("o stdin não é o JSON do hook")?;
     let field = |name: &str| {
         hook[name]
@@ -57,10 +77,15 @@ fn collect(harness: &Harness, config: &MetricsConfig, input: &str) -> Result<()>
             .with_context(|| format!("o JSON do hook não tem o campo {name}"))
     };
     let main = PathBuf::from(field("transcript_path")?);
-    let event = field("hook_event_name")?;
+    let stop = field("hook_event_name")? == STOP_EVENT;
     if !main.is_file() {
         bail!("transcrição {} não existe", main.display());
     }
+    Ok(Hook { main, stop })
+}
+
+fn collect(harness: &Harness, config: &MetricsConfig, input: &str, tool: Tool) -> Result<()> {
+    let hook = parse_hook(input)?;
     let _lock = Lock::acquire(&locks_dir(harness), "cursors")?;
     let path = cursors_path(harness);
     let saved = Cursors::load(&path);
@@ -69,20 +94,71 @@ fn collect(harness: &Harness, config: &MetricsConfig, input: &str) -> Result<()>
         ids: Ids::load(harness),
         cursors: saved.clone(),
         pending: Pending::default(),
+        waves: Pending::default(),
     };
-    let (new_calls, scope) = process(&mut session, &main, true)?;
-    for subagent in subagent_transcripts(&main) {
-        process(&mut session, &subagent, false)?;
-    }
-    if event == STOP_EVENT && new_calls > 0 {
-        session.pending.add_turn(&scope.target());
-    }
-    if session.pending.is_empty() && session.cursors == saved {
+    let source = match tool {
+        Tool::ClaudeCode => read_transcripts(&mut session, &hook)?,
+        Tool::Codex => estimate_main(&mut session, &hook)?,
+    };
+    if session.pending.is_empty() && session.waves.is_empty() && session.cursors == saved {
         return Ok(());
     }
+    attribution::spread_waves(&session.waves, &mut session.pending);
+    join_spec_stages(&mut session.pending);
     let weights = &config.weights;
-    store::flush(harness, &session.pending, weights, VERSION, "transcript")?;
+    store::flush(harness, &session.pending, weights, VERSION, source)?;
     session.cursors.save(&path)
+}
+
+/// Leitura da principal e dos subagentes do Claude Code (RF-03).
+fn read_transcripts(session: &mut Session, hook: &Hook) -> Result<&'static str> {
+    let (new_calls, scope) = process(session, &hook.main, None)?;
+    for subagent in subagent_transcripts(&hook.main) {
+        process(session, &subagent, Some(&scope))?;
+    }
+    if hook.stop && new_calls > 0 {
+        session.sink(&scope).add_turn(&scope.target());
+    }
+    Ok(TRANSCRIPT_SOURCE)
+}
+
+/// Estimativa pelos bytes novos da principal, sem separar cache nem contar chamadas (RF-04).
+fn estimate_main(session: &mut Session, hook: &Hook) -> Result<&'static str> {
+    let key = hook.main.to_string_lossy().into_owned();
+    let mut cursor = session
+        .cursors
+        .entries
+        .get(&key)
+        .cloned()
+        .unwrap_or_default();
+    let chunk = read_lines(&hook.main, cursor.offset)?;
+    warn_restarted(chunk.restarted, &hook.main);
+    let mut scope = ScopeState::from_pairs(&cursor.scope);
+    let bytes = estimate::estimate(&chunk.lines, &mut scope, &session.ids);
+    for ((wave, target), count) in &bytes {
+        let pending = if *wave {
+            &mut session.waves
+        } else {
+            &mut session.pending
+        };
+        pending.deltas.entry(target.clone()).or_default().input += estimate::tokens(*count);
+    }
+    if hook.stop && !bytes.is_empty() {
+        session.sink(&scope).add_turn(&scope.target());
+    }
+    cursor.offset = chunk.end;
+    cursor.scope = scope.to_pairs();
+    session.cursors.entries.insert(key, cursor);
+    Ok(ESTIMATE_SOURCE)
+}
+
+fn warn_restarted(restarted: bool, path: &Path) {
+    if restarted {
+        eprintln!(
+            "Aviso: a transcrição {} encolheu ou foi trocada; relida do início sem contar de novo as mensagens já vistas",
+            path.display()
+        );
+    }
 }
 
 /// `agent-*.jsonl` de `<pasta da principal>/<nome sem extensão>/subagents/`, em ordem de nome.
@@ -108,8 +184,55 @@ fn subagent_transcripts(main: &Path) -> Vec<PathBuf> {
     paths
 }
 
-/// Lê as linhas novas de uma transcrição; devolve as chamadas novas e o escopo no fim.
-fn process(session: &mut Session, path: &Path, main: bool) -> Result<(usize, ScopeState)> {
+/// Junta os acúmulos da spec de etapas diferentes num só alvo: o arquivo e a trava são os mesmos.
+fn join_spec_stages(pending: &mut Pending) {
+    for (target, delta) in std::mem::take(&mut pending.deltas) {
+        let target = match target {
+            Target::Spec { spec, .. } => Target::Spec {
+                spec,
+                stage: String::new(),
+            },
+            other => other,
+        };
+        attribution::add_into(pending.deltas.entry(target).or_default(), &delta);
+    }
+}
+
+/// Escopo inicial de uma transcrição: o do cursor na principal; no subagente, a tarefa do brief ou,
+/// sem ID próprio, o escopo final da principal (RF-08, CB-06).
+fn initial_scope(
+    session: &Session,
+    key: &str,
+    events: &[Event],
+    main_scope: Option<&ScopeState>,
+) -> ScopeState {
+    let saved = session.cursors.entries.get(key);
+    let scope = saved.map(|cursor| ScopeState::from_pairs(&cursor.scope));
+    let Some(main_scope) = main_scope else {
+        return scope.unwrap_or_default();
+    };
+    let inherit = || ScopeState {
+        inherited: true,
+        ..main_scope.clone()
+    };
+    match scope {
+        Some(scope) if scope.inherited => inherit(),
+        Some(scope) => scope,
+        None => match attribution::brief_of(events, &session.ids) {
+            Some((spec, task)) => attribution::pinned(&spec, &task),
+            None => inherit(),
+        },
+    }
+}
+
+/// Lê as linhas novas de uma transcrição; devolve as chamadas novas e o escopo no fim. A principal
+/// vem sem `main_scope`; o subagente recebe o escopo final dela.
+fn process(
+    session: &mut Session,
+    path: &Path,
+    main_scope: Option<&ScopeState>,
+) -> Result<(usize, ScopeState)> {
+    let main = main_scope.is_none();
     let key = path.to_string_lossy().into_owned();
     let mut cursor = session
         .cursors
@@ -118,13 +241,8 @@ fn process(session: &mut Session, path: &Path, main: bool) -> Result<(usize, Sco
         .cloned()
         .unwrap_or_default();
     let chunk = read_from(path, cursor.offset)?;
-    if chunk.restarted {
-        eprintln!(
-            "Aviso: a transcrição {} encolheu ou foi trocada; relida do início sem contar de novo as mensagens já vistas",
-            path.display()
-        );
-    }
-    let mut scope = ScopeState::from_pairs(&cursor.scope);
+    warn_restarted(chunk.restarted, path);
+    let mut scope = initial_scope(session, &key, &chunk.events, main_scope);
     let mut new_calls = 0;
     for event in &chunk.events {
         match event {
@@ -138,7 +256,7 @@ fn process(session: &mut Session, path: &Path, main: bool) -> Result<(usize, Sco
                     new_calls += 1;
                 }
             }
-            Event::Truncated => session.pending.add_truncated(&scope.target()),
+            Event::Truncated => session.sink(&scope).add_truncated(&scope.target()),
         }
     }
     cursor.offset = chunk.end;
@@ -163,12 +281,14 @@ fn add_call(
     }
     cursor.recent_ids.push(id);
     let target = scope.target();
-    let pending = &mut session.pending;
-    pending.add_call(&target, &call.usage, &session.config.weights);
+    let weights = &session.config.weights;
+    let gap = session.config.active_gap_seconds;
+    let pending = session.sink(scope);
+    pending.add_call(&target, &call.usage, weights);
     pending.add_context(&target, call.usage.context(), main);
     if let (Some(last), Some(at)) = (cursor.last_at, call.at) {
         if let Ok(seconds) = u64::try_from(at - last) {
-            pending.add_interval(&target, seconds, session.config.active_gap_seconds);
+            pending.add_interval(&target, seconds, gap);
         }
     }
     if call.at.is_some() {

@@ -49,8 +49,16 @@ pub struct Chunk {
     pub restarted: bool,
 }
 
+/// Linhas completas de uma transcrição, sem a quebra, e onde a leitura parou.
+#[derive(Debug, Default)]
+pub struct RawChunk {
+    pub lines: Vec<String>,
+    pub end: u64,
+    pub restarted: bool,
+}
+
 /// Lê as linhas completas depois de `offset`; um arquivo menor que o deslocamento é relido do início.
-pub fn read_from(path: &Path, offset: u64) -> Result<Chunk> {
+pub fn read_lines(path: &Path, offset: u64) -> Result<RawChunk> {
     let mut file =
         File::open(path).with_context(|| format!("transcrição {} não abriu", path.display()))?;
     let size = file.metadata()?.len();
@@ -64,11 +72,20 @@ pub fn read_from(path: &Path, offset: u64) -> Result<Chunk> {
         .rposition(|&b| b == b'\n')
         .map_or(0, |at| at + 1);
     let text = String::from_utf8_lossy(&bytes[..complete]);
-    let events = text.lines().flat_map(parse_line).collect();
-    Ok(Chunk {
-        events,
+    Ok(RawChunk {
+        lines: text.lines().map(str::to_string).collect(),
         end: start + complete as u64,
         restarted,
+    })
+}
+
+/// Eventos das linhas completas depois de `offset`.
+pub fn read_from(path: &Path, offset: u64) -> Result<Chunk> {
+    let raw = read_lines(path, offset)?;
+    Ok(Chunk {
+        events: raw.lines.iter().flat_map(|line| parse_line(line)).collect(),
+        end: raw.end,
+        restarted: raw.restarted,
     })
 }
 

@@ -1,0 +1,6 @@
+{"type":"session_meta","payload":{"id":"s-codex"}}
+{"type":"response_item","payload":{"type":"message","role":"user","content":"pedido inventado de exemplo"}}
+{"type":"response_item","payload":{"type":"function_call","name":"shell","arguments":"{\"command\":[\"bash\",\"-lc\",\"vostok task start SPEC-901 TASK-01\"]}"}}
+{"type":"response_item","payload":{"type":"message","role":"assistant","content":"resposta inventada numero 1 com algum texto de exemplo"}}
+{"type":"response_item","payload":{"type":"message","role":"assistant","content":"resposta inventada numero 2 com algum texto de exemplo"}}
+{"type":"response_item","payload":{"type":"message","role":"assistant","content":"resposta inventada numero 3 com algum texto de exemplo"}}

@@ -79,3 +79,11 @@ pub fn unscoped(project: &Project) -> MetricsFile {
     store::read_file(&project.harness().join("work/metrics/sem-escopo.yml"))
         .expect("ler sem-escopo.yml")
 }
+
+/// Cria a pasta da tarefa com o `README.md` gerado pelo vostok, só com a linha do status.
+pub fn task_status(project: &Project, spec: &str, task: &str, status: &str) {
+    let dir = project.harness().join("work/tasks").join(spec).join(task);
+    fs::create_dir_all(&dir).expect("criar a pasta da tarefa");
+    let readme = format!("# {task}\n\n- **Spec:** {spec}\n- **Status:** {status}\n");
+    fs::write(dir.join("README.md"), readme).expect("gravar o README da tarefa");
+}

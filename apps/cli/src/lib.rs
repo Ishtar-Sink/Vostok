@@ -16,4 +16,5 @@ pub mod routing;
 pub mod settings;
 pub mod settings_catalog;
 pub mod settings_catalog_detail;
+pub mod settings_max_turns;
 pub mod support;

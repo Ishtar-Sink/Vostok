@@ -13,6 +13,10 @@ pub const SESSION_MODEL: &str = "modelo da sessão";
 pub const TOOLS: [&str; 5] = ["claude-code", "codex", "cursor", "gemini-cli", "copilot"];
 pub const PROFILES: [&str; 3] = ["mecanica", "padrao", "julgamento"];
 const MODELS_FILE: &str = "config/models.yml";
+pub const DEFAULT_MAX_TURNS: u32 = 30;
+pub const MIN_TURNS: u32 = 1;
+pub const MAX_TURNS: u32 = 500;
+const MAX_TURNS_PREFIX: &str = "max_turns.";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ProfileModel {
@@ -161,6 +165,54 @@ pub fn for_profile(harness: &Harness, profile: &str) -> Result<ProfileModel> {
     Ok(info)
 }
 
+/// Turnos de cada persona, na ordem recebida, e os avisos de valor inválido do projeto: vale o
+/// `max_turns.<persona>` do projeto, depois o do pacote, depois `DEFAULT_MAX_TURNS`.
+pub fn max_turns(harness: &Harness, personas: &[&str]) -> (Vec<u32>, Vec<String>) {
+    let shipped = crate::embedded::file(MODELS_FILE)
+        .map(|bytes| String::from_utf8_lossy(bytes).into_owned())
+        .unwrap_or_default();
+    let project = fs::read_to_string(harness.config_file("models.yml")).unwrap_or_default();
+    resolve_max_turns(&shipped, &project, personas)
+}
+
+fn resolve_max_turns(shipped: &str, project: &str, personas: &[&str]) -> (Vec<u32>, Vec<String>) {
+    let shipped = turns_by_persona(shipped);
+    let project = turns_by_persona(project);
+    let mut warnings = Vec::new();
+    let turns = personas
+        .iter()
+        .map(|persona| {
+            if let Some(raw) = project.get(*persona) {
+                if let Some(turns) = parse_turns(raw) {
+                    return turns;
+                }
+                warnings.push(format!(
+                    "Aviso: max_turns.{persona} inválido ({MIN_TURNS} a {MAX_TURNS}); usado o valor do pacote"
+                ));
+            }
+            shipped
+                .get(*persona)
+                .and_then(|raw| parse_turns(raw))
+                .unwrap_or(DEFAULT_MAX_TURNS)
+        })
+        .collect();
+    (turns, warnings)
+}
+
+/// Valores de `max_turns.<persona>` pelo nome da persona; o `{}` da própria chave não entra.
+fn turns_by_persona(content: &str) -> BTreeMap<String, String> {
+    flatten(content)
+        .into_iter()
+        .filter_map(|(key, value)| Some((key.strip_prefix(MAX_TURNS_PREFIX)?.to_string(), value)))
+        .collect()
+}
+
+pub fn parse_turns(raw: &str) -> Option<u32> {
+    raw.parse::<u32>()
+        .ok()
+        .filter(|turns| (MIN_TURNS..=MAX_TURNS).contains(turns))
+}
+
 /// Perfil da tarefa (`profile` ou o equivalente de `effort`); `-` quando não há nenhum.
 pub fn task_profile(harness: &Harness, file: &Path) -> String {
     crate::commands::plan::task_profile(harness, file).unwrap_or_else(|| "-".to_string())
@@ -227,6 +279,72 @@ mod tests {
         let info = resolve(SHIPPED, "", Some("claude-code"), "-").unwrap();
         assert_eq!(info.description, "-");
         assert_eq!(info.model, SESSION_MODEL);
+    }
+
+    const TURNS: &str = "max_turns:\n  revisor: 30\n  engenheiro: 60\n  qa: 30\n";
+
+    fn turns(project: &str, personas: &[&str]) -> (Vec<u32>, Vec<String>) {
+        resolve_max_turns(TURNS, project, personas)
+    }
+
+    #[test]
+    fn turns_come_from_the_shipped_map_without_project_entries() {
+        assert_eq!(
+            turns("", &["engenheiro", "revisor"]),
+            (vec![60, 30], Vec::new())
+        );
+    }
+
+    #[test]
+    fn project_turns_win_over_the_shipped_ones() {
+        let project = "max_turns:\n  revisor: 45\n";
+        assert_eq!(
+            turns(project, &["revisor", "engenheiro"]),
+            (vec![45, 60], Vec::new())
+        );
+    }
+
+    #[test]
+    fn empty_project_map_gives_the_shipped_values() {
+        assert_eq!(
+            turns("max_turns: {}\n", &["engenheiro", "qa"]),
+            (vec![60, 30], Vec::new())
+        );
+    }
+
+    #[test]
+    fn invalid_project_turns_warn_with_the_persona_and_use_the_shipped_value() {
+        for bad in ["0", "-5", "abc", "501", "2.5"] {
+            let project = format!("max_turns:\n  engenheiro: {bad}\n");
+            assert_eq!(
+                turns(&project, &["engenheiro"]),
+                (
+                    vec![60],
+                    vec![
+                        "Aviso: max_turns.engenheiro inválido (1 a 500); usado o valor do pacote"
+                            .to_string()
+                    ]
+                ),
+                "{bad}"
+            );
+        }
+    }
+
+    #[test]
+    fn persona_without_entry_gets_the_default_and_unknown_entry_is_ignored() {
+        let project = "max_turns:\n  fantasma: 99\n  designer: 80\n";
+        assert_eq!(
+            turns(project, &["designer", "analista"]),
+            (vec![80, DEFAULT_MAX_TURNS], Vec::new())
+        );
+    }
+
+    #[test]
+    fn missing_shipped_map_falls_back_to_the_default() {
+        assert_eq!(
+            resolve_max_turns("", "", &["engenheiro"]),
+            (vec![DEFAULT_MAX_TURNS], Vec::new())
+        );
     }
 
     #[test]

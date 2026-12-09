@@ -1588,6 +1588,7 @@ fn check_general(
             if THEME_MAPS.contains(&reading.key.as_str()) {
                 check_theme_colors(text)?;
             }
+            crate::settings_max_turns::check(&reading.key, text)?;
             Ok(json!(text))
         }
     }

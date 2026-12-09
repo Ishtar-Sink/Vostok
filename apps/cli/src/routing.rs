@@ -229,8 +229,10 @@ pub fn generate(harness: &Harness) -> Result<Routing> {
     }
     restore_catalog(harness, &catalog)?;
     routing.conflicts = write_skills(harness)?;
-    let (agent_locals, persona_conflicts) = write_agents(harness, &root, &redirect_dirs)?;
+    let (agent_locals, persona_conflicts, turn_warnings) =
+        write_agents(harness, &root, &redirect_dirs)?;
     routing.persona_conflicts = persona_conflicts;
+    routing.conflicts.extend(turn_warnings);
 
     let after = snapshot(&watched);
     for (path, content) in &after {
@@ -274,23 +276,28 @@ fn write_agents(
     harness: &Harness,
     root: &Path,
     redirect_dirs: &[String],
-) -> Result<(Vec<PathBuf>, Vec<String>)> {
+) -> Result<(Vec<PathBuf>, Vec<String>, Vec<String>)> {
     let targets = agent_targets(&registered_tools(redirect_dirs));
     if targets.is_empty() {
-        return Ok((Vec::new(), Vec::new()));
+        return Ok((Vec::new(), Vec::new(), Vec::new()));
     }
     let (personas, conflicts) = personas(harness)?;
+    let names: Vec<&str> = personas
+        .iter()
+        .map(|persona| persona.name.as_str())
+        .collect();
+    let (turns, warnings) = crate::models::max_turns(harness, &names);
     let mut locals = Vec::new();
     for (_, target) in targets {
-        for persona in &personas {
+        for (persona, turns) in personas.iter().zip(&turns) {
             let file = format!("{AGENT_PREFIX}{}.{}", persona.name, target.extension);
-            let content = render_agent(&target.format, target.max_turns, persona);
+            let content = render_agent(&target.format, target.max_turns.then_some(*turns), persona);
             if let Some(local) = write_routing_file(&root.join(target.dir).join(file), &content)? {
                 locals.push(local);
             }
         }
     }
-    Ok((locals, conflicts))
+    Ok((locals, conflicts, warnings))
 }
 
 /// Personas especialistas de `personas/` (sem o Coordenador) e de `personas/custom/`, em ordem
@@ -337,7 +344,7 @@ fn personas(harness: &Harness) -> Result<(Vec<Persona>, Vec<String>)> {
 }
 
 /// Definição de subagente da persona no formato da ferramenta, com o modelo da sessão (escolhido no disparo, pelo perfil da tarefa); no Claude Code, com os turnos e as ferramentas da persona (agent_profiles).
-fn render_agent(format: &AgentFormat, with_max_turns: bool, persona: &Persona) -> String {
+fn render_agent(format: &AgentFormat, max_turns: Option<u32>, persona: &Persona) -> String {
     let name = &persona.name;
     let second_line = if name == "revisor" {
         "A mensagem do Coordenador manda rodar `vostok review brief <fluxo> <SPEC_ID> [TASK_ID...]`: rode só ele, siga o que ele imprime e devolva só a tabela de achados ou `Nenhum achado.`."
@@ -359,11 +366,9 @@ fn render_agent(format: &AgentFormat, with_max_turns: bool, persona: &Persona) -
                 .lines()
                 .map(|line| format!("> {line}\n"))
                 .collect();
-            let turns = if with_max_turns {
-                crate::agent_profiles::claude_code_fields(name)
-            } else {
-                String::new()
-            };
+            let turns = max_turns.map_or_else(String::new, |turns| {
+                crate::agent_profiles::claude_code_fields(name, turns)
+            });
             format!(
                 "---\nname: {AGENT_PREFIX}{name}\ndescription: \"{description}\"\nmodel: inherit\n{turns}---\n\n{quoted}"
             )

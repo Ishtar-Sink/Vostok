@@ -586,6 +586,7 @@ const CATALOG: &[CatalogEntry] = &[
     // --- models.yml ---
     yaml("models.profiles", MODELS, "Apelidos de reserva", "Apelido de reserva de cada perfil por ferramenta; atualizado a cada versão do harness."),
     yaml("models.overrides", MODELS, "Apelidos do projeto", "Apelidos do projeto por perfil e ferramenta, que prevalecem sobre os de reserva."),
+    yaml("models.max_turns", MODELS, "Turnos por persona", "Turnos máximos de cada persona nas definições de subagente do Claude Code, de 1 a 500; persona sem entrada usa 30. Vale no próximo `vostok update`."),
     // --- memory.yml ---
     structural(list("memory.types", MEMORY, "Tipos de memória", "Tipos de memória, na ordem usada na busca em all."), WARN_MEMORY),
     structural(text("memory.decision.file", MEMORY, "Arquivo das decisões", "Nome do arquivo das decisões."), WARN_MEMORY),

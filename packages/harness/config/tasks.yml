@@ -8,7 +8,7 @@ id:
 # Status da tarefa, na ordem do ciclo: criada (pending), aprovada pelo usuário (approved), na fila com o
 # baseline coletado (queued), em execução (in_progress), aguardando a conferência do usuário
 # (awaiting_review), pronta para finalizar (executed), em validação (validating), bloqueada à espera do
-# usuário (blocked) e concluída (done).
+# usuário (blocked), concluída (done) e cancelada com motivo (cancelled).
 status:
   pending: pending
   approved: approved
@@ -19,6 +19,7 @@ status:
   validating: validating
   blocked: blocked
   done: done
+  cancelled: cancelled   # tarefa cancelada com motivo (vostok task cancel)
 
 # Máximo de falhas nos testes antes de a tarefa ficar bloqueada ([agent/anti-loop-02]).
 max_attempts: 2

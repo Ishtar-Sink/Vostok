@@ -14,6 +14,7 @@ use clap::Subcommand;
 
 use crate::commands::loops::{self, Counters, Loop, Observation, Scope, Signal, Target};
 use crate::commands::rehearsal::{self, Finding, Record, Recorded};
+use crate::commands::task_cancel::{cancelled_status, spec_delivered, wave_status};
 use crate::evidence_reuse::{self, Entry, InputStamp, ReuseIndex};
 use crate::harness::Harness;
 use crate::models;
@@ -599,28 +600,6 @@ pub fn run(command: TaskCommand) -> Result<()> {
     }
 }
 
-/// Status de uma onda a partir dos status das suas tarefas.
-fn wave_status(statuses: &[String], status: &Statuses) -> String {
-    let any = |name: &String| statuses.contains(name);
-    if statuses.iter().all(|s| *s == status.done) {
-        status.done.clone()
-    } else if any(&status.blocked) {
-        status.blocked.clone()
-    } else if any(&status.queued)
-        || any(&status.in_progress)
-        || any(&status.awaiting_review)
-        || any(&status.executed)
-        || any(&status.validating)
-        || any(&status.done)
-    {
-        status.in_progress.clone()
-    } else if statuses.iter().all(|s| *s == status.approved) {
-        status.approved.clone()
-    } else {
-        status.pending.clone()
-    }
-}
-
 fn usage(text: &'static str) -> anyhow::Error {
     anyhow::Error::msg(text)
 }
@@ -654,16 +633,17 @@ enum EvidenceNames {
 }
 
 /// Status configurados em `config/tasks.yml`.
-struct Statuses {
-    pending: String,
-    approved: String,
-    queued: String,
-    in_progress: String,
-    awaiting_review: String,
-    executed: String,
-    validating: String,
-    blocked: String,
-    done: String,
+pub(crate) struct Statuses {
+    pub(crate) pending: String,
+    pub(crate) approved: String,
+    pub(crate) queued: String,
+    pub(crate) in_progress: String,
+    pub(crate) awaiting_review: String,
+    pub(crate) executed: String,
+    pub(crate) validating: String,
+    pub(crate) blocked: String,
+    pub(crate) done: String,
+    pub(crate) cancelled: String,
 }
 
 /// Tarefas do harness: configuração e caminhos.
@@ -691,6 +671,7 @@ impl Tasks {
             validating: status("validating")?,
             blocked: status("blocked")?,
             done: status("done")?,
+            cancelled: cancelled_status(&harness),
         };
         init_layout(&harness);
         Ok(Self {
@@ -1523,7 +1504,7 @@ impl Tasks {
         let mut rows = String::new();
         for file in files {
             let id = task_id_of(file);
-            if status_of(file) != self.status.done {
+            if !self.status.closed(&status_of(file)) {
                 let pending: Vec<String> = closes_after_of(file)
                     .into_iter()
                     .filter_map(|closing| {
@@ -1532,7 +1513,7 @@ impl Tasks {
                             return Some(format!("{closing} (não existe)"));
                         }
                         let status = status_of(&closing_file);
-                        (status != self.status.done).then(|| format!("{closing} ({status})"))
+                        (!self.status.closed(&status)).then(|| format!("{closing} ({status})"))
                     })
                     .collect();
                 if !pending.is_empty() {
@@ -3031,7 +3012,7 @@ impl Tasks {
                 continue;
             }
             let dependency_status = status_of(&dependency_file);
-            if dependency_status != self.status.done {
+            if !self.status.closed(&dependency_status) {
                 blockers.push(format!(
                     "a dependência {dependency} está com status '{dependency_status}'; ela precisa estar '{}' antes",
                     self.status.done
@@ -5707,7 +5688,7 @@ impl Tasks {
                     format!("{id} não existe em {spec}"),
                     format!("corrija closes_after de {task}"),
                 ));
-            } else if status_of(&self.task_file(spec, &id)) != *done {
+            } else if !self.status.closed(&status_of(&self.task_file(spec, &id))) {
                 problems.push((
                     "espera de fechamento",
                     format!("{id} não está {done}"),
@@ -6070,7 +6051,7 @@ impl Tasks {
             .into_iter()
             .filter(|id| {
                 let dependency = self.task_file(spec, id);
-                !dependency.exists() || status_of(&dependency) != self.status.done
+                !dependency.exists() || !self.status.closed(&status_of(&dependency))
             })
             .collect()
     }
@@ -6191,12 +6172,14 @@ impl Tasks {
             }
         }
 
-        let unfinished: Vec<String> = task_entries(file.parent().unwrap_or(Path::new("")))?
+        let entries = task_entries(file.parent().unwrap_or(Path::new("")))?;
+        let statuses: Vec<String> = entries.iter().map(|other| status_of(other)).collect();
+        let unfinished: Vec<String> = entries
             .iter()
-            .filter(|other| status_of(other) != *done)
+            .filter(|other| !self.status.closed(&status_of(other)))
             .map(|other| task_id_of(other))
             .collect();
-        if !unfinished.is_empty() {
+        if !spec_delivered(&statuses, done, &self.status.cancelled) {
             println!(
                 "Tarefas de {spec} ainda não concluídas: {}",
                 unfinished.join(" ")
@@ -6217,11 +6200,10 @@ impl Tasks {
     /// Verdadeiro quando todas as tarefas da onda de `file` estão concluídas.
     fn wave_finished(&self, file: &Path) -> Result<bool> {
         let wave = TaskDoc::at(file).get("wave").unwrap_or_default();
-        let done = &self.status.done;
         Ok(task_entries(file.parent().unwrap_or(Path::new("")))?
             .iter()
             .filter(|other| TaskDoc::at(other).get("wave").unwrap_or_default() == wave)
-            .all(|other| status_of(other) == *done))
+            .all(|other| self.status.closed(&status_of(other))))
     }
 
     /// Aviso do espaço de build acima do limite; uma falha na medição nunca barra a conclusão.
@@ -11796,36 +11778,6 @@ mod tests {
         assert_eq!(civil_from_days(0), (1970, 1, 1));
         assert_eq!(civil_from_days(20_727), (2026, 10, 1));
         assert_eq!(civil_from_days(11_016), (2000, 2, 29));
-    }
-
-    #[test]
-    fn wave_status_follows_the_task_statuses() {
-        let status = Statuses {
-            pending: "pending".into(),
-            approved: "approved".into(),
-            queued: "queued".into(),
-            in_progress: "in_progress".into(),
-            awaiting_review: "awaiting_review".into(),
-            executed: "executed".into(),
-            validating: "validating".into(),
-            blocked: "blocked".into(),
-            done: "done".into(),
-        };
-        let of = |list: &[&str]| {
-            let list: Vec<String> = list.iter().map(|s| s.to_string()).collect();
-            wave_status(&list, &status)
-        };
-        assert_eq!(of(&["done", "done"]), "done");
-        assert_eq!(of(&["done", "blocked", "pending"]), "blocked");
-        assert_eq!(of(&["approved", "in_progress"]), "in_progress");
-        assert_eq!(of(&["approved", "validating"]), "in_progress");
-        assert_eq!(of(&["approved", "executed"]), "in_progress");
-        assert_eq!(of(&["approved", "queued"]), "in_progress");
-        assert_eq!(of(&["approved", "awaiting_review"]), "in_progress");
-        assert_eq!(of(&["done", "pending"]), "in_progress");
-        assert_eq!(of(&["approved", "approved"]), "approved");
-        assert_eq!(of(&["approved", "pending"]), "pending");
-        assert_eq!(of(&["pending", "pending"]), "pending");
     }
 
     #[test]

@@ -465,6 +465,7 @@ const CATALOG: &[CatalogEntry] = &[
     status("tasks.status.validating", TASKS, "Status de em validação", "Valor do status da tarefa em validação."),
     status("tasks.status.blocked", TASKS, "Status de bloqueada", "Valor do status da tarefa bloqueada à espera do usuário."),
     status("tasks.status.done", TASKS, "Status de concluída", "Valor do status da tarefa concluída."),
+    status("tasks.status.cancelled", TASKS, "Status de cancelada", "Valor do status da tarefa cancelada com motivo (vostok task cancel)."),
     number("tasks.max_attempts", TASKS, "Máximo de falhas", "Falhas nos testes antes de a tarefa ficar bloqueada."),
     number("tasks.max_subagents", TASKS, "Subagentes por onda", "Subagentes ao mesmo tempo numa onda da execute-task, de 1 a 6."),
     options(

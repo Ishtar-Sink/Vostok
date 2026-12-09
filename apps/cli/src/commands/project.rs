@@ -11,6 +11,7 @@ use clap::Subcommand;
 
 use crate::commands::autonomy;
 use crate::commands::loops::{self, Counters, Observation, Scope, Signal, Target};
+use crate::commands::project_wave;
 use crate::commands::spec::{self, frontmatter_put};
 use crate::harness::Harness;
 use crate::support::{
@@ -1421,6 +1422,7 @@ fn adjust_record(harness: &Harness, project_id: &str, summary: Option<&str>) -> 
     )?;
     state.decomposition_hash = Some(decomposition_hash(harness, project_id)?);
     state.save(harness)?;
+    project_wave::refresh(harness, project_id)?;
     println!("Ajuste {number} registrado em {project_id}: {summary}");
     Ok(())
 }
@@ -1445,6 +1447,7 @@ fn adjust_record_manual(harness: &Harness, project_id: &str) -> Result<()> {
     )?;
     state.decomposition_hash = Some(hash);
     state.save(harness)?;
+    project_wave::refresh(harness, project_id)?;
     println!("Ajuste manual {number} registrado em {project_id}.");
     let problems = decomposition_errors(harness, project_id)?;
     if !problems.is_empty() {
@@ -1637,7 +1640,7 @@ fn replace_context(content: &str, body: &str) -> String {
 }
 
 /// Apaga do front-matter a linha que começa por `<key>:`.
-fn frontmatter_remove(path: &Path, key: &str) -> Result<()> {
+pub(crate) fn frontmatter_remove(path: &Path, key: &str) -> Result<()> {
     let content = fs::read_to_string(path)
         .with_context(|| format!("não foi possível ler {}", path.display()))?;
     let prefix = format!("{key}:");
@@ -1698,6 +1701,7 @@ fn approve(harness: &Harness, project_id: &str) -> Result<()> {
     for item in proposed.iter().filter(|item| item.spec.is_none()) {
         let (spec_id, path) = create_draft_spec(harness, &item.title)?;
         frontmatter_put(&path, "parent", project_id)?;
+        project_wave::put(&path, item)?;
         let text = read_project_file(&dir, DECOMPOSITION_FILE)?;
         fs::write(
             &decomposition_path,
@@ -1778,6 +1782,7 @@ fn attach(harness: &Harness, project_id: &str, spec_id: &str) -> Result<()> {
     for file in &files {
         frontmatter_put(file, "parent", project_id)?;
     }
+    project_wave::sync_spec(harness, project_id, spec_id)?;
     append_history(
         harness,
         project_id,
@@ -1805,6 +1810,7 @@ fn detach(harness: &Harness, project_id: &str, spec_id: &str, reason: &str) -> R
     }
     for file in &files {
         frontmatter_remove(file, "parent")?;
+        project_wave::clear(file)?;
     }
     append_history(
         harness,

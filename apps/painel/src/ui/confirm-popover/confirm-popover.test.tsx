@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen } from '@testing-library/preact';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import styles from './confirm-popover.module.css';
 import { ConfirmPopover, type ConfirmPopoverProps } from './confirm-popover';

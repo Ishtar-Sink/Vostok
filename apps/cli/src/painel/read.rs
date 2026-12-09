@@ -57,6 +57,7 @@ const SPEC_FIELDS: &[&str] = &[
     "approved_at",
     "adjustments",
     "parent",
+    "project_wave",
     "cancelled_at",
     "cancel_reason",
 ];

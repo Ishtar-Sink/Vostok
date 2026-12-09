@@ -22,6 +22,7 @@ pub mod metrics;
 pub mod painel;
 pub mod plan;
 pub mod project;
+pub mod project_wave;
 pub mod record_time;
 pub mod rehearsal;
 pub mod review;

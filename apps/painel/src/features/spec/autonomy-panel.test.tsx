@@ -1,4 +1,4 @@
-import { cleanup, render, screen, within } from '@testing-library/preact';
+import { cleanup, render, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { AutonomyDecision, SpecAutonomy } from '../../shared/api';
 import { AutonomyPanel } from './autonomy-panel';

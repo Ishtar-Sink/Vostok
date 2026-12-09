@@ -50,6 +50,7 @@ struct Changes {
     added_keys: Vec<String>,
     removed_keys: Vec<String>,
     defaults: Vec<String>,
+    waves: Vec<String>,
     removed_dirs: Vec<PathBuf>,
     routing: Vec<PathBuf>,
     agents: Vec<PathBuf>,
@@ -67,6 +68,7 @@ impl Changes {
             && self.added_keys.is_empty()
             && self.removed_keys.is_empty()
             && self.defaults.is_empty()
+            && self.waves.is_empty()
             && self.removed_dirs.is_empty()
             && self.routing.is_empty()
             && self.agents.is_empty()
@@ -88,6 +90,7 @@ pub fn run() -> Result<()> {
     update_binary_files(&harness, &previous, &current, &mut changes)?;
     merge_configs(&harness, &mut changes)?;
     changes.defaults = super::update_defaults::swap_factory_values(&harness)?;
+    changes.waves = super::project_wave::backfill(&harness)?;
     let lists = update_required::ensure_required(&harness)?;
     changes.added_keys.extend(lists.added);
     changes.removed_keys.extend(lists.removed);
@@ -597,6 +600,9 @@ fn print(root: &Path, changes: &Changes) {
         println!("Configuração removida: {key}");
     }
     changes.defaults.iter().for_each(|line| println!("{line}"));
+    for line in &changes.waves {
+        println!("project_wave gravado: {line}");
+    }
     list("Pasta removida", &changes.removed_dirs);
     list("Roteamento regenerado", &changes.routing);
     list("Subagente regenerado", &changes.agents);

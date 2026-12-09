@@ -1,4 +1,4 @@
-import preact from '@preact/preset-vite';
+import react from '@vitejs/plugin-react';
 import { defineConfig } from 'vitest/config';
 
 const api = process.env.PAINEL_API;
@@ -11,7 +11,7 @@ const proxy = api
   : undefined;
 
 export default defineConfig({
-  plugins: [preact()],
+  plugins: [react()],
   server: { proxy },
   build: {
     outDir: 'dist',

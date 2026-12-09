@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/preact';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { acceptEvidence, rejectEvidence, withdrawReview, type EvidenceReview as Review } from '../../../shared/api';
 import type { EvidenceEntry } from '../evidence-list/evidence-items';

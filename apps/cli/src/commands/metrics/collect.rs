@@ -12,7 +12,7 @@ use super::attribution::{self, Ids, ScopeState, Target};
 use super::cursors::{cursors_path, locks_dir, Cursor, Cursors, Lock, RECENT_IDS_WINDOW};
 use super::store::{self, Pending};
 use super::transcript::{read_from, read_lines, Call, Event};
-use super::{estimate, load_config, MetricsConfig, Tool};
+use super::{estimate, load_config, task_prep, MetricsConfig, Tool};
 use crate::harness::Harness;
 use crate::manifest::VERSION;
 use crate::support::sha256_hex;
@@ -50,6 +50,8 @@ struct Session<'a> {
     pending: Pending,
     /// Somas das ondas, repartidas entre as tarefas antes da gravação (RF-06).
     waves: Pending,
+    /// Somas dos subagentes de preparo, divididas entre as tarefas do conjunto antes da gravação (RF-19).
+    preps: Pending,
 }
 
 impl Session<'_> {
@@ -60,6 +62,21 @@ impl Session<'_> {
             &mut self.pending
         }
     }
+
+    fn place(&mut self, reading: &Reading) -> (&mut Pending, Target) {
+        if reading.prep.is_empty() {
+            let target = reading.scope.target();
+            return (self.sink(&reading.scope), target);
+        }
+        (&mut self.preps, task_prep::group_target(&reading.prep))
+    }
+}
+
+/// Leitura de uma transcrição: o escopo, o conjunto de preparo do subagente e se é a principal.
+struct Reading {
+    scope: ScopeState,
+    prep: Vec<(String, String)>,
+    main: bool,
 }
 
 /// Campos do JSON que o hook entrega no stdin.
@@ -95,15 +112,18 @@ fn collect(harness: &Harness, config: &MetricsConfig, input: &str, tool: Tool) -
         cursors: saved.clone(),
         pending: Pending::default(),
         waves: Pending::default(),
+        preps: Pending::default(),
     };
     let source = match tool {
         Tool::ClaudeCode => read_transcripts(&mut session, &hook)?,
         Tool::Codex => estimate_main(&mut session, &hook)?,
     };
-    if session.pending.is_empty() && session.waves.is_empty() && session.cursors == saved {
+    let nothing = session.pending.is_empty() && session.waves.is_empty();
+    if nothing && session.preps.is_empty() && session.cursors == saved {
         return Ok(());
     }
     attribution::spread_waves(&session.waves, &mut session.pending);
+    task_prep::spread_preps(&session.preps, &mut session.pending);
     join_spec_stages(&mut session.pending);
     let weights = &config.weights;
     store::flush(harness, &session.pending, weights, VERSION, source)?;
@@ -199,7 +219,7 @@ fn join_spec_stages(pending: &mut Pending) {
 }
 
 /// Escopo inicial de uma transcrição: o do cursor na principal; no subagente, a tarefa do brief ou,
-/// sem ID próprio, o escopo final da principal (RF-08, CB-06).
+/// sem ID próprio, o escopo final da principal, que no preparo é só a spec (RF-08, RF-20, CB-06).
 fn initial_scope(
     session: &Session,
     key: &str,
@@ -211,10 +231,7 @@ fn initial_scope(
     let Some(main_scope) = main_scope else {
         return scope.unwrap_or_default();
     };
-    let inherit = || ScopeState {
-        inherited: true,
-        ..main_scope.clone()
-    };
+    let inherit = || task_prep::inherited(main_scope);
     match scope {
         Some(scope) if scope.inherited => inherit(),
         Some(scope) => scope,
@@ -232,7 +249,6 @@ fn process(
     path: &Path,
     main_scope: Option<&ScopeState>,
 ) -> Result<(usize, ScopeState)> {
-    let main = main_scope.is_none();
     let key = path.to_string_lossy().into_owned();
     let mut cursor = session
         .cursors
@@ -242,53 +258,85 @@ fn process(
         .unwrap_or_default();
     let chunk = read_from(path, cursor.offset)?;
     warn_restarted(chunk.restarted, path);
-    let mut scope = initial_scope(session, &key, &chunk.events, main_scope);
-    let mut new_calls = 0;
-    for event in &chunk.events {
-        match event {
-            Event::Command(command) => {
-                if attribution::observe(&mut scope, command, &session.ids) {
-                    cursor.last_at = None;
-                }
-            }
-            Event::Call(call) => {
-                if add_call(session, &mut cursor, &scope, call, main) {
-                    new_calls += 1;
-                }
-            }
-            Event::Truncated => session.sink(&scope).add_truncated(&scope.target()),
+    let scope = initial_scope(session, &key, &chunk.events, main_scope);
+    let prep = match main_scope {
+        Some(_) if !scope.pinned => {
+            task_prep::subagent_set(&cursor.scope, &chunk.events, &session.ids)
         }
-    }
+        _ => Vec::new(),
+    };
+    let mut reading = Reading {
+        scope,
+        prep,
+        main: main_scope.is_none(),
+    };
+    let new_calls = read_events(session, &mut cursor, &mut reading, &chunk.events);
     cursor.offset = chunk.end;
-    cursor.scope = scope.to_pairs();
+    cursor.scope = reading.scope.to_pairs();
+    task_prep::write_set(&mut cursor.scope, &reading.prep);
     let excess = cursor.recent_ids.len().saturating_sub(RECENT_IDS_WINDOW);
     cursor.recent_ids.drain(..excess);
     session.cursors.entries.insert(key, cursor);
-    Ok((new_calls, scope))
+    Ok((new_calls, reading.scope))
+}
+
+/// Aplica os eventos ao escopo e às somas; devolve quantas chamadas novas foram somadas.
+fn read_events(
+    session: &mut Session,
+    cursor: &mut Cursor,
+    reading: &mut Reading,
+    events: &[Event],
+) -> usize {
+    let mut new_calls = 0;
+    for event in events {
+        match event {
+            Event::Command(command) => observe_command(session, cursor, reading, command),
+            Event::Call(call) => {
+                if add_call(session, cursor, reading, call) {
+                    new_calls += 1;
+                }
+            }
+            Event::Truncated => {
+                let (sink, target) = session.place(reading);
+                sink.add_truncated(&target);
+            }
+        }
+    }
+    new_calls
+}
+
+/// Segue o comando no escopo; o subagente de preparo não segue comandos, e o brief de detalhamento
+/// na principal põe a tarefa na etapa de preparo (RF-21).
+fn observe_command(session: &Session, cursor: &mut Cursor, reading: &mut Reading, command: &str) {
+    if !reading.prep.is_empty() {
+        return;
+    }
+    if reading.main && task_prep::is_detail_brief(command) {
+        reading.scope.stage = Some(task_prep::PREP_STAGE.to_string());
+    }
+    if attribution::observe(&mut reading.scope, command, &session.ids) {
+        cursor.last_at = None;
+    }
 }
 
 /// Soma uma chamada ainda não vista; devolve `false` quando o ID já foi contado.
-fn add_call(
-    session: &mut Session,
-    cursor: &mut Cursor,
-    scope: &ScopeState,
-    call: &Call,
-    main: bool,
-) -> bool {
+fn add_call(session: &mut Session, cursor: &mut Cursor, reading: &Reading, call: &Call) -> bool {
     let id = stored_id(&call.id);
     if cursor.recent_ids.contains(&id) {
         return false;
     }
     cursor.recent_ids.push(id);
-    let target = scope.target();
-    let weights = &session.config.weights;
-    let gap = session.config.active_gap_seconds;
-    let pending = session.sink(scope);
-    pending.add_call(&target, &call.usage, weights);
-    pending.add_context(&target, call.usage.context(), main);
+    let config = session.config;
+    let marked = task_prep::is_prep_call(&reading.scope, &reading.prep);
+    let (pending, target) = session.place(reading);
+    pending.add_call(&target, &call.usage, &config.weights);
+    if marked {
+        task_prep::mark(pending, &target, &call.usage, &config.weights);
+    }
+    pending.add_context(&target, call.usage.context(), reading.main);
     if let (Some(last), Some(at)) = (cursor.last_at, call.at) {
         if let Ok(seconds) = u64::try_from(at - last) {
-            pending.add_interval(&target, seconds, gap);
+            pending.add_interval(&target, seconds, config.active_gap_seconds);
         }
     }
     if call.at.is_some() {

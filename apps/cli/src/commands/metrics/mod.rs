@@ -10,6 +10,7 @@ pub mod cursors;
 pub mod estimate;
 pub mod report;
 pub mod store;
+pub mod task_prep;
 pub mod transcript;
 
 use anyhow::Result;

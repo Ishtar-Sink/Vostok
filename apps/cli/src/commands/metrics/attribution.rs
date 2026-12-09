@@ -195,7 +195,7 @@ impl Ids {
         (status == self.in_progress).then(|| task.to_string())
     }
 
-    fn task_exists(&self, spec: &str, task: &str) -> bool {
+    pub(crate) fn task_exists(&self, spec: &str, task: &str) -> bool {
         let spec_dir = self.tasks_dir.join(spec);
         spec_dir.join(task).is_dir() || spec_dir.join(format!("{task}.md")).is_file()
     }
@@ -218,7 +218,7 @@ pub enum Reference {
     Project,
 }
 
-fn has_id(token: &str, prefix: &str) -> bool {
+pub(crate) fn has_id(token: &str, prefix: &str) -> bool {
     token
         .strip_prefix(prefix)
         .and_then(|rest| rest.strip_prefix('-'))
@@ -360,7 +360,7 @@ pub fn spread_waves(waves: &Pending, pending: &mut Pending) {
     }
 }
 
-fn share(delta: &MetricsFile, at: u64, count: u64) -> MetricsFile {
+pub(crate) fn share(delta: &MetricsFile, at: u64, count: u64) -> MetricsFile {
     let part = |total: u64| total / count + u64::from(at < total % count);
     MetricsFile {
         calls: part(delta.calls),

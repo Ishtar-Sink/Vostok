@@ -120,6 +120,8 @@ fn detail_brief_trio_and_most_capable_model() {
     let project = planned_six_tasks();
     set_status(&project, "TASK-01", "done");
     set_state(&project, "TASK-03", "profile", "mecanica");
+    set_config(&project, "detail_single_pass", "[]");
+    set_config(&project, "detail_model_by_profile", "false");
     let (ok, stdout, stderr) = run(&project, &brief_args("TASK-03"));
     assert!(ok, "{stderr}");
     for line in [

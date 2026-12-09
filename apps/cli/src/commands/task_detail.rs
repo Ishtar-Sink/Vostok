@@ -1,11 +1,12 @@
 //! Detalhamento das tarefas por dependências (SPEC-109).
 
 pub(crate) mod autonomy;
+mod brief;
 mod record;
 
 use std::collections::HashSet;
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use anyhow::{bail, Result};
 
@@ -27,7 +28,13 @@ pub enum DetailCommand {
     /// Lista as tarefas prontas para detalhar e as que esperam dependências.
     Ready { spec_id: String },
     /// Indica as personas, o perfil, o modelo e o contexto do detalhamento da tarefa.
-    Brief { spec_id: String, task_id: String },
+    Brief {
+        spec_id: String,
+        task_id: String,
+        /// Parte da saída a imprimir, quando ela passa do teto.
+        #[arg(long, value_parser = clap::value_parser!(u32).range(1..))]
+        parte: Option<u32>,
+    },
     /// Valida as tarefas detalhadas, como o vostok plan approve validate.
     Validate {
         spec_id: String,
@@ -48,7 +55,11 @@ pub enum DetailCommand {
 pub(crate) fn run(tasks: &Tasks, command: DetailCommand) -> Result<()> {
     let report = match command {
         DetailCommand::Ready { spec_id } => ready_report(tasks, &spec_id)?,
-        DetailCommand::Brief { spec_id, task_id } => brief_report(tasks, &spec_id, &task_id)?,
+        DetailCommand::Brief {
+            spec_id,
+            task_id,
+            parte,
+        } => return brief::run(tasks, &spec_id, &task_id, parte),
         DetailCommand::Validate { spec_id, task_ids } => {
             return record::validate(tasks, &spec_id, &task_ids)
         }
@@ -127,17 +138,21 @@ fn ready_report(tasks: &Tasks, spec: &str) -> Result<String> {
     Ok(lines.join("\n") + "\n")
 }
 
+/// Pasta da tarefa, ou o arquivo único `{id}.md` quando não há pasta.
+fn task_path(dir: &Path, id: &str) -> PathBuf {
+    let folder = dir.join(id);
+    if folder.exists() {
+        folder
+    } else {
+        dir.join(format!("{id}.md"))
+    }
+}
+
 fn dependencies_with_status(dir: &Path, file: &Path) -> Vec<(String, String)> {
     dependencies_of(file)
         .into_iter()
         .map(|id| {
-            let folder = dir.join(&id);
-            let path = if folder.exists() {
-                folder
-            } else {
-                dir.join(format!("{id}.md"))
-            };
-            let status = status_of(&path);
+            let status = status_of(&task_path(dir, &id));
             (id, status)
         })
         .collect()
@@ -167,20 +182,6 @@ fn single_pass_profiles(harness: &Harness) -> Result<Vec<String>> {
         );
     }
     Ok(items)
-}
-
-fn brief_report(tasks: &Tasks, spec: &str, task: &str) -> Result<String> {
-    let file = tasks.find_task(spec, task)?;
-    let profile = crate::models::task_profile(&tasks.harness, &file);
-    let (personas, model) = personas_and_model(tasks, &profile)?;
-    let dir = tasks.tasks_root.join(spec);
-    let context = match joined(&dependencies_with_status(&dir, &file)) {
-        text if text.is_empty() => "-".to_string(),
-        text => text,
-    };
-    Ok(format!(
-        "Tarefa: {task} ({profile})\nPersonas: {personas}\nModelo do detalhamento: {model}\nContexto: {context}\nComando de contexto: {CONTEXT_COMMAND}\n"
-    ))
 }
 
 /// Texto de `Personas:` e de `Modelo do detalhamento:` do perfil, usado no brief e no registro.
@@ -280,10 +281,7 @@ pub(crate) fn open_dependencies(
     dependencies_of(file)
         .into_iter()
         .filter_map(|id| {
-            let folder = dir.join(&id);
-            let single = dir.join(format!("{id}.md"));
-            let path = if folder.exists() { folder } else { single };
-            let status = status_of(&path);
+            let status = status_of(&task_path(dir, &id));
             (!is_closed(&status, &done, &cancelled)).then_some((id, status))
         })
         .collect()

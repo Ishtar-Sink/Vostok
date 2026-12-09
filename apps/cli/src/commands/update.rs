@@ -49,6 +49,7 @@ struct Changes {
     kept_locals: Vec<PathBuf>,
     added_keys: Vec<String>,
     removed_keys: Vec<String>,
+    defaults: Vec<String>,
     removed_dirs: Vec<PathBuf>,
     routing: Vec<PathBuf>,
     agents: Vec<PathBuf>,
@@ -65,6 +66,7 @@ impl Changes {
             && self.kept_locals.is_empty()
             && self.added_keys.is_empty()
             && self.removed_keys.is_empty()
+            && self.defaults.is_empty()
             && self.removed_dirs.is_empty()
             && self.routing.is_empty()
             && self.agents.is_empty()
@@ -85,6 +87,7 @@ pub fn run() -> Result<()> {
     remove_obsolete_keys(&harness, &mut changes)?;
     update_binary_files(&harness, &previous, &current, &mut changes)?;
     merge_configs(&harness, &mut changes)?;
+    changes.defaults = super::update_defaults::swap_factory_values(&harness)?;
     let lists = update_required::ensure_required(&harness)?;
     changes.added_keys.extend(lists.added);
     changes.removed_keys.extend(lists.removed);
@@ -562,6 +565,11 @@ fn print(root: &Path, changes: &Changes) {
             .display()
             .to_string()
     };
+    let list = |label: &str, paths: &[PathBuf]| {
+        for path in paths {
+            println!("{label}: {}", shown(path));
+        }
+    };
     for conflict in &changes.conflicts {
         if conflict.starts_with("Aviso:") {
             println!("{conflict}");
@@ -578,33 +586,20 @@ fn print(root: &Path, changes: &Changes) {
         );
         return;
     }
-    for path in &changes.updated {
-        println!("Atualizado: {}", shown(path));
-    }
-    for path in &changes.recreated {
-        println!("Recriado: {}", shown(path));
-    }
-    for path in &changes.removed {
-        println!("Removido: {}", shown(path));
-    }
-    for path in &changes.kept_locals {
-        println!("Versão local guardada: {}", shown(path));
-    }
+    list("Atualizado", &changes.updated);
+    list("Recriado", &changes.recreated);
+    list("Removido", &changes.removed);
+    list("Versão local guardada", &changes.kept_locals);
     for key in &changes.added_keys {
         println!("Configuração acrescentada: {key}");
     }
     for key in &changes.removed_keys {
         println!("Configuração removida: {key}");
     }
-    for path in &changes.removed_dirs {
-        println!("Pasta removida: {}", shown(path));
-    }
-    for path in &changes.routing {
-        println!("Roteamento regenerado: {}", shown(path));
-    }
-    for path in &changes.agents {
-        println!("Subagente regenerado: {}", shown(path));
-    }
+    changes.defaults.iter().for_each(|line| println!("{line}"));
+    list("Pasta removida", &changes.removed_dirs);
+    list("Roteamento regenerado", &changes.routing);
+    list("Subagente regenerado", &changes.agents);
     for (label, path) in &changes.hooks {
         println!("Hooks de {label} atualizados: {}", shown(path));
     }

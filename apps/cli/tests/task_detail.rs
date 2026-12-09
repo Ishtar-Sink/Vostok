@@ -157,8 +157,8 @@ fn detail_config_distributed_keys() {
     let config = std::fs::read_to_string(project.harness().join("config/tasks.yml")).unwrap();
     for expected in [
         "detail_by_dependency: true",
-        "detail_single_pass: []",
-        "detail_model_by_profile: false",
+        "detail_single_pass: [mecanica, padrao]",
+        "detail_model_by_profile: true",
     ] {
         assert!(config.lines().any(|line| line == expected), "{expected}");
     }

@@ -85,6 +85,8 @@ fn detail_validate_refuses_variables_and_accepts_the_filled_task() {
 fn detail_record_writes_hash_and_line_without_adjustment() {
     let project = planned_six_tasks();
     set_status(&project, "TASK-01", "done");
+    set_config(&project, "detail_single_pass", "[]");
+    set_config(&project, "detail_model_by_profile", "false");
     fill_task(&project, "TASK-03", "RF-03");
     let before = state_value(
         &task_file(&project, "TASK-03", "estado.yml"),

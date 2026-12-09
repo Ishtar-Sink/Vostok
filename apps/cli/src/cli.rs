@@ -129,7 +129,7 @@ pub fn run(cli: Cli) -> Result<()> {
     }
 }
 
-/// Hook, painel e init ficam fora do teto (RNF-05); `context load` e `task brief` se dividem em partes
+/// Hook, painel e init ficam fora do teto (RNF-05); `context load`, `task brief` e `task detail brief` se dividem em partes
 /// e nunca gravam o resto em arquivo (RN-03).
 fn outside_budget(command: &Command) -> bool {
     matches!(
@@ -139,5 +139,8 @@ fn outside_budget(command: &Command) -> bool {
             | Command::Init(_)
             | Command::Context(_)
             | Command::Task(task::TaskCommand::Brief { .. })
+            | Command::Task(task::TaskCommand::Detail(
+                crate::commands::task_detail::DetailCommand::Brief { .. },
+            ))
     )
 }

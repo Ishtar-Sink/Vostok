@@ -333,4 +333,11 @@ describe('cancelamento', () => {
     expect(within(aside).getByText('Motivo')).toBeTruthy();
     expect(within(aside).getByText('fora do roadmap')).toBeTruthy();
   });
+
+  it('conta as concluídas sem as canceladas', async () => {
+    const body = { ...detail('vostok/work/specs/approved/SPEC-001.md'), tasks: [task('TASK-01', 'done'), task('TASK-02', 'cancelled'), task('TASK-03', 'pending')] };
+    mockFetch(route('/api/specs/', body));
+    render(<SpecPage id="SPEC-001" view="documento" version={0} />);
+    expect(await screen.findByText('1 de 2 concluídas')).toBeTruthy();
+  });
 });

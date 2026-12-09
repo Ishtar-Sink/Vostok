@@ -22,6 +22,7 @@
 .stacked [data-status='in_progress'], .stacked [data-status='validating'], .legend [data-status='in_progress']::before, .legend [data-status='validating']::before { background: var(--info); }
 .stacked [data-status='blocked'], .legend [data-status='blocked']::before { background: var(--warning); }
 .stacked [data-status='done'], .legend [data-status='done']::before { background: var(--success); }
+.stacked [data-status='cancelled'], .legend [data-status='cancelled']::before { background: var(--danger); }
 .legend [data-status='plan']::before { background: var(--accent); }
 .legend { display: flex; flex-wrap: wrap; gap: 4px 14px; margin: 0; padding: 0; list-style: none; color: var(--text-muted); font-size: var(--font-size-xs); }
 .legend li::before { content: ''; display: inline-block; width: 8px; height: 8px; margin-right: 6px; border-radius: 2px; }

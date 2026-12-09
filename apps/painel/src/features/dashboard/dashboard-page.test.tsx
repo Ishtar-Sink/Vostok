@@ -127,4 +127,17 @@ describe('DashboardPage', () => {
     expect(container.querySelectorAll('button')).toHaveLength(0);
     expect(screen.queryByText('Aguardando você')).toBeNull();
   });
+
+  it('fecha a onda com tarefas concluídas e canceladas', async () => {
+    const specs = [{ meta, plan: false, plan_outdated: false, tasks: [task('TASK-01', 'done', '1'), task('TASK-02', 'cancelled', '1'), task('TASK-03', 'pending', '2')] }];
+    vi.stubGlobal('fetch', vi.fn(() => Promise.resolve(json(overview({ specs })))));
+    render(<DashboardPage version={0} name="" />);
+    await screen.findByText('Spec em andamento');
+    const wave = within(screen.getByRole('list', { name: 'Ondas' })).getByText('Onda 1').closest('li') as HTMLElement;
+    expect(wave.getAttribute('data-state')).toBe('done');
+    expect(wave.textContent).toContain('1/1');
+    expect(screen.getByRole('img', { name: '1 pendente, 1 concluída, 1 cancelada' })).toBeTruthy();
+    expect(screen.getByText('de 2 abertas')).toBeTruthy();
+    expect(screen.queryByText('Título TASK-02')).toBeNull();
+  });
 });

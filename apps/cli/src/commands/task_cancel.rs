@@ -1,8 +1,16 @@
 //! Tarefa cancelada (SPEC-119): a regra única de tarefa fechada, `done` ou `cancelled`, usada pela onda, pelas dependências, pela spec `implemented` e pela condução.
 
-use crate::commands::task::Statuses;
+use std::path::{Path, PathBuf};
+
+use anyhow::{anyhow, bail, Result};
+
+use crate::commands::task::{
+    escape_pipes, id_list, markdown_files, status_of, task_entries, task_id_of, utc_now,
+    waiting_of, write_waiting, Statuses, TaskDoc, Tasks,
+};
+use crate::commands::task_cancel_rollback;
 use crate::harness::Harness;
-use crate::support::config_get;
+use crate::support::{config_get, frontmatter_get, frontmatter_set, yaml_escape};
 
 /// Status de cancelada do harness instalado antes da chave `status.cancelled` (SPEC-119).
 const CANCELLED_DEFAULT: &str = "cancelled";
@@ -53,6 +61,263 @@ pub(crate) fn wave_status(statuses: &[String], status: &Statuses) -> String {
     } else {
         status.pending.clone()
     }
+}
+
+/// Argumentos do `vostok task cancel`.
+#[derive(Debug, clap::Args)]
+pub struct CancelArgs {
+    /// Spec planejada das tarefas.
+    pub spec_id: String,
+    /// Tarefas a cancelar.
+    #[arg(required = true)]
+    pub task_ids: Vec<String>,
+    /// Motivo do cancelamento, gravado em cada tarefa.
+    #[arg(long = "reason", visible_alias = "motivo", allow_hyphen_values = true)]
+    pub reason: Option<String>,
+    /// Lista os arquivos do Mudar das tarefas com mudança sem commit, sem cancelar.
+    #[arg(long)]
+    pub rollback: bool,
+    /// Aplica o rollback listado.
+    #[arg(long = "confirm", visible_alias = "confirmar", requires = "rollback")]
+    pub confirm: bool,
+}
+
+/// `vostok task cancel`: cancela as tarefas citadas ou cuida do rollback delas.
+pub(crate) fn run(tasks: &Tasks, args: CancelArgs) -> Result<()> {
+    let mut ids: Vec<String> = Vec::new();
+    for id in args.task_ids {
+        if !ids.contains(&id) {
+            ids.push(id);
+        }
+    }
+    if args.rollback {
+        return task_cancel_rollback::run(tasks, &args.spec_id, &ids, args.confirm);
+    }
+    cancel(tasks, &args.spec_id, &ids, args.reason.as_deref())
+}
+
+/// Confere tudo antes de gravar: uma recusa não muda nenhum arquivo (RNF-02).
+fn cancel(tasks: &Tasks, spec_id: &str, ids: &[String], reason: Option<&str>) -> Result<()> {
+    let reason = reason
+        .unwrap_or_default()
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ");
+    if reason.is_empty() {
+        bail!("o cancelamento precisa do motivo em --motivo; nada foi alterado");
+    }
+    refuse_spec_outside_planned(&tasks.harness, spec_id)?;
+    let files = cited_tasks(tasks, spec_id, ids)?;
+    let entries = task_entries(&tasks.tasks_root.join(spec_id))?;
+    refuse_dependents(tasks, ids, &entries)?;
+    refuse_all_cancelled(tasks, spec_id, ids, &entries)?;
+    task_cancel_rollback::refuse_dirty(tasks, spec_id, &files)?;
+    for file in &files {
+        write_cancelled(tasks, file, &reason)?;
+    }
+    print_result(tasks, spec_id, ids, &entries)
+}
+
+fn refuse_spec_outside_planned(harness: &Harness, spec_id: &str) -> Result<()> {
+    let Some(spec) = refined_spec(harness, spec_id)? else {
+        bail!("spec {spec_id} não encontrada; nada foi alterado");
+    };
+    let planned = config_get(&harness.config_file("specs.yml"), "status.planned")?;
+    let status = frontmatter_get(&spec, "status").unwrap_or_default();
+    if status != planned {
+        bail!("a {spec_id} está {status}; só tarefas de spec {planned} são canceladas; nada foi alterado");
+    }
+    Ok(())
+}
+
+/// Arquivos das tarefas citadas, recusando a inexistente e a fechada.
+fn cited_tasks(tasks: &Tasks, spec_id: &str, ids: &[String]) -> Result<Vec<PathBuf>> {
+    let mut files = Vec::new();
+    for id in ids {
+        let file = tasks
+            .find_task(spec_id, id)
+            .map_err(|error| anyhow!("{error}; nada foi alterado"))?;
+        let status = status_of(&file);
+        if tasks.status.closed(&status) {
+            bail!("a {id} está {status}; tarefa concluída ou cancelada não é cancelada; nada foi alterado");
+        }
+        files.push(file);
+    }
+    Ok(files)
+}
+
+fn refuse_dependents(tasks: &Tasks, ids: &[String], entries: &[PathBuf]) -> Result<()> {
+    let mut dependents = Vec::new();
+    for file in entries {
+        let id = task_id_of(file);
+        if ids.contains(&id) || status_of(file) == tasks.status.cancelled {
+            continue;
+        }
+        let mut blockers = id_list(file, "depends_on");
+        blockers.extend(id_list(file, "closes_after"));
+        for blocker in blockers.iter().filter(|blocker| ids.contains(blocker)) {
+            let entry = format!("{id} (de {blocker})");
+            if !dependents.contains(&entry) {
+                dependents.push(entry);
+            }
+        }
+    }
+    if dependents.is_empty() {
+        return Ok(());
+    }
+    bail!(
+        "tarefas fora da lista dependem das citadas: {}. Inclua-as no cancelamento ou ajuste as dependências; nada foi alterado",
+        dependents.join(", ")
+    )
+}
+
+/// Spec sem tarefa ativa não segue por aqui: o caminho é o cancelamento da spec (RN-05).
+fn refuse_all_cancelled(
+    tasks: &Tasks,
+    spec_id: &str,
+    ids: &[String],
+    entries: &[PathBuf],
+) -> Result<()> {
+    let all = entries
+        .iter()
+        .all(|file| ids.contains(&task_id_of(file)) || status_of(file) == tasks.status.cancelled);
+    if all {
+        bail!("todas as tarefas da {spec_id} ficariam canceladas; para tirar a spec do caminho, use o vostok spec cancel (skill cancel-spec); nada foi alterado");
+    }
+    Ok(())
+}
+
+fn write_cancelled(tasks: &Tasks, file: &Path, reason: &str) -> Result<()> {
+    let cancelled = &tasks.status.cancelled;
+    let doc = TaskDoc::at(file);
+    doc.set("status", cancelled)?;
+    doc.put("cancelled_at", &utc_now())?;
+    doc.put("cancel_reason", &format!("\"{}\"", yaml_escape(reason)))?;
+    if !waiting_of(file).is_empty() {
+        write_waiting(file, &[], "")?;
+    }
+    tasks.append_record_row(file, "cancelamento", cancelled, reason)
+}
+
+/// As três linhas do contrato, com os status relidos depois da gravação.
+fn print_result(tasks: &Tasks, spec_id: &str, ids: &[String], entries: &[PathBuf]) -> Result<()> {
+    let status = &tasks.status;
+    println!(
+        "Tarefas de {spec_id} canceladas: {} (status '{}').",
+        ids.join(", "),
+        status.cancelled
+    );
+    let undelivered = undelivered_ids(entries, &status.cancelled);
+    println!(
+        "IDs sem entrega por cancelamento: {}.",
+        list_or(&undelivered, "nenhum")
+    );
+    let statuses: Vec<String> = entries.iter().map(|file| status_of(file)).collect();
+    let open: Vec<String> = entries
+        .iter()
+        .filter(|file| !status.closed(&status_of(file)))
+        .map(|file| task_id_of(file))
+        .collect();
+    let mut last = format!(
+        "Tarefas não canceladas e não concluídas: {}.",
+        list_or(&open, "nenhuma")
+    );
+    if open.is_empty() && spec_delivered(&statuses, &status.done, &status.cancelled) {
+        let implemented = mark_implemented(&tasks.harness, spec_id)?;
+        last.push_str(&format!(" Spec marcada como '{implemented}'."));
+    }
+    println!("{last}");
+    Ok(())
+}
+
+fn list_or(items: &[String], empty: &str) -> String {
+    if items.is_empty() {
+        empty.to_string()
+    } else {
+        items.join(", ")
+    }
+}
+
+/// Spec refinada com o `id` informado no front-matter.
+pub(crate) fn refined_spec(harness: &Harness, spec: &str) -> Result<Option<PathBuf>> {
+    let dir = harness.path("specs")?.join(config_get(
+        &harness.config_file("specs.yml"),
+        "refined_dir",
+    )?);
+    Ok(markdown_files(&dir)
+        .unwrap_or_default()
+        .into_iter()
+        .find(|file| frontmatter_get(file, "id").is_ok_and(|id| id == spec)))
+}
+
+/// Marca a spec como `implemented`, com a data e o histórico de status; devolve o nome do status.
+pub(crate) fn mark_implemented(harness: &Harness, spec: &str) -> Result<String> {
+    let implemented = config_get(&harness.config_file("specs.yml"), "status.implemented")?;
+    let spec_file = refined_spec(harness, spec)?.ok_or_else(|| {
+        anyhow!("a spec {spec} não foi encontrada para marcar como '{implemented}'")
+    })?;
+    frontmatter_set(&spec_file, "status", &implemented)?;
+    crate::commands::spec::frontmatter_put(&spec_file, "updated_at", &utc_now())?;
+    crate::commands::spec::record_status(&spec_file, &implemented)?;
+    Ok(implemented)
+}
+
+/// ID e motivo de cada tarefa cancelada, em ordem.
+pub(crate) fn cancelled_tasks(entries: &[PathBuf], cancelled: &str) -> Vec<(String, String)> {
+    entries
+        .iter()
+        .filter(|file| status_of(file) == cancelled)
+        .map(|file| {
+            let reason = TaskDoc::at(file).get("cancel_reason").unwrap_or_default();
+            (task_id_of(file), reason)
+        })
+        .collect()
+}
+
+/// IDs cobertos só por tarefas canceladas (RN-04).
+pub(crate) fn undelivered_ids(entries: &[PathBuf], cancelled: &str) -> Vec<String> {
+    let tasks: Vec<(String, Vec<String>)> = entries
+        .iter()
+        .map(|file| (status_of(file), id_list(file, "covers")))
+        .collect();
+    undelivered_from(&tasks, cancelled)
+}
+
+/// IDs das tarefas canceladas, na ordem de aparição e sem repetição, que nenhuma tarefa não
+/// cancelada cobre; cada par é (status, IDs cobertos).
+pub(crate) fn undelivered_from(tasks: &[(String, Vec<String>)], cancelled: &str) -> Vec<String> {
+    let covered = |id: &String| {
+        tasks
+            .iter()
+            .any(|(status, covers)| status != cancelled && covers.contains(id))
+    };
+    let mut ids: Vec<String> = Vec::new();
+    for (_, covers) in tasks.iter().filter(|(status, _)| status == cancelled) {
+        for id in covers {
+            if !ids.contains(id) && !covered(id) {
+                ids.push(id.clone());
+            }
+        }
+    }
+    ids
+}
+
+/// Bloco das canceladas no `vostok task status`, vazio sem tarefa cancelada (RF-13).
+pub(crate) fn status_block(spec: &str, entries: &[PathBuf], cancelled: &str) -> String {
+    let rows = cancelled_tasks(entries, cancelled);
+    if rows.is_empty() {
+        return String::new();
+    }
+    let mut text = format!("\n### Canceladas da {spec}\n\n| Tarefa | Motivo |\n|---|---|\n");
+    for (id, reason) in rows {
+        text.push_str(&format!("| {id} | {} |\n", escape_pipes(&reason)));
+    }
+    let undelivered = undelivered_ids(entries, cancelled);
+    text.push_str(&format!(
+        "IDs sem entrega por cancelamento: {}.\n",
+        list_or(&undelivered, "nenhum")
+    ));
+    text
 }
 
 #[cfg(test)]

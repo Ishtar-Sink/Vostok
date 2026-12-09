@@ -1,6 +1,6 @@
 import { useResource, type Overview } from '../../shared/api';
 import { onLinkClick } from '../../shared/router';
-import { statusLabel, statusTone } from '../../shared/status';
+import { countedTasks, isClosedTask, statusLabel, statusTone } from '../../shared/status';
 import { Badge } from '../../ui/badge/badge';
 import { ErrorState } from '../../ui/error-state/error-state';
 import { LoadingState } from '../../ui/loading-state/loading-state';
@@ -10,7 +10,7 @@ import { EmptyState } from '../../ui/empty-state/empty-state';
 import page from '../../shared/page.module.css';
 import styles from './dashboard-page.module.css';
 
-const STATUS_ORDER = ['pending', 'approved', 'queued', 'in_progress', 'awaiting_review', 'executed', 'validating', 'blocked', 'done'];
+const STATUS_ORDER = ['pending', 'approved', 'queued', 'in_progress', 'awaiting_review', 'executed', 'validating', 'blocked', 'done', 'cancelled'];
 
 export function DashboardPage({ version, name }: { version: number; name: string }) {
   const overview = useResource<Overview>('/api/visao', version);
@@ -32,7 +32,7 @@ export function DashboardPage({ version, name }: { version: number; name: string
         <Kpi label="Tarefas que faltam" value={remaining.length} tone={remaining.length > 0 ? 'primary' : undefined} href="/tarefas" />
         <Kpi label="Specs abertas" value={specs.length} hint={`${archived.length} arquivadas`} href="/specs" />
         <Kpi label="Tarefas em execução" value={running} hint={blocked > 0 ? `${blocked} bloqueada(s)` : 'nenhuma bloqueada'} tone={blocked > 0 ? 'warning' : undefined} href="/tarefas" />
-        <Kpi label="Tarefas concluídas" value={tasks.filter((task) => task.status === 'done').length} hint={`de ${tasks.length} abertas`} href="/tarefas" />
+        <Kpi label="Tarefas concluídas" value={tasks.filter((task) => task.status === 'done').length} hint={`de ${countedTasks(tasks).length} abertas`} href="/tarefas" />
       </dl>
 
       <div className={styles.grid}>
@@ -74,12 +74,13 @@ export function DashboardPage({ version, name }: { version: number; name: string
                       <ol className={styles.waves} aria-label="Ondas">
                         {waves.map((wave) => {
                           const inWave = spec.tasks.filter((task) => task.wave === wave);
-                          const doneInWave = inWave.filter((task) => task.status === 'done').length;
-                          const state = doneInWave === inWave.length ? 'done' : inWave.some((task) => task.status !== 'pending' && task.status !== 'approved') ? 'running' : 'todo';
+                          const counted = countedTasks(inWave);
+                          const doneInWave = counted.filter((task) => task.status === 'done').length;
+                          const state = inWave.every((task) => isClosedTask(task.status)) ? 'done' : inWave.some((task) => !['pending', 'approved'].includes(task.status) && !isClosedTask(task.status)) ? 'running' : 'todo';
                           return (
-                            <li key={wave} data-state={state} title={`Onda ${wave}: ${doneInWave} de ${inWave.length} concluídas`}>
+                            <li key={wave} data-state={state} title={`Onda ${wave}: ${doneInWave} de ${counted.length} concluídas`}>
                               <span>Onda {wave}</span>
-                              <span>{doneInWave}/{inWave.length}</span>
+                              <span>{doneInWave}/{counted.length}</span>
                             </li>
                           );
                         })}

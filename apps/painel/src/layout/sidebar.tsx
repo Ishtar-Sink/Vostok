@@ -1,6 +1,7 @@
 import { useEffect, useRef, type KeyboardEvent, type ReactNode } from 'react';
 import type { OpenSpec } from '../shared/api';
 import { onLinkClick, type Route } from '../shared/router';
+import { countedTasks, isClosedTask } from '../shared/status';
 import type { Theme } from '../main';
 import styles from './layout.module.css';
 
@@ -47,7 +48,7 @@ export function Sidebar({ name, icon, specs, route, theme, onToggleTheme, drawer
   const ref = useRef<HTMLElement>(null);
   const current = section(route);
   const currentSpec = route.page === 'spec' ? route.id : route.page === 'task' ? route.spec : null;
-  const active = specs.filter((spec) => spec.tasks.some((task) => task.status !== 'done') || spec.plan || spec.meta.status === 'refined');
+  const active = specs.filter((spec) => spec.tasks.some((task) => !isClosedTask(task.status)) || spec.plan || spec.meta.status === 'refined');
 
   useEffect(() => {
     if (drawer && open) ref.current?.querySelector<HTMLElement>(FOCUSABLE)?.focus();
@@ -97,11 +98,12 @@ export function Sidebar({ name, icon, specs, route, theme, onToggleTheme, drawer
             <p className={styles.navGroup}>Em andamento</p>
             <ul className={styles.navList}>
               {active.map((spec) => {
-                const done = spec.tasks.filter((task) => task.status === 'done').length;
+                const counted = countedTasks(spec.tasks);
+                const done = counted.filter((task) => task.status === 'done').length;
                 return (
                   <li key={spec.meta.id}>
                     <a
-                      href={`/specs/${spec.meta.id}${spec.tasks.length > 0 ? '/quadro' : ''}`}
+                      href={`/specs/${spec.meta.id}${counted.length > 0 ? '/quadro' : ''}`}
                       onClick={onLinkClick}
                       className={styles.specLink}
                       aria-current={spec.meta.id === currentSpec ? 'true' : undefined}
@@ -109,9 +111,9 @@ export function Sidebar({ name, icon, specs, route, theme, onToggleTheme, drawer
                     >
                       <span className={styles.navId}>{spec.meta.id}</span>
                       <span className={styles.navTitle}>{spec.meta.title}</span>
-                      {spec.tasks.length > 0 ? (
-                        <span className={styles.miniTrack} aria-label={`${done} de ${spec.tasks.length} tarefas concluídas`}>
-                          <span style={{ width: `${(done / spec.tasks.length) * 100}%` }} />
+                      {counted.length > 0 ? (
+                        <span className={styles.miniTrack} aria-label={`${done} de ${counted.length} tarefas concluídas`}>
+                          <span style={{ width: `${(done / counted.length) * 100}%` }} />
                         </span>
                       ) : null}
                     </a>

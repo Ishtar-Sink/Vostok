@@ -375,17 +375,15 @@ impl Layout<'_> {
             .archived()
             .iter()
             .map(|(dir, file)| {
-                let tasks = task_dirs(&dir.join("tasks"));
-                let done = tasks
+                let statuses: Vec<String> = task_dirs(&dir.join("tasks"))
                     .iter()
-                    .filter(|task| {
-                        pair_value(&estado_pairs(&task.join("estado.yml")), "status") == "done"
-                    })
-                    .count();
+                    .map(|task| pair_value(&estado_pairs(&task.join("estado.yml")), "status"))
+                    .collect();
+                let done = statuses.iter().filter(|status| *status == "done").count();
+                let total = statuses.iter().filter(|status| *status != "cancelled").count();
                 format!(
-                    "{{\"meta\":{},\"tasks_done\":{done},\"tasks_total\":{},\"archived\":true}}",
-                    frontmatter_json(file, SPEC_FIELDS),
-                    tasks.len()
+                    "{{\"meta\":{},\"tasks_done\":{done},\"tasks_total\":{total},\"archived\":true}}",
+                    frontmatter_json(file, SPEC_FIELDS)
                 )
             })
             .collect();

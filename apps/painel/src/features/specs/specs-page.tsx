@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { formatDate, useResource, type Overview, type SpecMeta } from '../../shared/api';
 import { onLinkClick } from '../../shared/router';
-import { statusLabel, statusTone } from '../../shared/status';
+import { countedTasks, statusLabel, statusTone } from '../../shared/status';
 import { Badge } from '../../ui/badge/badge';
 import { DataTable, PrimaryCell, ProgressCell } from '../../ui/data-table/data-table';
 import { EmptyState } from '../../ui/empty-state/empty-state';
@@ -31,7 +31,7 @@ export function SpecsPage({ version }: { version: number }) {
   if (overview.kind === 'loading') return <LoadingState label="Carregando as specs" rows={6} />;
   if (overview.kind === 'error') return <ErrorState title="Não foi possível ler o harness" description={overview.message} retryLabel="Tentar de novo" onRetry={overview.retry} />;
 
-  const open: Row[] = overview.data.specs.map((spec) => ({ meta: spec.meta, done: spec.tasks.filter((task) => task.status === 'done').length, total: spec.tasks.length }));
+  const open: Row[] = overview.data.specs.map((spec) => ({ meta: spec.meta, done: countedTasks(spec.tasks).filter((task) => task.status === 'done').length, total: countedTasks(spec.tasks).length }));
   const closed: Row[] = overview.data.archived.map((spec) => ({ meta: spec.meta, done: spec.tasks_done ?? spec.tasks_total, total: spec.tasks_total }));
   const archived = closed.filter((row) => row.meta.status !== 'cancelled');
   const cancelled = closed.filter((row) => row.meta.status === 'cancelled');

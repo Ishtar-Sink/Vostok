@@ -61,7 +61,7 @@ describe('Board', () => {
     ];
     const { container } = render(<Board tasks={tasks} />);
     const columns = Array.from(container.querySelectorAll('section[data-column]'));
-    expect(columns.map((column) => column.querySelector('h3')?.textContent)).toEqual(['Para aprovar', 'Aprovadas', 'Prontas para execução', 'Na fila', 'Em execução', 'Aguardando conferência', 'Prontas para finalizar', 'Em validação', 'Bloqueadas', 'Concluídas']);
+    expect(columns.map((column) => column.querySelector('h3')?.textContent)).toEqual(['Para aprovar', 'Aprovadas', 'Prontas para execução', 'Na fila', 'Em execução', 'Aguardando conferência', 'Prontas para finalizar', 'Em validação', 'Bloqueadas', 'Concluídas', 'Canceladas']);
     expect(within(columns[4] as HTMLElement).getByText('Título TASK-04')).toBeTruthy();
     expect(within(columns[7] as HTMLElement).getByText('Título TASK-05')).toBeTruthy();
   });
@@ -169,11 +169,11 @@ describe('Board em listas', () => {
   const t = (id: string, status: string, over: object = {}) => ({ ...task(id, status, over), spec: 'SPEC-001' });
   const section = (name: string) => within(screen.getByRole('region', { name }));
 
-  it('mostra dez seções sem raia lado a lado, com Nenhuma nas vazias', () => {
+  it('mostra onze seções sem raia lado a lado, com Nenhuma nas vazias', () => {
     const { container } = render(<Board tasks={[]} />);
     const sections = Array.from(container.querySelectorAll('section[data-column]'));
-    expect(sections.map((s) => s.querySelector('h3')?.textContent)).toEqual(['Para aprovar', 'Aprovadas', 'Prontas para execução', 'Na fila', 'Em execução', 'Aguardando conferência', 'Prontas para finalizar', 'Em validação', 'Bloqueadas', 'Concluídas']);
-    expect(screen.getAllByText('Nenhuma')).toHaveLength(10);
+    expect(sections.map((s) => s.querySelector('h3')?.textContent)).toEqual(['Para aprovar', 'Aprovadas', 'Prontas para execução', 'Na fila', 'Em execução', 'Aguardando conferência', 'Prontas para finalizar', 'Em validação', 'Bloqueadas', 'Concluídas', 'Canceladas']);
+    expect(screen.getAllByText('Nenhuma')).toHaveLength(11);
   });
 
   it('separa Prontas de Aprovadas', () => {
@@ -472,7 +472,7 @@ describe('Filtro de status, ordem e faixa', () => {
     fireEvent.click(menu().getByRole('checkbox', { name: 'Bloqueadas' }));
     expect(screen.queryByRole('region', { name: 'Bloqueadas' })).toBeNull();
     expect(localStorage.getItem('vostok.quadro.raias')).toBe(JSON.stringify(['queued', 'running', 'awaiting_review', 'executed', 'validating']));
-    expect(screen.getByRole('button', { name: 'Etapas: 5 de 10' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Etapas: 5 de 11' })).toBeTruthy();
     cleanup();
     render(<Board tasks={every} />);
     expect(screen.queryByRole('region', { name: 'Bloqueadas' })).toBeNull();
@@ -493,7 +493,7 @@ describe('Filtro de status, ordem e faixa', () => {
     const { container } = render(<Board tasks={every} />);
     openMenu();
     fireEvent.click(menu().getByRole('button', { name: 'Todas' }));
-    expect(columns(container)).toHaveLength(10);
+    expect(columns(container)).toHaveLength(11);
     expect(screen.getByRole('button', { name: 'Etapas: Todas' })).toBeTruthy();
     fireEvent.click(menu().getByRole('button', { name: 'Ativas' }));
     expect(columns(container)).toEqual(['blocked', 'validating', 'executed', 'awaiting_review', 'running', 'queued']);
@@ -516,7 +516,7 @@ describe('Filtro de status, ordem e faixa', () => {
   it('mostra as raias da última etapa para a primeira por padrão', () => {
     localStorage.setItem('vostok.quadro.raias', JSON.stringify(BOARD_SECTIONS.map((section) => section.id)));
     const { container } = render(<Board tasks={every} />);
-    expect(Array.from(container.querySelectorAll('section[data-column] h3')).map((heading) => heading.textContent)).toEqual(['Concluídas', 'Bloqueadas', 'Em validação', 'Prontas para finalizar', 'Aguardando conferência', 'Em execução', 'Na fila', 'Prontas para execução', 'Aprovadas', 'Para aprovar']);
+    expect(Array.from(container.querySelectorAll('section[data-column] h3')).map((heading) => heading.textContent)).toEqual(['Canceladas', 'Concluídas', 'Bloqueadas', 'Em validação', 'Prontas para finalizar', 'Aguardando conferência', 'Em execução', 'Na fila', 'Prontas para execução', 'Aprovadas', 'Para aprovar']);
   });
 
   it('volta à ordem do fluxo pelo controle e lembra a escolha', () => {
@@ -570,7 +570,7 @@ describe('Visualização em blocos', () => {
   it('agrupa as raias em Agora, A seguir e Concluídas na ordem do fluxo', () => {
     localStorage.setItem('vostok.quadro.raias', JSON.stringify(allColumns));
     const { container } = render(<Board tasks={every} view="blocos" />);
-    expect(ids(container, 'section[data-column]')).toEqual(['queued', 'running', 'awaiting_review', 'executed', 'validating', 'blocked', 'pending', 'approved', 'ready', 'done']);
+    expect(ids(container, 'section[data-column]')).toEqual(['queued', 'running', 'awaiting_review', 'executed', 'validating', 'blocked', 'pending', 'approved', 'ready', 'done', 'cancelled']);
     const titles = Array.from(container.querySelectorAll('section[data-block] > header h2')).map((title) => title.textContent);
     expect(titles).toEqual(['Agora', 'A seguir']);
     expect(ids(screen.getByRole('region', { name: 'Agora' }), 'section[data-column]')).toEqual(['queued', 'running', 'awaiting_review', 'executed', 'validating', 'blocked']);
@@ -583,7 +583,7 @@ describe('Visualização em blocos', () => {
     expect(screen.getByRole('region', { name: /^Agora/ }).querySelector('header')?.textContent).toBe('Agora5');
     expect(screen.getByRole('region', { name: /^A seguir/ }).querySelector('header')?.textContent).toBe('A seguir2');
     const strip = within(screen.getByRole('navigation', { name: 'Contagem do quadro' })).getAllByRole('button').map((button) => button.textContent);
-    expect(strip).toEqual(['Na fila0', 'Em execução2', 'Aguardando conferência0', 'Prontas para finalizar1', 'Em validação1', 'Bloqueadas1', 'Para aprovar1', 'Aprovadas0', 'Prontas para execução1', 'Concluídas1']);
+    expect(strip).toEqual(['Na fila0', 'Em execução2', 'Aguardando conferência0', 'Prontas para finalizar1', 'Em validação1', 'Bloqueadas1', 'Para aprovar1', 'Aprovadas0', 'Prontas para execução1', 'Concluídas1', 'Canceladas0']);
   });
 
   it('aplica o filtro de etapas e esconde o bloco sem raia visível', () => {

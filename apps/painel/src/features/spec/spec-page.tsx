@@ -7,7 +7,7 @@ import { navigate } from '../../shared/router';
 import { cancelSpec, formatDate, useResource, type PlanDetail, type SpecDetail } from '../../shared/api';
 import { Markdown } from '../../shared/markdown';
 import { onLinkClick } from '../../shared/router';
-import { statusLabel, statusTone } from '../../shared/status';
+import { countedTasks, statusLabel, statusTone } from '../../shared/status';
 import { Badge } from '../../ui/badge/badge';
 import { LoopsBadge, LoopsPanel } from '../../shared/loops-panel';
 import { AutonomyPanel, autonomyState } from './autonomy-panel';
@@ -74,7 +74,8 @@ export function SpecPage({ id, view, version }: { id: string; view: View; versio
   const { meta, tasks, plan, plan_outdated } = spec.data;
   const loops = spec.data.loops ?? [];
   const outdated = plan && plan_outdated;
-  const done = tasks.filter((task) => task.status === 'done').length;
+  const counted = countedTasks(tasks);
+  const done = counted.filter((task) => task.status === 'done').length;
   const views: { id: View; label: string; show: boolean }[] = [
     { id: 'documento', label: 'Documento', show: true },
     { id: 'plano', label: 'Plano', show: plan },
@@ -130,7 +131,7 @@ export function SpecPage({ id, view, version }: { id: string; view: View; versio
             ) : null}
             <div><dt>Ajustes</dt><dd>{meta.adjustments || '0'}</dd></div>
             {outdated ? <div><dt>Plano</dt><dd>Desatualizado: a spec mudou depois do plano.</dd></div> : null}
-            {tasks.length > 0 ? <div><dt>Tarefas</dt><dd>{done} de {tasks.length} concluídas</dd></div> : null}
+            {tasks.length > 0 ? <div><dt>Tarefas</dt><dd>{done} de {counted.length} concluídas</dd></div> : null}
           </dl>
           <AutonomyPanel status={meta.status} autonomy={spec.data.autonomy ?? null} decisions={spec.data.decisions ?? []} />
           <LoopsPanel loops={loops} spec={meta.id} linkTasks />

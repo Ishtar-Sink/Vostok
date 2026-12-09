@@ -183,6 +183,8 @@ pub enum TaskCommand {
         spec_id: Option<String>,
         task_id: Option<String>,
     },
+    /// Cancela tarefas de uma spec planejada com o motivo, ou lista e aplica o rollback delas.
+    Cancel(crate::commands::task_cancel::CancelArgs),
     /// Retoma uma tarefa bloqueada com a decisão do usuário.
     Resume {
         spec_id: Option<String>,
@@ -563,6 +565,7 @@ pub fn run(command: TaskCommand) -> Result<()> {
             let (spec, task) = given(spec_id, task_id, FINISH_USAGE)?;
             tasks.finish(&spec, &task)
         }
+        TaskCommand::Cancel(args) => crate::commands::task_cancel::run(&tasks, args),
         TaskCommand::Resume {
             spec_id,
             task_id,
@@ -647,10 +650,10 @@ pub(crate) struct Statuses {
 }
 
 /// Tarefas do harness: configuração e caminhos.
-struct Tasks {
-    harness: Harness,
-    tasks_root: PathBuf,
-    status: Statuses,
+pub(crate) struct Tasks {
+    pub(crate) harness: Harness,
+    pub(crate) tasks_root: PathBuf,
+    pub(crate) status: Statuses,
 }
 
 impl Tasks {
@@ -905,13 +908,13 @@ impl Tasks {
     }
 
     /// Raiz do projeto (`paths.root`), de onde os comandos da tarefa são executados.
-    fn project_root(&self) -> Result<PathBuf> {
+    pub(crate) fn project_root(&self) -> Result<PathBuf> {
         let root = self.harness.path("root")?;
         crate::support::existing_dir(&root)
     }
 
     /// Caminho da tarefa: a pasta `TASK-NN/` com o estado, ou o arquivo único `TASK-NN.md`.
-    fn task_file(&self, spec: &str, task: &str) -> PathBuf {
+    pub(crate) fn task_file(&self, spec: &str, task: &str) -> PathBuf {
         let folder = self.tasks_root.join(spec).join(task);
         if is_task_folder(&folder) {
             folder
@@ -935,7 +938,7 @@ impl Tasks {
     }
 
     /// Caminho da tarefa. Falha se os IDs forem inválidos ou a tarefa não existir.
-    fn find_task(&self, spec: &str, task: &str) -> Result<PathBuf> {
+    pub(crate) fn find_task(&self, spec: &str, task: &str) -> Result<PathBuf> {
         if !is_spec_id(spec) {
             bail!("ID de spec inválido: '{spec}'");
         }
@@ -1492,6 +1495,11 @@ impl Tasks {
                 wave_status(&statuses, &self.status)
             ));
         }
+        text.push_str(&crate::commands::task_cancel::status_block(
+            spec,
+            &files,
+            &self.status.cancelled,
+        ));
         text.push_str(&self.waits_table(spec, &files));
         text.push_str(&format!(
             "\nSubagentes ao mesmo tempo: {}\n",
@@ -6186,13 +6194,7 @@ impl Tasks {
             );
             return Ok(());
         }
-        let implemented = self.spec_cfg("status.implemented")?;
-        let spec_file = self.refined_spec(spec)?.ok_or_else(|| {
-            anyhow!("a tarefa foi concluída, mas a spec {spec} não foi encontrada para marcar como '{implemented}'")
-        })?;
-        frontmatter_set(&spec_file, "status", &implemented)?;
-        frontmatter_put(&spec_file, "updated_at", &utc_now())?;
-        crate::commands::spec::record_status(&spec_file, &implemented)?;
+        let implemented = crate::commands::task_cancel::mark_implemented(&self.harness, spec)?;
         println!("Todas as tarefas de {spec} concluídas: spec marcada como '{implemented}'.");
         Ok(())
     }
@@ -6216,18 +6218,6 @@ impl Tasks {
             human(measure.total),
             measure.limit_text()
         ))
-    }
-
-    /// Spec refinada com o `id` informado no front-matter.
-    fn refined_spec(&self, spec: &str) -> Result<Option<PathBuf>> {
-        let dir = self
-            .harness
-            .path("specs")?
-            .join(self.spec_cfg("refined_dir")?);
-        Ok(markdown_files(&dir)
-            .unwrap_or_default()
-            .into_iter()
-            .find(|file| frontmatter_get(file, "id").is_ok_and(|id| id == spec)))
     }
 
     fn resume(&self, spec: &str, task: &str, decision: &str, accept: Option<&str>) -> Result<()> {
@@ -6858,7 +6848,13 @@ impl Tasks {
 
     /// Acrescenta uma linha ao "Registro de execução" sem gravar o hash, para uma edição feita durante
     /// a espera continuar aparecendo.
-    fn append_record_row(&self, file: &Path, step: &str, result: &str, detail: &str) -> Result<()> {
+    pub(crate) fn append_record_row(
+        &self,
+        file: &Path,
+        step: &str,
+        result: &str,
+        detail: &str,
+    ) -> Result<()> {
         let section = self.cfg("record_section")?;
         let content = TaskDoc::at(file).text()?;
         let count = markdown_section(&content, &section)
@@ -7285,7 +7281,7 @@ fn write(path: &Path, content: &str) -> Result<()> {
     fs::write(path, content).with_context(|| format!("não foi possível gravar {}", path.display()))
 }
 
-fn task_id_of(file: &Path) -> String {
+pub(crate) fn task_id_of(file: &Path) -> String {
     file.file_stem()
         .unwrap_or_default()
         .to_string_lossy()
@@ -7491,7 +7487,7 @@ impl<'a> TaskDoc<'a> {
     }
 
     /// Grava um campo existente do estado.
-    fn set(&self, key: &str, value: &str) -> Result<()> {
+    pub(crate) fn set(&self, key: &str, value: &str) -> Result<()> {
         if !self.folder() {
             return frontmatter_set(self.file, key, value);
         }
@@ -7501,7 +7497,7 @@ impl<'a> TaskDoc<'a> {
 
     /// Grava um campo do estado, acrescentando-o se ainda não existir. Com o `state_hash` em dia, ele
     /// acompanha a gravação; com uma edição manual pendente, fica como está para ela aparecer.
-    fn put(&self, key: &str, value: &str) -> Result<()> {
+    pub(crate) fn put(&self, key: &str, value: &str) -> Result<()> {
         if !self.folder() {
             return frontmatter_put(self.file, key, value);
         }
@@ -8020,7 +8016,7 @@ fn write_rejected(file: &Path, names: &[String]) -> Result<()> {
     TaskDoc::at(file).put(REJECTED_FIELD, &format!("[{}]", names.join(", ")))
 }
 
-fn status_of(file: &Path) -> String {
+pub(crate) fn status_of(file: &Path) -> String {
     TaskDoc::at(file).get("status").unwrap_or_default()
 }
 
@@ -8061,7 +8057,7 @@ pub(crate) fn finish_gate(harness: &Harness, spec: &str) -> Result<()> {
 }
 
 /// Lista de IDs de um campo do estado (`chave: [TASK-01, TASK-02]`).
-fn id_list(file: &Path, key: &str) -> Vec<String> {
+pub(crate) fn id_list(file: &Path, key: &str) -> Vec<String> {
     TaskDoc::at(file)
         .get(key)
         .unwrap_or_default()
@@ -8084,7 +8080,7 @@ fn closes_after_of(file: &Path) -> Vec<String> {
 }
 
 /// Dependências de que a tarefa bloqueada espera.
-fn waiting_of(file: &Path) -> Vec<String> {
+pub(crate) fn waiting_of(file: &Path) -> Vec<String> {
     id_list(file, WAITING_ON_FIELD)
 }
 
@@ -8110,7 +8106,7 @@ fn write_dependencies(file: &Path, dependencies: &[String]) -> Result<()> {
     write(file, &updated.join("\n"))
 }
 
-fn write_waiting(file: &Path, waiting: &[String], reason: &str) -> Result<()> {
+pub(crate) fn write_waiting(file: &Path, waiting: &[String], reason: &str) -> Result<()> {
     TaskDoc::at(file).put(WAITING_ON_FIELD, &format!("[{}]", waiting.join(", ")))?;
     TaskDoc::at(file).put(
         WAITING_REASON_FIELD,
@@ -8548,7 +8544,7 @@ fn reset_results(file: &Path) -> Result<()> {
 }
 
 /// Arquivos `.md` visíveis de uma pasta, em ordem alfabética.
-fn markdown_files(dir: &Path) -> Result<Vec<PathBuf>> {
+pub(crate) fn markdown_files(dir: &Path) -> Result<Vec<PathBuf>> {
     files_with_extension(dir, "md")
 }
 
@@ -9007,7 +9003,7 @@ fn read_set_batch(path: &Path) -> Result<Vec<(String, TrivialFields)>> {
     Ok(batch)
 }
 
-fn escape_pipes(text: &str) -> String {
+pub(crate) fn escape_pipes(text: &str) -> String {
     text.replace('|', "\\|")
 }
 
@@ -11736,7 +11732,7 @@ fn diff_excerpt(previous: &Path, current: &Path) -> String {
 // --- Data ---
 
 /// Data e hora UTC atuais no formato `AAAA-MM-DDTHH:MM:SSZ`.
-fn utc_now() -> String {
+pub(crate) fn utc_now() -> String {
     let seconds = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_or(0, |elapsed| elapsed.as_secs());

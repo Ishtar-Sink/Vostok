@@ -1,7 +1,7 @@
-import { useState } from 'react';
+import { Fragment, useState } from 'react';
 import { listOf, type TaskSummary } from '../../shared/api';
 import { onLinkClick } from '../../shared/router';
-import { BOARD_SECTIONS, statusLabel, statusTone } from '../../shared/status';
+import { BOARD_SECTIONS, isClosedTask, statusLabel, statusTone } from '../../shared/status';
 import { Badge } from '../../ui/badge/badge';
 import { Button } from '../../ui/button/button';
 import { EmptyState } from '../../ui/empty-state/empty-state';
@@ -9,7 +9,7 @@ import { MultiSelect } from '../../ui/multi-select/multi-select';
 import styles from './board.module.css';
 
 /** Cor de status das colunas do fluxo; as de entrada (para aprovar e aprovadas) ficam sem cor. */
-const COLUMN_TONE: Record<string, 'info' | 'accent' | 'warning' | 'success'> = { ready: 'success', queued: 'info', running: 'info', awaiting_review: 'warning', executed: 'success', validating: 'accent', blocked: 'warning', done: 'success' };
+const COLUMN_TONE: Record<string, 'info' | 'accent' | 'warning' | 'success' | 'danger'> = { ready: 'success', queued: 'info', running: 'info', awaiting_review: 'warning', executed: 'success', validating: 'accent', blocked: 'warning', done: 'success', cancelled: 'danger' };
 
 export interface BoardTask extends TaskSummary {
   spec: string;
@@ -36,7 +36,7 @@ const ACTIVE_SECTIONS = ['queued', 'running', 'awaiting_review', 'executed', 'va
 const BOARD_BLOCKS: { id: string; label: string; sections: string[] }[] = [
   { id: 'agora', label: 'Agora', sections: ['queued', 'running', 'awaiting_review', 'executed', 'validating', 'blocked'] },
   { id: 'a-seguir', label: 'A seguir', sections: ['pending', 'approved', 'ready'] },
-  { id: 'concluidas', label: 'Concluídas', sections: ['done'] },
+  { id: 'concluidas', label: 'Concluídas', sections: ['done', 'cancelled'] },
 ];
 const SECTIONS_KEY = 'vostok.quadro.raias';
 const DIRECTION_KEY = 'vostok.quadro.sentido';
@@ -138,8 +138,8 @@ function waveGroups(cards: BoardTask[]): WaveGroup[] {
 
 /** Quadro kanban só de leitura: uma seção por etapa do fluxo da tarefa; as aprovadas ficam agrupadas por onda. */
 export function Board({ tasks, showSpec = false, group = 'etapa', order = 'numero', view = 'lista' }: { tasks: BoardTask[]; showSpec?: boolean; group?: BoardGroup; order?: BoardOrder; view?: BoardView }) {
-  const done = new Set(tasks.filter((task) => task.status === 'done').map((task) => `${task.spec}/${task.id}`));
-  const isReady = (task: BoardTask) => task.status === 'approved' && listOf(task.depends_on).every((dep) => done.has(`${task.spec}/${dep}`));
+  const closed = new Set(tasks.filter((task) => isClosedTask(task.status)).map((task) => `${task.spec}/${task.id}`));
+  const isReady = (task: BoardTask) => task.status === 'approved' && listOf(task.depends_on).every((dep) => closed.has(`${task.spec}/${dep}`));
   const running = (group: WaveGroup) => tasks.some((task) => task.spec === group.spec && task.wave === group.wave && ['queued', 'in_progress', 'awaiting_review', 'executed', 'validating'].includes(task.status));
   const inSection = (task: BoardTask, id: string) => (id === 'ready' ? isReady(task) : id === 'approved' ? !isReady(task) : true);
   const [doneOpen, setDoneOpen] = useState(false);
@@ -158,9 +158,9 @@ export function Board({ tasks, showSpec = false, group = 'etapa', order = 'numer
   const showStatus = group !== 'etapa';
   const renderCard = (task: BoardTask) => {
     const deps = listOf(task.depends_on);
-    const pendingDeps = deps.filter((dep) => !done.has(`${task.spec}/${dep}`));
+    const pendingDeps = deps.filter((dep) => !closed.has(`${task.spec}/${dep}`));
     const waitingOn = listOf(task.waiting_on ?? '');
-    const closesAfter = listOf(task.closes_after ?? '').filter((id) => !done.has(`${task.spec}/${id}`));
+    const closesAfter = listOf(task.closes_after ?? '').filter((id) => !closed.has(`${task.spec}/${id}`));
     const facts = [task.profile, task.persona].filter(Boolean);
     const pendingReviews = task.pending_reviews ?? 0;
     return (
@@ -176,7 +176,7 @@ export function Board({ tasks, showSpec = false, group = 'etapa', order = 'numer
           {facts.length > 0 ? <span className={styles.facts}>{facts.join(' · ')}</span> : null}
           {waitingOn.length > 0 ? <span className={styles.waiting}>{`Espera ${waitingOn.join(', ')}${task.waiting_reason ? `: ${task.waiting_reason}` : ''}`}</span> : null}
           {closesAfter.map((id) => <span key={id} className={styles.closesAfter}>{`Fecha depois de ${id}`}</span>)}
-          {task.status !== 'done' && pendingDeps.length > 0 ? <span className={styles.dependsOn}>Depende de {pendingDeps.join(', ')}</span> : null}
+          {!isClosedTask(task.status) && pendingDeps.length > 0 ? <span className={styles.dependsOn}>Depende de {pendingDeps.join(', ')}</span> : null}
         </a>
       </li>
     );
@@ -263,7 +263,7 @@ export function Board({ tasks, showSpec = false, group = 'etapa', order = 'numer
         )}
         {blocks.map((block) =>
           block.id === 'concluidas' ? (
-            renderSection(block.columns[0])
+            <Fragment key={block.id}>{block.columns.map(renderSection)}</Fragment>
           ) : (
             <section key={block.id} className={styles.block} data-block={block.id} aria-labelledby={`blk-${block.id}`}>
               <header className={styles.blockHeader}>

@@ -15,7 +15,8 @@ use clap::Subcommand;
 use crate::changes;
 use crate::commands::loops::{self, Counters, Loop, Observation, Scope, Signal, Target};
 use crate::commands::task::{task_entries, TaskDoc};
-use crate::commands::{plan, project, review};
+use crate::commands::task_cancel::is_closed;
+use crate::commands::{plan, project, review, task_cancel_rollback};
 use crate::harness::Harness;
 use crate::support::{
     clean_title, config_block, config_get, config_list, config_set, exit_failure, frontmatter_get,
@@ -1677,8 +1678,7 @@ fn refuse_running_tasks(specs: &Specs, spec_id: &str) -> Result<()> {
     if tasks.is_empty() {
         return Ok(());
     }
-    let plan = rollback_plan(specs, spec_id)?;
-    if plan.items.is_empty() && plan.skipped.is_empty() {
+    if spec_rollback_plan(specs, spec_id)?.is_empty() {
         return Ok(());
     }
     bail!(
@@ -1687,159 +1687,36 @@ fn refuse_running_tasks(specs: &Specs, spec_id: &str) -> Result<()> {
     )
 }
 
-/// O que o rollback faz com um arquivo; `Restore` leva o commit de origem.
-enum RollbackAction {
-    Restore(String),
-    Remove,
-}
-
-struct RollbackItem {
-    path: String,
-    task: String,
-    action: RollbackAction,
-}
-
-/// Arquivos do rollback e os que ficam fora dele, com o motivo.
-struct Rollback {
-    items: Vec<RollbackItem>,
-    skipped: Vec<(String, String)>,
-}
-
-fn git_ok(root: &Path, args: &[&str]) -> bool {
-    Command::new("git")
-        .args(args)
-        .current_dir(root)
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .status()
-        .is_ok_and(|status| status.success())
-}
-
-/// Commit de início da tarefa, só quando existe no repositório.
-fn task_baseline(
-    specs: &Specs,
-    root: &Path,
-    spec_id: &str,
-    task_id: &str,
-) -> Result<Option<String>> {
-    let dir = specs.harness.path("tasks")?.join(spec_id).join(task_id);
-    Ok(TaskDoc::at(&dir)
-        .get("baseline_commit")
-        .ok()
-        .map(|sha| sha.trim().to_string())
-        .filter(|sha| !sha.is_empty() && sha != "null" && sha != "-")
-        .filter(|sha| git_ok(root, &["cat-file", "-e", &format!("{sha}^{{commit}}")])))
-}
-
-fn rollback_plan(specs: &Specs, spec_id: &str) -> Result<Rollback> {
-    let root = specs.project_root()?;
-    if !git_ok(&root, &["rev-parse", "--is-inside-work-tree"]) {
-        bail!("o rollback precisa de um repositório git; nada foi alterado");
-    }
-    let dirty: BTreeSet<String> = changes::dirty_files(&root)?
-        .into_iter()
-        .map(|(path, _)| path)
-        .collect();
-    let mut plan = Rollback {
-        items: Vec::new(),
-        skipped: Vec::new(),
-    };
-    for task in spec_tasks(&specs.harness, spec_id)? {
-        let mut baseline = None;
-        for path in review::change_paths_of(&specs.harness, spec_id, &task.id)? {
-            let seen = plan.items.iter().any(|item| item.path == path)
-                || plan.skipped.iter().any(|(skipped, _)| *skipped == path);
-            if !dirty.contains(&path) || seen {
-                continue;
-            }
-            let baseline = match &baseline {
-                Some(baseline) => baseline,
-                None => baseline.insert(task_baseline(specs, &root, spec_id, &task.id)?),
-            };
-            let tracked = git_ok(&root, &["cat-file", "-e", &format!("HEAD:{path}")]);
-            let action = match (tracked, baseline) {
-                (false, _) => RollbackAction::Remove,
-                (true, Some(sha)) => {
-                    // Um commit depois do baseline mexeu no arquivo: só a mudança sem commit sai.
-                    if git_ok(&root, &["diff", "--quiet", sha, "HEAD", "--", &path]) {
-                        RollbackAction::Restore(sha.clone())
-                    } else {
-                        RollbackAction::Restore("HEAD".to_string())
-                    }
-                }
-                (true, None) => {
-                    plan.skipped
-                        .push((path, format!("a {} não tem baseline_commit", task.id)));
-                    continue;
-                }
-            };
-            plan.items.push(RollbackItem {
-                path,
-                task: task.id.clone(),
-                action,
-            });
-        }
-    }
-    Ok(plan)
-}
-
-fn print_rollback(plan: &Rollback) {
-    for item in &plan.items {
-        match &item.action {
-            RollbackAction::Restore(commit) => {
-                let short: String = commit.chars().take(7).collect();
-                println!("- `{}` (restaurar de {short}): {}", item.path, item.task);
-            }
-            RollbackAction::Remove => println!("- `{}` (remover): {}", item.path, item.task),
-        }
-    }
-    print_skipped(plan);
-}
-
-fn print_skipped(plan: &Rollback) {
-    if plan.skipped.is_empty() {
-        return;
-    }
-    println!("Fora do rollback:");
-    for (path, reason) in &plan.skipped {
-        println!("- `{path}`: {reason}");
-    }
-}
-
 fn cancel_rollback(specs: &Specs, spec_id: &str, apply: bool) -> Result<()> {
     if find_spec_any(specs, spec_id)?.is_none() {
         bail!("spec {spec_id} não encontrada");
     }
-    let plan = rollback_plan(specs, spec_id)?;
+    let plan = spec_rollback_plan(specs, spec_id)?;
     let count = plan.items.len();
     if count == 0 {
         println!("Nenhum arquivo da {spec_id} com mudança sem commit.");
-        print_skipped(&plan);
+        task_cancel_rollback::print_skipped(&plan);
         return Ok(());
     }
     if !apply {
         println!("Rollback da {spec_id}: {count} arquivo(s) com mudança sem commit.");
-        print_rollback(&plan);
+        task_cancel_rollback::print(&plan);
         println!("Para aplicar: vostok spec cancel {spec_id} --rollback --confirmar");
         return Ok(());
     }
-    let root = specs.project_root()?;
-    for item in &plan.items {
-        match &item.action {
-            RollbackAction::Restore(commit) => {
-                let source = format!("--source={commit}");
-                let args = ["restore", source.as_str(), "--worktree", "--", &item.path];
-                if !git_ok(&root, &args) {
-                    bail!("falha ao restaurar {} de {commit}", item.path);
-                }
-            }
-            RollbackAction::Remove => fs::remove_file(root.join(&item.path))?,
-        }
-    }
+    task_cancel_rollback::apply(&specs.project_root()?, &plan)?;
     println!("Rollback aplicado na {spec_id}: {count} arquivo(s).");
-    print_rollback(&plan);
+    task_cancel_rollback::print(&plan);
     Ok(())
+}
+
+/// Rollback de todas as tarefas da spec.
+fn spec_rollback_plan(specs: &Specs, spec_id: &str) -> Result<task_cancel_rollback::Rollback> {
+    let ids: Vec<String> = spec_tasks(&specs.harness, spec_id)?
+        .into_iter()
+        .map(|task| task.id)
+        .collect();
+    task_cancel_rollback::plan(&specs.harness, &specs.project_root()?, spec_id, &ids)
 }
 
 /// Copia a spec e o que a acompanha para o arquivo e marca a cópia como cancelada; devolve se o
@@ -2683,6 +2560,8 @@ fn task_gate(specs: &Specs, spec_id: &str) -> Result<Step> {
         pending?,
         approved?,
     );
+    let cancelled = crate::commands::task_cancel::cancelled_status(harness);
+    let closed = |task: &TaskGate| is_closed(&task.status, &done, &cancelled);
     if let Some(task) = tasks.iter().find(|task| task.status == blocked) {
         return Ok(Step::Stop(format!(
             "a {} está bloqueada; a decisão é do usuário",
@@ -2704,15 +2583,11 @@ fn task_gate(specs: &Specs, spec_id: &str) -> Result<Step> {
         }
     }
 
-    let is_done = |id: &String| {
-        tasks
-            .iter()
-            .any(|task| &task.id == id && task.status == done)
-    };
+    let closed_id = |id: &String| tasks.iter().any(|task| &task.id == id && closed(task));
     let closers_left = |task: &TaskGate| -> Vec<String> {
         task.closes_after
             .iter()
-            .filter(|id| !is_done(id))
+            .filter(|id| !closed_id(id))
             .cloned()
             .collect()
     };
@@ -2734,10 +2609,7 @@ fn task_gate(specs: &Specs, spec_id: &str) -> Result<Step> {
                     .map(|task| task.id.clone())
                     .collect()
             };
-            if members
-                .iter()
-                .all(|task| task.status == done || is_waiting(task))
-            {
+            if members.iter().all(|task| closed(task) || is_waiting(task)) {
                 let dirty = match &dirty {
                     Some(dirty) => dirty,
                     None => dirty.insert(
@@ -2769,7 +2641,7 @@ fn task_gate(specs: &Specs, spec_id: &str) -> Result<Step> {
 
             if let Some(task) = members.iter().find(|task| {
                 (task.status == executed || task.status == validating)
-                    && task.closes_after.iter().all(is_done)
+                    && task.closes_after.iter().all(closed_id)
             }) {
                 let reason = if task.status == validating {
                     format!("a {} está em validação; a finalização é retomada", task.id)
@@ -2812,7 +2684,7 @@ fn task_gate(specs: &Specs, spec_id: &str) -> Result<Step> {
             }
             if let Some(task) = members
                 .iter()
-                .find(|task| task.status != done && !is_waiting(task))
+                .find(|task| !closed(task) && !is_waiting(task))
             {
                 idle = true;
                 break 'waves Step::Stop(format!(
@@ -2823,7 +2695,7 @@ fn task_gate(specs: &Specs, spec_id: &str) -> Result<Step> {
         }
         idle = true;
         Step::Stop(format!(
-            "nenhum passo a dar: todas as tarefas da {spec_id} estão done"
+            "nenhum passo a dar: todas as tarefas da {spec_id} estão {done} ou {cancelled}"
         ))
     };
 

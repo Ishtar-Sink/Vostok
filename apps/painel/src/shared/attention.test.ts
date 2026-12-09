@@ -49,4 +49,9 @@ describe('remainingTasks', () => {
   it('devolve vazio sem specs abertas', () => {
     expect(remainingTasks([])).toEqual([]);
   });
+
+  it('não lista a tarefa cancelada', () => {
+    const out = remainingTasks([spec('SPEC-001', [task('TASK-01', 'cancelled', '1'), task('TASK-02', 'pending', '1')])]);
+    expect(out.map((t) => t.id)).toEqual(['TASK-02']);
+  });
 });

@@ -9,12 +9,12 @@ const active = [
   { meta: { id: 'SPEC-001', title: 'Exportar' }, plan: true, plan_outdated: false, tasks: [task('TASK-01', 'done'), task('TASK-02', 'approved'), task('TASK-03', 'pending')] },
 ] as unknown as OpenSpec[];
 
-const sidebar = (props: { route?: Route; onToggleTheme?: () => void } = {}) =>
+const sidebar = (props: { route?: Route; onToggleTheme?: () => void; specs?: OpenSpec[] } = {}) =>
   render(
     <Sidebar
       name="demo"
       icon=""
-      specs={active}
+      specs={props.specs ?? active}
       route={props.route ?? { page: 'dashboard' }}
       theme="light"
       onToggleTheme={props.onToggleTheme ?? (() => {})}
@@ -72,6 +72,18 @@ describe('Sidebar só de leitura', () => {
     sidebar({ onToggleTheme });
     fireEvent.click(screen.getByRole('button', { name: 'Tema escuro' }));
     expect(onToggleTheme).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('Sidebar com tarefas canceladas', () => {
+  it('tira a spec só com tarefas fechadas do em andamento e conta sem as canceladas', () => {
+    const specs = [
+      { meta: { id: 'SPEC-001', title: 'Exportar', status: 'planned' }, plan: false, plan_outdated: false, tasks: [task('TASK-01', 'done'), task('TASK-02', 'cancelled'), task('TASK-03', 'pending')] },
+      { meta: { id: 'SPEC-002', title: 'Importar', status: 'planned' }, plan: false, plan_outdated: false, tasks: [task('TASK-01', 'done'), task('TASK-02', 'cancelled')] },
+    ] as unknown as OpenSpec[];
+    sidebar({ specs });
+    expect(screen.getByLabelText('1 de 2 tarefas concluídas')).toBeTruthy();
+    expect(screen.queryByRole('link', { name: /SPEC-002/ })).toBeNull();
   });
 });
 

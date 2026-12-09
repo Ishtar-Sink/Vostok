@@ -25,6 +25,7 @@ pub mod spec;
 pub mod suggest;
 pub mod task;
 pub mod task_cancel;
+pub mod task_cancel_rollback;
 pub mod tool_hooks;
 pub mod update;
 

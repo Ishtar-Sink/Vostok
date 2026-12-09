@@ -72,4 +72,13 @@ export const BOARD_SECTIONS: { id: string; label: string; statuses: string[] }[]
   { id: 'validating', label: 'Em validação', statuses: ['validating'] },
   { id: 'blocked', label: 'Bloqueadas', statuses: ['blocked'] },
   { id: 'done', label: 'Concluídas', statuses: ['done'] },
+  { id: 'cancelled', label: 'Canceladas', statuses: ['cancelled'] },
 ];
+
+const CLOSED_TASK_STATUSES = ['done', 'cancelled'];
+
+/** Tarefa fechada: concluída ou cancelada (SPEC-119). */
+export const isClosedTask = (status: string): boolean => CLOSED_TASK_STATUSES.includes(status);
+
+/** As tarefas que entram nas contagens: sem as canceladas. */
+export const countedTasks = <T extends { status: string }>(tasks: T[]): T[] => tasks.filter((task) => task.status !== 'cancelled');

@@ -101,4 +101,12 @@ describe('SpecsPage', () => {
     expect(screen.queryByRole('button', { name: 'Nova spec' })).toBeNull();
     expect(screen.getAllByRole('button').map((b) => b.textContent?.replace(/\s*\d+$/, '').trim())).toEqual(['Abertas', 'Arquivadas', 'Canceladas', 'Todas']);
   });
+
+  it('conta o progresso sem as canceladas', async () => {
+    const specs = [{ meta: meta('SPEC-001'), plan: false, plan_outdated: false, tasks: [task('TASK-01', 'done'), task('TASK-02', 'cancelled'), task('TASK-03', 'pending')] }];
+    mockFetch(() => json(overview({ specs })));
+    render(<SpecsPage version={0} />);
+    await screen.findByText('Spec SPEC-001');
+    expect(screen.getByTitle('1 de 2 concluídas')).toBeTruthy();
+  });
 });

@@ -23,6 +23,7 @@ pub mod record_time;
 pub mod rehearsal;
 pub mod review;
 pub mod rules;
+pub mod rules_budget;
 pub mod short_output;
 pub mod skill;
 pub mod spec;

@@ -10,7 +10,8 @@ use std::process::Command;
 use anyhow::{bail, Context, Result};
 use clap::Subcommand;
 
-use super::context::{is_any_item, is_blank_or_comment, is_map_item, map_item, map_key};
+use super::context::{is_blank_or_comment, is_map_item, map_item};
+use super::rules_budget::{self, map_entries, skill_heading, top_level_block, Block, MapEntry};
 use crate::harness::Harness;
 use crate::support::{
     config_get, exit_failure, fail, is_kebab_case, join_records, records, render, script_title,
@@ -115,7 +116,13 @@ impl Rules {
     // --- validate ---
 
     fn validate(&self) -> Result<()> {
+        let map = read(&self.harness.config_file("context.yml"))?;
+        let (limit_errors, warnings) = rules_budget::validate_problems(&self.harness, &map);
+        for warning in warnings {
+            println!("{warning}");
+        }
         let mut problems = self.map_problems()?;
+        problems.extend(limit_errors);
         let mut files = Vec::new();
         collect_markdown(&self.rules_dir(), &mut files);
         let mut files: Vec<String> = files
@@ -202,6 +209,9 @@ impl Rules {
             println!("Nenhuma mudança em {RULES_DIR}/{category}.md.");
             return Ok(());
         }
+        let map = read(&self.harness.config_file("context.yml"))?;
+        let pending = format!("{RULES_DIR}/{category}.md");
+        rules_budget::check_change(&self.harness, &map, &map, Some((&pending, &built)))?;
         write(&target, &built)?;
         println!("Categoria gravada: {RULES_DIR}/{category}.md");
         Ok(())
@@ -268,6 +278,19 @@ impl Rules {
             }
         }
         let map_file = self.harness.config_file("context.yml");
+        if edit == Edit::Add {
+            let original = read(&map_file)?;
+            let mut changed = original.clone();
+            for target in &targets {
+                let entry = if *target == "always" {
+                    "required"
+                } else {
+                    target
+                };
+                changed = edit_map(&changed, edit, entry, &path)?.unwrap_or(changed);
+            }
+            rules_budget::check_change(&self.harness, &original, &changed, None)?;
+        }
         for target in targets {
             let entry = if target == "always" {
                 "required"
@@ -405,64 +428,6 @@ impl Rules {
 }
 
 // --- Mapa de contexto ---
-
-enum MapEntry {
-    Required(String),
-    /// Skill e um caminho dela (`None` na linha que abre a entrada).
-    Skill(String, Option<String>),
-}
-
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Block {
-    Other,
-    Required,
-    Skills,
-}
-
-fn top_level_block(line: &str) -> Block {
-    if line.starts_with("required:") {
-        Block::Required
-    } else if line.starts_with("skills:") {
-        Block::Skills
-    } else {
-        Block::Other
-    }
-}
-
-/// Linha que abre a entrada de uma skill: `^  [^ \t-][^:]*:`.
-fn skill_heading(line: &str) -> Option<&str> {
-    let rest = line.strip_prefix("  ")?;
-    let first = rest.chars().next()?;
-    (!matches!(first, ' ' | '\t' | '-') && rest.contains(':')).then(|| map_key(rest))
-}
-
-fn map_entries(map: &str) -> Vec<MapEntry> {
-    let mut block = Block::Other;
-    let mut skill: Option<String> = None;
-    let mut entries = Vec::new();
-    for line in map.lines().filter(|line| !is_blank_or_comment(line)) {
-        if !line.starts_with([' ', '\t']) {
-            block = top_level_block(line);
-            skill = None;
-            continue;
-        }
-        match block {
-            Block::Required if is_any_item(line) => {
-                entries.push(MapEntry::Required(map_item(line)))
-            }
-            Block::Skills => {
-                if let Some(name) = skill_heading(line) {
-                    skill = Some(name.to_string());
-                    entries.push(MapEntry::Skill(name.to_string(), None));
-                } else if let Some(name) = skill.as_ref().filter(|_| is_map_item(line)) {
-                    entries.push(MapEntry::Skill(name.clone(), Some(map_item(line))));
-                }
-            }
-            _ => {}
-        }
-    }
-    entries
-}
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Edit {

@@ -12,7 +12,10 @@ validate
 <OUTSIDE>
 @stdin 0
 
-@stdout 24
+@stdout 333
+Aviso: o item rules/project/api.md da skill create-skill já está no required (rules/project/api.md).
+Aviso: o item rules/project/api.md da skill execute-task já está no required (rules/project/api.md).
+Aviso: o item rules/project/api.md da skill approve-spec já está no required (rules/project/api.md).
 Regras e mapa válidos.
 
 @stderr 0

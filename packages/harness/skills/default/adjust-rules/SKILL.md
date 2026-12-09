@@ -115,6 +115,8 @@ vostok rules unload <categoria> always|<skill>[,<skill>...]
 
 Se um comando recusar, **PARE** e responda com o template `blocker`, com a mensagem do comando.
 
+A recusa `a mudança deixaria o mapa ... acima do teto` não grava nada: leve ao usuário a skill, o tamanho e as saídas (carregar a categoria em menos skills, encurtar as regras ou mover parte para `references/` lido sob demanda) e não escolha por ele.
+
 ### 6. Validar
 
 Execute:
@@ -124,6 +126,8 @@ vostok rules validate
 ```
 
 Se ele apontar problemas, corrija cada um (arquivo e linha vêm na mensagem) e execute de novo, até terminar sem erros ([adjust-rules-08]). Se falhar pela terceira vez, **PARE** e responda com o template `blocker`.
+
+Um `Erro: o mapa da skill ... acima do teto` vindo de uma regra editada é tratado como a recusa do passo 5, sem apagar regras por conta própria. Um `Aviso: o item ... já está no required` não falha a validação: cite-o na resposta e proponha tirar o item do mapa com `vostok rules unload`.
 
 ### 7. Responder ao usuário
 

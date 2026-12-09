@@ -315,10 +315,7 @@ impl Printer {
     }
 
     fn header(&mut self, title: &str) {
-        self.blocks.push(format!(
-            "# {title}\n\nRaiz do harness: `{}`\nCaminhos relativos citados em cada arquivo partem da pasta daquele arquivo.\n",
-            self.root
-        ));
+        self.blocks.push(header_text(title, &self.root));
     }
 
     /// Caminho absoluto, relativo à raiz do harness ou, se não existir lá, ao diretório atual.
@@ -368,15 +365,23 @@ impl Printer {
             .strip_prefix(&format!("{}/", self.root))
             .unwrap_or(path);
         let content = fs::read(path).unwrap_or_default();
-        self.blocks.push(format!(
-            "\n--- arquivo: {shown} ---\n\n{}\n",
-            String::from_utf8_lossy(&content)
-        ));
+        self.blocks
+            .push(file_text(shown, &String::from_utf8_lossy(&content)));
     }
 }
 
+/// Cabeçalho de uma seção do contexto, como o `context load` imprime.
+pub(crate) fn header_text(title: &str, root: &str) -> String {
+    format!("# {title}\n\nRaiz do harness: `{root}`\nCaminhos relativos citados em cada arquivo partem da pasta daquele arquivo.\n")
+}
+
+/// Bloco de um arquivo do contexto, como o `context load` imprime.
+pub(crate) fn file_text(shown: &str, content: &str) -> String {
+    format!("\n--- arquivo: {shown} ---\n\n{content}\n")
+}
+
 /// Arquivos regulares de uma pasta e das subpastas, sem os ocultos (como o `find ! -name '.*'`).
-fn collect_files(dir: &Path, files: &mut Vec<PathBuf>) {
+pub(crate) fn collect_files(dir: &Path, files: &mut Vec<PathBuf>) {
     let Ok(entries) = fs::read_dir(dir) else {
         return;
     };

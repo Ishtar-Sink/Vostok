@@ -1,4 +1,4 @@
-//! Listas que o vostok update garante nas configurações instaladas: a troca do item context do required pelos arquivos da pasta (RF-02) e os itens exigidos (RF-25, RF-08).
+//! Listas que o vostok update garante nas configurações instaladas: a troca do item context do required pelos arquivos da pasta (RF-02), os itens exigidos (RF-25, RF-08) e a troca dos itens movidos nos mapas de skill (SPEC-121).
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -26,15 +26,33 @@ const REQUIRED_LIST_ITEMS: &[(&str, &str, &str)] = &[
     ("config/tasks.yml", "evidence_optional_fields", "Reproduzir"),
 ];
 
+/// Itens que o pacote trocou dentro do mapa de uma skill (skill, item antigo, item novo), da SPEC-106 (RF-02).
+const SKILL_ITEM_SWAPS: &[(&str, &str, &str)] = &[
+    (
+        "adjust-plan",
+        "skills/default/plan-tasks/SKILL.md",
+        "skills/default/plan-tasks/references/formatos.md",
+    ),
+    (
+        "adjust-task",
+        "skills/default/approve-plan/SKILL.md",
+        "skills/default/approve-plan/references/formatos.md",
+    ),
+];
+
 #[derive(Debug, Default)]
 pub(crate) struct ListChanges {
     pub added: Vec<String>,
     pub removed: Vec<String>,
 }
 
-/// Troca o item `context` do `required` e garante os itens exigidos, com os rótulos da saída.
+/// Troca o item `context` do `required`, troca os itens movidos nos mapas de skill e garante os
+/// itens exigidos, com os rótulos da saída.
 pub(crate) fn ensure_required(harness: &Harness) -> Result<ListChanges> {
     let mut changes = migrate_context_item(harness)?;
+    let swaps = swap_skill_items(harness)?;
+    changes.added.extend(swaps.added);
+    changes.removed.extend(swaps.removed);
     let added = ensure_list_items(harness, CONTEXT_FILE, "required", REQUIRED_CONTEXT)?;
     changes.added.extend(
         added
@@ -123,16 +141,12 @@ fn replace_context_item(content: &str, files: &[String]) -> String {
     let mut out = Vec::new();
     let mut in_required = false;
     for line in content.lines() {
-        let top_level = !line.is_empty() && !line.starts_with([' ', '\t', '#']);
+        let top_level = is_top_level(line);
         if top_level {
             in_required = line.trim_end() == "required:";
         }
         let indent = &line[..line.len() - line.trim_start().len()];
-        let item = line
-            .trim_start()
-            .strip_prefix("- ")
-            .map(|item| item.split(" #").next().unwrap_or("").trim());
-        if in_required && !top_level && item.is_some_and(is_context_item) {
+        if in_required && !top_level && list_item(line).is_some_and(is_context_item) {
             out.extend(files.iter().map(|file| format!("{indent}- {file}")));
             continue;
         }
@@ -141,6 +155,98 @@ fn replace_context_item(content: &str, files: &[String]) -> String {
     let mut text = out.join("\n");
     text.push('\n');
     text
+}
+
+/// Item de uma linha de lista (`- item # comentário`), sem o comentário.
+fn list_item(line: &str) -> Option<&str> {
+    line.trim_start()
+        .strip_prefix("- ")
+        .map(|item| item.split(" #").next().unwrap_or("").trim())
+}
+
+fn is_top_level(line: &str) -> bool {
+    !line.is_empty() && !line.starts_with([' ', '\t', '#'])
+}
+
+#[derive(Debug, PartialEq)]
+struct Swap {
+    content: String,
+    added: bool,
+}
+
+/// Intervalo das linhas de itens do mapa de `skill`, dentro de `skills:`; sem o mapa, `None`.
+fn skill_map_range(lines: &[&str], skill: &str) -> Option<(usize, usize)> {
+    let skills = lines.iter().position(|line| line.trim_end() == "skills:")?;
+    let header = format!("  {skill}:");
+    let map = lines[skills + 1..]
+        .iter()
+        .take_while(|line| !is_top_level(line))
+        .position(|line| line.trim_end() == header)?;
+    let start = skills + 1 + map + 1;
+    let end = lines[start..]
+        .iter()
+        .position(|line| {
+            let indent = line.len() - line.trim_start().len();
+            !line.trim().is_empty() && !line.trim_start().starts_with('#') && indent <= 2
+        })
+        .map_or(lines.len(), |offset| start + offset);
+    Some((start, end))
+}
+
+/// Troca o item `old` pelo `new` no mapa de `skill`, mantendo recuo e comentário da linha; com o
+/// `new` já no mapa, só tira o `old` (CB-01). Sem o mapa ou sem o `old`, `None` (CB-02, CB-03).
+fn swap_skill_item(content: &str, skill: &str, old: &str, new: &str) -> Option<Swap> {
+    let lines: Vec<&str> = content.lines().collect();
+    let (start, end) = skill_map_range(&lines, skill)?;
+    let map = &lines[start..end];
+    if !map.iter().any(|line| list_item(line) == Some(old)) {
+        return None;
+    }
+    let had_new = map.iter().any(|line| list_item(line) == Some(new));
+    let mut has_new = had_new;
+    let mut out = Vec::new();
+    for (index, line) in lines.iter().enumerate() {
+        let in_map = (start..end).contains(&index);
+        if !in_map || list_item(line) != Some(old) {
+            out.push(line.to_string());
+        } else if !has_new {
+            out.push(line.replacen(old, new, 1));
+            has_new = true;
+        }
+    }
+    let mut text = out.join("\n");
+    text.push('\n');
+    Some(Swap {
+        content: text,
+        added: !had_new,
+    })
+}
+
+/// Aplica as trocas de `SKILL_ITEM_SWAPS` no `config/context.yml`; grava só com alguma troca (CB-05).
+fn swap_skill_items(harness: &Harness) -> Result<ListChanges> {
+    let path = harness.root.join(CONTEXT_FILE);
+    let Ok(mut content) = fs::read_to_string(&path) else {
+        return Ok(ListChanges::default());
+    };
+    let mut changes = ListChanges::default();
+    for (skill, old, new) in SKILL_ITEM_SWAPS {
+        let Some(swap) = swap_skill_item(&content, skill, old, new) else {
+            continue;
+        };
+        changes
+            .removed
+            .push(format!("{CONTEXT_FILE}: skills.{skill}.{old}"));
+        if swap.added {
+            changes
+                .added
+                .push(format!("{CONTEXT_FILE}: skills.{skill}.{new}"));
+        }
+        content = swap.content;
+    }
+    if !changes.removed.is_empty() {
+        write(&path, content.as_bytes())?;
+    }
+    Ok(changes)
 }
 
 /// Acrescenta no fim da lista `key` do arquivo os itens que faltam e devolve os acrescentados.
@@ -238,6 +344,49 @@ mod tests {
         assert_eq!(
             replace_context_item(content, &[]),
             "required:\n  - rules/agent\n"
+        );
+    }
+
+    const PLAN_OLD: &str = "skills/default/plan-tasks/SKILL.md";
+    const PLAN_NEW: &str = "skills/default/plan-tasks/references/formatos.md";
+
+    #[test]
+    fn rf01_swap_skill_item_keeps_the_indent_and_the_comments() {
+        let content = "required:\n  - a\n\nskills:\n  adjust-plan:\n    # nota\n    - config/tasks.yml\n    - skills/default/plan-tasks/SKILL.md # fixo\n  plan-tasks:\n    - config/tasks.yml\n";
+        let expected = content.replace(
+            "    - skills/default/plan-tasks/SKILL.md # fixo",
+            "    - skills/default/plan-tasks/references/formatos.md # fixo",
+        );
+        assert_eq!(
+            swap_skill_item(content, "adjust-plan", PLAN_OLD, PLAN_NEW),
+            Some(Swap {
+                content: expected,
+                added: true
+            })
+        );
+    }
+
+    #[test]
+    fn cb01_swap_skill_item_drops_the_old_when_the_new_is_present() {
+        let old = "skills/default/approve-plan/SKILL.md";
+        let new = "skills/default/approve-plan/references/formatos.md";
+        let content = format!("skills:\n  adjust-task:\n    - {old}\n    - {new}\n");
+        assert_eq!(
+            swap_skill_item(&content, "adjust-task", old, new),
+            Some(Swap {
+                content: format!("skills:\n  adjust-task:\n    - {new}\n"),
+                added: false
+            })
+        );
+    }
+
+    #[test]
+    fn cb03_swap_skill_item_without_the_map_returns_none() {
+        let content =
+            format!("required:\n  - {PLAN_OLD}\n\nskills:\n  plan-tasks:\n    - {PLAN_OLD}\n");
+        assert_eq!(
+            swap_skill_item(&content, "adjust-plan", PLAN_OLD, PLAN_NEW),
+            None
         );
     }
 }

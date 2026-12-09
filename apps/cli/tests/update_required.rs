@@ -1,4 +1,5 @@
-//! Testes da migração do item context do required no vostok update (RF-02, CT-02, CT-03, CB-09, CB-10).
+//! Testes da migração do item context do required no vostok update (RF-02, CT-02, CT-03, CB-09, CB-10)
+//! e da troca dos itens movidos nos mapas de skill (SPEC-121, CT-01 a CT-06).
 
 mod common;
 
@@ -9,6 +10,10 @@ use common::vostok_at;
 use tempfile::TempDir;
 
 const CONTEXT_YML: &str = "vostok/config/context.yml";
+const PLAN_OLD: &str = "skills/default/plan-tasks/SKILL.md";
+const PLAN_NEW: &str = "skills/default/plan-tasks/references/formatos.md";
+const TASK_OLD: &str = "skills/default/approve-plan/SKILL.md";
+const TASK_NEW: &str = "skills/default/approve-plan/references/formatos.md";
 
 struct Workspace {
     dir: TempDir,
@@ -170,4 +175,166 @@ fn cb10_update_lists_only_the_files_that_exist_in_context() {
             "{item}"
         );
     }
+}
+
+/// Troca no mapa de `skill` a primeira linha do item `from` por uma linha por item de `to`.
+fn set_map_items(workspace: &Workspace, skill: &str, from: &str, to: &[&str]) {
+    let content = workspace.read(CONTEXT_YML);
+    let map = content
+        .find(&format!("\n  {skill}:\n"))
+        .expect("mapa da skill");
+    let old_line = format!("    - {from}\n");
+    let at = map + content[map..].find(&old_line).expect("item do mapa");
+    let new_lines: String = to.iter().map(|item| format!("    - {item}\n")).collect();
+    let changed = format!(
+        "{}{new_lines}{}",
+        &content[..at],
+        &content[at + old_line.len()..]
+    );
+    workspace.write(CONTEXT_YML, &changed);
+}
+
+fn old_maps() -> Workspace {
+    let workspace = installed();
+    set_map_items(&workspace, "adjust-plan", PLAN_NEW, &[PLAN_OLD]);
+    set_map_items(&workspace, "adjust-task", TASK_NEW, &[TASK_OLD]);
+    workspace
+}
+
+fn map_items(workspace: &Workspace, skill: &str) -> Vec<String> {
+    let content = workspace.read(CONTEXT_YML);
+    let header = format!("  {skill}:");
+    content
+        .lines()
+        .skip_while(|line| *line != header)
+        .skip(1)
+        .map_while(|line| line.strip_prefix("    - "))
+        .map(str::to_string)
+        .collect()
+}
+
+fn rules_validate(workspace: &Workspace) -> String {
+    let output = vostok_at(workspace.dir.path())
+        .args(["rules", "validate"])
+        .assert()
+        .success()
+        .get_output()
+        .stdout
+        .clone();
+    String::from_utf8(output).expect("UTF-8")
+}
+
+fn swap_line(kind: &str, skill: &str, item: &str) -> String {
+    format!("Configuração {kind}: config/context.yml: skills.{skill}.{item}")
+}
+
+#[test]
+fn ct01_update_swaps_the_moved_items_in_the_skill_maps() {
+    let workspace = old_maps();
+    let output = workspace.update();
+    assert_eq!(
+        map_items(&workspace, "adjust-plan"),
+        ["config/tasks.yml", PLAN_NEW]
+    );
+    assert_eq!(
+        map_items(&workspace, "adjust-task"),
+        ["config/tasks.yml", TASK_NEW]
+    );
+    for line in [
+        swap_line("removida", "adjust-plan", PLAN_OLD),
+        swap_line("acrescentada", "adjust-plan", PLAN_NEW),
+        swap_line("removida", "adjust-task", TASK_OLD),
+        swap_line("acrescentada", "adjust-task", TASK_NEW),
+    ] {
+        assert!(output.contains(&line), "{line}\n{output}");
+    }
+}
+
+#[test]
+fn ct02_rules_validate_passes_after_the_swap() {
+    let workspace = old_maps();
+    workspace.update();
+    let output = rules_validate(&workspace);
+    assert!(output.contains("Regras e mapa válidos."), "{output}");
+    assert!(!output.contains("acima do teto"), "{output}");
+}
+
+#[test]
+fn ct03_swap_keeps_a_map_item_changed_by_the_project() {
+    let workspace = old_maps();
+    set_map_items(
+        &workspace,
+        "adjust-plan",
+        PLAN_OLD,
+        &["context/glossario.md"],
+    );
+    let output = workspace.update();
+    assert_eq!(
+        map_items(&workspace, "adjust-plan"),
+        ["config/tasks.yml", "context/glossario.md"]
+    );
+    assert_eq!(
+        map_items(&workspace, "adjust-task"),
+        ["config/tasks.yml", TASK_NEW]
+    );
+    assert!(!output.contains("skills.adjust-plan."), "{output}");
+}
+
+#[test]
+fn ct04_swap_keeps_the_new_item_once() {
+    let workspace = installed();
+    set_map_items(&workspace, "adjust-task", TASK_NEW, &[TASK_OLD, TASK_NEW]);
+    let output = workspace.update();
+    assert_eq!(
+        map_items(&workspace, "adjust-task"),
+        ["config/tasks.yml", TASK_NEW]
+    );
+    let removed = swap_line("removida", "adjust-task", TASK_OLD);
+    assert!(output.contains(&removed), "{output}");
+    assert!(
+        !output.contains("Configuração acrescentada: config/context.yml: skills.adjust-task."),
+        "{output}"
+    );
+}
+
+#[test]
+fn ct05_swap_changes_only_the_maps_of_the_table() {
+    let workspace = old_maps();
+    set_map_items(
+        &workspace,
+        "plan-tasks",
+        "config/tasks.yml",
+        &["config/tasks.yml", PLAN_OLD],
+    );
+    set_required(
+        &workspace,
+        "  - context/glossario.md\n  - rules/agent\n  - skills/default/plan-tasks/SKILL.md\n  - personas/coordenador.md\n",
+    );
+    let output = workspace.update();
+    assert_eq!(
+        map_items(&workspace, "plan-tasks"),
+        ["config/tasks.yml", PLAN_OLD]
+    );
+    assert!(required(&workspace).iter().any(|item| item == PLAN_OLD));
+    assert_eq!(
+        map_items(&workspace, "adjust-plan"),
+        ["config/tasks.yml", PLAN_NEW]
+    );
+    assert!(!output.contains("skills.plan-tasks."), "{output}");
+    assert!(!output.contains("required.skills/"), "{output}");
+}
+
+#[test]
+fn ct06_second_update_swaps_nothing() {
+    let workspace = old_maps();
+    workspace.update();
+    assert_eq!(
+        map_items(&workspace, "adjust-plan"),
+        ["config/tasks.yml", PLAN_NEW]
+    );
+    let before = workspace.read(CONTEXT_YML);
+    let output = workspace.update();
+    assert_eq!(workspace.read(CONTEXT_YML), before);
+    assert!(!output.contains("skills.adjust-plan."), "{output}");
+    assert!(!output.contains("skills.adjust-task."), "{output}");
 }

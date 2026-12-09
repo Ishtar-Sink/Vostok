@@ -3,9 +3,9 @@ name: execute-task
 description: "Executa uma tarefa aprovada de uma especificação (spec), em work/tasks/: confere se ela pode começar, coleta o baseline antes de qualquer mudança, implementa os testes pedidos em Verificação e depois o código, seguindo os passos, sem commit nem stage, e termina com a tarefa em execução, pronta para ser finalizada. Uma tarefa ou uma onda por pedido; o Coordenador executa na própria sessão a onda de uma tarefa e as tarefas em sequência, e dispara um subagente por tarefa só para as que rodam em paralelo. Use quando o usuário pedir para executar, implementar, fazer ou começar uma tarefa ou uma onda, citar um ID como TASK-03 para execução ou pedir para executar a onda N."
 allowed-tools: Read Edit Write Glob Grep Bash
 metadata:
-  version: "1.4.0"
+  version: "1.5.0"
   author: "Victor Batalha"
-  scripts: "vostok context load, vostok task status, vostok task load, vostok task start, vostok task reuse candidates, vostok task reuse apply, vostok task brief, vostok task check, vostok commit check, vostok review personas, vostok review brief, vostok review record, vostok review decide"
+  scripts: "vostok context load, vostok task status, vostok task detail ready, vostok task load, vostok task start, vostok task reuse candidates, vostok task reuse apply, vostok task brief, vostok task check, vostok commit check, vostok review personas, vostok review brief, vostok review record, vostok review decide"
   templates: "templates/responses/question.md templates/responses/blocker.md templates/responses/completion.md"
 ---
 
@@ -98,7 +98,7 @@ Com onda citada ("executa a onda 2 da SPEC-014") ou "a próxima onda", execute:
 vostok task status <SPEC_ID>
 ```
 
-A onda é a citada ou a de menor número sem status `done`. As tarefas a executar são as dela com status `approved` e dependências `done`. As demais tarefas da onda ficam fora e são listadas na resposta. Nenhuma executável: **PARE** e informe, com a saída do `vostok task status`.
+A onda é a citada ou a de menor número sem status `done`. As tarefas a executar são as dela com status `approved` e dependências `done`. As demais tarefas da onda ficam fora e são listadas na resposta. A tarefa a detalhar (`pending` com variáveis `#{...}`, nas listas do `vostok task detail ready <SPEC_ID>`) nunca é executada: fica fora da onda, com o motivo `a detalhar` e o próximo passo, detalhar pela skill `adjust-task` (caminho "detalhar"). Onda só com tarefas a detalhar: **PARE** sem executar nada e responda listando as tarefas e o próximo passo. Nenhuma executável: **PARE** e informe, com a saída do `vostok task status`.
 
 ### 3. Escolher o modelo
 
@@ -214,7 +214,7 @@ Nenhuma evidência a conferir: não pergunte e diga isso na resposta (FA-03). Ev
 Execute `vostok commit check` e responda com o template `completion`:
 
 - **Resumo:** as tarefas foram implementadas e ficaram `awaiting_review` ou `executed`.
-- **O que foi feito:** uma linha por tarefa (ID, persona, modelo, resultado), os avisos de sequência do passo 4 e as tarefas da onda que ficaram fora.
+- **O que foi feito:** uma linha por tarefa (ID, persona, modelo, resultado), os avisos de sequência do passo 4 e as tarefas da onda que ficaram fora, com o motivo (as a detalhar, com o próximo passo).
 - **Verificação:** o que foi feito nesta execução, com as linhas do "Registro de execução" de cada tarefa (início e baseline), e o que não foi verificado: as evidências geradas pelo `--antecipada`, as conferidas e as rejeitadas; os testes, a regressão e a validação ficam para a `finish-task`.
 - **Status das tarefas:** a saída de `vostok task status <SPEC_ID>`.
 - **Próximos passos:** o pedido em linguagem natural para finalizar cada tarefa, por exemplo `- "finaliza a TASK-04" (skill finish-task): executar os testes, comparar com o baseline e concluir a tarefa`. Nunca indique um comando.

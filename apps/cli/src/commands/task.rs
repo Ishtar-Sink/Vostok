@@ -20,6 +20,7 @@ use crate::evidence_reuse::{self, Entry, InputStamp, ReuseIndex};
 use crate::harness::Harness;
 use crate::models;
 mod brief;
+pub(crate) use crate::commands::task_detail::{dependencies_of, id_list};
 
 use crate::support::{
     condition_near, config_get, config_list, containing_line, evidence_subitem,
@@ -193,6 +194,9 @@ pub enum TaskCommand {
     },
     /// Cancela tarefas de uma spec planejada com o motivo, ou lista e aplica o rollback delas.
     Cancel(crate::commands::task_cancel::CancelArgs),
+    /// Detalhamento das tarefas por dependências.
+    #[command(subcommand)]
+    Detail(crate::commands::task_detail::DetailCommand),
     /// Retoma uma tarefa bloqueada com a decisão do usuário.
     Resume {
         spec_id: Option<String>,
@@ -564,6 +568,7 @@ pub fn run(command: TaskCommand) -> Result<()> {
             tasks.finish(&spec, &task)
         }
         TaskCommand::Cancel(args) => crate::commands::task_cancel::run(&tasks, args),
+        TaskCommand::Detail(command) => crate::commands::task_detail::run(&tasks, command),
         TaskCommand::Resume {
             spec_id,
             task_id,
@@ -8023,24 +8028,6 @@ pub(crate) fn finish_gate(harness: &Harness, spec: &str) -> Result<()> {
         bail!("{}", problems.join("; "));
     }
     Ok(())
-}
-
-/// Lista de IDs de um campo do estado (`chave: [TASK-01, TASK-02]`).
-pub(crate) fn id_list(file: &Path, key: &str) -> Vec<String> {
-    TaskDoc::at(file)
-        .get(key)
-        .unwrap_or_default()
-        .replace(['[', ']'], "")
-        .split(',')
-        .map(str::trim)
-        .filter(|id| !id.is_empty())
-        .map(str::to_string)
-        .collect()
-}
-
-/// Dependências do front-matter (`depends_on: [TASK-01, TASK-02]`).
-fn dependencies_of(file: &Path) -> Vec<String> {
-    id_list(file, "depends_on")
 }
 
 /// Tarefas que precisam estar concluídas antes desta (`closes_after: [TASK-02]`).

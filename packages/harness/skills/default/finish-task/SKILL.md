@@ -3,9 +3,9 @@ name: finish-task
 description: "Finaliza uma tarefa em execução, em work/tasks/, só a pedido do usuário: executa os testes da Verificação, compara com o baseline para achar regressões, grava as evidências, confere os critérios de conclusão e marca a tarefa como done, e a spec como implemented na última tarefa. Bloqueia a tarefa depois do máximo de falhas ou numa regressão e a retoma com a decisão do usuário. Use quando o usuário pedir para finalizar, concluir, validar, testar ou revalidar uma tarefa em andamento, ou para retomar uma tarefa bloqueada."
 allowed-tools: Read Edit Write Glob Grep Bash
 metadata:
-  version: "1.3.0"
+  version: "1.4.0"
   author: "Victor Batalha"
-  scripts: "vostok context load, vostok task load, vostok memory search, vostok task resume, vostok task tests, vostok task regression, vostok task evidence, vostok task persist, vostok task finish, vostok task status, vostok review personas, vostok review brief, vostok review record, vostok review decide, vostok build clean"
+  scripts: "vostok context load, vostok task load, vostok memory search, vostok task resume, vostok task tests, vostok task regression, vostok task evidence, vostok task persist, vostok task finish, vostok task detail ready, vostok task status, vostok review personas, vostok review brief, vostok review record, vostok review decide, vostok build clean"
   templates: "templates/responses/question.md templates/responses/blocker.md templates/responses/completion.md"
 ---
 
@@ -188,6 +188,8 @@ Espera de fechamento (`espera de fechamento: TASK-NN não está done`): a tarefa
 
 Ao concluir, o comando devolve a `approved` as tarefas que só esperavam por esta (linha `desbloqueio` no registro delas); cite-as na resposta: elas recomeçam pela skill `execute-task`, sem coletar o baseline de novo.
 
+**Detalhar as prontas:** depois de o `vostok task finish` gravar `done`, execute `vostok task detail ready <SPEC_ID>`. Com tarefas em "Prontas para detalhar", detalhe-as na mesma resposta, sem novo pedido, pelo caminho "detalhar" da skill `adjust-task`: brief, escrita, `vostok task detail validate`, `vostok task detail record`, ensaio e revisor só nelas. Com `Nenhuma tarefa pronta para detalhar.`, siga. Detalhar não finaliza nem aprova outra tarefa ([finish-task-08]).
+
 Espaço de build:
 
 - Com o bloco `## Espaço de build` na saída do `vostok task finish`, pergunte onde limpar com o template `question`, depois de concluir a tarefa e antes da resposta do passo 9, com as opções nesta ordem: "Maiores primeiro (Recomendado)", que roda `vostok build clean --maiores` (da maior para a menor até ficar abaixo do limite, pulando as worktrees com tarefa em execução); "Todas", que roda `vostok build clean --todas`; "Só este checkout", que roda `vostok build clean --atual`; e "Não limpar", que segue sem limpeza.
@@ -201,6 +203,7 @@ Espaço de build:
 Responda com o template `completion`:
 
 - **O que foi feito:** o status da tarefa (e o da spec, se mudou), as linhas do registro desta execução e os caminhos das evidências em `evidence/<TASK_ID>/`. Com o bloco do espaço de build, a opção escolhida e o espaço liberado no total, ou "Não limpar".
+- **Tarefas detalhadas:** as tarefas detalhadas depois do `done`, que seguem para a aprovação (skill `approve-task`), ou "Nenhuma tarefa pronta para detalhar".
 - **Verificação:** os comandos executados e o resultado de cada etapa.
 - **Status das tarefas:** execute `vostok task status <SPEC_ID>` e cole a saída, sem alteração, na seção "Status das tarefas" ([agent/responses-07]).
 

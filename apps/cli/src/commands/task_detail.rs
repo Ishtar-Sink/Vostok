@@ -4,14 +4,172 @@ use std::collections::HashSet;
 use std::fs;
 use std::path::Path;
 
-use anyhow::Result;
+use anyhow::{bail, Result};
 
-use super::task::{id_list, is_task_folder, layout, status_of, task_entries, task_id_of};
+use super::task::{is_task_folder, layout, status_of, task_entries, task_id_of, TaskDoc, Tasks};
 use super::task_cancel::{cancelled_status, is_closed};
 use crate::harness::Harness;
-use crate::support::{config_get, template_leftovers};
+use crate::models::PROFILES;
+use crate::support::{config_get, config_list, template_leftovers};
 
 const DETAIL_BY_DEPENDENCY: &str = "detail_by_dependency";
+const DETAIL_SINGLE_PASS: &str = "detail_single_pass";
+const DETAIL_MODEL_BY_PROFILE: &str = "detail_model_by_profile";
+const FULL_PERSONAS: &str = "arquiteto, engenheiro, qa-lead";
+const CONTEXT_COMMAND: &str = "vostok context load --skill approve-plan --persona arquiteto --persona engenheiro --persona qa-lead";
+
+/// Subcomandos de `vostok task detail`.
+#[derive(Debug, clap::Subcommand)]
+pub enum DetailCommand {
+    /// Lista as tarefas prontas para detalhar e as que esperam dependências.
+    Ready { spec_id: String },
+    /// Indica as personas, o perfil, o modelo e o contexto do detalhamento da tarefa.
+    Brief { spec_id: String, task_id: String },
+}
+
+pub(crate) fn run(tasks: &Tasks, command: DetailCommand) -> Result<()> {
+    let report = match command {
+        DetailCommand::Ready { spec_id } => ready_report(tasks, &spec_id)?,
+        DetailCommand::Brief { spec_id, task_id } => brief_report(tasks, &spec_id, &task_id)?,
+    };
+    print!("{report}");
+    Ok(())
+}
+
+/// Lista de IDs de um campo do estado (`chave: [TASK-01, TASK-02]`).
+pub(crate) fn id_list(file: &Path, key: &str) -> Vec<String> {
+    TaskDoc::at(file)
+        .get(key)
+        .unwrap_or_default()
+        .replace(['[', ']'], "")
+        .split(',')
+        .map(str::trim)
+        .filter(|id| !id.is_empty())
+        .map(str::to_string)
+        .collect()
+}
+
+/// Dependências do front-matter (`depends_on: [TASK-01, TASK-02]`).
+pub(crate) fn dependencies_of(file: &Path) -> Vec<String> {
+    id_list(file, "depends_on")
+}
+
+fn joined(dependencies: &[(String, String)]) -> String {
+    dependencies
+        .iter()
+        .map(|(id, status)| format!("{id} ({status})"))
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
+fn ready_report(tasks: &Tasks, spec: &str) -> Result<String> {
+    let dir = tasks.tasks_root.join(spec);
+    if !dir.is_dir() {
+        bail!("a spec {spec} não tem tarefas");
+    }
+    let harness = &tasks.harness;
+    let by_dependency = detail_by_dependency(harness);
+    let (mut ready, mut waiting) = (Vec::new(), Vec::new());
+    for file in task_entries(&dir)? {
+        if !is_to_detail(&file, &tasks.status.pending) {
+            continue;
+        }
+        let id = task_id_of(&file);
+        let open = open_dependencies(&dir, &file, harness);
+        if !by_dependency || open.is_empty() {
+            let profile = crate::models::task_profile(harness, &file);
+            let depends = dependencies_with_status(&dir, &file);
+            let reason = if depends.is_empty() {
+                "sem dependências".to_string()
+            } else {
+                format!("depende de {}", joined(&depends))
+            };
+            ready.push(format!("- {id} ({profile}): {reason}"));
+        } else {
+            waiting.push(format!("- {id}: {}", joined(&open)));
+        }
+    }
+    let mut lines = if ready.is_empty() {
+        vec!["Nenhuma tarefa pronta para detalhar.".to_string()]
+    } else {
+        [vec![format!("Prontas para detalhar em {spec}:")], ready].concat()
+    };
+    if !waiting.is_empty() {
+        lines.push("A detalhar, esperando dependências:".to_string());
+        lines.extend(waiting);
+    }
+    Ok(lines.join("\n") + "\n")
+}
+
+fn dependencies_with_status(dir: &Path, file: &Path) -> Vec<(String, String)> {
+    dependencies_of(file)
+        .into_iter()
+        .map(|id| {
+            let folder = dir.join(&id);
+            let path = if folder.exists() {
+                folder
+            } else {
+                dir.join(format!("{id}.md"))
+            };
+            let status = status_of(&path);
+            (id, status)
+        })
+        .collect()
+}
+
+/// Perfis detalhados por um só subagente; `[a, b]` na linha ou lista em bloco.
+fn single_pass_profiles(harness: &Harness) -> Result<Vec<String>> {
+    let config = harness.config_file("tasks.yml");
+    let value = match config_get(&config, DETAIL_SINGLE_PASS) {
+        Ok(value) => value,
+        Err(_) => return Ok(Vec::new()),
+    };
+    let items: Vec<String> = if value.is_empty() {
+        config_list(&config, DETAIL_SINGLE_PASS)?
+    } else {
+        value
+            .trim_matches(|c| c == '[' || c == ']')
+            .split(',')
+            .map(|item| item.trim().to_string())
+            .filter(|item| !item.is_empty())
+            .collect()
+    };
+    if let Some(item) = items.iter().find(|item| !PROFILES.contains(&item.as_str())) {
+        bail!(
+            "{DETAIL_SINGLE_PASS} tem o perfil '{item}' fora de profile_levels; use {}",
+            PROFILES.join(", ")
+        );
+    }
+    Ok(items)
+}
+
+fn brief_report(tasks: &Tasks, spec: &str, task: &str) -> Result<String> {
+    let file = tasks.find_task(spec, task)?;
+    let harness = &tasks.harness;
+    let profile = crate::models::task_profile(harness, &file);
+    let personas = if single_pass_profiles(harness)?.contains(&profile) {
+        "engenheiro (passada única)"
+    } else {
+        FULL_PERSONAS
+    };
+    let by_profile = config_get(&harness.config_file("tasks.yml"), DETAIL_MODEL_BY_PROFILE)
+        .map(|value| value == "true")
+        .unwrap_or(false);
+    let model = if by_profile {
+        let alias = crate::models::for_profile(harness, &profile)?.model;
+        format!("perfil {profile} ({alias})")
+    } else {
+        "o mais capaz".to_string()
+    };
+    let dir = tasks.tasks_root.join(spec);
+    let context = match joined(&dependencies_with_status(&dir, &file)) {
+        text if text.is_empty() => "-".to_string(),
+        text => text,
+    };
+    Ok(format!(
+        "Tarefa: {task} ({profile})\nPersonas: {personas}\nModelo do detalhamento: {model}\nContexto: {context}\nComando de contexto: {CONTEXT_COMMAND}\n"
+    ))
+}
 
 /// Variáveis `#{NOME}` da linha, na ordem, sem as precedidas de crase (a regra de `has_leftover`).
 pub(crate) fn placeholder_variables(line: &str) -> Vec<String> {
@@ -86,7 +244,7 @@ pub(crate) fn open_dependencies(
     let config = harness.config_file("tasks.yml");
     let done = config_get(&config, "status.done").unwrap_or_default();
     let cancelled = cancelled_status(harness);
-    id_list(file, "depends_on")
+    dependencies_of(file)
         .into_iter()
         .filter_map(|id| {
             let folder = dir.join(&id);

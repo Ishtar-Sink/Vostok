@@ -3,9 +3,9 @@ name: adjust-task
 description: "Ajusta uma tarefa de uma especificação (spec) planejada, em work/tasks/, em qualquer status menos done. Aplica um ou vários ajustes pedidos numa mesma mensagem (arquivos a ler ou mudar, passos, baseline, verificação, evidências, critérios de conclusão ou descrição), registra edições feitas à mão e mantém o histórico de ajustes da tarefa. Uma tarefa aprovada volta para aprovação; uma em execução volta para in_progress, sem nova aprovação. Use quando o usuário pedir para ajustar, corrigir, mudar ou detalhar algo de uma tarefa, ou comentar uma tarefa antes de executá-la."
 allowed-tools: Read Edit Glob Bash(vostok *)
 metadata:
-  version: "1.6.0"
+  version: "1.7.0"
   author: "Victor Batalha"
-  scripts: "vostok context load, vostok memory search, vostok task load, vostok task adjust record-manual, vostok task adjust validate, vostok task adjust record, vostok task status, vostok task rehearse, vostok review brief"
+  scripts: "vostok context load, vostok memory search, vostok task load, vostok task adjust record-manual, vostok task adjust validate, vostok task adjust record, vostok task status, vostok task rehearse, vostok review brief, vostok task detail brief, vostok task detail validate, vostok task detail record"
   templates: "templates/responses/question.md templates/responses/blocker.md templates/responses/completion.md"
 ---
 
@@ -20,6 +20,7 @@ Esta skill atua como Arquiteto, Engenheiro e QA Lead, carregada(s) no passo 1 pe
 ## Termos
 
 - **Tarefa:** o arquivo `vostok/work/tasks/<SPEC_ID>/<TASK_ID>.md`. Tarefas com status `pending`, `approved`, `in_progress`, `executed`, `validating` ou `blocked` são ajustadas; `done`, não.
+- **Tarefa a detalhar:** tarefa `pending` com ao menos uma variável `#{...}` em `execucao.md`, `verificacao.md`, `criterios.md`, `executivo.md` ou `tecnico.md`, criada pela aprovação do plano e detalhada quando as dependências dela ficam `done`.
 - **Pedido:** a mensagem do usuário com um ou mais ajustes.
 - **Ajuste:** uma mudança pedida, com um único alvo e uma única ação. Um pedido pode ter vários ajustes.
 - **Alvo:** o ponto da tarefa que o ajuste muda: uma subseção ("Passos", "Baseline"), um item ou um critério.
@@ -45,6 +46,7 @@ Esta skill atua como Arquiteto, Engenheiro e QA Lead, carregada(s) no passo 1 pe
 [adjust-task-14]: Recuse em "Concluída quando" o critério que só se comprova na finalização da spec. Se nenhum critério de aceite da spec o cobre, **PARE** e responda com o template `blocker`, propondo ajustar a spec pela skill `adjust-spec`, com `--ids` numa spec `planned`.
 [adjust-task-15]: Tarefa que voltou a `pending` pela reaprovação de uma spec com `changed_ids` é detalhada de novo: reescreva, nos formatos de `approve-plan/references/formatos.md`, as partes que cobrem os IDs mudados, registre o ajuste e informe que ela precisa ser aprovada de novo (skill `approve-task`).
 [adjust-task-16]: Nunca aplique sem o usuário a correção do revisor ou do ensaio que muda a cobertura da tarefa, o escopo ou um critério de aceite da spec.
+[adjust-task-17]: Tarefa a detalhar segue o [caminho "detalhar"](#caminho-detalhar), não os passos 3 a 10: detalhar não é ajustar, não incrementa `adjustments` nem usa o `vostok task adjust record`. O detalhamento de tarefa com dependência fora de `done` (antecipado) só acontece a pedido do usuário.
 
 ## Checklist
 
@@ -63,6 +65,17 @@ Copie e marque o progresso:
 - [ ] 10. Revisar a tarefa ajustada
 - [ ] 11. Responder ao usuário
 ```
+
+## Caminho "detalhar"
+
+Vale para a tarefa a detalhar, pedida pelo usuário ou listada em "Prontas para detalhar" pelo `vostok task detail ready <SPEC_ID>` que a skill `finish-task` roda depois do `done`. Carregue o contexto pelo passo 1 e siga:
+
+1. Execute `vostok task detail brief <SPEC_ID> <TASK_ID>` e siga o que ele imprime: as personas, o modelo do detalhamento, o comando de contexto e as tarefas `done` de "Contexto", cujo `tecnico.md` guarda as decisões de desenho. Com `(passada única)`, um único subagente `vostok-engenheiro` detalha a tarefa; nos demais casos, o trio arquiteto, engenheiro e QA Lead. Execute também `vostok review personas <SPEC_ID> <TASK_ID>` e carregue as personas listadas com a etapa `approve-plan`, como no passo 4 da skill `approve-plan`.
+2. Escreva `execucao.md`, `verificacao.md`, `criterios.md`, `executivo.md` e `tecnico.md` nos formatos de `approve-plan/references/formatos.md`, a partir da spec aprovada, do front-matter da tarefa e do "Contexto" do brief. A mensagem ao subagente que detalha traz este recado: "Investigue o que cada tarefa precisa e, assim que a investigação dela fechar, grave os cinco arquivos dela e valide com `vostok task detail validate <SPEC_ID> <TASK_ID>`, antes de passar para a próxima tarefa; nunca encurte a investigação para gravar antes. Se parar antes de terminar (limite de turnos ou outro motivo), devolva a linha `Parcial: <TASK_ID>: <o que falta>; ...` só com as tarefas ainda não gravadas." Com a linha `Parcial:` no retorno, continue o mesmo subagente com uma mensagem que pede só as tarefas da linha, sem disparar outro nem refazer as já gravadas.
+3. Execute `vostok task detail validate <SPEC_ID> <TASK_ID>...` com as tarefas detalhadas. Corrija os problemas e execute de novo; se falhar de novo, **PARE** e responda com o template `blocker`.
+4. Execute `vostok task detail record <SPEC_ID> <TASK_ID>...`: o comando valida de novo, grava o hash e a linha `detalhamento` no `registro.md`, sem mudar `adjustments`. Ele recusa a tarefa com dependência fora de `done`; só a pedido do usuário, acrescente `--antecipado`, que grava `detalhamento antecipado` e as dependências pendentes. Numa tarefa já detalhada, ele recusa: o pedido segue pelos passos 2 a 11 como ajuste.
+5. Rode o ensaio e o revisor do passo 10 só nas tarefas recém-detalhadas: `vostok task rehearse <SPEC_ID> <TASK_ID>...` e `vostok review brief task <SPEC_ID> <TASK_ID>...` com os IDs delas; as demais tarefas da spec entram em "## Contexto". Trate os achados como no passo 10.
+6. Responda pelo passo 11, com as tarefas detalhadas no lugar da tabela de ajustes; o próximo passo é a aprovação de cada uma (skill `approve-task`).
 
 ## Passos
 

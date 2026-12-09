@@ -248,23 +248,39 @@ pub fn set_config(project: &Project, key: &str, value: &str) {
     std::fs::write(&path, lines.join("\n") + "\n").unwrap();
 }
 
-/// Troca a linha `status:` do `estado.yml` da tarefa.
-pub fn set_status(project: &Project, id: &str, status: &str) {
+/// Troca a linha `{key}:` do `estado.yml` da tarefa.
+pub fn set_state(project: &Project, id: &str, key: &str, value: &str) {
     let path = project
         .root()
         .join(format!("vostok/work/tasks/SPEC-001/{id}/estado.yml"));
     let text = std::fs::read_to_string(&path).unwrap();
+    let prefix = format!("{key}:");
     let changed: Vec<String> = text
         .lines()
         .map(|line| {
-            if line.starts_with("status:") {
-                format!("status: {status}")
+            if line.starts_with(&prefix) {
+                format!("{key}: {value}")
             } else {
                 line.to_string()
             }
         })
         .collect();
     std::fs::write(&path, changed.join("\n") + "\n").unwrap();
+}
+
+/// Troca a linha `status:` do `estado.yml` da tarefa.
+pub fn set_status(project: &Project, id: &str, status: &str) {
+    set_state(project, id, "status", status);
+}
+
+/// Plano de 6 tarefas com a TASK-01 e a TASK-02 detalhadas e o plano marcado como planejado.
+pub fn planned_six_tasks() -> Project {
+    let project = six_task_project();
+    fill_task(&project, "TASK-01", "RF-01, CT-01");
+    fill_task(&project, "TASK-02", "RF-02");
+    let (ok, _, stderr) = run(&project, &["plan", "approve", "mark-planned", "SPEC-001"]);
+    assert!(ok, "{stderr}");
+    project
 }
 
 /// Sucesso, stdout e stderr do comando `vostok` com `args`.

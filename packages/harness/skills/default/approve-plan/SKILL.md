@@ -3,9 +3,9 @@ name: approve-plan
 description: "Aprova o plano de tarefas de uma especificação (spec) aprovada. Cria um arquivo por tarefa na pasta de tarefas da spec, em work/tasks/, detalha cada uma com a execução para o agente (arquivos, passos, verificação) e a descrição para pessoas (resumo executivo, detalhes técnicos e card para board), remove o plano e marca a spec como planned. Use quando o usuário pedir para aprovar o plano de tarefas ou disser que aprova o plano."
 allowed-tools: Read Edit Glob Bash(vostok *)
 metadata:
-  version: "1.9.0"
+  version: "1.10.0"
   author: "Victor Batalha"
-  scripts: "vostok context load, vostok plan approve create-tasks, vostok plan approve validate, vostok plan approve mark-planned, vostok task load, vostok task status, vostok task rehearse, vostok review brief, vostok review personas"
+  scripts: "vostok context load, vostok plan approve create-tasks, vostok task detail ready, vostok task detail brief, vostok task detail validate, vostok plan approve validate, vostok plan approve mark-planned, vostok task load, vostok task status, vostok task rehearse, vostok review brief, vostok review personas"
   templates: "templates/task/task.md"
 ---
 
@@ -95,7 +95,7 @@ Nos demais casos:
 
 ### 3. Criar as tarefas
 
-Se o plano não é de extensão e a pasta `vostok/work/tasks/<SPEC_ID>/` já existe, ou se é de extensão e a pasta de alguma tarefa dele já existe, uma aprovação anterior foi interrompida: não execute o `vostok plan approve create-tasks` e vá para o passo 4 com as tarefas existentes do plano.
+Se o plano não é de extensão e a pasta `vostok/work/tasks/<SPEC_ID>/` já existe, ou se é de extensão e a pasta de alguma tarefa dele já existe, uma aprovação anterior foi interrompida: não execute o `vostok plan approve create-tasks` e vá para o passo 4, que retoma só as tarefas listadas pelo `vostok task detail ready <SPEC_ID>`.
 
 Senão, execute:
 
@@ -118,7 +118,9 @@ Num plano de extensão, detalhe só as tarefas do plano; as existentes não são
 
 O detalhamento, inclusive o dos subagentes, escreve só `execucao.md`, `verificacao.md`, `criterios.md`, `executivo.md` e `tecnico.md`; nunca cria, edita nem regrava `estado.yml`, `registro.md` ou `README.md`, que são gravados só pelo vostok.
 
-**Pedido ao subagente:** a mensagem a cada subagente que detalha, revisa ou ajusta tarefas manda, se ele parar antes de terminar (limite de turnos ou outro motivo), devolver a linha `Parcial: <TASK_ID>: <variáveis>; ...`, com cada tarefa e as variáveis ou partes que faltam. Com a linha `Parcial:` no retorno, continue o mesmo subagente com uma mensagem que pede só o que falta, sem disparar outro nem completar na própria sessão. Nunca rode o `vostok plan approve validate` antes de todos os subagentes voltarem sem a linha `Parcial:`.
+**Tarefas a detalhar:** execute `vostok task detail ready <SPEC_ID>` e detalhe só as tarefas da lista "Prontas para detalhar"; as de "A detalhar, esperando dependências" ficam com as variáveis `#{...}` e são detalhadas depois, pela skill `finish-task`, quando todas as dependências delas ficarem `done`. Com `detail_by_dependency: false` em `config/tasks.yml`, o comando lista todas as tarefas do plano, como antes. Com `Nenhuma tarefa pronta para detalhar.`, siga para o passo 5. Para cada tarefa pronta, execute `vostok task detail brief <SPEC_ID> <TASK_ID>` e detalhe com as personas, o modelo e o comando de contexto que ele imprime: com `(passada única)`, um único subagente `vostok-engenheiro` detalha a tarefa; nos demais casos, o trio arquiteto, engenheiro e QA Lead.
+
+**Pedido ao subagente:** a mensagem a cada subagente que detalha tarefas traz este recado: "Investigue o que cada tarefa precisa e, assim que a investigação dela fechar, grave os cinco arquivos dela e valide com `vostok task detail validate <SPEC_ID> <TASK_ID>`, antes de passar para a próxima tarefa; nunca encurte a investigação para gravar antes. Se parar antes de terminar (limite de turnos ou outro motivo), devolva a linha `Parcial: <TASK_ID>: <o que falta>; ...` só com as tarefas ainda não gravadas." A mensagem ao subagente que revisa ou ajusta manda, numa parada antes do fim, devolver a mesma linha com cada tarefa e o que falta. Com a linha `Parcial:` no retorno, continue o mesmo subagente com uma mensagem que pede só as tarefas da linha, sem disparar outro, sem refazer as já gravadas nem completar na própria sessão. Nunca rode o `vostok plan approve validate` antes de todos os subagentes voltarem sem a linha `Parcial:`.
 
 Personas da tarefa (`load_personas` em `config/reviews.yml`): depois de escrever o "Mudar" de uma tarefa e antes dos passos, execute `vostok review personas <SPEC_ID> <TASK_ID>`. Para cada persona de `load_personas` listada com a etapa `approve-plan`, execute `vostok context load --skill approve-plan --persona <nome>` e inclua os critérios e as evidências da persona. Sem `config/reviews.yml`, o padrão executa `vostok context load --skill approve-plan --persona ui-ux-designer` nas tarefas com arquivos de interface (`.html`, `.css`, `.scss`, `.tsx`, `.jsx`, `.vue`, `.svelte`), como antes. Com o `ui-ux-designer` listado, a tarefa exige ao menos um `(print)` (ou manual de imagem), e o print é conferido pelo usuário na finalização. As personas de `diff_reviewers` listadas não mudam o detalhamento: elas revisam a diff na execução.
 
@@ -153,10 +155,10 @@ A revisão vem depois do `mark-planned` porque o ajuste de tarefa exige a spec `
 Antes da revisão, ensaie as tarefas. Execute:
 
 ```bash
-vostok task rehearse <SPEC_ID>
+vostok task rehearse <SPEC_ID> <TASK_ID>...
 ```
 
-Num plano de extensão, passe os mesmos IDs de tarefa da revisão abaixo: `vostok task rehearse <SPEC_ID> <TASK_ID>...`.
+Ensaie só as tarefas detalhadas: execute `vostok task rehearse <SPEC_ID> <TASK_ID>...` com as tarefas detalhadas no passo 4, inclusive num plano de extensão.
 
 O ensaio roda uma vez o Baseline, as evidências automáticas com comando e os comandos rotulados da Verificação de cada tarefa, sem mudar a tarefa, e aponta os defeitos que só aparecem rodando.
 
@@ -173,10 +175,10 @@ Com a tabela de achados do ensaio, com as colunas `#`, `Tarefa`, `Local`, `Tipo`
 Execute:
 
 ```bash
-vostok review brief task <SPEC_ID>
+vostok review brief task <SPEC_ID> <TASK_ID>...
 ```
 
-Num plano de extensão, passe os IDs das tarefas do plano, os que o `vostok plan approve create-tasks` listou no passo 3 ou, numa aprovação retomada, os das tarefas existentes do plano que foram para o passo 4: `vostok review brief task <SPEC_ID> <TASK_ID>...`. As tarefas originais entram na seção "## Contexto" do roteiro.
+Revise só as tarefas detalhadas no passo 4: execute `vostok review brief task <SPEC_ID> <TASK_ID>...` com os IDs delas; as demais tarefas da spec, inclusive as a detalhar e as originais de um plano de extensão, entram na seção "## Contexto" do roteiro.
 
 Com a saída `Revisão desligada para task.`, siga para o passo 8 e diga na resposta que a revisão está desligada.
 

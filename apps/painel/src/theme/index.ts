@@ -11,6 +11,8 @@ export {
   gradients,
   fonts,
   breakpoints,
+  focusRing,
+  sizes,
 } from './tokens';
 export { artPalettes, paletteFor } from './palette';
 export { contrastRatio } from './contrast';

@@ -1,14 +1,14 @@
-// Origem: Ishtar-Sink/.github docs/identidade-ecossistema.md (seção Tokens, revisão 2026-10).
+// Origem: identidade A2 (docs/estudos/prototipo-redesign-a2.html); no tema escuro, a paleta de docs/estudos/modo-escuro.md.
 // Fonte única; nenhum app redeclara cor, raio ou espaço.
 
 export const light = {
-  bg: '#F3F0FA',
+  bg: '#F6F5F9',
   bgElevated: '#FAF8FE',
   surface: '#FFFFFF',
-  surfaceMuted: '#EAE5F6',
+  surfaceMuted: '#F0EEF5',
   surfaceHover: '#E1DAF2',
-  border: '#D9D1EC',
-  borderStrong: '#BFB3DD',
+  border: '#DEDBE7',
+  borderStrong: '#8E7FBD',
 
   elevation1: '#FFFFFF',
   elevation2: '#FFFFFF',
@@ -27,7 +27,7 @@ export const light = {
 
   text: '#1A1230',
   textMuted: '#4F4469',
-  textFaint: '#8B84A3',
+  textFaint: '#6E6787',
 
   success: '#047857',
   successSoft: '#D9F3E7',
@@ -44,48 +44,48 @@ export const light = {
 } as const;
 
 export const dark = {
-  bg: '#0B0816',
+  bg: '#09070F',
   bgElevated: '#110B21',
-  surface: '#181028',
-  surfaceMuted: '#130D22',
-  surfaceHover: '#241A3D',
-  border: '#2F2250',
-  borderStrong: '#45337A',
+  surface: '#181230',
+  surfaceMuted: '#1D1530',
+  surfaceHover: '#261E4A',
+  border: '#4A3F7D',
+  borderStrong: '#6B5FA3',
 
-  elevation1: '#181028',
-  elevation2: '#201638',
-  elevation3: '#2A1D4A',
+  elevation1: '#181230',
+  elevation2: '#261E4A',
+  elevation3: '#352A62',
 
-  primary: '#A78BFA',
+  primary: '#B79CFF',
   primaryHover: '#C4B5FD',
   primaryBright: '#C084FC',
-  primarySoft: '#2B1D52',
-  primaryOn: '#12082B',
+  primarySoft: '#2D2060',
+  primaryOn: '#0C0A14',
 
-  accent: '#22D3EE',
+  accent: '#56D6EF',
   accentFill: '#06B6D4',
   accentBright: '#67E8F9',
-  accentSoft: '#0F3342',
+  accentSoft: '#0F3A4A',
 
-  text: '#F5F1FF',
-  textMuted: '#B1A5CF',
-  textFaint: '#7A6C9E',
+  text: '#F6F3FF',
+  textMuted: '#C3B9DE',
+  textFaint: '#A399C4',
 
-  success: '#34D399',
-  successSoft: '#0E2E27',
+  success: '#4ADE9D',
+  successSoft: '#0F3A2C',
   warning: '#FBBF24',
-  warningSoft: '#33260B',
-  danger: '#FB7185',
-  dangerSoft: '#3A1222',
-  info: '#38BDF8',
-  infoSoft: '#0C2C42',
+  warningSoft: '#3D2C0A',
+  danger: '#FF7B93',
+  dangerSoft: '#4A1526',
+  info: '#4CC2FF',
+  infoSoft: '#0E3450',
 
   shadowSm: '0 1px 2px rgba(0, 0, 0, 0.45)',
   shadowMd: '0 6px 16px rgba(0, 0, 0, 0.50), 0 0 0 1px rgba(167, 139, 250, 0.08)',
   shadowLg: '0 22px 52px rgba(0, 0, 0, 0.65), 0 0 0 1px rgba(167, 139, 250, 0.14)',
 } as const;
 
-export const radii = { sm: 8, md: 12, lg: 18, xl: 26, pill: 999 } as const;
+export const radii = { sm: 8, md: 10, lg: 14, xl: 20, pill: 999 } as const;
 
 /** Grade de 4px. */
 export const space = (n: number): number => n * 4;
@@ -125,6 +125,11 @@ export const gradients = {
 export const fonts = {
   display: "'Outfit', -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif",
   body: "'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif",
+  mono: "ui-monospace, 'Cascadia Code', 'SF Mono', Consolas, 'Liberation Mono', monospace",
 } as const;
+
+export const focusRing = '0 0 0 3px color-mix(in srgb, var(--primary) 45%, transparent)';
+
+export const sizes = { sidebar: 264, tapMin: 32, tapMinMobile: 44, targetMin: 24 } as const;
 
 export const breakpoints = { md: 720, sm: 480, min: 360 } as const;

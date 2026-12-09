@@ -12,12 +12,12 @@ const proxy = api
 
 export default defineConfig({
   plugins: [react()],
-  server: { proxy },
+  server: { proxy, fs: { allow: ['.', '../../docs/estudos'] } },
   build: {
     outDir: 'dist',
     emptyOutDir: true,
     modulePreload: { polyfill: false },
     assetsInlineLimit: 0,
   },
-  test: { environment: 'jsdom', globals: false },
+  test: { environment: 'jsdom', globals: false, css: { include: [/(tokens|app)\.css(\?|$)/, /data-table\.module\.css(\?|$)/] } },
 });

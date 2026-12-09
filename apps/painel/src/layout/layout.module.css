@@ -1,4 +1,4 @@
-.shell { display: grid; grid-template-columns: 252px minmax(0, 1fr); min-height: 100vh; }
+.shell { display: grid; grid-template-columns: var(--sidebar-w) minmax(0, 1fr); min-height: 100vh; }
 .skipLink { position: absolute; top: 8px; left: 8px; z-index: 100; padding: 8px 16px; border-radius: 8px; background: var(--primary); color: var(--primary-on); transform: translateY(-200%); }
 .skipLink:focus-visible { transform: none; }
 

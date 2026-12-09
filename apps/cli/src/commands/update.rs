@@ -9,6 +9,7 @@ use anyhow::{Context, Result};
 
 use crate::commands::skill::{self, Scope};
 use crate::commands::tool_hooks;
+use crate::commands::update_required;
 use crate::embedded;
 use crate::harness::Harness;
 use crate::manifest::{self, Manifest};
@@ -16,20 +17,6 @@ use crate::routing;
 use crate::support::{config_get, config_list, lexical, sha256_hex};
 
 const CONFIG_DIR: &str = "config/";
-
-/// Itens que o contexto obrigatório precisa ter desde a v0.2.0 (RF-25).
-const REQUIRED_CONTEXT: &[&str] = &["personas/coordenador.md"];
-
-/// Itens de lista (arquivo, chave, item) que o binário exige nas listas já instaladas (RF-08).
-const REQUIRED_LIST_ITEMS: &[(&str, &str, &str)] = &[
-    ("config/tasks.yml", "evidence_fields", "Título"),
-    ("config/tasks.yml", "evidence_optional_fields", "Espera"),
-    ("config/tasks.yml", "evidence_optional_fields", "Como"),
-    ("config/tasks.yml", "evidence_optional_fields", "Mostra"),
-    ("config/tasks.yml", "evidence_optional_fields", "Cobre"),
-    ("config/tasks.yml", "evidence_optional_fields", "Onde olhar"),
-    ("config/tasks.yml", "evidence_optional_fields", "Reproduzir"),
-];
 
 const SKILL_FILE: &str = "SKILL.md";
 
@@ -98,8 +85,9 @@ pub fn run() -> Result<()> {
     remove_obsolete_keys(&harness, &mut changes)?;
     update_binary_files(&harness, &previous, &current, &mut changes)?;
     merge_configs(&harness, &mut changes)?;
-    ensure_required_context(&harness, &mut changes)?;
-    ensure_required_list_items(&harness, &mut changes)?;
+    let lists = update_required::ensure_required(&harness)?;
+    changes.added_keys.extend(lists.added);
+    changes.removed_keys.extend(lists.removed);
     match write_tool_hooks(&harness)? {
         ToolHooks::Written(label, path) => changes.hooks.push((label, path)),
         ToolHooks::Invalid(path) => changes.conflicts.push(invalid_settings_warning(
@@ -178,83 +166,6 @@ fn merge_configs(harness: &Harness, changes: &mut Changes) -> Result<()> {
             .extend(added.into_iter().map(|key| format!("{path}: {key}")));
     }
     Ok(())
-}
-
-/// Garante os itens de `REQUIRED_CONTEXT` na lista `required` de `config/context.yml`, que o
-/// `merge_keys` não completa por já existir a chave (RF-25, CB-06).
-fn ensure_required_context(harness: &Harness, changes: &mut Changes) -> Result<()> {
-    let added = ensure_list_items(harness, "config/context.yml", "required", REQUIRED_CONTEXT)?;
-    changes.added_keys.extend(
-        added
-            .into_iter()
-            .map(|item| format!("config/context.yml: required.{item}")),
-    );
-    Ok(())
-}
-
-/// Acrescenta os itens de `REQUIRED_LIST_ITEMS` às listas que o projeto já tem, sem tocar nas
-/// demais listas (RF-08, CB-06).
-fn ensure_required_list_items(harness: &Harness, changes: &mut Changes) -> Result<()> {
-    for (file, key, item) in REQUIRED_LIST_ITEMS {
-        let added = ensure_list_items(harness, file, key, &[item])?;
-        changes.added_keys.extend(
-            added
-                .into_iter()
-                .map(|item| format!("{file}: {key}: {item}")),
-        );
-    }
-    Ok(())
-}
-
-/// Acrescenta no fim da lista `key` do arquivo os itens que faltam e devolve os acrescentados.
-/// Arquivo ou lista ausente não é tratado aqui: o `merge_keys` cria a chave.
-fn ensure_list_items(
-    harness: &Harness,
-    file: &str,
-    key: &str,
-    items: &[&str],
-) -> Result<Vec<String>> {
-    let path = harness.root.join(file);
-    let Ok(content) = fs::read_to_string(&path) else {
-        return Ok(Vec::new());
-    };
-    let current = config_list(&path, key).unwrap_or_default();
-    let mut lines: Vec<String> = content.lines().map(str::to_string).collect();
-    let header_line = format!("{key}:");
-    let empty_line = format!("{key}: []");
-    let mut added = Vec::new();
-    for item in items {
-        if current.iter().any(|existing| existing == item) {
-            continue;
-        }
-        let Some(header) = lines
-            .iter()
-            .position(|line| line.trim_end() == header_line || line.trim_end() == empty_line)
-        else {
-            continue;
-        };
-        if lines[header].trim_end() == empty_line {
-            lines[header] = header_line.clone();
-        }
-        let mut insert_at = header + 1;
-        for (offset, line) in lines.iter().enumerate().skip(header + 1) {
-            let trimmed = line.trim_start();
-            if trimmed.starts_with("- ") {
-                insert_at = offset + 1;
-            } else if !line.is_empty() && !line.starts_with(' ') && !trimmed.starts_with('#') {
-                break;
-            }
-        }
-        lines.insert(insert_at, format!("  - {item}"));
-        added.push(item.to_string());
-    }
-    if added.is_empty() {
-        return Ok(added);
-    }
-    let mut merged = lines.join("\n");
-    merged.push('\n');
-    write(&path, merged.as_bytes())?;
-    Ok(added)
 }
 
 /// Tira os redirecionamentos e a linha do catálogo de cada skill padrão do manifesto anterior que o

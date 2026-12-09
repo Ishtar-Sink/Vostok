@@ -12,12 +12,15 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use anyhow::{anyhow, bail, Context, Result};
 use clap::Subcommand;
 
+use super::short_output;
 use crate::commands::loops::{self, Counters, Loop, Observation, Scope, Signal, Target};
 use crate::commands::rehearsal::{self, Finding, Record, Recorded};
 use crate::commands::task_cancel::{cancelled_status, spec_delivered, wave_status};
 use crate::evidence_reuse::{self, Entry, InputStamp, ReuseIndex};
 use crate::harness::Harness;
 use crate::models;
+mod brief;
+
 use crate::support::{
     condition_near, config_get, config_list, containing_line, evidence_subitem,
     evidence_subitem_errors, excerpt_holding, find_lines, frontmatter_get, frontmatter_lines,
@@ -50,6 +53,8 @@ pub enum TaskCommand {
         spec_id: Option<String>,
         task_id: Option<String>,
         numbers: Vec<usize>,
+        #[arg(long)]
+        detalhe: bool,
     },
     /// Aprovação de tarefas.
     #[command(subcommand)]
@@ -126,6 +131,9 @@ pub enum TaskCommand {
     Brief {
         spec_id: Option<String>,
         task_id: Option<String>,
+        /// Parte da saída a imprimir, quando ela passa do teto.
+        #[arg(long, value_parser = clap::value_parser!(u32).range(1..))]
+        parte: Option<u32>,
     },
     /// Converte as tarefas da spec para o formato de pasta.
     Migrate { spec_id: Option<String> },
@@ -297,6 +305,8 @@ pub enum ApproveCommand {
         task_ids: Vec<String>,
         #[arg(long)]
         all: bool,
+        #[arg(long)]
+        detalhe: bool,
     },
     /// Aprova as tarefas, todas ou nenhuma.
     Approve {
@@ -304,6 +314,8 @@ pub enum ApproveCommand {
         task_ids: Vec<String>,
         #[arg(long)]
         all: bool,
+        #[arg(long)]
+        detalhe: bool,
     },
 }
 
@@ -397,25 +409,6 @@ const IMAGE_EXTENSIONS: [&str; 5] = [".png", ".jpg", ".jpeg", ".webp", ".gif"];
 /// Primeiras palavras de um comando que só lê arquivos: como evidência, não comprovam comportamento.
 const READING_COMMANDS: [&str; 6] = ["grep", "sed", "cat", "head", "tail", "awk"];
 
-/// Roteiro fixo do briefing; `<SPEC_ID>` e `<TASK_ID>` são trocados pelos IDs da tarefa.
-const BRIEF_ROUTE: &str = "1. Confira no registro abaixo a linha `baseline` e não mude nada sem ela.
-2. Leia os arquivos de \"Ler\" por busca e trecho (`grep -n`, `sed -n`), nunca inteiro um arquivo com mais de 400 linhas.
-3. Implemente primeiro os testes pedidos e confirme que falham.
-4. Siga os \"Passos\", mudando só os arquivos de \"Mudar\".
-5. Grave em `vostok/work/tasks/<SPEC_ID>/<TASK_ID>/frases.json` uma frase em linguagem simples por trecho da diff, dizendo o que ele muda: `{\"<arquivo>\": {\"@@ -a,b +c,d @@\": \"frase\"}}`, chave sem o texto depois do segundo `@@`. Trechos, na raiz do projeto: `git diff --no-color --no-ext-diff --no-textconv --no-renames <baseline_commit> -- <arquivo>` (`baseline_commit` do estado da tarefa); fora do git, `git diff --no-color --no-ext-diff --no-textconv --no-index -- /dev/null <arquivo>`.
-6. Verifique com `vostok task check <SPEC_ID> <TASK_ID>` até passar.
-7. Sem commit, sem stage, sem `vostok task tests|regression|evidence|finish` (nem `vostok task evidence <SPEC_ID> <TASK_ID> --antecipada`, que é do Coordenador depois da onda), sem ler segredos.
-8. Se um passo exigir algo fora da tarefa, pare e devolva a pergunta.
-9. Devolva um bloco de até 5 linhas: `Resultado:`, `Arquivos:`, `Verificação:` (a última linha do `vostok task check`), `Em aberto:`.
-";
-
-/// Itens fixos de `# Regras` do briefing, antes dos `rules/...` da entrada `execute-task`.
-const BRIEF_RULES: [&str; 3] = [
-    "rules/agent/boundaries.md",
-    "rules/project/security.md",
-    "rules/project/language.md",
-];
-
 pub fn run(command: TaskCommand) -> Result<()> {
     let tasks = Tasks::new(Harness::from_current_dir()?)?;
     match command {
@@ -463,12 +456,13 @@ pub fn run(command: TaskCommand) -> Result<()> {
             spec_id,
             task_id,
             numbers,
+            detalhe,
         } => {
             let (spec, task) = filled(spec_id, task_id, MARK_CRITERIA_USAGE)?;
             if numbers.is_empty() {
                 return Err(usage(MARK_CRITERIA_USAGE));
             }
-            tasks.mark_criteria(&spec, &task, &numbers)
+            tasks.mark_criteria(&spec, &task, &numbers, detalhe)
         }
         TaskCommand::CheckDone { spec_id, task_id } => {
             let (spec, task) = filled(spec_id, task_id, CHECK_DONE_USAGE)?;
@@ -505,9 +499,13 @@ pub fn run(command: TaskCommand) -> Result<()> {
                 tasks.baseline(&spec, &task, sem_reaproveitar)
             }
         }
-        TaskCommand::Brief { spec_id, task_id } => {
+        TaskCommand::Brief {
+            spec_id,
+            task_id,
+            parte,
+        } => {
             let (spec, task) = given(spec_id, task_id, BRIEF_USAGE)?;
-            tasks.brief(&spec, &task)
+            tasks.brief(&spec, &task, parte)
         }
         TaskCommand::Migrate { spec_id } => {
             let spec = spec_id
@@ -1048,67 +1046,6 @@ impl Tasks {
         ))
     }
 
-    /// Briefing do subagente: regras, persona, roteiro e tarefa com o registro de execução.
-    fn brief(&self, spec: &str, task: &str) -> Result<()> {
-        let file = self.find_task(spec, task)?;
-        let status = status_of(&file);
-        let has_baseline = self.evidence_dir(&file)?.join("baseline").is_dir();
-        if status == self.status.queued {
-            bail!("a tarefa {task} está na fila; execute antes: vostok task begin {spec} {task}");
-        }
-        if status != self.status.in_progress || !has_baseline {
-            let hint = if has_baseline {
-                String::new()
-            } else {
-                format!("; execute: vostok task baseline {spec} {task}")
-            };
-            bail!("a tarefa {task} está com status '{status}'; o briefing só sai para tarefa '{}' com baseline coletado{hint}", self.status.in_progress);
-        }
-        let root = &self.harness.root;
-        let map = fs::read_to_string(self.harness.config_file("context.yml"))?;
-        let mut rules: Vec<String> = BRIEF_RULES.iter().map(|rule| rule.to_string()).collect();
-        for entry in crate::commands::context::skill_entries(&map, "execute-task") {
-            if entry.starts_with("rules/") && !rules.contains(&entry) {
-                rules.push(entry);
-            }
-        }
-        let mut text = String::from("# Regras\n");
-        for rule in &rules {
-            match fs::read_to_string(root.join(rule)) {
-                Ok(content) => text.push_str(&format!("\n{}\n", content.trim_end())),
-                Err(_) => eprintln!("Aviso: '{rule}' não encontrado em {}", root.display()),
-            }
-        }
-        let persona = match TaskDoc::at(&file)
-            .get("persona")
-            .unwrap_or_default()
-            .as_str()
-        {
-            "" | "-" | "null" => "desenvolvedor".to_string(),
-            persona => persona.to_string(),
-        };
-        text.push_str("\n# Persona\n");
-        let persona_file = format!("personas/{persona}.md");
-        match fs::read_to_string(root.join(&persona_file)) {
-            Ok(content) => text.push_str(&format!("\n{}\n", content.trim_end())),
-            Err(_) => eprintln!(
-                "Aviso: '{persona_file}' não encontrado em {}",
-                root.display()
-            ),
-        }
-        let route = BRIEF_ROUTE
-            .replace("<SPEC_ID>", spec)
-            .replace("<TASK_ID>", task);
-        text.push_str(&format!("\n# Roteiro\n\n{route}\n# Tarefa\n\n"));
-        text.push_str(&self.load_text(spec, task)?);
-        let record = self.cfg("record_section")?;
-        if let Some(section) = markdown_section(&TaskDoc::at(&file).text()?, &record) {
-            text.push_str(&format!("\n## {record}\n{}\n", trim_newlines(&section)));
-        }
-        print!("{text}");
-        Ok(())
-    }
-
     /// Material do executivo e do técnico: a instrução, o que a tarefa pedia, o diff resumido dos
     /// caminhos de "Mudar", as evidências com o resultado e o registro.
     fn describe(&self, spec: &str, task: &str) -> Result<()> {
@@ -1556,7 +1493,13 @@ impl Tasks {
 
     /// Marca `[x]` nos critérios de conclusão pedidos, contados de 1, e mantém o hash da tarefa em
     /// dia quando ele já estava: a marca não vira edição manual (SPEC-061).
-    fn mark_criteria(&self, spec: &str, task: &str, numbers: &[usize]) -> Result<()> {
+    fn mark_criteria(
+        &self,
+        spec: &str,
+        task: &str,
+        numbers: &[usize],
+        detalhe: bool,
+    ) -> Result<()> {
         let file = self.existing_task(spec, task)?;
         let status = status_of(&file);
         let running = [
@@ -1593,7 +1536,11 @@ impl Tasks {
             }
             self.record_step(&file, "critérios", "marcados", &listed)?;
         }
-        println!("Critérios marcados em {task}: {listed}.");
+        let checked = short_output::checked_count(&marked, &heading);
+        println!(
+            "{}",
+            short_output::criteria(task, &listed, checked, total, detalhe)
+        );
         Ok(())
     }
 
@@ -1633,17 +1580,19 @@ impl Tasks {
     // --- approve ---
 
     fn run_approve(&self, command: ApproveCommand) -> Result<()> {
-        let (spec, ids, all, apply) = match command {
+        let (spec, ids, all, detalhe, apply) = match command {
             ApproveCommand::Validate {
                 spec_id,
                 task_ids,
                 all,
-            } => (spec_id, task_ids, all, false),
+                detalhe,
+            } => (spec_id, task_ids, all, detalhe, false),
             ApproveCommand::Approve {
                 spec_id,
                 task_ids,
                 all,
-            } => (spec_id, task_ids, all, true),
+                detalhe,
+            } => (spec_id, task_ids, all, detalhe, true),
         };
         let spec = spec
             .filter(|spec| !spec.is_empty())
@@ -1652,19 +1601,42 @@ impl Tasks {
         let problems = self.approval_problems(&spec, &files)?;
         if !problems.is_empty() {
             let unchanged = if apply { "; nenhuma foi alterada" } else { "" };
+            let list: Vec<short_output::Problem> = problems
+                .iter()
+                .map(|line| {
+                    let (id, message) = line.split_once(": ").unwrap_or((line, ""));
+                    let path =
+                        short_output::from_project(&self.task_file(&spec, id), &self.harness.root);
+                    short_output::Problem {
+                        id: id.to_string(),
+                        path,
+                        message: message.to_string(),
+                        line: line.clone(),
+                    }
+                })
+                .collect();
+            let header = format!("as tarefas de {spec} não podem ser aprovadas{unchanged}");
             bail!(
-                "as tarefas de {spec} não podem ser aprovadas{unchanged}:\n{}",
-                problems.join("\n")
+                "{}",
+                short_output::problems(&header, "tarefas", &list, detalhe)
             );
         }
         if apply {
             self.approve(&files)?;
-            println!("Tarefas de {spec} aprovadas:");
-        } else {
-            println!("Tarefas de {spec} que podem ser aprovadas:");
         }
-        for file in &files {
-            println!("- {}", task_id_of(file));
+        let head = if apply {
+            format!("Tarefas de {spec} aprovadas")
+        } else {
+            format!("Tarefas de {spec} que podem ser aprovadas")
+        };
+        let ids: Vec<String> = files.iter().map(|file| task_id_of(file)).collect();
+        if detalhe {
+            println!("{head}:");
+            for id in &ids {
+                println!("- {id}");
+            }
+        } else {
+            println!("{}", short_output::listed(&head, &ids));
         }
         for file in &files {
             self.print_dashdash_warnings(file)?;
@@ -1688,14 +1660,11 @@ impl Tasks {
                     .collect();
             timeouts.sort();
             for (name, seconds) in timeouts {
-                let limit = if seconds == 0 {
-                    "sem tempo-limite".to_string()
-                } else {
-                    format!("com tempo-limite de {seconds} s")
-                };
-                lines.push(format!(
-                    "- {}: {name} {limit} (padrão {default} s)",
-                    task_id_of(file)
+                lines.push(short_output::timeout_line(
+                    &task_id_of(file),
+                    &name,
+                    seconds,
+                    default,
                 ));
             }
         }
@@ -9674,10 +9643,7 @@ pub(super) fn evidence_title_errors(
     errors
 }
 
-/// Aviso de um comando de `dashdash_commands`.
-pub(super) fn dashdash_warning(task: &str, command: &str) -> String {
-    format!("Aviso: {task}: o comando '{command}' passa argumentos depois de '--' para o script; confira se o filtro é aplicado")
-}
+pub(super) use super::short_output::{dashdash_warning, grep_pipefail_warning};
 
 /// Comandos da "Verificação" com um `grep` que, sem ocorrência, derruba o bloco sob `pipefail`:
 /// numa substituição `$(...)` ou antes de `| wc -l`, sem `|| true`. O `grep` que só filtra a saída
@@ -9695,11 +9661,6 @@ pub(super) fn grep_pipefail_commands(block: &str) -> Vec<String> {
         })
         .map(str::to_string)
         .collect()
-}
-
-/// Aviso de um comando de `grep_pipefail_commands`.
-pub(super) fn grep_pipefail_warning(task: &str, command: &str) -> String {
-    format!("Aviso: {task}: o comando '{command}' sai com erro sob pipefail quando o grep não acha nada; acrescente '|| true' ou use 'grep -c'")
 }
 
 /// Item "- `arquivo` (print): `comando`".

@@ -7,6 +7,7 @@ use vostok::embedded;
 
 const LIMIT: usize = 25_000;
 const FORMATS: &str = "skills/default/approve-plan/references/formatos.md";
+const PLAN_FORMATS: &str = "skills/default/plan-tasks/references/formatos.md";
 const TRIMMED_SKILLS: [&str; 13] = [
     "adjust-plan",
     "adjust-project",
@@ -121,4 +122,49 @@ fn formats_fit_the_maps_that_load_them() {
         let count = out.chars().count();
         assert!(count < LIMIT, "{skill} com {count} caracteres");
     }
+}
+
+#[test]
+fn ct27_plan_tasks_formats_live_in_references() {
+    let formats = embedded_text(PLAN_FORMATS);
+    for item in [
+        "## Tabela de tarefas",
+        "## Tabela de personas",
+        "## Tabela de componentes",
+        "## Tabela de fatos",
+        "## Resumo do plano",
+        "| TASK-01 | Título curto | O que a tarefa entrega, em uma frase. |",
+    ] {
+        assert!(formats.contains(item), "{item}");
+    }
+    let plan = embedded_text("skills/default/plan-tasks/SKILL.md");
+    for gone in ["### Tabela de", "](#tabela-de-", "](#resumo-do-plano)"] {
+        assert!(!plan.contains(gone), "{gone}");
+    }
+    for anchor in [
+        "tabela-de-tarefas",
+        "tabela-de-personas",
+        "tabela-de-componentes",
+        "tabela-de-fatos",
+        "resumo-do-plano",
+    ] {
+        let link = format!("(references/formatos.md#{anchor})");
+        assert!(plan.contains(&link), "{link}");
+    }
+    let adjust = embedded_text("skills/default/adjust-plan/SKILL.md");
+    assert!(adjust.contains("(../plan-tasks/references/formatos.md)"));
+    assert!(!adjust.contains("\"Formatos de resposta\" da skill [plan-tasks]"));
+    assert!(!adjust.contains("formato \"Resumo do plano\" da skill"));
+}
+
+#[test]
+fn ct27_adjust_plan_map_loads_the_plan_tasks_formats() {
+    let project = Project::new();
+    let out = stdout_of(&project, &["context", "load", "--skill", "adjust-plan"]);
+    assert!(out.contains(&format!("--- arquivo: {PLAN_FORMATS} ---")));
+    assert!(out.contains("## Tabela de fatos"));
+    assert!(!out.contains("--- arquivo: skills/default/plan-tasks/SKILL.md ---"));
+    assert!(!out.contains("(parte "));
+    let count = out.chars().count();
+    assert!(count < LIMIT, "adjust-plan com {count} caracteres");
 }

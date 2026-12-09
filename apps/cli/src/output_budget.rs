@@ -213,3 +213,96 @@ fn cleanup(dir: &Path, keep: &Path) {
         let _ = fs::remove_file(path);
     }
 }
+
+/// Saída dividida em partes pedidas com `--parte`, sem gravar arquivo: os blocos são cortados
+/// entre si e, quando um bloco sozinho passa do teto, entre linhas.
+pub struct Parts<'a> {
+    pub title: &'a str,
+    pub blocks: &'a [String],
+    pub command: &'a str,
+}
+
+/// Imprime a parte pedida (a 1, sem `--parte`); a saída que cabe sai inteira, sem marca.
+pub fn print_parts(parts: &Parts, parte: Option<u32>) -> Result<()> {
+    let whole = parts.blocks.concat();
+    let n = parte.unwrap_or(1) as usize;
+    if whole.chars().count() <= OUTPUT_LIMIT {
+        if n != 1 {
+            missing_part(parts.command, n, 1)?;
+        }
+        print!("{whole}");
+        return Ok(());
+    }
+    let mut blocks = parts.blocks.to_vec();
+    if let Some(first) = blocks.first_mut() {
+        if let Some(rest) = first.strip_prefix(&format!("{}\n", parts.title)) {
+            *first = rest.to_string();
+        }
+    }
+    let bodies = split_bodies(&blocks, part_budget(parts));
+    let total = bodies.len();
+    if n > total {
+        missing_part(parts.command, n, total)?;
+    }
+    print!("{} (parte {n} de {total})\n{}", parts.title, bodies[n - 1]);
+    if n < total {
+        print!("{}", continue_line(parts.command, n + 1));
+    }
+    Ok(())
+}
+
+fn missing_part(command: &str, n: usize, total: usize) -> Result<()> {
+    let noun = if total == 1 { "parte" } else { "partes" };
+    anyhow::bail!(
+        "a parte {n} não existe: a saída tem {total} {noun}; a última é `{command} --parte {total}`"
+    )
+}
+
+fn continue_line(command: &str, next: usize) -> String {
+    format!("\nContinua: rode `{command} --parte {next}` e leia a saída inteira.\n")
+}
+
+/// Caracteres que sobram para o corpo depois do cabeçalho e da linha `Continua:` mais longos.
+fn part_budget(parts: &Parts) -> usize {
+    let header = format!("{} (parte 999 de 999)\n", parts.title);
+    let overhead = header.chars().count() + continue_line(parts.command, 999).chars().count();
+    OUTPUT_LIMIT.saturating_sub(overhead).max(1)
+}
+
+/// Corpos das partes: bloco que cabe no resto da parte entra nela; o que só cabe numa parte vazia
+/// abre outra; o maior que o orçamento entra por linhas, e a linha maior, em pedaços.
+fn split_bodies(blocks: &[String], budget: usize) -> Vec<String> {
+    let mut bodies = vec![String::new()];
+    let mut used = 0;
+    let mut push = |piece: &str, bodies: &mut Vec<String>| {
+        let len = piece.chars().count();
+        if used + len > budget && used > 0 {
+            bodies.push(String::new());
+            used = 0;
+        }
+        if let Some(body) = bodies.last_mut() {
+            body.push_str(piece);
+        }
+        used += len;
+    };
+    for block in blocks {
+        if block.chars().count() <= budget {
+            push(block, &mut bodies);
+            continue;
+        }
+        for line in block.split_inclusive('\n') {
+            for piece in chunks(line, budget) {
+                push(&piece, &mut bodies);
+            }
+        }
+    }
+    bodies
+}
+
+fn chunks(line: &str, budget: usize) -> Vec<String> {
+    let chars: Vec<char> = line.chars().collect();
+    chars
+        .chunks(budget)
+        .map(|chunk| chunk.iter().collect())
+        .collect()
+}

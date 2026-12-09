@@ -143,7 +143,7 @@ fn memory_search_omits_entries_beyond_the_limit() {
     }
     let output = project
         .vostok()
-        .args(["memory", "search", "knowledge", "comum"])
+        .args(["memory", "search", "--detalhe", "knowledge", "comum"])
         .assert()
         .success()
         .get_output()
@@ -477,22 +477,20 @@ fn context_load_with_skill_and_persona_prints_the_skill_context_and_the_persona(
 #[test]
 fn context_load_prints_several_personas_in_the_given_order() {
     let project = Project::new();
-    let output = project
-        .vostok()
-        .args([
-            "context",
-            "load",
-            "--persona",
-            "engenheiro",
-            "--persona",
-            "arquiteto",
-        ])
-        .assert()
-        .success()
-        .get_output()
-        .stdout
-        .clone();
-    let text = String::from_utf8(output).expect("UTF-8");
+    let mut text = String::new();
+    for parte in 1.. {
+        let args = format!("context load --persona engenheiro --persona arquiteto --parte {parte}");
+        let output = project
+            .vostok()
+            .args(args.split(' '))
+            .output()
+            .expect("vostok");
+        let part = String::from_utf8(output.stdout).expect("UTF-8");
+        text.push_str(&part);
+        if !part.contains("\nContinua: rode ") {
+            break;
+        }
+    }
     assert!(position(&text, "personas/engenheiro.md") < position(&text, "personas/arquiteto.md"));
 }
 

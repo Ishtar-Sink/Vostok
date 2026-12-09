@@ -68,7 +68,7 @@ Execute:
 vostok context load --skill adjust-plan --persona planejador
 ```
 
-Os formatos das tabelas do plano estão em "Formatos de resposta" da skill [plan-tasks](../plan-tasks/SKILL.md).
+Os formatos das tabelas do plano estão em [plan-tasks/references/formatos.md](../plan-tasks/references/formatos.md), carregado por este `vostok context load`.
 
 ### 2. Identificar o plano
 
@@ -145,7 +145,7 @@ Não edite nada antes da resposta, nem os ajustes claros. Depois dela, aplique t
 Aplique os ajustes nas seções "Visão geral", "Tarefas", "Componentes por tarefa" e "Fatos de esforço":
 
 - Os IDs das tarefas continuam sequenciais a partir de `TASK-01`. Ao renumerar, atualize as colunas "Dependências" e "Fecha depois de".
-- "Fecha depois de" segue o formato da skill `plan-tasks`: IDs separados por vírgula ou `-`, sem mudar a onda. Num plano sem a coluna, um ajuste que pede espera de fechamento acrescenta a coluna logo depois de "Dependências", com `-` nas demais tarefas.
+- "Fecha depois de" segue o formato da tabela de tarefas de `plan-tasks/references/formatos.md`: IDs separados por vírgula ou `-`, sem mudar a onda. Num plano sem a coluna, um ajuste que pede espera de fechamento acrescenta a coluna logo depois de "Dependências", com `-` nas demais tarefas.
 - Toda tarefa tem uma linha na tabela de fatos, e toda linha de fatos tem uma tarefa.
 - Em planos com a seção "Componentes por tarefa", toda tarefa tem uma linha nela, e todo componente da spec fica em alguma tarefa. Os números de arquivos a criar e a alterar são recalculados pelo `vostok plan adjust record`.
 - Na coluna "Perfil" (ou "Nível", em planos antigos) e na coluna "Onda", deixe o valor atual ou `-`: o `vostok plan adjust record` recalcula, inclusive a seção "Arquivos em comum por onda". Não mexa na seção "Perfis de execução".
@@ -196,7 +196,7 @@ Com a tabela de achados do revisor:
 
 Responda com o template `completion`:
 
-- **O que foi feito:** o caminho do plano, o número do ajuste, a [tabela de ajustes](#tabela-de-ajustes) e o plano atualizado no formato "Resumo do plano" da skill `plan-tasks`.
+- **O que foi feito:** o caminho do plano, o número do ajuste, a [tabela de ajustes](#tabela-de-ajustes) e o plano atualizado no formato "Resumo do plano" de `plan-tasks/references/formatos.md`.
 - Se houve ajuste manual no passo 3, informe o número dele.
 - Acrescente a lista de inferências, se houver, com a letra e o que foi inferido.
 - **Revisão:** depois de "O que foi feito", as correções aplicadas pelo revisor, uma por linha, ou "Nenhum achado" ou "Revisão desligada"; e a pergunta das correções que mudam o escopo, se houver. O resumo do plano mostra a tabela depois das correções.

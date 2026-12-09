@@ -2,6 +2,7 @@
 //! Reproduzem `load-context.sh`, `load-extra-context.sh` e `lib/context.sh`. Com `--persona`, o
 //! contexto carregado é seguido das personas pedidas.
 
+use std::collections::HashSet;
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -10,6 +11,7 @@ use clap::Subcommand;
 
 use crate::commands::hook_refusals::{self, LOAD_RULE};
 use crate::harness::Harness;
+use crate::output_budget::{print_parts, Parts};
 use crate::support::{config_get, config_list, exit_failure, fail, is_kebab_case};
 
 const PERSONAS_DIR: &str = "personas";
@@ -30,6 +32,9 @@ pub enum ContextCommand {
         personas: Vec<String>,
         /// Arquivos ou pastas, relativos à raiz do harness.
         paths: Vec<String>,
+        /// Parte da saída a imprimir, quando ela passa do teto.
+        #[arg(long, value_parser = clap::value_parser!(u32).range(1..))]
+        parte: Option<u32>,
     },
 }
 
@@ -39,16 +44,17 @@ pub fn run(command: ContextCommand) -> Result<()> {
         skill,
         personas,
         paths,
+        parte,
     } = command;
     if !personas.is_empty() && !paths.is_empty() {
         fail(PERSONA_WITH_PATHS);
     }
     let persona_files = persona_files(&harness, &personas);
-    let printer = Printer::new(&harness);
-    let complete = match skill {
-        Some(skill) => load_skill(&harness, &printer, &skill)?,
-        None if paths.is_empty() => load_required(&harness, &printer)?,
-        None => load_paths(&printer, &paths)?,
+    let mut printer = Printer::new(&harness);
+    let complete = match &skill {
+        Some(skill) => load_skill(&harness, &mut printer, skill)?,
+        None if paths.is_empty() => load_required(&harness, &mut printer)?,
+        None => load_paths(&mut printer, &paths)?,
     };
     if complete && !persona_files.is_empty() {
         printer.header("Persona");
@@ -56,11 +62,36 @@ pub fn run(command: ContextCommand) -> Result<()> {
             printer.path(file);
         }
     }
+    let title = printer
+        .blocks
+        .first()
+        .and_then(|block| block.lines().next());
+    let parts = Parts {
+        title: title.unwrap_or_default(),
+        blocks: &printer.blocks,
+        command: &part_command(skill.as_deref(), &personas, &paths),
+    };
+    print_parts(&parts, parte)?;
     if !complete {
         exit_failure();
     }
     hook_refusals::reset(&harness, &[LOAD_RULE]);
     Ok(())
+}
+
+/// Comando que repete esta carga, para a linha que pede a próxima parte.
+fn part_command(skill: Option<&str>, personas: &[String], paths: &[String]) -> String {
+    let mut command = String::from("vostok context load");
+    if let Some(skill) = skill {
+        command.push_str(&format!(" --skill {skill}"));
+    }
+    for persona in personas {
+        command.push_str(&format!(" --persona {persona}"));
+    }
+    for path in paths {
+        command.push_str(&format!(" {path}"));
+    }
+    command
 }
 
 /// Caminhos absolutos das personas pedidas, na ordem dada; recusa nome vazio ou inexistente.
@@ -105,7 +136,7 @@ fn persona_files(harness: &Harness, names: &[String]) -> Vec<String> {
 }
 
 /// Contexto obrigatório: cada item de `required`. Um item ausente só gera aviso.
-fn load_required(harness: &Harness, printer: &Printer) -> Result<bool> {
+fn load_required(harness: &Harness, printer: &mut Printer) -> Result<bool> {
     let sources = config_list(&harness.config_file("context.yml"), "required")?;
     printer.header("Contexto obrigatório do harness");
     for source in sources.iter().filter(|source| !source.is_empty()) {
@@ -113,27 +144,30 @@ fn load_required(harness: &Harness, printer: &Printer) -> Result<bool> {
             eprintln!("Aviso: '{source}' não encontrado em {}", printer.root);
         }
     }
-    print_active_autonomies(harness);
+    if let Some(block) = active_autonomies_block(harness) {
+        printer.blocks.push(block);
+    }
     Ok(true)
 }
 
 /// Cada aval ativo, citado pelo ID da spec que o recebeu: ele nunca vale para outra spec.
-fn print_active_autonomies(harness: &Harness) {
+fn active_autonomies_block(harness: &Harness) -> Option<String> {
     let autonomies = crate::commands::spec::active_autonomies(harness);
     if autonomies.is_empty() {
-        return;
+        return None;
     }
-    println!("\n# Aval de condução autônoma\n");
+    let mut block = String::from("\n# Aval de condução autônoma\n\n");
     for (spec_id, autonomy, decisions) in autonomies {
-        println!(
-            "- {spec_id}: desde {}, até {}, dado em {}. Decisões registradas: {decisions}. O aval vale só para a {spec_id}; qualquer outra spec segue os portões normais e o agente pergunta antes de agir nela.",
+        block.push_str(&format!(
+            "- {spec_id}: desde {}, até {}, dado em {}. Decisões registradas: {decisions}. O aval vale só para a {spec_id}; qualquer outra spec segue os portões normais e o agente pergunta antes de agir nela.\n",
             autonomy.desde, autonomy.ate, autonomy.data
-        );
+        ));
     }
+    Some(block)
 }
 
 /// Contexto adicional: os caminhos pedidos, mesmo depois de um ausente.
-fn load_paths(printer: &Printer, paths: &[String]) -> Result<bool> {
+fn load_paths(printer: &mut Printer, paths: &[String]) -> Result<bool> {
     printer.header("Contexto adicional");
     let mut complete = true;
     for source in paths {
@@ -146,7 +180,7 @@ fn load_paths(printer: &Printer, paths: &[String]) -> Result<bool> {
 }
 
 /// Contexto adicional de uma skill: os itens da entrada dela no mapa `skills`.
-fn load_skill(harness: &Harness, printer: &Printer, skill: &str) -> Result<bool> {
+fn load_skill(harness: &Harness, printer: &mut Printer, skill: &str) -> Result<bool> {
     if skill.is_empty() {
         fail("Uso: vostok context load --skill <nome>");
     }
@@ -264,23 +298,27 @@ pub(crate) fn strip_trailing_comment(value: &str) -> &str {
     value[..hash].trim_end_matches([' ', '\t'])
 }
 
-/// Impressão dos arquivos de contexto, com os caminhos relativos à raiz do harness.
+/// Blocos da saída do contexto, com os caminhos relativos à raiz do harness e cada arquivo uma vez.
 struct Printer {
     root: String,
+    blocks: Vec<String>,
+    seen: HashSet<PathBuf>,
 }
 
 impl Printer {
     fn new(harness: &Harness) -> Self {
         Self {
             root: harness.root.to_string_lossy().into_owned(),
+            blocks: Vec::new(),
+            seen: HashSet::new(),
         }
     }
 
-    fn header(&self, title: &str) {
-        println!("# {title}");
-        println!();
-        println!("Raiz do harness: `{}`", self.root);
-        println!("Caminhos relativos citados em cada arquivo partem da pasta daquele arquivo.");
+    fn header(&mut self, title: &str) {
+        self.blocks.push(format!(
+            "# {title}\n\nRaiz do harness: `{}`\nCaminhos relativos citados em cada arquivo partem da pasta daquele arquivo.\n",
+            self.root
+        ));
     }
 
     /// Caminho absoluto, relativo à raiz do harness ou, se não existir lá, ao diretório atual.
@@ -300,7 +338,7 @@ impl Printer {
     }
 
     /// Imprime um arquivo ou todos os arquivos de uma pasta. Falso se o caminho não existir.
-    fn path(&self, path: &str) -> bool {
+    fn path(&mut self, path: &str) -> bool {
         let target = Path::new(path);
         if target.is_file() {
             self.file(path);
@@ -321,13 +359,19 @@ impl Printer {
         true
     }
 
-    fn file(&self, path: &str) {
+    fn file(&mut self, path: &str) {
+        let key = fs::canonicalize(path).unwrap_or_else(|_| PathBuf::from(path));
+        if !self.seen.insert(key) {
+            return;
+        }
         let shown = path
             .strip_prefix(&format!("{}/", self.root))
             .unwrap_or(path);
-        println!("\n--- arquivo: {shown} ---\n");
         let content = fs::read(path).unwrap_or_default();
-        println!("{}", String::from_utf8_lossy(&content));
+        self.blocks.push(format!(
+            "\n--- arquivo: {shown} ---\n\n{}\n",
+            String::from_utf8_lossy(&content)
+        ));
     }
 }
 

@@ -14,6 +14,8 @@ spec
 approve
 @vostok 8
 validate
+@vostok 9
+--detalhe
 @vostok 8
 SPEC-006
 @cwd 9

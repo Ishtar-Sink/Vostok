@@ -17,7 +17,7 @@ required:
 skills:
   adjust-plan:
     - config/tasks.yml
-    - skills/default/plan-tasks/SKILL.md
+    - skills/default/plan-tasks/references/formatos.md
   adjust-spec:
     - rules/project/naming-convention.md
     - skills/default/refine-spec/references/sections.md

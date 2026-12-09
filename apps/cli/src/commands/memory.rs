@@ -8,6 +8,7 @@ use std::path::{Path, PathBuf};
 use anyhow::{bail, Context, Result};
 use clap::Subcommand;
 
+use crate::commands::short_output::{self, print_or_empty};
 use crate::harness::Harness;
 use crate::support::{
     config_block, config_get, config_list, config_set, fail, frontmatter_get, join_records,
@@ -30,6 +31,8 @@ pub enum MemoryCommand {
         kind: Option<String>,
         #[arg(allow_hyphen_values = true)]
         terms: Vec<String>,
+        #[arg(long)]
+        detalhe: bool,
     },
     /// Atualiza um campo de uma entrada.
     Update {
@@ -47,9 +50,13 @@ pub fn run(command: MemoryCommand) -> Result<()> {
         MemoryCommand::Search { id: Some(id), .. } => memory.search_id(&id),
         MemoryCommand::Search {
             kind: Some(kind),
-            terms,
+            mut terms,
+            detalhe,
             ..
-        } => memory.search(&kind, &terms),
+        } => {
+            let detalhe = short_output::take_detail(&mut terms) || detalhe;
+            memory.search(&kind, &terms, detalhe)
+        }
         MemoryCommand::Search { .. } => bail!(SEARCH_USAGE),
         MemoryCommand::Update { id, field, value } => memory.update(&id, &field, &value),
     }
@@ -270,7 +277,7 @@ impl Memory {
         Ok(())
     }
 
-    fn search(&self, kind: &str, terms: &[String]) -> Result<()> {
+    fn search(&self, kind: &str, terms: &[String], detalhe: bool) -> Result<()> {
         let files = self.files_for(kind)?;
         let mut all = Vec::new();
         for file in &files {
@@ -280,7 +287,7 @@ impl Memory {
             index(&all)
         } else {
             let limit: usize = self.setting("search_max_results")?.parse().unwrap_or(0);
-            by_terms(&all, terms, limit)
+            short_output::memory(&by_terms(&all, terms, limit), detalhe)
         };
         print_or_empty(&output);
         Ok(())
@@ -460,16 +467,6 @@ fn normalize(text: &str) -> String {
             folded.to_lowercase()
         })
         .collect()
-}
-
-/// Imprime o resultado sem as quebras de linha finais, ou o aviso de busca vazia.
-fn print_or_empty(output: &str) {
-    let output = output.trim_end_matches('\n');
-    if output.is_empty() {
-        println!("Nenhuma entrada encontrada.");
-    } else {
-        println!("{output}");
-    }
 }
 
 /// `render` linha a linha, como o `awk` dos scripts: toda linha termina com `\n`.

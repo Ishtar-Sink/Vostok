@@ -22,6 +22,7 @@ pub mod record_time;
 pub mod rehearsal;
 pub mod review;
 pub mod rules;
+pub mod short_output;
 pub mod skill;
 pub mod spec;
 pub mod suggest;
@@ -30,6 +31,7 @@ pub mod task_cancel;
 pub mod task_cancel_rollback;
 pub mod tool_hooks;
 pub mod update;
+pub mod update_required;
 
 use anyhow::{bail, Result};
 

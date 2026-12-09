@@ -16,7 +16,7 @@ use crate::changes;
 use crate::commands::loops::{self, Counters, Loop, Observation, Scope, Signal, Target};
 use crate::commands::task::{task_entries, TaskDoc};
 use crate::commands::task_cancel::is_closed;
-use crate::commands::{plan, project, review, task_cancel_rollback};
+use crate::commands::{plan, project, review, short_output, task_cancel_rollback};
 use crate::harness::Harness;
 use crate::support::{
     clean_title, config_block, config_get, config_list, config_set, exit_failure, frontmatter_get,
@@ -92,7 +92,11 @@ pub enum AutonomyCommand {
     /// Mostra o aval; sai com 0 só quando ele está ativo para esta spec.
     Status { spec_id: String },
     /// Mostra o próximo portão da spec sob o aval; sai com 1 e o motivo quando não há passo a dar sozinho.
-    Next { spec_id: String },
+    Next {
+        spec_id: String,
+        #[arg(long)]
+        detalhe: bool,
+    },
 }
 
 #[derive(Debug, Subcommand)]
@@ -117,7 +121,11 @@ pub enum AdjustCommand {
 #[derive(Debug, Subcommand)]
 pub enum ApproveCommand {
     /// Lista os impedimentos, sem alterar nada.
-    Validate { spec_id: String },
+    Validate {
+        spec_id: String,
+        #[arg(long)]
+        detalhe: bool,
+    },
     /// Aprova a spec.
     Approve { spec_id: String },
 }
@@ -159,8 +167,8 @@ pub fn run(command: SpecCommand) -> Result<()> {
             Some(summary) => record(&specs, &spec_id, &summary, ids.as_deref(), revisor),
             None => bail!("{ADJUST_USAGE}"),
         },
-        SpecCommand::Approve(ApproveCommand::Validate { spec_id }) => {
-            validate_approval(&specs, &spec_id)
+        SpecCommand::Approve(ApproveCommand::Validate { spec_id, detalhe }) => {
+            validate_approval(&specs, &spec_id, detalhe)
         }
         SpecCommand::Approve(ApproveCommand::Approve { spec_id }) => approve(&specs, &spec_id),
         SpecCommand::Autonomy(AutonomyCommand::Grant {
@@ -174,7 +182,9 @@ pub fn run(command: SpecCommand) -> Result<()> {
         SpecCommand::Autonomy(AutonomyCommand::Status { spec_id }) => {
             autonomy_status(&specs, &spec_id)
         }
-        SpecCommand::Autonomy(AutonomyCommand::Next { spec_id }) => autonomy_next(&specs, &spec_id),
+        SpecCommand::Autonomy(AutonomyCommand::Next { spec_id, detalhe }) => {
+            autonomy_next(&specs, &spec_id, detalhe)
+        }
     }
 }
 
@@ -2387,26 +2397,31 @@ struct TaskGate {
     wave: usize,
 }
 
-fn autonomy_next(specs: &Specs, spec_id: &str) -> Result<()> {
+fn autonomy_next(specs: &Specs, spec_id: &str, detalhe: bool) -> Result<()> {
     match next_gate(specs, spec_id)? {
         Step::Gate { next, reason } => {
             let harness = &specs.harness;
             let (_, autonomy, _) = autonomy_state(harness, spec_id)?;
             let since = autonomy.map(|autonomy| autonomy.data).unwrap_or_default();
             if let Some(brake) = loops::brake_since(harness, spec_id, &since) {
-                print!("{}", park_gate(specs, spec_id, &next, &brake, &since));
+                print!(
+                    "{}",
+                    short_output::park_gate(harness, spec_id, &next, &brake, &since)
+                );
                 return Ok(());
             }
             let found = count_gate(specs, spec_id, &next);
             if let Some(brake) = loops::brake_since(harness, spec_id, &since) {
-                print!("{}", park_gate(specs, spec_id, &next, &brake, &since));
+                print!(
+                    "{}",
+                    short_output::park_gate(harness, spec_id, &next, &brake, &since)
+                );
                 return Ok(());
             }
-            println!("Próximo: {next}");
-            println!("Motivo: {reason}");
+            let block = loops::block_for(harness, &Scope::Spec(spec_id.to_string()), &found);
             print!(
                 "{}",
-                loops::block_for(harness, &Scope::Spec(spec_id.to_string()), &found)
+                short_output::next_gate(&next, &reason, &block, detalhe)
             );
             Ok(())
         }
@@ -2930,7 +2945,7 @@ fn count_gate(specs: &Specs, spec_id: &str, gate: &str) -> Vec<Loop> {
 }
 
 /// A última volta de cada par sinal e alvo desde `since`, na ordem da primeira aparição do par.
-fn brake_summary(harness: &Harness, scope: &Scope, since: &str) -> Vec<Loop> {
+pub(super) fn brake_summary(harness: &Harness, scope: &Scope, since: &str) -> Vec<Loop> {
     let mut summary: Vec<Loop> = Vec::new();
     for volta in loops::list(harness, scope)
         .into_iter()
@@ -2945,29 +2960,6 @@ fn brake_summary(harness: &Harness, scope: &Scope, since: &str) -> Vec<Loop> {
         }
     }
     summary
-}
-
-/// Portão `parar-e-perguntar` do freio de emergência, com o motivo e o resumo das voltas do aval.
-fn park_gate(specs: &Specs, spec_id: &str, gate: &str, brake: &Loop, since: &str) -> String {
-    let harness = &specs.harness;
-    let scope = Scope::Spec(spec_id.to_string());
-    let mut counters = Counters::open(harness, &scope);
-    counters.set_text(
-        loops::LAST_GATE_KEY,
-        &format!("parar-e-perguntar {spec_id}"),
-    );
-    counters.save();
-    let brake_at = loops::limits(harness)
-        .brake_at(brake.signal)
-        .unwrap_or(brake.count);
-    format!(
-        "Próximo: parar-e-perguntar {spec_id}\nMotivo: freio de emergência: {} em {} chegou a {} de {} (freio em {brake_at}); o portão seria {gate}\n{}",
-        brake.signal.key(),
-        brake.target,
-        brake.count,
-        brake.limit,
-        loops::block_for(harness, &scope, &brake_summary(harness, &scope, since))
-    )
 }
 
 // --- approve ---
@@ -3017,16 +3009,22 @@ fn approval_blockers(specs: &Specs, spec_id: &str, file: &Path) -> Result<Vec<St
     Ok(blockers)
 }
 
-fn validate_approval(specs: &Specs, spec_id: &str) -> Result<()> {
+fn validate_approval(specs: &Specs, spec_id: &str, detalhe: bool) -> Result<()> {
     let refined = find_approvable(specs, spec_id)?;
     let blockers = approval_blockers(specs, spec_id, &refined)?;
     if !blockers.is_empty() {
+        let root = &specs.harness.root;
         bail!(
-            "a spec {spec_id} não pode ser aprovada:\n{}",
-            blockers.join("\n")
+            "{}",
+            short_output::refusal(spec_id, &refined, root, &blockers, detalhe, false)
         );
     }
-    println!("Spec {spec_id} pode ser aprovada: {}", refined.display());
+    if detalhe {
+        println!("Spec {spec_id} pode ser aprovada: {}", refined.display());
+    } else {
+        let path = short_output::from_project(&refined, &specs.harness.root);
+        println!("Spec {spec_id} pode ser aprovada: {path}; problemas: 0.");
+    }
     Ok(())
 }
 
@@ -3034,9 +3032,10 @@ fn approve(specs: &Specs, spec_id: &str) -> Result<()> {
     let refined = find_approvable(specs, spec_id)?;
     let blockers = approval_blockers(specs, spec_id, &refined)?;
     if !blockers.is_empty() {
+        let root = &specs.harness.root;
         bail!(
-            "a spec {spec_id} não pode ser aprovada; nada foi alterado:\n{}",
-            blockers.join("\n")
+            "{}",
+            short_output::refusal(spec_id, &refined, root, &blockers, true, true)
         );
     }
 

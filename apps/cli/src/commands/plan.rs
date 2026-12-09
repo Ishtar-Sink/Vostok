@@ -20,6 +20,7 @@ use super::task::{
     EvidenceKinds, TaskDoc, Which, EVIDENCE_DEPENDS, EVIDENCE_REQUIRES, EVIDENCE_TIMEOUT,
 };
 use super::task::{depends_errors, work_dir_of};
+use super::task_detail::{is_placeholder_body, placeholder_variables, waiting_detail};
 use crate::harness::Harness;
 use crate::support::{
     config_get, config_list, evidence_subitem_errors, frontmatter_get, frontmatter_lines,
@@ -172,39 +173,6 @@ fn require<'a>(spec_id: &'a str, usage: &str) -> Result<&'a str> {
 
 fn problems_message(header: String, problems: &[String]) -> anyhow::Error {
     anyhow::anyhow!("{header}\n{}", problems.join("\n"))
-}
-
-/// Variáveis `#{NOME}` da linha, na ordem, sem as precedidas de crase (a regra de `has_leftover`).
-fn placeholder_variables(line: &str) -> Vec<String> {
-    let bytes = line.as_bytes();
-    let mut found = Vec::new();
-    let mut index = 0;
-    while let Some(offset) = line[index..].find("#{") {
-        let start = index + offset;
-        let name: String = line[start + 2..]
-            .chars()
-            .take_while(|c| c.is_ascii_uppercase() || c.is_ascii_digit() || *c == '_')
-            .collect();
-        let closes = line[start + 2 + name.len()..].starts_with('}');
-        if !name.is_empty() && closes && (start == 0 || bytes[start - 1] != b'`') {
-            found.push(format!("#{{{name}}}"));
-        }
-        index = start + 2;
-    }
-    found
-}
-
-/// Verdadeiro quando toda linha não vazia do texto é exatamente uma variável `#{TASK_...}`.
-fn is_placeholder_body(text: &str) -> bool {
-    let mut any = false;
-    for line in text.lines().map(str::trim).filter(|line| !line.is_empty()) {
-        let variables = placeholder_variables(line);
-        if variables.len() != 1 || variables[0] != line || !line.starts_with("#{TASK_") {
-            return false;
-        }
-        any = true;
-    }
-    any
 }
 
 fn task_count(count: usize) -> String {
@@ -1720,7 +1688,11 @@ impl Workspace {
 
     /// Tarefas que a aprovação percorre: todas no plano inicial; só as do plano na extensão.
     fn approval_entries(&self, spec_id: &str, plan: &str) -> Result<Vec<PathBuf>> {
-        let entries = task_entries(&self.tasks_dir(spec_id)?)?;
+        let waiting = waiting_detail(&self.harness, &self.tasks_dir(spec_id)?)?;
+        let entries: Vec<PathBuf> = task_entries(&self.tasks_dir(spec_id)?)?
+            .into_iter()
+            .filter(|file| !waiting.contains(&file_stem(file)))
+            .collect();
         if self.extension_of(plan)?.is_none() {
             return Ok(entries);
         }
@@ -1753,7 +1725,11 @@ impl Workspace {
         }
         let mut errors = Vec::new();
         let none = HashSet::new();
+        let waiting = waiting_detail(&self.harness, &dir)?;
         for task in &tasks {
+            if waiting.contains(&task.id) {
+                continue;
+            }
             let file = task_path(&dir, &task.id);
             if !file.exists() {
                 errors.push(format!(

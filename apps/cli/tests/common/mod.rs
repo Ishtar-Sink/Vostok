@@ -3,6 +3,7 @@
 #![allow(dead_code)]
 
 pub mod cancel_fixture;
+pub mod detail_fixture;
 pub mod golden;
 pub mod metrics;
 

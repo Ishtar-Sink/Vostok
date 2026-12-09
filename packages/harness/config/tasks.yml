@@ -300,3 +300,8 @@ card_fields:
 persist_dir: ""
 persist_readme: README.md
 persist_max_mb: 10
+
+# Detalhamento por dependências, passada única por perfil e modelo do perfil (SPEC-109).
+detail_by_dependency: true
+detail_single_pass: []
+detail_model_by_profile: false

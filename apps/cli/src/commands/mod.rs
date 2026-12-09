@@ -31,6 +31,7 @@ pub mod suggest;
 pub mod task;
 pub mod task_cancel;
 pub mod task_cancel_rollback;
+pub mod task_detail;
 pub mod tool_hooks;
 pub mod update;
 pub mod update_maps;

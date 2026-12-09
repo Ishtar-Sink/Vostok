@@ -7280,7 +7280,7 @@ const TASK_PARTS: [&str; 5] = [
 ];
 
 /// Campo do estado com o hash do próprio `estado.yml`, sem esta linha.
-const STATE_HASH_KEY: &str = "state_hash";
+pub(crate) const STATE_HASH_KEY: &str = "state_hash";
 
 /// Nomes dos arquivos e das seções da tarefa em pasta, lidos de `config/tasks.yml` na criação de
 /// `Tasks`; sem as chaves (projetos antigos), os nomes do contrato.
@@ -7747,7 +7747,7 @@ fn upsert_line(lines: &mut Vec<String>, key: &str, value: &str) {
 }
 
 /// Hash do estado sem a linha do próprio hash.
-fn state_digest(lines: &[String]) -> String {
+pub(crate) fn state_digest(lines: &[String]) -> String {
     let prefix = format!("{STATE_HASH_KEY}:");
     let body: String = lines
         .iter()

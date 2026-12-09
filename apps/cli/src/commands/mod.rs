@@ -1,5 +1,6 @@
 //! Um módulo por grupo de comandos.
 
+pub mod autonomy;
 pub mod bug;
 pub mod build;
 pub mod child_autonomy;
@@ -12,6 +13,7 @@ pub mod finalize_cancelled;
 pub mod hook;
 pub mod hook_commit;
 pub mod hook_refusals;
+pub mod hook_stop;
 pub mod init;
 pub mod loops;
 pub mod memory;

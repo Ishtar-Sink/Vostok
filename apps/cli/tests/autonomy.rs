@@ -364,13 +364,27 @@ fn autonomy_status_with_a_changed_rule_exits_1() {
     let project = Project::new();
     write_spec(&project, "refined", "SPEC-001", "planned");
     grant(&project, "SPEC-001", "implemented", "vai").success();
-    let mut config = fs::read_to_string(config_file(&project)).unwrap();
-    config.push_str("# mudança depois do aval\n");
+    let config = fs::read_to_string(config_file(&project)).unwrap();
+    let config = config.replace("evidence_review: usuario", "evidence_review: coordenador");
+    assert!(config.contains("evidence_review: coordenador"), "{config}");
     fs::write(config_file(&project), config).unwrap();
 
     let (code, out) = status(&project, "SPEC-001");
     assert_eq!(code, 1, "{out}");
     assert!(out.contains("regra de confiança mudou"), "{out}");
+}
+
+#[test]
+fn autonomy_status_with_only_a_comment_added_stays_active() {
+    let project = Project::new();
+    write_spec(&project, "refined", "SPEC-001", "planned");
+    grant(&project, "SPEC-001", "implemented", "vai").success();
+    let mut config = fs::read_to_string(config_file(&project)).unwrap();
+    config.push_str("# mudança depois do aval\n");
+    fs::write(config_file(&project), config).unwrap();
+
+    let (code, out) = status(&project, "SPEC-001");
+    assert_eq!(code, 0, "{out}");
 }
 
 #[test]

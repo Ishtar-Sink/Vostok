@@ -1774,7 +1774,6 @@ fn copy_cancelled(
 const AUTONOMY_KEY: &str = "autonomy";
 const AUTONOMY_HISTORY_KEY: &str = "autonomy_history";
 const AUTONOMY_CONFIG: &str = "autonomy.yml";
-const DEFAULT_RULE: &str = "padrao";
 const DEFAULT_EVIDENCE_REVIEW: &str = "usuario";
 
 /// Aval de condução autônoma gravado no front-matter da spec (bloco `autonomy`).
@@ -1994,11 +1993,9 @@ fn autonomy_config(harness: &Harness) -> PathBuf {
     harness.config_file(AUTONOMY_CONFIG)
 }
 
-/// Impressão da regra de confiança: o SHA-256 de `config/autonomy.yml`, ou `padrao` sem ele.
+/// Impressão da regra de confiança: o SHA-256 normalizado de `config/autonomy.yml`, ou `padrao` sem ele.
 fn rule_hash(harness: &Harness) -> String {
-    fs::read(autonomy_config(harness))
-        .map(|content| sha256_hex(&content))
-        .unwrap_or_else(|_| DEFAULT_RULE.to_string())
+    crate::commands::autonomy::rule::hash(harness)
 }
 
 /// Arquivo das decisões tomadas sob o aval: `<pai de paths.specs>/decisoes/<ID>.md`.
@@ -2092,7 +2089,7 @@ pub(crate) fn autonomy_state(
         || matches!((position(&status), position(&autonomy.ate)), (Some(now), Some(end)) if now >= end)
     {
         AutonomyState::Ended
-    } else if autonomy.regra != rule_hash(harness)
+    } else if !crate::commands::autonomy::rule::matches(harness, &autonomy.regra)
         || project_block(harness, &file, &autonomy).is_some()
     {
         AutonomyState::RuleChanged

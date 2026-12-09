@@ -1049,7 +1049,7 @@ fn by_status_json(counts: &BTreeMap<&str, usize>) -> serde_json::Value {
 }
 
 /// Bloco `autonomy` do `estado.yml` do projeto, com `null` do YAML como texto vazio; `null` sem o bloco.
-fn project_autonomy_json(content: &str) -> serde_json::Value {
+pub(super) fn project_autonomy_json(content: &str) -> serde_json::Value {
     let pairs = yaml_group(content, "autonomy");
     if pairs.is_empty() {
         return serde_json::Value::Null;
@@ -1187,7 +1187,7 @@ fn yaml_scalar(raw: &str) -> String {
 }
 
 /// Bloco `autonomy` do front-matter da própria spec (SPEC-082), só com as chaves do primeiro nível; `null` sem o bloco.
-fn autonomy_json(markdown: &str) -> String {
+pub(super) fn autonomy_json(markdown: &str) -> String {
     let Some(lines) = frontmatter_lines(markdown) else {
         return "null".to_string();
     };

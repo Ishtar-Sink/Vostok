@@ -172,6 +172,8 @@ pub fn safe_segment(value: &str) -> Result<&str, Reply> {
 }
 
 #[cfg(test)]
+mod autonomy_tests;
+#[cfg(test)]
 mod tests {
     use super::*;
 

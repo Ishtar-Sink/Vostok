@@ -93,8 +93,16 @@ impl Target {
 /// Categoria ainda não gravada: o caminho relativo e o conteúdo que ela teria.
 type Pending<'a> = Option<(&'a str, &'a str)>;
 
-fn normalized(item: &str) -> &str {
+pub(crate) fn normalized(item: &str) -> &str {
     item.trim_start_matches("./").trim_end_matches('/')
+}
+
+/// Item do required que cobre item: o mesmo caminho ou uma pasta que o contém (SPEC-106 RF-27).
+pub(crate) fn covering_required<'a>(required: &[&'a str], item: &str) -> Option<&'a str> {
+    required
+        .iter()
+        .copied()
+        .find(|req| *req == item || item.starts_with(&format!("{req}/")))
 }
 
 /// Arquivos de um item, relativos à raiz do harness; a categoria pendente entra mesmo sem existir.
@@ -220,10 +228,7 @@ pub(crate) fn validate_problems(harness: &Harness, map: &str) -> (Vec<String>, V
             continue;
         };
         let item = normalized(item);
-        let covering = required
-            .iter()
-            .find(|req| **req == item || item.starts_with(&format!("{req}/")));
-        if let Some(req) = covering {
+        if let Some(req) = covering_required(&required, item) {
             warnings.push(format!(
                 "Aviso: o item {item} da skill {skill} já está no required ({req})."
             ));

@@ -67,6 +67,9 @@ pub(crate) fn ensure_required(harness: &Harness) -> Result<ListChanges> {
                 .map(|item| format!("{file}: {key}: {item}")),
         );
     }
+    changes
+        .removed
+        .extend(super::update_maps::drop_required_items(harness)?.removed);
     Ok(changes)
 }
 

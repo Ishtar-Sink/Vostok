@@ -33,6 +33,7 @@ pub mod task_cancel;
 pub mod task_cancel_rollback;
 pub mod tool_hooks;
 pub mod update;
+pub mod update_maps;
 pub mod update_required;
 
 use anyhow::{bail, Result};

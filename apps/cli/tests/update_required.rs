@@ -262,16 +262,11 @@ fn ct02_rules_validate_passes_after_the_swap() {
 #[test]
 fn ct03_swap_keeps_a_map_item_changed_by_the_project() {
     let workspace = old_maps();
-    set_map_items(
-        &workspace,
-        "adjust-plan",
-        PLAN_OLD,
-        &["context/glossario.md"],
-    );
+    set_map_items(&workspace, "adjust-plan", PLAN_OLD, &["config/specs.yml"]);
     let output = workspace.update();
     assert_eq!(
         map_items(&workspace, "adjust-plan"),
-        ["config/tasks.yml", "context/glossario.md"]
+        ["config/tasks.yml", "config/specs.yml"]
     );
     assert_eq!(
         map_items(&workspace, "adjust-task"),
@@ -306,16 +301,11 @@ fn ct05_swap_changes_only_the_maps_of_the_table() {
         "config/tasks.yml",
         &["config/tasks.yml", PLAN_OLD],
     );
-    set_required(
-        &workspace,
-        "  - context/glossario.md\n  - rules/agent\n  - skills/default/plan-tasks/SKILL.md\n  - personas/coordenador.md\n",
-    );
     let output = workspace.update();
     assert_eq!(
         map_items(&workspace, "plan-tasks"),
         ["config/tasks.yml", PLAN_OLD]
     );
-    assert!(required(&workspace).iter().any(|item| item == PLAN_OLD));
     assert_eq!(
         map_items(&workspace, "adjust-plan"),
         ["config/tasks.yml", PLAN_NEW]
@@ -337,4 +327,20 @@ fn ct06_second_update_swaps_nothing() {
     assert_eq!(workspace.read(CONTEXT_YML), before);
     assert!(!output.contains("skills.adjust-plan."), "{output}");
     assert!(!output.contains("skills.adjust-task."), "{output}");
+}
+
+#[test]
+fn ct05_swap_keeps_the_old_item_in_the_required() {
+    let workspace = old_maps();
+    set_required(
+        &workspace,
+        "  - context/glossario.md\n  - rules/agent\n  - skills/default/plan-tasks/SKILL.md\n  - personas/coordenador.md\n",
+    );
+    let output = workspace.update();
+    assert!(required(&workspace).iter().any(|item| item == PLAN_OLD));
+    assert_eq!(
+        map_items(&workspace, "adjust-plan"),
+        ["config/tasks.yml", PLAN_NEW]
+    );
+    assert!(!output.contains("required.skills/"), "{output}");
 }

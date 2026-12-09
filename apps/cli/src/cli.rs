@@ -87,6 +87,7 @@ pub enum Command {
 }
 
 pub fn run(cli: Cli) -> Result<()> {
+    crate::output_budget::guard(outside_budget(&cli.command))?;
     match cli.command {
         Command::Context(command) => context::run(command),
         Command::Hook(command) => hook::run(command),
@@ -111,4 +112,17 @@ pub fn run(cli: Cli) -> Result<()> {
         Command::Update => update::run(),
         Command::Painel(args) => painel::run(args),
     }
+}
+
+/// Hook, painel e init ficam fora do teto (RNF-05); `context load` e `task brief` se dividem em partes
+/// e nunca gravam o resto em arquivo (RN-03).
+fn outside_budget(command: &Command) -> bool {
+    matches!(
+        command,
+        Command::Hook(_)
+            | Command::Painel(_)
+            | Command::Init(_)
+            | Command::Context(_)
+            | Command::Task(task::TaskCommand::Brief { .. })
+    )
 }

@@ -17,35 +17,19 @@ const CONTEXT_FILES: [(&str, &[&str]); 5] = [
     (
         "create-project",
         &[
-            "rules/agent/writing.md",
-            "context/glossario.md",
             "templates/project/projeto.md",
             "templates/project/insumos.md",
         ],
     ),
     (
         "decompose-project",
-        &[
-            "rules/agent/writing.md",
-            "context/glossario.md",
-            "config/hierarchy.yml",
-            "templates/project/decomposicao.md",
-        ],
+        &["config/hierarchy.yml", "templates/project/decomposicao.md"],
     ),
-    (
-        "adjust-project",
-        &[
-            "rules/agent/writing.md",
-            "context/glossario.md",
-            "templates/project/decomposicao.md",
-        ],
-    ),
+    ("adjust-project", &["templates/project/decomposicao.md"]),
     ("approve-project", &["config/hierarchy.yml"]),
     (
         "refine-project",
         &[
-            "rules/agent/writing.md",
-            "context/glossario.md",
             "rules/project/naming-convention.md",
             "skills/default/refine-spec/references/sections.md",
             "templates/project/correlacao.md",
@@ -97,7 +81,8 @@ fn installed_skill(dir: &TempDir, name: &str) -> String {
 fn init_installs_the_project_skills_with_redirects_and_catalog() {
     let dir = installed();
     let catalog = read(&dir, "vostok/context/skill-catalog.md");
-    let context = stdout_of(vostok_at(dir.path()).args(["context", "load"]));
+    let context =
+        stdout_of(vostok_at(dir.path()).args(["context", "load", "context/skill-catalog.md"]));
 
     for name in SKILLS {
         for tool_dir in [".claude/skills", ".agents/skills"] {

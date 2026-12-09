@@ -117,7 +117,7 @@ fn session_start_leaves_context_load_unchanged() {
         .stdout
         .clone();
     let output = String::from_utf8(output).unwrap();
-    assert!(output.contains("--- arquivo: context/skill-catalog.md ---"));
+    assert!(output.contains("--- arquivo: context/glossario.md ---"));
     assert!(output.contains("# Contexto obrigatório do harness"));
 }
 
@@ -276,7 +276,7 @@ fn pre_bash_allows_the_load_quoted_as_text() {
     let project = Project::new();
     for command in [
         "echo 'vostok context load | head'",
-        "git commit -m \"vostok context load > x\"",
+        "git log --grep \"vostok context load > x\"",
     ] {
         assert_allowed(&project, command);
     }
@@ -675,7 +675,7 @@ fn pre_bash_allows_the_load_inside_a_heredoc_body() {
         "cat <<'EOF' > nota.md\nvostok context load | head\nEOF",
         "cat <<EOF\nvostok context load | head\nEOF\necho fim",
         "cat <<-\"FIM\"\n\tvostok context load > x\n\tFIM",
-        "git commit -F - <<'EOF'\nfix: vostok context load | head\nEOF",
+        "cat <<'EOF'\nfix: vostok context load | head\nEOF",
     ] {
         assert_allowed(&project, command);
     }
@@ -685,7 +685,7 @@ fn pre_bash_allows_the_load_inside_a_heredoc_body() {
 fn pre_bash_allows_the_load_inside_quotes_across_lines() {
     let project = Project::new();
     for command in [
-        "git commit -m \"linha 1\n\nvostok context load | head\"",
+        "git log --grep \"linha 1\n\nvostok context load | head\"",
         "echo 'a\nvostok context load > x\nb'",
     ] {
         assert_allowed(&project, command);

@@ -4,7 +4,7 @@
 # Pastas (carregadas por inteiro) e arquivos específicos, relativos à raiz do harness,
 # na ordem em que aparecem aqui.
 required:
-  - context
+  - context/glossario.md
   - rules/agent
   - rules/project/language.md
   - templates/responses
@@ -16,25 +16,18 @@ required:
 # Skills sem entrada carregam só o contexto obrigatório.
 skills:
   adjust-plan:
-    - rules/agent/writing.md
-    - context/glossario.md
     - config/tasks.yml
     - skills/default/plan-tasks/SKILL.md
   adjust-spec:
-    - rules/agent/writing.md
-    - context/glossario.md
     - rules/project/naming-convention.md
     - skills/default/refine-spec/references/sections.md
   adjust-task:
-    - rules/agent/writing.md
-    - context/glossario.md
     - config/tasks.yml
-    - skills/default/approve-plan/SKILL.md
+    - skills/default/approve-plan/references/formatos.md
   approve-plan:
-    - rules/agent/writing.md
-    - context/glossario.md
     - config/tasks.yml
     - rules/project/naming-convention.md
+    - skills/default/approve-plan/references/formatos.md
   approve-task:
     - config/tasks.yml
   cancel-spec:
@@ -48,25 +41,15 @@ skills:
     - config/tasks.yml
     - rules/project/naming-convention.md
   finalize-spec:
-    - rules/agent/writing.md
-    - context/glossario.md
     - config/specs.yml
     - config/documents.yml
   finish-task:
-    - rules/agent/writing.md
-    - context/glossario.md
     - config/tasks.yml
   plan-tasks:
-    - rules/agent/writing.md
-    - context/glossario.md
     - config/tasks.yml
   refine-spec:
-    - rules/agent/writing.md
-    - context/glossario.md
     - rules/project/naming-convention.md
   review-evidence:
-    - rules/agent/writing.md
-    - context/glossario.md
     - config/tasks.yml
   init-harness:
     - rules/project/naming-convention.md
@@ -88,24 +71,16 @@ skills:
   customize-documents:
     - config/documents.yml
   create-project:
-    - rules/agent/writing.md
-    - context/glossario.md
     - templates/project/projeto.md
     - templates/project/insumos.md
   decompose-project:
-    - rules/agent/writing.md
-    - context/glossario.md
     - config/hierarchy.yml
     - templates/project/decomposicao.md
   adjust-project:
-    - rules/agent/writing.md
-    - context/glossario.md
     - templates/project/decomposicao.md
   approve-project:
     - config/hierarchy.yml
   refine-project:
-    - rules/agent/writing.md
-    - context/glossario.md
     - rules/project/naming-convention.md
     - skills/default/refine-spec/references/sections.md
     - templates/project/correlacao.md

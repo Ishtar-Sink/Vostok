@@ -29,7 +29,7 @@ pub struct AgentTarget {
     pub dir: &'static str,
     pub extension: &'static str,
     pub format: AgentFormat,
-    /// Se a definição leva `maxTurns` (só o Claude Code o lê).
+    /// Se a definição leva maxTurns e tools (só o Claude Code os lê).
     pub max_turns: bool,
 }
 
@@ -336,15 +336,7 @@ fn personas(harness: &Harness) -> Result<(Vec<Persona>, Vec<String>)> {
     Ok((personas, conflicts))
 }
 
-/// Definição de subagente da persona no formato da ferramenta. Sem `tools` e com o modelo da sessão:
-/// o modelo é escolhido no disparo, pelo perfil da tarefa.
-fn max_turns(persona: &str) -> u32 {
-    match persona {
-        "desenvolvedor" | "ui-ux-designer" => 60,
-        _ => 30,
-    }
-}
-
+/// Definição de subagente da persona no formato da ferramenta, com o modelo da sessão (escolhido no disparo, pelo perfil da tarefa); no Claude Code, com os turnos e as ferramentas da persona (agent_profiles).
 fn render_agent(format: &AgentFormat, with_max_turns: bool, persona: &Persona) -> String {
     let name = &persona.name;
     let second_line = if name == "revisor" {
@@ -368,7 +360,7 @@ fn render_agent(format: &AgentFormat, with_max_turns: bool, persona: &Persona) -
                 .map(|line| format!("> {line}\n"))
                 .collect();
             let turns = if with_max_turns {
-                format!("maxTurns: {}\n", max_turns(name))
+                crate::agent_profiles::claude_code_fields(name)
             } else {
                 String::new()
             };

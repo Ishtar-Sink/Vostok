@@ -8,6 +8,7 @@ use std::path::{Path, PathBuf};
 use anyhow::Result;
 use clap::Subcommand;
 
+use crate::commands::hook_commit::{self, simple_commands};
 use crate::commands::hook_refusals::{self, CONFIG_RULE, LOAD_RULE};
 use crate::commands::loops::{self, Counters, Scope, LAST_GATE_KEY};
 use crate::commands::{spec, task};
@@ -38,6 +39,7 @@ pub fn run(command: HookCommand) -> Result<()> {
         HookCommand::SessionStart => {
             let harness = Harness::from_current_dir()?;
             hook_refusals::reset(&harness, &hook_refusals::RULES);
+            hook_refusals::reset(&harness, &[hook_commit::COMMIT_RULE]);
             let mut text = core(&harness);
             if session_source().as_deref() == Some("compact") {
                 text.push('\n');
@@ -67,6 +69,13 @@ pub fn run(command: HookCommand) -> Result<()> {
                     let detail = format!("escrita em config/{file}");
                     let reason = config_reason(&locate(&file, None));
                     println!("{}", refuse(&command, &cwd, CONFIG_RULE, &detail, reason));
+                } else if let Some(sub) = hook_commit::raw_commit(&command) {
+                    let detail = format!("git {sub} cru");
+                    let reason = hook_commit::commit_reason(&sub);
+                    println!(
+                        "{}",
+                        refuse(&command, &cwd, hook_commit::COMMIT_RULE, &detail, reason)
+                    );
                 }
             }
             Ok(())
@@ -379,120 +388,6 @@ fn edit_denial(input: &str) -> Option<serde_json::Value> {
         _ => None,
     };
     Some(config_deny(&locate(&name, key.as_deref())))
-}
-
-/// Palavras do comando de shell por comando simples, com os alvos de redirecionamento de saída
-/// em `redirects`; aspas e `\` agrupam sem expandir variáveis.
-#[derive(Default)]
-struct Simple {
-    words: Vec<String>,
-    redirects: Vec<String>,
-}
-
-fn flush(word: &mut String, started: &mut bool, mode: &mut u8, current: &mut Simple) {
-    if *started {
-        let text = std::mem::take(word);
-        match *mode {
-            1 => current.redirects.push(text),
-            2 => {}
-            _ => current.words.push(text),
-        }
-        *mode = 0;
-        *started = false;
-    }
-}
-
-fn simple_commands(command: &str) -> Vec<Simple> {
-    let chars: Vec<char> = command.chars().collect();
-    let mut out = Vec::new();
-    let mut current = Simple::default();
-    let mut word = String::new();
-    let mut started = false;
-    // 0 = palavra comum, 1 = alvo de saída, 2 = origem de entrada (descartada)
-    let mut mode: u8 = 0;
-    let mut i = 0;
-    while i < chars.len() {
-        let c = chars[i];
-        i += 1;
-        match c {
-            '\'' => {
-                started = true;
-                while i < chars.len() && chars[i] != '\'' {
-                    word.push(chars[i]);
-                    i += 1;
-                }
-                i += 1;
-            }
-            '"' => {
-                started = true;
-                while i < chars.len() && chars[i] != '"' {
-                    if chars[i] == '\\' && i + 1 < chars.len() {
-                        i += 1;
-                    }
-                    word.push(chars[i]);
-                    i += 1;
-                }
-                i += 1;
-            }
-            '\\' => {
-                started = true;
-                if i < chars.len() {
-                    if chars[i] != '\n' {
-                        word.push(chars[i]);
-                    }
-                    i += 1;
-                }
-            }
-            '>' | '<' => {
-                if c == '>' && started && word.chars().all(|d| d.is_ascii_digit()) {
-                    word.clear();
-                    started = false;
-                } else {
-                    flush(&mut word, &mut started, &mut mode, &mut current);
-                }
-                if c == '<' {
-                    mode = 2;
-                } else if chars.get(i) == Some(&'&') {
-                    i += 1;
-                    while chars
-                        .get(i)
-                        .is_some_and(|d| d.is_ascii_digit() || *d == '-')
-                    {
-                        i += 1;
-                    }
-                } else {
-                    if chars.get(i) == Some(&'>') {
-                        i += 1;
-                    }
-                    mode = 1;
-                }
-            }
-            '&' if chars.get(i) == Some(&'>') => {
-                flush(&mut word, &mut started, &mut mode, &mut current);
-                i += 1;
-                if chars.get(i) == Some(&'>') {
-                    i += 1;
-                }
-                mode = 1;
-            }
-            ';' | '&' | '|' | '\n' => {
-                flush(&mut word, &mut started, &mut mode, &mut current);
-                if matches!(chars.get(i), Some('&' | '|')) && c != ';' && c != '\n' {
-                    i += 1;
-                }
-                mode = 0;
-                out.push(std::mem::take(&mut current));
-            }
-            c if c.is_whitespace() => flush(&mut word, &mut started, &mut mode, &mut current),
-            c => {
-                started = true;
-                word.push(c);
-            }
-        }
-    }
-    flush(&mut word, &mut started, &mut mode, &mut current);
-    out.push(current);
-    out
 }
 
 /// Arquivo de `config/` do harness em que `command` escreve, quando escreve (CB-04: leitura passa).

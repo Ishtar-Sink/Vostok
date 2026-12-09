@@ -1,0 +1,215 @@
+//! Teto comum de saída: o comando roda num processo filho com a saída capturada; acima do teto, o
+//! pai grava a saída inteira em `<state>/saidas/` e imprime só o começo, com a linha que diz onde
+//! continuar a leitura.
+
+use std::fs::{self, File};
+use std::io::{self, Write};
+use std::path::{Path, PathBuf};
+use std::process::Command;
+use std::time::{Duration, SystemTime};
+
+use anyhow::Result;
+use clap::CommandFactory;
+
+use crate::harness::Harness;
+
+pub const OUTPUT_LIMIT: usize = 25_000;
+const CHILD_ENV: &str = "VOSTOK_OUTPUT_CHILD";
+const OUTPUT_DIR: &str = "saidas";
+const MAX_FILES: usize = 20;
+const MAX_AGE: Duration = Duration::from_secs(24 * 60 * 60);
+const HASH_HEX: usize = 8;
+
+/// Roda o comando atual sob o teto. Devolve `Ok(())` quando o comando deve seguir neste processo.
+pub fn guard(exempt: bool) -> Result<()> {
+    if exempt {
+        return Ok(());
+    }
+    if std::env::var_os(CHILD_ENV).is_some() {
+        // Tirada antes de qualquer processo filho, para os comandos que este chamar terem o teto.
+        std::env::remove_var(CHILD_ENV);
+        return Ok(());
+    }
+    let args: Vec<String> = std::env::args_os()
+        .skip(1)
+        .map(|arg| arg.to_string_lossy().into_owned())
+        .collect();
+    match run_child(&args) {
+        Ok(code) => std::process::exit(code),
+        Err(error) => {
+            eprintln!("Aviso: teto de saída desligado nesta chamada: {error:#}");
+            Ok(())
+        }
+    }
+}
+
+fn run_child(args: &[String]) -> Result<i32> {
+    let capture_path =
+        std::env::temp_dir().join(format!("vostok-saida-{}.tmp", std::process::id()));
+    let capture = File::create(&capture_path)?;
+    let status = Command::new(std::env::current_exe()?)
+        .args(args)
+        .env(CHILD_ENV, "1")
+        .stdout(capture)
+        .status()?;
+    let bytes = fs::read(&capture_path)?;
+    let _ = fs::remove_file(&capture_path);
+    emit(args, &bytes)?;
+    Ok(status.code().unwrap_or(1))
+}
+
+fn emit(args: &[String], bytes: &[u8]) -> io::Result<()> {
+    let text = String::from_utf8_lossy(bytes);
+    let call = call_file(args);
+    let mut out = io::stdout().lock();
+    if text.chars().count() <= OUTPUT_LIMIT {
+        out.write_all(bytes)?;
+        if let Some(call) = call {
+            let _ = fs::remove_file(&call.path);
+        }
+        return out.flush();
+    }
+    let Some(call) = call else {
+        out.write_all(bytes)?;
+        eprintln!("Aviso: nenhum harness encontrado para gravar a saída inteira; a saída segue sem corte.");
+        return out.flush();
+    };
+    match store(&call, bytes) {
+        Ok(()) => out.write_all(cut(&text, &call.shown).as_bytes())?,
+        Err(error) => {
+            out.write_all(bytes)?;
+            eprintln!(
+                "Aviso: não foi possível gravar a saída inteira em {}: {error}; a saída segue sem corte.",
+                call.path.display()
+            );
+        }
+    }
+    out.flush()
+}
+
+struct CallFile {
+    dir: PathBuf,
+    path: PathBuf,
+    shown: String,
+}
+
+fn call_file(args: &[String]) -> Option<CallFile> {
+    let harness = Harness::from_current_dir().ok()?;
+    let dir = harness
+        .path("state")
+        .unwrap_or_else(|_| harness.root.join(".state"))
+        .join(OUTPUT_DIR);
+    let path = dir.join(format!("{}.txt", call_name(args)));
+    let shown = harness
+        .root
+        .parent()
+        .and_then(|parent| path.strip_prefix(parent).ok())
+        .unwrap_or(&path)
+        .display()
+        .to_string();
+    Some(CallFile { dir, path, shown })
+}
+
+/// Nome do arquivo da chamada: a cadeia de subcomandos e o começo do hash de todos os argumentos.
+pub fn call_name(args: &[String]) -> String {
+    let mut command = crate::cli::Cli::command();
+    let mut names = Vec::new();
+    for arg in args {
+        let Some(sub) = command.find_subcommand(arg).cloned() else {
+            break;
+        };
+        names.push(sub.get_name().to_string());
+        command = sub;
+    }
+    let chain = if names.is_empty() {
+        "vostok".to_string()
+    } else {
+        names.join("-")
+    };
+    let hash = blake3::hash(args.join("\0").as_bytes()).to_hex();
+    format!("{chain}-{}", &hash[..HASH_HEX])
+}
+
+/// Corta o texto no último fim de linha que cabe no teto, já contando a linha final.
+pub fn cut(text: &str, shown: &str) -> String {
+    let total = text.chars().count();
+    let reserve = cut_line(total, total, shown, text.lines().count() + 1)
+        .chars()
+        .count()
+        + 1;
+    let prefix: String = text.chars().take(OUTPUT_LIMIT - reserve).collect();
+    let mut body = match prefix.rfind('\n') {
+        Some(end) => prefix[..=end].to_string(),
+        None => prefix,
+    };
+    if !body.ends_with('\n') {
+        body.push('\n');
+    }
+    let line = body.matches('\n').count() + 1;
+    let shown_chars = body.chars().count();
+    body + &cut_line(shown_chars, total, shown, line) + "\n"
+}
+
+fn cut_line(shown_chars: usize, total: usize, shown: &str, line: usize) -> String {
+    format!(
+        "Saída cortada em {} de {} caracteres. A saída inteira está em {shown}: continue a leitura na linha {line}.",
+        pt_number(shown_chars),
+        pt_number(total)
+    )
+}
+
+fn pt_number(value: usize) -> String {
+    let digits = value.to_string();
+    let mut out = String::with_capacity(digits.len() + digits.len() / 3);
+    for (index, digit) in digits.chars().enumerate() {
+        if index > 0 && (digits.len() - index).is_multiple_of(3) {
+            out.push('.');
+        }
+        out.push(digit);
+    }
+    out
+}
+
+fn store(call: &CallFile, bytes: &[u8]) -> io::Result<()> {
+    fs::create_dir_all(&call.dir)?;
+    let name = call
+        .path
+        .file_name()
+        .map(|name| name.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    let temp = call.dir.join(format!("{name}.{}.tmp", std::process::id()));
+    fs::write(&temp, bytes)?;
+    if let Err(error) = fs::rename(&temp, &call.path) {
+        let _ = fs::remove_file(&temp);
+        return Err(error);
+    }
+    cleanup(&call.dir, &call.path);
+    Ok(())
+}
+
+fn cleanup(dir: &Path, keep: &Path) {
+    let Ok(entries) = fs::read_dir(dir) else {
+        return;
+    };
+    let now = SystemTime::now();
+    let mut kept: Vec<(PathBuf, SystemTime)> = Vec::new();
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if path.extension().and_then(|ext| ext.to_str()) != Some("txt") || path == keep {
+            continue;
+        }
+        let Ok(modified) = entry.metadata().and_then(|meta| meta.modified()) else {
+            continue;
+        };
+        if now.duration_since(modified).unwrap_or_default() > MAX_AGE {
+            // A limpeza é de melhor esforço: uma falha aqui não pode derrubar o comando (RN-04).
+            let _ = fs::remove_file(&path);
+            continue;
+        }
+        kept.push((path, modified));
+    }
+    kept.sort_by_key(|entry| std::cmp::Reverse(entry.1));
+    for (path, _) in kept.into_iter().skip(MAX_FILES - 1) {
+        let _ = fs::remove_file(path);
+    }
+}

@@ -1,5 +1,6 @@
 //! Biblioteca do binário `vostok`, exposta também para os testes de integração.
 
+pub mod agent_profiles;
 pub mod changes;
 pub mod cli;
 pub mod commands;
@@ -8,6 +9,7 @@ pub mod evidence_reuse;
 pub mod harness;
 pub mod manifest;
 pub mod models;
+pub mod output_budget;
 #[cfg(feature = "painel")]
 pub mod painel;
 pub mod routing;

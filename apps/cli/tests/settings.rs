@@ -1364,7 +1364,7 @@ fn catalog_reading_shows_composite_values_as_yaml() {
         .value
         .as_str()
         .expect("texto")
-        .contains("approve-plan:\n  - rules/agent/writing.md"));
+        .contains("approve-plan:\n  - config/tasks.yml"));
 }
 
 #[test]

@@ -2,6 +2,13 @@
 
 Mudanças de cada versão publicada do vostok. A versão mais recente fica no topo.
 
+## [0.15.2] - 2026-12-09
+
+### Correções
+
+- O freio de voltas não soma mais as recusas do hook de sessões diferentes: a contagem recomeça no início de cada sessão e depois de cada compactação, e a da regra context-load recomeça também quando o `vostok context load` termina completo. Três recusas seguidas na mesma sessão ainda acionam o freio, e as contagens dos outros sinais não mudam. No Codex e no Cursor, sem hook de início de sessão, a contagem zera só no context load completo. (SPEC-118)
+- A recusa do `vostok context load` com pipe ou redirecionamento passa a dizer que, se a saída for longa e a ferramenta a salvar em arquivo, o agente lê esse arquivo inteiro em vez de encurtar a saída. (SPEC-118)
+
 ## [0.15.1] - 2026-12-08
 
 ### Correções

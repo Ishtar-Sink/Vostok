@@ -1,5 +1,7 @@
 //! Catálogo de todas as chaves dos arquivos de config/ do harness, usado pelo painel e pela trava do agente (SPEC-092).
 
+use crate::settings_catalog_detail as detail;
+
 const WARN_IDS: &str = "Muda o formato dos IDs: specs, tarefas e entradas já criadas mantêm o formato antigo e podem deixar de ser encontradas.";
 const WARN_STATUS: &str = "Muda o status gravado nos arquivos: specs e tarefas já criadas com o valor antigo deixam de ser reconhecidas.";
 const WARN_PATHS: &str = "Muda onde o harness procura os arquivos: o que já existe no caminho antigo não é movido e deixa de ser lido.";
@@ -8,7 +10,7 @@ const WARN_MEMORY: &str = "Muda como a memória é lida: entradas e arquivos já
 
 const MAIN: &str = "main.yml";
 const SPECS: &str = "specs.yml";
-const TASKS: &str = "tasks.yml";
+pub(crate) const TASKS: &str = "tasks.yml";
 const DOCUMENTS: &str = "documents.yml";
 const AUTONOMY: &str = "autonomy.yml";
 const REVIEWS: &str = "reviews.yml";
@@ -217,7 +219,7 @@ const fn entry(
     }
 }
 
-const fn number(
+pub(crate) const fn number(
     key: &'static str,
     file: &'static str,
     label: &'static str,
@@ -235,7 +237,7 @@ const fn text(
     entry(EntryKind::Text, key, file, label, help)
 }
 
-const fn boolean(
+pub(crate) const fn boolean(
     key: &'static str,
     file: &'static str,
     label: &'static str,
@@ -244,7 +246,7 @@ const fn boolean(
     entry(EntryKind::Bool, key, file, label, help)
 }
 
-const fn list(
+pub(crate) const fn list(
     key: &'static str,
     file: &'static str,
     label: &'static str,
@@ -466,22 +468,11 @@ const CATALOG: &[CatalogEntry] = &[
     status("tasks.status.blocked", TASKS, "Status de bloqueada", "Valor do status da tarefa bloqueada à espera do usuário."),
     status("tasks.status.done", TASKS, "Status de concluída", "Valor do status da tarefa concluída."),
     status("tasks.status.cancelled", TASKS, "Status de cancelada", "Valor do status da tarefa cancelada com motivo (vostok task cancel)."),
+    detail::BY_DEPENDENCY, detail::SINGLE_PASS, detail::MODEL_BY_PROFILE, detail::TASKS_PER_SUBAGENT, detail::BRIEF_WINDOW,
     number("tasks.max_attempts", TASKS, "Máximo de falhas", "Falhas nos testes antes de a tarefa ficar bloqueada."),
     number("tasks.max_subagents", TASKS, "Subagentes por onda", "Subagentes ao mesmo tempo numa onda da execute-task, de 1 a 6."),
-    options(
-        "tasks.verification_reuse",
-        TASKS,
-        "Reaproveitamento da verificação",
-        "O que a impressão da Verificação compara: arquivos de Mudar, a árvore do projeto ou nunca reaproveita.",
-        &["mudar", "arvore", "nunca"],
-    ),
-    options(
-        "tasks.evidence_reuse",
-        TASKS,
-        "Reaproveitamento das evidências",
-        "Reaproveita as evidências pela chave do comando e das entradas.",
-        &["ligado", "desligado"],
-    ),
+    options("tasks.verification_reuse", TASKS, "Reaproveitamento da verificação", "O que a impressão da Verificação compara: arquivos de Mudar, a árvore do projeto ou nunca reaproveita.", &["mudar", "arvore", "nunca"]),
+    options("tasks.evidence_reuse", TASKS, "Reaproveitamento das evidências", "Reaproveita as evidências pela chave do comando e das entradas.", &["ligado", "desligado"]),
     list("tasks.regression_ignore", TASKS, "Trechos ignorados", "Linhas com estes trechos saem da comparação (hora, duração)."),
     list("tasks.regression_alert", TASKS, "Trechos de alerta", "Uma linha nova com um destes trechos é regressão, mesmo sendo acréscimo."),
     path("tasks.evidence_dir", TASKS, "Pasta das evidências da spec", "Pasta das evidências e do baseline, dentro da pasta da spec."),

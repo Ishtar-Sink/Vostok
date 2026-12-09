@@ -11,6 +11,7 @@ pub mod estimate;
 pub mod report;
 pub mod store;
 pub mod task_prep;
+pub mod task_stages;
 pub mod transcript;
 
 use anyhow::Result;
@@ -69,6 +70,7 @@ impl Weights {
 pub struct Alarms {
     pub coordinator_context: u64,
     pub prep_share: f64,
+    pub prep_task_factor: f64,
 }
 
 /// Números de antes da medição, o "antes" da comparação entre versões (RF-17).
@@ -92,6 +94,8 @@ pub struct MetricsConfig {
     pub baseline: Baseline,
 }
 
+const DEFAULT_PREP_TASK_FACTOR: f64 = 1.0;
+
 impl Default for MetricsConfig {
     fn default() -> Self {
         MetricsConfig {
@@ -106,6 +110,7 @@ impl Default for MetricsConfig {
             alarms: Alarms {
                 coordinator_context: 150_000,
                 prep_share: 0.5,
+                prep_task_factor: DEFAULT_PREP_TASK_FACTOR,
             },
             baseline: Baseline {
                 version: "0.15.1".to_string(),
@@ -137,6 +142,13 @@ pub fn load_config(harness: &Harness) -> MetricsConfig {
         text("alarms.coordinator_context"),
     );
     set(&mut config.alarms.prep_share, text("alarms.prep_share"));
+    set(
+        &mut config.alarms.prep_task_factor,
+        text("alarms.prep_task_factor"),
+    );
+    if !(config.alarms.prep_task_factor.is_finite() && config.alarms.prep_task_factor > 0.0) {
+        config.alarms.prep_task_factor = DEFAULT_PREP_TASK_FACTOR;
+    }
     let baseline = &mut config.baseline;
     if let Some(version) = text("baseline.version").filter(|v| !v.is_empty()) {
         baseline.version = version;

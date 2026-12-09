@@ -1572,7 +1572,8 @@ fn check_general(
             .as_bool()
             .map(Value::Bool)
             .ok_or_else(|| "o valor deve ser verdadeiro ou falso".to_string()),
-        EntryKind::List => check_list(value).map(|items| json!(items)),
+        EntryKind::List => check_list(value)
+            .and_then(|items| crate::settings_catalog_detail::check_profiles(&reading.key, items)),
         EntryKind::Block => value
             .as_str()
             .map(|text| json!(text))
@@ -1658,14 +1659,13 @@ fn check_number(key: &str, value: &Value, context: &CheckContext) -> Result<Valu
 
 /// Lista de textos sem itens vazios nem repetidos, com os espaços das pontas retirados.
 fn check_list(value: &Value) -> Result<Vec<String>, String> {
-    let type_error = || "o valor deve ser uma lista de textos".to_string();
     let items: Vec<String> = value
         .as_array()
-        .ok_or_else(type_error)?
+        .ok_or_else(|| type_error(Kind::List))?
         .iter()
         .map(|item| item.as_str().map(|text| text.trim().to_string()))
         .collect::<Option<_>>()
-        .ok_or_else(type_error)?;
+        .ok_or_else(|| type_error(Kind::List))?;
     if items.iter().any(String::is_empty) {
         return Err("item vazio".to_string());
     }

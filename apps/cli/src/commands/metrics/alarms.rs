@@ -5,11 +5,13 @@ use serde_json::{json, Value};
 
 use super::report::stages_of;
 use super::store::{self, MetricsFile};
+use super::task_stages::{execution_of, prep_of};
 use super::{load_config, MetricsConfig};
 use crate::harness::Harness;
 
 pub const CONTEXT_KIND: &str = "coordinator_context";
 pub const PREP_KIND: &str = "prep_share";
+pub const PREP_TASK_KIND: &str = "prep_task";
 pub const TRUNCATED_KIND: &str = "truncated_output";
 const PERCENT: f64 = 100.0;
 
@@ -61,6 +63,7 @@ pub fn spec_alerts(spec_id: &str, files: &[MetricsFile], config: &MetricsConfig)
             limit,
         });
     }
+    alerts.extend(task_prep_alerts(files, config.alarms.prep_task_factor));
     let mut truncated: Vec<Alert> = files
         .iter()
         .filter(|file| file.truncated_outputs > 0)
@@ -73,6 +76,26 @@ pub fn spec_alerts(spec_id: &str, files: &[MetricsFile], config: &MetricsConfig)
         .collect();
     truncated.sort_by(|a, b| a.scope.cmp(&b.scope));
     alerts.extend(truncated);
+    alerts
+}
+
+/// Tarefa sem execução medida não alerta: não há o que comparar (CB-05).
+fn task_prep_alerts(files: &[MetricsFile], factor: f64) -> Vec<Alert> {
+    let mut alerts: Vec<Alert> = files
+        .iter()
+        .filter(|file| file.task.is_some())
+        .filter_map(|file| {
+            let (prep, execution) = (prep_of(file), execution_of(file));
+            let limit = execution as f64 * factor;
+            (execution > 0 && prep as f64 > limit).then(|| Alert {
+                kind: PREP_TASK_KIND,
+                scope: scope_of(file),
+                value: prep as f64,
+                limit,
+            })
+        })
+        .collect();
+    alerts.sort_by(|a, b| a.scope.cmp(&b.scope));
     alerts
 }
 
@@ -100,6 +123,11 @@ pub fn lines(alerts: &[Alert]) -> Vec<String> {
                 "  - preparo acima do teto em {scope}: {}% de {}%",
                 (alert.value * PERCENT).round(),
                 (alert.limit * PERCENT).round()
+            ),
+            PREP_TASK_KIND => format!(
+                "  - preparo acima da execução em {scope}: {} de {}",
+                alert.value.round(),
+                alert.limit.round()
             ),
             _ => format!("  - saída truncada em {scope}: {}", alert.value.round()),
         });

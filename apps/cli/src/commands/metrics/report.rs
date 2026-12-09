@@ -12,10 +12,11 @@ use super::attribution::Ids;
 use super::compare::{self, Comparison};
 use super::counters::{self, TaskCounters};
 use super::store::{self, MetricsFile};
+use super::task_stages;
 use crate::commands::project::{self, is_project_id};
 use crate::harness::Harness;
 
-const PREP: &str = "preparo";
+pub(crate) const PREP: &str = "preparo";
 const EXECUTION: &str = "execucao";
 const CLOSING: &str = "fechamento";
 const TRANSCRIPT: &str = "transcript";
@@ -132,7 +133,8 @@ fn spec_json(spec: &SpecReport) -> Value {
         .iter()
         .filter_map(|task| task.metrics.as_ref().map(|file| (task, file)))
         .map(|(task, file)| {
-            json!({ "id": task.id, "version": file.version, "equivalent": file.equivalent, "calls": file.calls })
+            json!({ "id": task.id, "version": file.version, "equivalent": file.equivalent, "calls": file.calls,
+                "preparo": task_stages::prep_of(file), "execucao": task_stages::execution_of(file) })
         })
         .collect();
     json!({
@@ -272,7 +274,8 @@ pub(crate) fn stages_of(files: &[MetricsFile]) -> (u64, u64, u64) {
     let mut stages = (0, 0, 0);
     for file in files {
         if file.task.is_some() {
-            stages.1 += file.equivalent;
+            stages.0 += task_stages::prep_of(file);
+            stages.1 += task_stages::execution_of(file);
             continue;
         }
         stages.0 += stage(file, PREP);
@@ -359,8 +362,8 @@ fn task_line(task: &TaskLine) -> String {
         format!("{}, {}", file.version, file.source)
     };
     format!(
-        "  {} ({label}): tokens equivalentes {} · chamadas {} · turnos {} · tempo ativo {} s · esperas {} · voltas {} · retrabalho {}",
-        task.id, file.equivalent, file.calls, file.turns, file.active_seconds, file.waits,
+        "  {} ({label}): {} · tokens equivalentes {} · chamadas {} · turnos {} · tempo ativo {} s · esperas {} · voltas {} · retrabalho {}",
+        task.id, task_stages::summary(file), file.equivalent, file.calls, file.turns, file.active_seconds, file.waits,
         task.loops, task.rework
     )
 }

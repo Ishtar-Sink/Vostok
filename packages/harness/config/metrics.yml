@@ -19,6 +19,7 @@ active_gap_seconds: 300
 alarms:
   coordinator_context: 150000   # maior contexto de uma chamada da sessão principal
   prep_share: 0.5               # fração do custo da spec gasta no preparo
+  prep_task_factor: 1.0         # alerta quando o preparo da tarefa passa a execução vezes este fator
 
 # Números de antes da medição, usados como o "antes" na comparação entre versões.
 baseline:

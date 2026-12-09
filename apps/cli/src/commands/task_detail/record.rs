@@ -7,11 +7,12 @@ use anyhow::{bail, Result};
 
 use super::super::task::{layout, status_of, EvidenceNames, TaskDoc, Tasks};
 use super::{open_dependencies, personas_and_model};
-use crate::support::{config_get, frontmatter_get, markdown_section};
+use crate::support::{config_get, frontmatter_get, markdown_section, template_leftovers};
 
 const DETAIL_STEP: &str = "detalhamento";
 const EARLY_STEP: &str = "detalhamento antecipado";
 const RECORD_SECTION: &str = "Registro de execução";
+const PARTIAL_LINE: &str = "Parcial";
 
 fn spec_status(tasks: &Tasks, spec: &str) -> Result<String> {
     let files = crate::commands::project::spec_files(&tasks.harness, spec)?;
@@ -41,6 +42,29 @@ fn require_status(tasks: &Tasks, spec: &str, accepted: &[&str]) -> Result<()> {
     Ok(())
 }
 
+/// Arquivos de detalhamento da tarefa em pasta que ainda têm variáveis, na ordem de execução.
+fn files_with_variables(file: &Path) -> Vec<String> {
+    let doc = TaskDoc::at(file);
+    if !doc.folder() {
+        return vec![];
+    }
+    let names = layout();
+    [
+        &names.execution,
+        &names.verification,
+        &names.criteria,
+        &names.executive,
+        &names.technical,
+    ]
+    .into_iter()
+    .filter(|name| {
+        let text = fs::read_to_string(doc.part(name)).unwrap_or_default();
+        !template_leftovers(&text).is_empty()
+    })
+    .cloned()
+    .collect()
+}
+
 /// Valida as tarefas como o `vostok plan approve validate`, aceitando a spec antes do `mark-planned`.
 pub(super) fn validate(tasks: &Tasks, spec: &str, ids: &[String]) -> Result<()> {
     require_status(tasks, spec, &["status.approved", "status.planned"])?;
@@ -48,6 +72,10 @@ pub(super) fn validate(tasks: &Tasks, spec: &str, ids: &[String]) -> Result<()> 
     for id in ids {
         let file = tasks.find_task(spec, id)?;
         errors.extend(tasks.errors_of(spec, &file, EvidenceNames::Normalizable)?);
+        let pending = files_with_variables(&file);
+        if !pending.is_empty() {
+            println!("{PARTIAL_LINE}: {id}: {}", pending.join(", "));
+        }
     }
     if !errors.is_empty() {
         bail!("as tarefas de {spec} têm problemas:\n{}", errors.join("\n"));

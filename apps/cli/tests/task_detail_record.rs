@@ -190,3 +190,77 @@ fn detail_record_refuses_a_spec_not_planned() {
     assert!(!ok);
     assert!(stderr.contains("'planned'"), "{stderr}");
 }
+
+fn partial_project() -> common::Project {
+    let project = planned_six_tasks();
+    set_status(&project, "TASK-01", "done");
+    fill_task(&project, "TASK-03", "RF-03");
+    project
+}
+
+fn validate_task(project: &common::Project, id: &str) -> (bool, String) {
+    let (ok, stdout, stderr) = run(project, &["task", "detail", "validate", "SPEC-001", id]);
+    (ok, format!("{stdout}\n---\n{stderr}"))
+}
+
+#[test]
+fn detail_partial_lists_the_files_with_variables() {
+    let project = partial_project();
+    write_file(
+        &project,
+        "vostok/work/tasks/SPEC-001/TASK-03/verificacao.md",
+        &format!("### Baseline\n\n{}{{TASK_BASELINE}}\n", "#"),
+    );
+    write_file(
+        &project,
+        "vostok/work/tasks/SPEC-001/TASK-03/criterios.md",
+        &format!("### Concluída quando\n\n{}{{TASK_DONE}}\n", "#"),
+    );
+    let (ok, stdout, stderr) = run(
+        &project,
+        &["task", "detail", "validate", "SPEC-001", "TASK-03"],
+    );
+    assert!(!ok, "{stdout}\n{stderr}");
+    assert!(
+        stdout
+            .lines()
+            .any(|line| line == "Parcial: TASK-03: verificacao.md, criterios.md"),
+        "{stdout}\n{stderr}"
+    );
+}
+
+#[test]
+fn detail_partial_names_only_the_files_still_open() {
+    let project = partial_project();
+    write_file(
+        &project,
+        "vostok/work/tasks/SPEC-001/TASK-03/tecnico.md",
+        &format!("{}{{TASK_TECHNICAL}}\n", "#"),
+    );
+    let (ok, stdout, stderr) = run(
+        &project,
+        &["task", "detail", "validate", "SPEC-001", "TASK-03"],
+    );
+    assert!(!ok, "{stdout}\n{stderr}");
+    assert!(
+        stdout
+            .lines()
+            .any(|line| line == "Parcial: TASK-03: tecnico.md"),
+        "{stdout}\n{stderr}"
+    );
+}
+
+#[test]
+fn detail_partial_is_absent_in_a_complete_task() {
+    let project = partial_project();
+    let (ok, output) = validate_task(&project, "TASK-03");
+    assert!(ok, "{output}");
+    assert!(!output.contains("Parcial:"), "{output}");
+    let (ok, output) = validate_task(&project, "TASK-04");
+    assert!(!ok, "{output}");
+    assert!(
+        output.lines().any(|line| line
+            == "Parcial: TASK-04: execucao.md, verificacao.md, criterios.md, executivo.md, tecnico.md"),
+        "{output}"
+    );
+}

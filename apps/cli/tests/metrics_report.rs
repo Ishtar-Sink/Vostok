@@ -124,7 +124,7 @@ fn assert_lines(text: &str, lines: &[&str]) {
 const SPEC_900_TOTAL: &str = "  total: tokens equivalentes 5000 · chamadas 14 · turnos 6 · \
 tempo ativo 2100 s · esperas 2 · voltas 1 · retrabalho 1 · perguntas 2";
 const TASK_02_LINE: &str =
-    "  TASK-02 (0.16.0): tokens equivalentes 2000 · chamadas 6 · turnos 3 · \
+    "  TASK-02 (0.16.0): preparo 0 · execução 2000 · tokens equivalentes 2000 · chamadas 6 · turnos 3 · \
 tempo ativo 1200 s · esperas 0 · voltas 0 · retrabalho 1";
 
 #[test]
@@ -138,7 +138,7 @@ fn report_spec_prints_totals_stages_and_tasks() {
             "SPEC-900 · fonte transcript",
             SPEC_900_TOTAL,
             "  etapas: preparo 30% · execução 60% · fechamento 10%",
-            "  TASK-01 (0.16.0): tokens equivalentes 1000 · chamadas 4 · turnos 2 · \
+            "  TASK-01 (0.16.0): preparo 0 · execução 1000 · tokens equivalentes 1000 · chamadas 4 · turnos 2 · \
              tempo ativo 600 s · esperas 1 · voltas 1 · retrabalho 0",
             TASK_02_LINE,
         ],

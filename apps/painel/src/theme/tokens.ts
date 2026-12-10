@@ -133,3 +133,12 @@ export const focusRing = '0 0 0 3px color-mix(in srgb, var(--primary) 45%, trans
 export const sizes = { sidebar: 264, tapMin: 32, tapMinMobile: 44, targetMin: 24 } as const;
 
 export const breakpoints = { md: 720, sm: 480, min: 360 } as const;
+
+/** Pesos de fonte compartilhados pelos componentes. */
+export const fontWeights = { semibold: 600, bold: 700, extrabold: 800 } as const;
+
+/** Alturas de linha compartilhadas pelos componentes. */
+export const lineHeights = { tight: 1.1, relaxed: 1.6 } as const;
+
+/** Camadas de empilhamento dos componentes flutuantes. */
+export const zIndex = { dropdown: 40, popover: 45, toast: 200 } as const;

@@ -4,7 +4,7 @@ import styles from './back-to-top.module.css';
 function goToTop() {
   const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   window.scrollTo({ top: 0, behavior: reducedMotion ? 'auto' : 'smooth' });
-  document.getElementById('conteudo')?.focus({ preventScroll: true });
+  document.querySelector('main')?.focus({ preventScroll: true });
 }
 
 export function BackToTop() {

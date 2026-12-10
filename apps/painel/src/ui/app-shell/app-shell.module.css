@@ -67,36 +67,13 @@
   width: calc(var(--space) * 14);
 }
 
-.asideToggle,
-.menuButton {
-  display: inline-grid;
-  flex: none;
-  place-items: center;
-  min-width: var(--tap-min);
-  min-height: var(--tap-min);
-  padding: 0;
-  border: 0;
-  border-radius: var(--radius-md);
-  background: transparent;
-  color: var(--text);
-  cursor: pointer;
-}
-
 .asideToggle {
   align-self: flex-end;
   margin: var(--s1);
-  color: var(--text-muted);
 }
 
-.asideToggle:hover,
-.menuButton:hover {
-  background: var(--surface-hover);
-}
-
-.asideToggle:focus-visible,
-.menuButton:focus-visible {
-  outline: none;
-  box-shadow: var(--focus-ring);
+.menuButton {
+  flex: none;
 }
 
 .main:focus {

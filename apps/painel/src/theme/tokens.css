@@ -97,6 +97,14 @@
   --font-size-xl: 21px;
   --font-size-xxl: 30px;
   --font-size-xxxl: 36px;
+  --font-weight-semibold: 600;
+  --font-weight-bold: 700;
+  --font-weight-extrabold: 800;
+  --line-height-tight: 1.1;
+  --line-height-relaxed: 1.6;
+  --z-dropdown: 40;
+  --z-popover: 45;
+  --z-toast: 200;
   --brand-gradient: linear-gradient(135deg, #7c3aed, #06b6d4);
   --calm-gradient: linear-gradient(135deg, #f3ebff, #e0f7fb);
   --font-display: 'Outfit', -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif;

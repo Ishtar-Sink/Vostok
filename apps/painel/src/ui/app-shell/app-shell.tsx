@@ -2,28 +2,12 @@ import { useCallback, useId, useRef, useState } from 'react';
 import { COMPACT_QUERY, DEFAULT_APP_SHELL_LABELS } from './app-shell.constants';
 import styles from './app-shell.module.css';
 import type { AppShellProps } from './app-shell.types';
+import { IconButton } from '../icon-button/icon-button';
+import { ChevronLeftIcon, ChevronRightIcon, MenuIcon } from '../icons';
 import { BottomNav } from './bottom-nav';
 import { Sidebar } from './sidebar';
 import { Topbar } from './topbar';
 import { useMediaQuery } from './use-media-query';
-
-/** Três linhas do botão de menu; o `IconButton` entra no lugar na troca da TASK-14. */
-function MenuGlyph() {
-  return (
-    <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
-      <path d="M4 6h16M4 12h16M4 18h16" />
-    </svg>
-  );
-}
-
-/** Seta do botão da coluna lateral; aponta para o lado em que a coluna vai. */
-function AsideGlyph({ rail }: { rail: boolean }) {
-  return (
-    <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-      <path d={rail ? 'M15 6l-6 6 6 6' : 'M9 6l6 6-6 6'} />
-    </svg>
-  );
-}
 
 /**
  * Estrutura da aplicação: link de pular, `Sidebar`, `Topbar`, `<main>` e a coluna `aside` à direita.
@@ -70,19 +54,17 @@ export function AppShell({
   }
 
   const menu = drawerMode ? (
-    <button
+    <IconButton
       ref={menuButton}
-      type="button"
       className={styles.menuButton}
+      icon={<MenuIcon />}
       aria-label={text.openMenu}
       aria-expanded={drawerOpen}
       aria-controls={sidebarId}
       onClick={() => {
         setOpen(true);
       }}
-    >
-      <MenuGlyph />
-    </button>
+    />
   ) : null;
 
   const classes = [styles.root, className].filter(Boolean).join(' ');
@@ -125,16 +107,14 @@ export function AppShell({
           {showAside ? (
             <aside aria-label={asideLabel} className={styles.aside}>
               {onAsideModeChange ? (
-                <button
-                  type="button"
+                <IconButton
                   className={styles.asideToggle}
+                  icon={rail ? <ChevronLeftIcon size={16} /> : <ChevronRightIcon size={16} />}
                   aria-label={rail ? text.asideExpand : text.asideCollapse}
                   onClick={() => {
                     onAsideModeChange(rail ? 'full' : 'rail');
                   }}
-                >
-                  <AsideGlyph rail={rail} />
-                </button>
+                />
               ) : null}
               {aside}
             </aside>

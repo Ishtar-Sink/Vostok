@@ -56,7 +56,6 @@ describe('BackToTop', () => {
 
   it('leva ao topo e põe o foco no conteúdo', () => {
     const main = document.createElement('main');
-    main.id = 'conteudo';
     main.tabIndex = -1;
     document.body.appendChild(main);
     const focus = vi.spyOn(main, 'focus');

@@ -229,4 +229,22 @@ describe('AppShell', () => {
       expect(header.compareDocumentPosition(aside) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     });
   });
+
+  it('o botão de menu da gaveta usa o IconButton com o ícone de menu', () => {
+    render(<Shell />);
+    setCompact(true);
+    const button = screen.getByRole('button', { name: 'Abrir menu' });
+    expect(button.querySelector('svg.lucide-menu')).not.toBeNull();
+  });
+
+  it('o botão do aside usa os chevrons', () => {
+    const { rerender } = render(
+      <Shell aside={<p>Lateral</p>} asideMode="full" onAsideModeChange={() => undefined} />,
+    );
+    const collapse = screen.getByRole('button', { name: 'Recolher painel lateral' });
+    expect(collapse.querySelector('svg.lucide-chevron-right')).not.toBeNull();
+    rerender(<Shell aside={<p>Lateral</p>} asideMode="rail" onAsideModeChange={() => undefined} />);
+    const expand = screen.getByRole('button', { name: 'Expandir painel lateral' });
+    expect(expand.querySelector('svg.lucide-chevron-left')).not.toBeNull();
+  });
 });

@@ -1,0 +1,71 @@
+import { describe, expect, it } from 'vitest';
+import boardCss from './board/board.module.css?raw';
+import boardRaw from './board/board.tsx?raw';
+import tasksPage from './board/tasks-page.tsx?raw';
+import documentsCss from './documents/documents-page.module.css?raw';
+import documentsPage from './documents/documents-page.tsx?raw';
+import projectsPage from './projects/projects-page.tsx?raw';
+import blockInput from './settings/fields/block-input.tsx?raw';
+import colorInput from './settings/fields/color-input.tsx?raw';
+import compositeInput from './settings/fields/composite-input.tsx?raw';
+import fieldsCss from './settings/fields/fields.module.css?raw';
+import pathInput from './settings/fields/path-input.tsx?raw';
+import selectInput from './settings/fields/select-input.tsx?raw';
+import textInput from './settings/fields/text-input.tsx?raw';
+import settingField from './settings/setting-field.tsx?raw';
+import settingsLayout from './settings/settings-layout.tsx?raw';
+import settingsCss from './settings/settings-page.module.css?raw';
+import settingsPage from './settings/settings-page.tsx?raw';
+import specsPage from './specs/specs-page.tsx?raw';
+import workCss from './work/work-frame.module.css?raw';
+import workFrame from './work/work-frame.tsx?raw';
+import workIcons from './work/work-icons.tsx?raw';
+
+const RAW_CONTROL = /<(select|textarea|button|input|fieldset)[\s>]/;
+const RAW_CONTROL_WITHOUT_FIELDSET = /<(select|textarea|button|input)[\s>]/;
+
+const screens = {
+  'projects-page': projectsPage,
+  'specs-page': specsPage,
+  'documents-page': documentsPage,
+  'tasks-page': tasksPage,
+  board: boardRaw,
+  'settings-page': settingsPage,
+  'settings-layout': settingsLayout,
+  'work-frame': workFrame,
+  'work-icons': workIcons,
+  'setting-field': settingField,
+  'text-input': textInput,
+  'select-input': selectInput,
+  'block-input': blockInput,
+  'path-input': pathInput,
+};
+
+describe('telas de lista e de configurações', () => {
+  it.each(Object.entries(screens))('as telas de lista e de configurações não têm campo, seleção nem botão cru: %s', (_name, text) => {
+    expect(text).not.toMatch(RAW_CONTROL);
+  });
+
+  it('o composite-input não tem campo, seleção nem botão cru, fora os fieldset dos grupos', () => {
+    expect(compositeInput).not.toMatch(RAW_CONTROL_WITHOUT_FIELDSET);
+  });
+
+  it('o seletor de cor é o único campo cru das configurações', () => {
+    expect(colorInput.match(/<input/g)).toHaveLength(1);
+    expect(colorInput).toContain('type="color"');
+  });
+
+  it.each([
+    ['board', boardCss],
+    ['settings-page', settingsCss],
+    ['fields', fieldsCss],
+    ['documents-page', documentsCss],
+    ['work-frame', workCss],
+  ])('o CSS das telas não repete botão, seleção nem campo: %s', (_name, css) => {
+    expect(css).not.toMatch(/\.filters|appearance|\.selectWrap|\.chevron|\.orderToggle|\.sectionToggle|\.groupList button|\.control\b|\.notice|\.saved|\.alert|\.warning/);
+  });
+
+  it.each(['projects-page', 'specs-page', 'documents-page', 'tasks-page', 'settings-page'])('cada tela abre com o PageHeader: %s', (name) => {
+    expect(screens[name as keyof typeof screens]).toMatch(/<PageHeader|<WorkFrame/);
+  });
+});

@@ -1,12 +1,15 @@
 .note { margin: 0; color: var(--text-muted); font-size: var(--font-size-sm); overflow-wrap: anywhere; }
-.pendencies { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
-.pendencies li { padding: 8px; border-radius: 8px; background: var(--surface-hover); font-size: var(--font-size-sm); overflow-wrap: anywhere; }
-.waves { list-style: none; margin: 0; padding: 0; display: grid; gap: 12px; }
-.waveTitle { display: block; margin-bottom: 4px; color: var(--text-muted); font-size: var(--font-size-xs); font-weight: 600; }
-.waveSpecs { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
-.waveSpecs li { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; padding: 6px 8px; border-radius: 8px; font-size: var(--font-size-sm); }
-.waveSpecs li:hover { background: var(--surface-hover); }
-.proposed { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: var(--font-size-xs); color: var(--primary); }
+.pendencies { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+.pendencies li { padding: var(--s3) 0; border-top: 1px solid var(--border); overflow-wrap: anywhere; }
+.pendencies li:first-child { padding-top: 0; border-top: 0; }
+.pendencies li:last-child { padding-bottom: 0; }
+.waves { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--s3); }
+.waveTitle { display: block; margin-bottom: var(--s1); color: var(--text-muted); font-size: var(--font-size-xs); font-weight: var(--font-weight-bold); letter-spacing: 0.06em; text-transform: uppercase; }
+.waveSpecs { list-style: none; margin: 0; padding: 0; border: 1px solid var(--border); border-radius: var(--radius-md); }
+.waveSpecs li { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2) var(--s3); padding: var(--s2) var(--s3); border-top: 1px solid var(--border); font-size: var(--font-size-sm); }
+.waveSpecs li:first-child { border-top: 0; }
+.proposed { font-family: var(--font-mono); font-size: var(--font-size-xs); color: var(--primary); }
 .waveName { min-width: 0; overflow-wrap: anywhere; }
-.aval { display: grid; justify-items: start; gap: 4px; }
+.aval { display: grid; justify-items: start; gap: var(--s1); }
 .avalTitle { font-weight: 600; font-size: var(--font-size-sm); }
+.subTitle { margin: var(--s3) 0 0; font-size: var(--font-size-md); font-weight: var(--font-weight-bold); }

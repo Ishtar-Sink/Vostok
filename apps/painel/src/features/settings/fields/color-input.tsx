@@ -1,4 +1,4 @@
-import { useId } from 'react';
+import { TextField } from '../../../ui/text-field/text-field';
 import styles from './fields.module.css';
 
 export const COLOR_PATTERN = /^#[0-9a-fA-F]{6}$/;
@@ -11,8 +11,6 @@ export function ColorInput({ label, value, error, allowEmpty, onChange }: {
   allowEmpty?: boolean;
   onChange: (valor: string) => void;
 }) {
-  const base = useId();
-  const errorId = `${base}-error`;
   const valid = COLOR_PATTERN.test(value);
   const empty = value === '';
   const formatError = !valid && !(allowEmpty && empty) ? 'Use o formato #rrggbb.' : undefined;
@@ -20,18 +18,8 @@ export function ColorInput({ label, value, error, allowEmpty, onChange }: {
   const previewLabel = valid ? `Prévia da cor ${value}` : empty && allowEmpty ? 'Vazio: usa a cor do harness' : 'Sem prévia';
   return (
     <div className={styles.field}>
-      <label htmlFor={`${base}-input`} className={styles.label}>{label}</label>
       <div className={styles.row}>
-        <input
-          id={`${base}-input`}
-          type="text"
-          className={[styles.control, styles.mono].join(' ')}
-          value={value}
-          spellCheck={false}
-          aria-invalid={shown ? true : undefined}
-          aria-describedby={shown ? errorId : undefined}
-          onInput={(event) => onChange(event.currentTarget.value)}
-        />
+        <TextField label={label} value={value} error={shown} spellCheck={false} className={styles.mono} onChange={(event) => onChange(event.currentTarget.value)} />
         <input
           type="color"
           className={styles.picker}
@@ -48,7 +36,6 @@ export function ColorInput({ label, value, error, allowEmpty, onChange }: {
         />
       </div>
       {valid ? null : <span className={styles.previewNote}>{previewLabel}</span>}
-      {shown ? <p id={errorId} role="alert" className={styles.error}>{shown}</p> : null}
     </div>
   );
 }

@@ -30,7 +30,7 @@ describe('endereços aceitos hoje', () => {
   });
 
   it.each([
-    ['/', 'home', 'Para você'],
+    ['/', 'home', 'Início'],
     ['/projetos', 'work', 'Trabalho'],
     ['/specs/SPEC-029/plano', 'work', 'Plano'],
     ['/tarefas/SPEC-029/TASK-03', 'work', 'TASK-03'],

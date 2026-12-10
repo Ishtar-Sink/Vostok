@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { ALL_SETTINGS_URL, saveAllSettings, useResource, type AllSettings, type CatalogValue } from '../../shared/api';
 import { Button } from '../../ui/button/button';
+import { Callout } from '../../ui/callout/callout';
 import { ConfirmPopover } from '../../ui/confirm-popover/confirm-popover';
 import { ErrorState } from '../../ui/error-state/error-state';
 import { LoadingState } from '../../ui/loading-state/loading-state';
@@ -172,7 +173,6 @@ export function SettingsPage() {
   return (
     <>
       <PageHeader
-        eyebrow="Projeto"
         title="Configurações"
         subtitle="Todas as configurações do harness deste projeto. Os valores ficam em vostok/config."
       />
@@ -187,13 +187,8 @@ export function SettingsPage() {
       />
       <div className={styles.actions}>
         <p className={styles.pending}>{pendingText(changeCount)}</p>
-        {notice?.tone === 'success' ? <p role="status" className={styles.saved}>{notice.text}</p> : null}
-        {notice?.tone === 'danger' ? (
-          <div role="alert" className={styles.alert}>
-            <span>{notice.text}</span>
-            {notice.conflict ? <Button onClick={reloadFromDisk}>Recarregar</Button> : null}
-          </div>
-        ) : null}
+        {notice?.tone === 'success' ? <Callout tone="success" live="polite">{notice.text}</Callout> : null}
+        {notice?.tone === 'danger' ? <Callout tone="danger" role="alert" action={notice.conflict ? <Button onClick={reloadFromDisk}>Recarregar</Button> : undefined}>{notice.text}</Callout> : null}
         <Button variant="ghost" disabled={changeCount === 0 || saving} onClick={discard}>
           Descartar
         </Button>

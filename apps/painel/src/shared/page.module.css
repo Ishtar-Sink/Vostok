@@ -4,7 +4,7 @@
 .sectionHint { margin: 0; color: var(--text-muted); font-size: var(--font-size-sm); }
 .link { color: var(--primary); font-weight: 600; text-decoration: none; font-size: var(--font-size-sm); }
 .link:hover { text-decoration: underline; }
-.stack { display: grid; gap: 28px; }
+.stack { display: grid; gap: var(--s5); min-width: 0; }
 .meta { display: grid; gap: 0; margin: 0; padding: 4px 16px; border: 1px solid var(--border); border-radius: 14px; background: var(--surface); }
 .meta div { display: grid; grid-template-columns: 110px minmax(0, 1fr); gap: 8px; padding: 9px 0; border-bottom: 1px solid var(--border); font-size: var(--font-size-sm); }
 .meta div:last-child { border-bottom: 0; }

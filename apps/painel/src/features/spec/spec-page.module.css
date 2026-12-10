@@ -1,24 +1,9 @@
-.views { display: flex; gap: 4px; margin-top: 16px; border-bottom: 1px solid var(--border); overflow-x: auto; }
-.views a { padding: 10px 14px; border-bottom: 2px solid transparent; margin-bottom: -1px; color: var(--text-muted); font-weight: 600; font-size: var(--font-size-sm); text-decoration: none; white-space: nowrap; }
+.views { display: flex; gap: var(--s1); border-bottom: 1px solid var(--border); overflow-x: auto; }
+.views a { padding: var(--s2) var(--s3); border-bottom: 2px solid transparent; margin-bottom: -1px; color: var(--text-muted); font-weight: 600; font-size: var(--font-size-sm); text-decoration: none; white-space: nowrap; }
 .views a:hover { color: var(--text); }
 .views a[aria-current='page'] { border-bottom-color: var(--primary); color: var(--primary); }
-.taskList { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
-.taskList li { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 6px 8px; border-radius: 8px; }
-.taskList li:hover { background: var(--surface-hover); }
-.taskList a { display: grid; gap: 3px; min-width: 0; color: var(--text); text-decoration: none; font-size: var(--font-size-sm); }
-.taskId { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: var(--font-size-xs); color: var(--primary); }
-.taskTitle { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.path { margin: 8px 0 0; color: var(--text-faint); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: var(--font-size-xs); overflow-wrap: anywhere; }
+.childrenHead { display: flex; justify-content: flex-end; }
 .note { margin: 0; color: var(--text-muted); font-size: var(--font-size-sm); }
-.headerActions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
-.asideHeader { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
-.pathRow { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; margin-top: 16px; padding-top: 12px; border-top: 1px solid var(--border); }
-.pathRow .path { margin: 0; }
-.decisions { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
-.decisions li { display: grid; gap: 2px; padding: 8px; border-radius: 8px; background: var(--surface-hover); font-size: var(--font-size-sm); overflow-wrap: anywhere; }
-.decisionMeta { color: var(--text-muted); font-size: var(--font-size-xs); }
-.checks { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: var(--font-size-xs); color: var(--text-faint); }
-.source { font-size: var(--font-size-xs); color: var(--text-muted); }
 
 .cancelAnchor {
   position: relative;

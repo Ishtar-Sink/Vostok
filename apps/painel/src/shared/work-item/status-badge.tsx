@@ -1,0 +1,38 @@
+import { Play } from 'lucide-react';
+import { Badge, type BadgeTone } from '../../ui/badge/badge';
+import { createIcon } from '../../ui/icons/icon';
+import { AlertTriangleIcon, CheckIcon, CircleAlertIcon, CircleCheckIcon, ClockIcon, EyeIcon, FileIcon, InfoIcon, PencilIcon } from '../../ui/icons';
+import { statusLabel, statusTone } from '../status';
+import styles from './status-badge.module.css';
+
+const PlayIcon = createIcon(Play, 'PlayIcon');
+
+const STATUS_ICONS: Record<string, typeof InfoIcon> = {
+  draft: PencilIcon,
+  refined: PencilIcon,
+  approved: CheckIcon,
+  planned: CheckIcon,
+  pending: ClockIcon,
+  queued: ClockIcon,
+  in_progress: PlayIcon,
+  validating: PlayIcon,
+  awaiting_review: EyeIcon,
+  blocked: AlertTriangleIcon,
+  executed: CircleCheckIcon,
+  done: CircleCheckIcon,
+  implemented: CircleCheckIcon,
+  archived: FileIcon,
+  cancelled: CircleAlertIcon,
+  failed: CircleAlertIcon,
+};
+
+/** Selo de status com ícone; a primeira letra do rótulo sai maiúscula só no CSS. */
+export function StatusBadge({ status, label, tone }: { status: string; label?: string; tone?: BadgeTone }) {
+  const Icon = STATUS_ICONS[status] ?? InfoIcon;
+  return (
+    <Badge tone={tone ?? statusTone(status)} className={styles.root}>
+      <Icon size={16} />
+      <span className={styles.label}>{label ?? statusLabel(status)}</span>
+    </Badge>
+  );
+}

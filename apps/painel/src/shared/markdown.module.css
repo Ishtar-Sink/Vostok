@@ -1,13 +1,14 @@
 .root { min-width: 0; }
 .root > :first-child { margin-top: 0; }
-.root h2 { padding-top: 20px; border-top: 1px solid var(--border); scroll-margin-top: 80px; }
-.root h3 { scroll-margin-top: 80px; }
-.tableWrap { max-width: 100%; overflow-x: auto; margin: 0 0 18px; border: 1px solid var(--border); border-radius: 12px; }
-.root td:first-child { white-space: nowrap; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: var(--font-size-xs); color: var(--primary); }
+.root :is(h1, h2, h3) { margin: var(--s6) 0 var(--s3); padding-bottom: var(--s1); border-bottom: 1px solid var(--border); font-size: var(--font-size-lg); scroll-margin-top: calc(var(--s10) * 2); }
+.root :is(h4, h5, h6) { margin: var(--s5) 0 var(--s2); font-size: var(--font-size-base); scroll-margin-top: calc(var(--s10) * 2); }
+.tableWrap { max-width: 100%; overflow-x: auto; margin: 0 0 var(--s4); border: 1px solid var(--border); border-radius: var(--radius-md); }
+.root td:first-child { white-space: nowrap; font-family: var(--font-mono); font-size: var(--font-size-xs); color: var(--primary); }
 .root td[data-empty] { color: var(--text-faint); }
-.root input[type='checkbox'] { accent-color: var(--success); margin-right: 6px; }
+.root input[type='checkbox'] { accent-color: var(--success); margin-right: var(--s2); }
 
 @media (max-width: 600px) {
-  .root th, .root td { padding: 8px 10px; }
+  .root th, .root td { padding: var(--s2) var(--s3); }
   .root td:not(:first-child) { min-width: 14ch; }
 }
+.root li:has(> input[type="checkbox"]) { margin-left: calc(var(--s6) * -1); list-style: none; }

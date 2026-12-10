@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ProjectsPage } from './projects-page';
 
@@ -41,13 +41,36 @@ describe('ProjectsPage', () => {
     render(<ProjectsPage version={0} />);
     expect(await screen.findByText('Loja')).toBeTruthy();
     expect(screen.queryByText('Blog')).toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: /Arquivados/ }));
+    fireEvent.click(screen.getByRole('button', { name: /^Arquivadas/ }));
     expect(screen.getByText('Blog')).toBeTruthy();
     expect(screen.queryByText('Loja')).toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: /Todos/ }));
+    fireEvent.click(screen.getByRole('button', { name: /^Todas/ }));
     expect(screen.getByText('Blog')).toBeTruthy();
     expect(screen.getByText('Loja')).toBeTruthy();
-    expect(screen.getAllByRole('button').map((b) => b.textContent?.replace(/\s*\d+$/, '').trim())).toEqual(['Abertos', 'Arquivados', 'Todos']);
+    expect(within(screen.getByRole('group', { name: 'Estado' })).getAllByRole('button').map((item) => item.textContent)).toEqual(['Ativas (1)', 'Arquivadas (1)', 'Todas (2)']);
+  });
+
+  it('conta e mostra as specs arquivadas no filtro Arquivadas', async () => {
+    const meta = (id: string, title: string, status: string, parent?: string) => ({ id, title, status, type: 'feature', updated_at: '2026-12-01', ...(parent ? { parent } : {}) });
+    const overview = {
+      project: 'p',
+      specs: [{ meta: meta('SPEC-010', 'Aberta', 'planned'), tasks: [] }],
+      archived: [
+        { meta: meta('SPEC-001', 'Velha', 'archived'), tasks_total: 2 },
+        { meta: meta('SPEC-002', 'Antiga', 'archived'), tasks_total: 1 },
+        { meta: meta('SPEC-003', 'Desistida', 'cancelled'), tasks_total: 0 },
+      ],
+    };
+    mockFetch((url) => (url.includes('/api/visao') ? json(overview) : json(list([project('PRJ-001', 'Loja')]))));
+    render(<ProjectsPage version={0} />);
+    expect(await screen.findByText('Loja')).toBeTruthy();
+    const chips = () => within(screen.getByRole('group', { name: 'Estado' })).getAllByRole('button').map((item) => item.textContent);
+    expect(chips()).toEqual(['Ativas (2)', 'Arquivadas (2)', 'Todas (5)']);
+    fireEvent.click(screen.getByRole('button', { name: /^Arquivadas/ }));
+    expect(screen.getByText('Velha')).toBeTruthy();
+    expect(screen.getByText('Antiga')).toBeTruthy();
+    expect(screen.queryByText('Desistida')).toBeNull();
+    expect(screen.queryByText('Aberta')).toBeNull();
   });
 
   it('mostra o vazio sem projetos', async () => {
@@ -71,5 +94,32 @@ describe('ProjectsPage', () => {
     render(<ProjectsPage version={0} />);
     await screen.findByText('Blog');
     expect(screen.getAllByText('—').length).toBeGreaterThan(0);
+  });
+
+  it('a árvore mostra Item, Título, Status e Progresso', async () => {
+    mockFetch(() => json(list([project('PRJ-001', 'Loja')])));
+    render(<ProjectsPage version={0} />);
+    await screen.findByText('Loja');
+    expect(screen.getAllByRole('columnheader').map((item) => item.textContent)).toEqual(['Item', 'Título', 'Status', 'Progresso']);
+  });
+
+  it('o item tem o chip do tipo e o ID', async () => {
+    mockFetch(() => json(list([project('PRJ-001', 'Loja')])));
+    render(<ProjectsPage version={0} />);
+    await screen.findByText('Loja');
+    const cell = screen.getByText('PRJ-001').closest('td');
+    expect(within(cell as HTMLElement).getByText('Projeto')).toBeTruthy();
+  });
+
+  it('abrir o projeto mostra as specs filhas', async () => {
+    const spec = { meta: { id: 'SPEC-001', title: 'Carrinho', status: 'planned', type: 'feature', author: 'a', created_at: '', updated_at: '2026-12-01T10:00:00Z', refined_at: '', approved_at: '', adjustments: '', parent: 'PRJ-001' }, plan: true, plan_outdated: false, tasks: [] };
+    mockFetch((url) => (url.includes('/api/visao') ? json({ project: 'p', specs: [spec], archived: [] }) : json(list([project('PRJ-001', 'Loja')]))));
+    render(<ProjectsPage version={0} />);
+    await screen.findByText('Loja');
+    expect(screen.queryByText('SPEC-001')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Abrir os filhos de PRJ-001' }));
+    expect(screen.getByText('SPEC-001')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Fechar os filhos de PRJ-001' }));
+    expect(screen.queryByText('SPEC-001')).toBeNull();
   });
 });

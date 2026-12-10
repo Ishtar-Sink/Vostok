@@ -6,7 +6,8 @@ import { useLiveVersion, useResource, type Brand, type Overview, type ProjectLis
 import { applyBrand } from './shared/brand';
 import { useRoute } from './shared/router';
 import { PainelShell } from './layout/painel-shell';
-import { DashboardPage } from './features/dashboard/dashboard-page';
+import { HomePage } from './features/home/home-page';
+import { waitingItems } from './features/home/pending-queues';
 import { ProjectsPage } from './features/projects/projects-page';
 import { ProjectPage } from './features/project/project-page';
 import { SpecsPage } from './features/specs/specs-page';
@@ -40,6 +41,7 @@ function App() {
 
   const data = overview.kind === 'ready' ? overview.data : null;
   const project = data?.project ?? '';
+  const pending = data ? waitingItems(data.specs).length : 0;
   const brandData = brand.kind === 'ready' ? brand.data : null;
 
   useEffect(() => {
@@ -59,14 +61,16 @@ function App() {
     <PainelShell
       name={brandData?.brand.name || project || 'Vostok'}
       icon={brandData?.icon_data ?? ''}
+      repo={project || 'Vostok'}
       route={route}
       specs={data?.specs ?? []}
       projects={projects.kind === 'ready' ? projects.data.projects : []}
+      pending={pending}
       theme={theme}
-      onToggleTheme={() => setTheme(theme === 'dark' ? 'light' : 'dark')}
+      onThemeChange={setTheme}
       connected={connected}
     >
-      {route.page === 'dashboard' && <DashboardPage version={version} name={brandData?.brand.name ?? ''} />}
+      {route.page === 'dashboard' && <HomePage version={version} />}
       {route.page === 'projects' && <ProjectsPage version={version} />}
       {route.page === 'project' && <ProjectPage id={route.id} version={version} />}
       {route.page === 'specs' && <SpecsPage version={version} />}

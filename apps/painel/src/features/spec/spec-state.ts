@@ -1,0 +1,63 @@
+import type { SpecDetail, TaskSummary } from '../../shared/api';
+import type { ItemState } from '../../shared/item-page/item-state-band';
+import { countedTasks, statusLabel } from '../../shared/status';
+import { autonomyState } from './autonomy-panel';
+
+const CLOSED = ['implemented', 'archived', 'cancelled'];
+const NO_AVAL = 'sem aval: o agente espera você a cada portão';
+const NEXT_BY_STATUS: Record<string, string> = {
+  draft: 'Refinar a spec',
+  refined: 'Aprovar a spec',
+  approved: 'Planejar as tarefas',
+  planned: 'Aprovar o plano',
+};
+
+const taskNumber = (id: string) => Number(id.replace(/\D/g, ''));
+
+function byWave(a: TaskSummary, b: TaskSummary): number {
+  const wave = (Number(a.wave) || Infinity) - (Number(b.wave) || Infinity);
+  return wave === 0 || Number.isNaN(wave) ? taskNumber(a.id) - taskNumber(b.id) : wave;
+}
+
+function nextOf(data: SpecDetail, counted: TaskSummary[]): Pick<ItemState, 'nextLabel' | 'next'> {
+  const { status } = data.meta;
+  if (CLOSED.includes(status)) return { nextLabel: 'Fim', next: `Spec ${statusLabel(status)}` };
+  const blocked = counted.find((task) => task.status === 'blocked');
+  if (blocked) return { nextLabel: 'Parado', next: `${blocked.id} bloqueada` };
+  const open = counted.filter((task) => task.status !== 'done').sort(byWave)[0];
+  if (open) return { nextLabel: 'Próximo passo', next: `${open.id} · ${statusLabel(open.status)}${open.wave ? ` (onda ${open.wave})` : ''}` };
+  if (counted.length > 0) return { nextLabel: 'Fim', next: 'Todas as tarefas concluídas' };
+  return { nextLabel: 'Próximo passo', next: NEXT_BY_STATUS[status] ?? statusLabel(status) };
+}
+
+function avalOf(data: SpecDetail): { aval: string; on: boolean } {
+  if (!data.autonomy) return { aval: NO_AVAL, on: false };
+  const state = autonomyState(data.meta.status, data.autonomy);
+  if (state === 'ativa') return { aval: `aval até ${data.autonomy.ate}`, on: true };
+  return { aval: state === 'encerrada' ? 'aval encerrado' : 'aval revogado', on: false };
+}
+
+function waitOf(data: SpecDetail): ItemState['wait'] {
+  const reviewing = data.tasks.filter((task) => (task.pending_reviews ?? 0) > 0);
+  const reviews = reviewing.reduce((sum, task) => sum + (task.pending_reviews ?? 0), 0);
+  if (reviews === 0) return null;
+  return { label: `Conferir ${reviews} evidência${reviews === 1 ? '' : 's'}`, href: `/tarefas/${data.meta.id}/${reviewing[0].id}#evidencias` };
+}
+
+/** A faixa "O essencial" da spec, derivada do que a API já entrega. */
+export function specState(data: SpecDetail): ItemState {
+  const counted = countedTasks(data.tasks);
+  const done = counted.filter((task) => task.status === 'done').length;
+  const { aval, on } = avalOf(data);
+  const label = statusLabel(data.meta.status);
+  const running = data.autonomy && autonomyState(data.meta.status, data.autonomy) === 'ativa';
+  return {
+    progress: counted.length ? { done, total: counted.length, unit: 'tarefas' } : null,
+    status: `${label.charAt(0).toUpperCase()}${label.slice(1)}${running ? ' · andando sozinho' : ''}`,
+    ...nextOf(data, counted),
+    aval,
+    avalOn: on,
+    blocked: counted.some((task) => task.status === 'blocked'),
+    wait: waitOf(data),
+  };
+}

@@ -5,6 +5,7 @@ import { Button } from '../../../ui/button/button';
 import { NumberField } from '../../../ui/number-field/number-field';
 import { Switch } from '../../../ui/switch/switch';
 import { TagField } from '../../../ui/tag-field/tag-field';
+import { TextField } from '../../../ui/text-field/text-field';
 import { BlockInput } from './block-input';
 import { COLOR_PATTERN, ColorInput } from './color-input';
 import styles from './fields.module.css';
@@ -141,29 +142,25 @@ function ItemAdder({ names, onAdd }: { names: string[]; onAdd: (name: string) =>
 
   return (
     <div className={styles.add}>
-      <div className={styles.field}>
-        <label htmlFor={id} className={styles.label}>Nome do novo item</label>
-        <input
-          id={id}
-          type="text"
-          name="novo-item"
-          className={[styles.control, styles.mono].join(' ')}
-          value={name}
-          spellCheck={false}
-          aria-invalid={error ? true : undefined}
-          onInput={(event) => {
-            setName(event.currentTarget.value);
-            setError('');
-          }}
-          onKeyDown={(event) => {
-            if (event.key === 'Enter') {
-              event.preventDefault();
-              add();
-            }
-          }}
-        />
-        {error ? <p role="alert" className={styles.error}>{error}</p> : null}
-      </div>
+      <TextField
+        id={id}
+        label="Nome do novo item"
+        name="novo-item"
+        value={name}
+        error={error || undefined}
+        spellCheck={false}
+        className={styles.mono}
+        onChange={(event) => {
+          setName(event.currentTarget.value);
+          setError('');
+        }}
+        onKeyDown={(event) => {
+          if (event.key === 'Enter') {
+            event.preventDefault();
+            add();
+          }
+        }}
+      />
       <Button onClick={add}>Incluir</Button>
     </div>
   );

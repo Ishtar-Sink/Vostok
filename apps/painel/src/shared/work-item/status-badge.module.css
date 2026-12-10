@@ -1,0 +1,4 @@
+.root { display: inline-flex; align-items: center; gap: var(--s1); }
+.root svg { width: 12px; height: 12px; flex: none; }
+.label { display: inline-block; }
+.label::first-letter { text-transform: uppercase; }

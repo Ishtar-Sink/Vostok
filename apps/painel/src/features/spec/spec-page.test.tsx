@@ -25,32 +25,31 @@ const detail = (path: string, status = 'planned') => ({
   markdown: '# Título\n\n## Objetivo\nTexto.\n\n## Escopo\nMais texto.\n',
   tasks: [task('TASK-01', 'done'), task('TASK-02', 'pending')],
 });
+const pick = async (name: string) => fireEvent.click(await screen.findByRole('tab', { name }));
+const panel = () => screen.getAllByRole('tabpanel')[0];
 const route = (path: string, body: unknown) => (url: string) => (url.startsWith(path) ? json(body) : new Response('', { status: 404 }));
 
 describe('SpecPage', () => {
   it('mostra as abas, os metadados e as tarefas', async () => {
     mockFetch(route('/api/specs/', detail('vostok/work/specs/approved/SPEC-001.md')));
     render(<SpecPage id="SPEC-001" view="documento" version={0} />);
-    expect(await screen.findByRole('tablist', { name: 'Partes da spec' })).toBeTruthy();
-    expect(screen.getByText('1 de 2 concluídas')).toBeTruthy();
-    expect(screen.getByRole('link', { name: /TASK-02/ }).getAttribute('href')).toBe('/tarefas/SPEC-001/TASK-02');
+    expect((await screen.findByRole('link', { name: /TASK-02/ })).getAttribute('href')).toBe('/tarefas/SPEC-001/TASK-02');
+    await pick('Documento');
+    expect(screen.getByRole('tablist', { name: 'Partes da spec' })).toBeTruthy();
   });
 
   it('não oferece editar o arquivo', async () => {
     mockFetch(route('/api/specs/', detail('vostok/work/specs/refined/SPEC-001.md', 'refined')));
     render(<SpecPage id="SPEC-001" view="documento" version={0} />);
-    await screen.findByRole('tablist', { name: 'Partes da spec' });
+    await pick('Documento');
     expect(screen.queryByRole('button', { name: /Editar/ })).toBeNull();
   });
 
   it('aponta o quadro para o menu Tarefas, sem a visão Quadro', async () => {
     mockFetch(route('/api/specs/', detail('vostok/work/specs/approved/SPEC-001.md')));
     const { container } = render(<SpecPage id="SPEC-001" view="documento" version={0} />);
-    fireEvent.click(await screen.findByRole('button', { name: 'Ver o quadro' }));
-    expect(location.pathname + location.search).toBe('/tarefas?spec=SPEC-001');
-    const link = within(screen.getByRole('navigation', { name: 'Visões da spec' })).getByRole('link', { name: 'Quadro (2)' });
+    const link = await screen.findByRole('link', { name: 'Ver no quadro' });
     expect(link.getAttribute('href')).toBe('/tarefas?spec=SPEC-001');
-    expect(link.getAttribute('aria-current')).toBeNull();
     expect(container.querySelector('section[data-column]')).toBeNull();
   });
 
@@ -80,7 +79,7 @@ describe('SpecPage', () => {
     mockFetch(route('/api/specs/', outdatedBody));
     render(<SpecPage id="SPEC-001" view="documento" version={0} />);
     expect(await screen.findByText('Plano desatualizado')).toBeTruthy();
-    expect(screen.getByText('Desatualizado: a spec mudou depois do plano.')).toBeTruthy();
+    expect(screen.getByText('A spec mudou depois do plano.')).toBeTruthy();
   });
 
   it('mostra o aviso de plano desatualizado na visão do plano', async () => {
@@ -96,7 +95,7 @@ describe('SpecPage', () => {
         const body = { ...detail(`vostok/work/specs/${status}/SPEC-001.md`, status), plan: withPlan };
         mockFetch(route('/api/specs/', body));
         const { unmount } = render(<SpecPage id="SPEC-001" view="documento" version={0} />);
-        await screen.findByRole('tablist', { name: 'Partes da spec' });
+        await pick('Documento');
         for (const button of screen.queryAllByRole('button')) expect(button.textContent ?? '').not.toMatch(/Aprovar|Refinar|Planejar|Ajustar|Refazer|Executar|Finalizar|Editar/);
         unmount();
       }
@@ -107,25 +106,27 @@ describe('SpecPage', () => {
 const feature = ['# T', '## Objetivo', 'texto-objetivo', '## Requisitos funcionais', 'texto-requisitos', '## Casos de teste', 'texto-testes', '## Registro de decisões', 'texto-decisoes', '## Seção nova', 'texto-nova'].join('\n\n');
 const study = ['# T', '## Objetivo', 'texto-objetivo', '## Perguntas da investigação', 'texto-perguntas', '## Critérios de aceite', 'texto-criterios', '## Referências', 'texto-ref'].join('\n\n');
 const withMarkdown = (markdown: string) => ({ ...detail('vostok/work/specs/approved/SPEC-001.md'), markdown });
-const tabNames = () => screen.getAllByRole('tab').map((tab) => tab.textContent);
+const tabNames = () => within(screen.getByRole('tablist', { name: 'Partes da spec' })).getAllByRole('tab').map((tab) => tab.textContent);
 
 describe('SpecPage em abas', () => {
   it('mostra as quatro abas na spec de recurso, com a seção não prevista em Visão geral', async () => {
     mockFetch(route('/api/specs/', withMarkdown(feature)));
     render(<SpecPage id="SPEC-001" view="documento" version={0} />);
-    await screen.findByRole('tablist', { name: 'Partes da spec' });
+    await screen.findByRole('tab', { name: 'Tarefas' });
+    expect(within(panel()).queryByText('texto-objetivo')).toBeNull();
+    await pick('Documento');
     expect(tabNames()).toEqual(['Visão geral', 'Requisitos', 'Testes e aceite', 'Decisões']);
     expect(screen.getByRole('tab', { name: 'Visão geral' }).getAttribute('aria-selected')).toBe('true');
     expect(screen.getByText('texto-nova')).toBeTruthy();
     fireEvent.click(screen.getByRole('tab', { name: 'Requisitos' }));
     expect(screen.getByText('texto-requisitos')).toBeTruthy();
-    expect(screen.queryByText('texto-objetivo')).toBeNull();
+    expect(within(panel()).queryByText('texto-objetivo')).toBeNull();
   });
 
   it('mostra só as abas com seção na spec de estudo', async () => {
     mockFetch(route('/api/specs/', withMarkdown(study)));
     render(<SpecPage id="SPEC-001" view="documento" version={0} />);
-    await screen.findByRole('tablist', { name: 'Partes da spec' });
+    await pick('Documento');
     expect(tabNames()).toEqual(['Visão geral', 'Testes e aceite', 'Decisões']);
     expect(screen.getByText('texto-perguntas')).toBeTruthy();
   });
@@ -134,7 +135,7 @@ describe('SpecPage em abas', () => {
     history.replaceState(null, '', '/specs/SPEC-001#testes');
     mockFetch(route('/api/specs/', withMarkdown(feature)));
     render(<SpecPage id="SPEC-001" view="documento" version={0} />);
-    await screen.findByRole('tablist', { name: 'Partes da spec' });
+    await pick('Documento');
     expect(screen.getByRole('tab', { name: 'Testes e aceite' }).getAttribute('aria-selected')).toBe('true');
     fireEvent.click(screen.getByRole('tab', { name: 'Decisões' }));
     expect(window.location.hash).toBe('#decisoes');
@@ -144,19 +145,19 @@ describe('SpecPage em abas', () => {
     history.replaceState(null, '', '/specs/SPEC-001#nada');
     mockFetch(route('/api/specs/', withMarkdown(feature)));
     render(<SpecPage id="SPEC-001" view="documento" version={0} />);
-    await screen.findByRole('tablist', { name: 'Partes da spec' });
+    await pick('Documento');
     expect(screen.getByRole('tab', { name: 'Visão geral' }).getAttribute('aria-selected')).toBe('true');
   });
 
-  it('não mostra o índice nem o card do conteúdo e mantém o aside', async () => {
+  it('não mostra o índice nem o card do conteúdo e mantém os detalhes', async () => {
     mockFetch(route('/api/specs/', withMarkdown(feature)));
     const { container } = render(<SpecPage id="SPEC-001" view="documento" version={0} />);
-    await screen.findByRole('tablist', { name: 'Partes da spec' });
+    await pick('Documento');
     expect(screen.queryByRole('navigation', { name: 'Nesta página' })).toBeNull();
     expect(container.querySelector('.' + cardStyles.root)).toBeNull();
-    const aside = within(screen.getByRole('complementary'));
-    for (const label of ['Status', 'Tipo', 'Autor', 'Criada', 'Aprovada', 'Ajustes']) expect(aside.getByText(label)).toBeTruthy();
-    expect(aside.getByText('1 de 2 concluídas')).toBeTruthy();
+    await pick('Dados');
+    const details = within(panel());
+    for (const label of ['Status', 'Tipo', 'Autor', 'Criada', 'Aprovada', 'Ajustes']) expect(details.getByText(label)).toBeTruthy();
   });
 });
 
@@ -168,34 +169,26 @@ describe('condução autônoma', () => {
   ];
   const under = (status: string) => ({ ...detail('vostok/work/specs/refined/SPEC-001.md', status), autonomy, decisions });
 
-  it('mostra o selo no cabeçalho da spec sob o aval', async () => {
-    mockFetch(route('/api/specs/', under('planned')));
-    const { container } = render(<SpecPage id="SPEC-001" view="documento" version={0} />);
-    await screen.findByRole('tablist', { name: 'Partes da spec' });
-    const header = container.querySelector('header') as HTMLElement;
-    expect(within(header).getByText('Condução autônoma')).toBeTruthy();
-  });
-
   it('sem o aval não mostra o selo nem a seção', async () => {
     mockFetch(route('/api/specs/', detail('vostok/work/specs/refined/SPEC-001.md')));
     render(<SpecPage id="SPEC-001" view="documento" version={0} />);
-    await screen.findByRole('tablist', { name: 'Partes da spec' });
+    await pick('Condução e aval');
     expect(screen.queryByText('Condução autônoma')).toBeNull();
   });
 
   it('com o aval encerrado o cabeçalho não mostra o selo e a lateral mostra encerrada', async () => {
     mockFetch(route('/api/specs/', under('implemented')));
     render(<SpecPage id="SPEC-001" view="documento" version={0} />);
-    await screen.findByRole('tablist', { name: 'Partes da spec' });
+    await pick('Condução e aval');
     expect(screen.getAllByText('Condução autônoma')).toHaveLength(1);
-    expect(within(screen.getByRole('complementary')).getByText('Encerrada')).toBeTruthy();
+    expect(within(panel()).getByText('Encerrada')).toBeTruthy();
   });
 
   it('mostra as decisões na lateral do documento', async () => {
     mockFetch(route('/api/specs/', under('planned')));
     render(<SpecPage id="SPEC-001" view="documento" version={0} />);
-    await screen.findByRole('tablist', { name: 'Partes da spec' });
-    const list = within(screen.getByRole('complementary')).getByRole('list', { name: 'Decisões registradas' });
+    await pick('Condução e aval');
+    const list = within(panel()).getByRole('list', { name: 'Decisões registradas' });
     expect(within(list).getAllByRole('listitem')).toHaveLength(2);
     expect(within(list).getByText('Fonte: RF-08')).toBeTruthy();
     expect(within(list).getByText('Fonte: "pode seguir"')).toBeTruthy();
@@ -209,10 +202,9 @@ describe('voltas', () => {
   it('mostra o selo no cabeçalho e a lista de voltas na lateral', async () => {
     const loops = [loop(), loop({ number: 2, date: '2026-12-02T11:30:00Z', signal: 'validacao-recusada', target: 'SPEC-001', task: null, count: 4, limit: 3 })];
     mockFetch(route('/api/specs/', { ...base(), loops }));
-    const { container } = render(<SpecPage id="SPEC-001" view="documento" version={0} />);
-    await screen.findByRole('tablist', { name: 'Partes da spec' });
-    expect(within(container.querySelector('header') as HTMLElement).getByText('2 voltas')).toBeTruthy();
-    const list = within(screen.getByRole('complementary')).getByRole('list', { name: 'Voltas registradas' });
+    render(<SpecPage id="SPEC-001" view="documento" version={0} />);
+    await pick('Condução e aval');
+    const list = within(panel()).getByRole('list', { name: 'Voltas registradas' });
     const items = within(list).getAllByRole('listitem');
     expect(items).toHaveLength(2);
     expect(within(items[0]).getByText('ajustes-tarefa')).toBeTruthy();
@@ -225,10 +217,9 @@ describe('voltas', () => {
 
   it('com freio o selo avisa o freio e a volta mostra o freio', async () => {
     mockFetch(route('/api/specs/', { ...base(), loops: [loop({ count: 12, brake: true })] }));
-    const { container } = render(<SpecPage id="SPEC-001" view="documento" version={0} />);
-    await screen.findByRole('tablist', { name: 'Partes da spec' });
-    expect(within(container.querySelector('header') as HTMLElement).getByText('1 volta · freio')).toBeTruthy();
-    const list = within(screen.getByRole('complementary')).getByRole('list', { name: 'Voltas registradas' });
+    render(<SpecPage id="SPEC-001" view="documento" version={0} />);
+    await pick('Condução e aval');
+    const list = within(panel()).getByRole('list', { name: 'Voltas registradas' });
     expect(within(within(list).getAllByRole('listitem')[0]).getByText('Freio')).toBeTruthy();
   });
 
@@ -236,7 +227,7 @@ describe('voltas', () => {
     for (const body of [base(), { ...base(), loops: [] }]) {
       mockFetch(route('/api/specs/', body));
       render(<SpecPage id="SPEC-001" view="documento" version={0} />);
-      await screen.findByRole('tablist', { name: 'Partes da spec' });
+      await pick('Condução e aval');
       expect(screen.queryByText(/\d+ voltas?/)).toBeNull();
       expect(screen.queryByText('Voltas detectadas')).toBeNull();
       expect(screen.queryByRole('list', { name: 'Voltas registradas' })).toBeNull();
@@ -250,7 +241,8 @@ describe('cancelamento', () => {
   const gets = (fn: ReturnType<typeof mockFetch>) => fn.mock.calls.filter(([url, init]) => url === '/api/specs/SPEC-001' && init?.method !== 'POST');
 
   async function openDialog() {
-    fireEvent.click(await screen.findByRole('button', { name: 'Cancelar a spec' }));
+    await pick('Dados');
+    fireEvent.click(screen.getByRole('button', { name: 'Cancelar a spec' }));
     return screen.getByRole('dialog', { name: 'Cancelar a SPEC-001' });
   }
 
@@ -258,14 +250,16 @@ describe('cancelamento', () => {
     for (const status of ['draft', 'refined', 'approved', 'planned']) {
       mockFetch(route('/api/specs/', detail('p.md', status)));
       const { unmount } = render(<SpecPage id="SPEC-001" view="documento" version={0} />);
-      expect(await screen.findByRole('button', { name: 'Cancelar a spec' })).toBeTruthy();
+      await pick('Dados');
+      expect(screen.getByRole('button', { name: 'Cancelar a spec' })).toBeTruthy();
       unmount();
     }
     const others = [detail('p.md', 'implemented'), detail('p.md', 'archived'), detail('p.md', 'cancelled'), { ...detail('p.md', 'planned'), archived: true }];
     for (const body of others) {
       mockFetch(route('/api/specs/', body));
       const { unmount } = render(<SpecPage id="SPEC-001" view="documento" version={0} />);
-      await screen.findByRole('tablist', { name: 'Partes da spec' });
+      await pick('Dados');
+      expect(within(panel()).getByText('p.md')).toBeTruthy();
       expect(screen.queryByRole('button', { name: 'Cancelar a spec' })).toBeNull();
       unmount();
     }
@@ -326,9 +320,9 @@ describe('cancelamento', () => {
     const cancelled = { ...body, meta: { ...body.meta, cancelled_at: '2026-12-06T18:00:00Z', cancel_reason: 'fora do roadmap' } };
     mockFetch(route('/api/specs/', cancelled));
     const { container } = render(<SpecPage id="SPEC-001" view="documento" version={0} />);
-    await screen.findByRole('tablist', { name: 'Partes da spec' });
+    await pick('Dados');
     expect(within(container.querySelector('header') as HTMLElement).getByText('cancelada')).toBeTruthy();
-    const aside = container.querySelector('aside') as HTMLElement;
+    const aside = panel();
     expect(within(aside).getByText('Cancelada')).toBeTruthy();
     expect(within(aside).getByText('Motivo')).toBeTruthy();
     expect(within(aside).getByText('fora do roadmap')).toBeTruthy();
@@ -338,6 +332,7 @@ describe('cancelamento', () => {
     const body = { ...detail('vostok/work/specs/approved/SPEC-001.md'), tasks: [task('TASK-01', 'done'), task('TASK-02', 'cancelled'), task('TASK-03', 'pending')] };
     mockFetch(route('/api/specs/', body));
     render(<SpecPage id="SPEC-001" view="documento" version={0} />);
-    expect(await screen.findByText('1 de 2 concluídas')).toBeTruthy();
+    await screen.findByRole('tab', { name: 'Tarefas' });
+    expect(screen.getByRole('region', { name: 'O essencial' }).textContent).toContain('1 de 2');
   });
 });

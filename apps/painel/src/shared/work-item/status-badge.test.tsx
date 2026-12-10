@@ -1,0 +1,24 @@
+import { cleanup, render } from '@testing-library/react';
+import { afterEach, describe, expect, it } from 'vitest';
+import { StatusBadge } from './status-badge';
+
+afterEach(cleanup);
+
+describe('StatusBadge', () => {
+  it('mostra o ícone e o rótulo do mapa do painel', () => {
+    const { container } = render(<StatusBadge status="in_progress" />);
+    expect(container.textContent).toBe('em execução');
+    expect(container.querySelector('svg')).toBeTruthy();
+  });
+
+  it('usa o rótulo e o tom dados', () => {
+    const { container } = render(<StatusBadge status="clear" label="clareado" tone="info" />);
+    expect(container.textContent).toBe('clareado');
+  });
+
+  it('status desconhecido usa o ícone de informação e o rótulo do mapa', () => {
+    const { container } = render(<StatusBadge status="outro_status" />);
+    expect(container.textContent).toBe('outro status');
+    expect(container.querySelector('svg')).toBeTruthy();
+  });
+});

@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { SpecsPage } from './specs-page';
 
@@ -31,10 +31,10 @@ describe('SpecsPage', () => {
     render(<SpecsPage version={0} />);
     expect(await screen.findByText('Spec SPEC-001')).toBeTruthy();
     expect(screen.queryByText('Spec SPEC-000')).toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: /Arquivadas/ }));
+    fireEvent.click(screen.getByRole('button', { name: /^Arquivadas/ }));
     expect(screen.getByText('Spec SPEC-000')).toBeTruthy();
     expect(screen.queryByText('Spec SPEC-001')).toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: /Todas/ }));
+    fireEvent.click(screen.getByRole('button', { name: /^Todas/ }));
     expect(screen.getByText('Spec SPEC-000')).toBeTruthy();
     expect(screen.getByText('Spec SPEC-001')).toBeTruthy();
   });
@@ -52,17 +52,17 @@ describe('SpecsPage', () => {
     );
     render(<SpecsPage version={0} />);
     await screen.findByText('Spec SPEC-001');
-    fireEvent.click(screen.getByRole('button', { name: /Arquivadas/ }));
+    fireEvent.click(screen.getByRole('button', { name: /^Arquivadas/ }));
     expect(screen.getByText('Spec SPEC-000')).toBeTruthy();
     expect(screen.queryByText('Spec SPEC-009')).toBeNull();
-    const cancelled = screen.getByRole('button', { name: /Canceladas/ });
-    expect(cancelled.querySelector('span')?.textContent).toBe('1');
+    const cancelled = screen.getByRole('button', { name: /^Canceladas/ });
+    expect(cancelled.textContent).toBe('Canceladas (1)');
     fireEvent.click(cancelled);
     expect(screen.getByText('Spec SPEC-009')).toBeTruthy();
     expect(screen.queryByText('Spec SPEC-000')).toBeNull();
     expect(screen.getByText('cancelada')).toBeTruthy();
     expect(screen.getByTitle('1 de 2 concluídas')).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: /Todas/ }));
+    fireEvent.click(screen.getByRole('button', { name: /^Todas/ }));
     expect(screen.getByText('Spec SPEC-000')).toBeTruthy();
     expect(screen.getByText('Spec SPEC-009')).toBeTruthy();
   });
@@ -86,7 +86,7 @@ describe('SpecsPage', () => {
     mockFetch(() => json(overview({ specs: [first, second], archived: [] })));
     render(<SpecsPage version={0} />);
     await screen.findByText('Spec SPEC-001');
-    expect(screen.getByRole('columnheader', { name: 'Projeto' })).toBeTruthy();
+    expect(screen.getByRole('columnheader', { name: 'Pai' })).toBeTruthy();
     const link = screen.getByRole('link', { name: 'PRJ-001' });
     expect(link.getAttribute('href')).toBe('/projetos/PRJ-001');
     const rows = screen.getAllByRole('row');
@@ -99,7 +99,7 @@ describe('SpecsPage', () => {
     render(<SpecsPage version={0} />);
     await screen.findByText('Spec SPEC-001');
     expect(screen.queryByRole('button', { name: 'Nova spec' })).toBeNull();
-    expect(screen.getAllByRole('button').map((b) => b.textContent?.replace(/\s*\d+$/, '').trim())).toEqual(['Abertas', 'Arquivadas', 'Canceladas', 'Todas']);
+    expect(within(screen.getByRole('group', { name: 'Estado' })).getAllByRole('button').map((item) => item.textContent?.replace(/\s*\(\d+\)$/, ''))).toEqual(['Ativas', 'Arquivadas', 'Canceladas', 'Todas']);
   });
 
   it('conta o progresso sem as canceladas', async () => {
@@ -108,5 +108,31 @@ describe('SpecsPage', () => {
     render(<SpecsPage version={0} />);
     await screen.findByText('Spec SPEC-001');
     expect(screen.getByTitle('1 de 2 concluídas')).toBeTruthy();
+  });
+
+  it('a lista mostra Nível, ID, Título, Pai, Progresso e Status', async () => {
+    mockFetch(() => json(overview()));
+    render(<SpecsPage version={0} />);
+    await screen.findByText('Spec SPEC-001');
+    expect(screen.getAllByRole('columnheader').map((item) => item.textContent)).toEqual(['Nível', 'ID', 'Título', 'Pai', 'Progresso', 'Status']);
+  });
+
+  it('cada linha tem o chip do tipo', async () => {
+    mockFetch(() => json(overview()));
+    render(<SpecsPage version={0} />);
+    await screen.findByText('Spec SPEC-001');
+    const specRow = screen.getAllByRole('row').find((row) => row.textContent?.includes('Spec SPEC-001'));
+    const taskRow = screen.getAllByRole('row').find((row) => row.textContent?.includes('Título TASK-01'));
+    expect(within(specRow as HTMLElement).getByText('Spec')).toBeTruthy();
+    expect(within(taskRow as HTMLElement).getByText('Tarefa')).toBeTruthy();
+  });
+
+  it('o pai da tarefa é a spec', async () => {
+    mockFetch(() => json(overview()));
+    render(<SpecsPage version={0} />);
+    await screen.findByText('Spec SPEC-001');
+    const taskRow = screen.getAllByRole('row').find((row) => row.textContent?.includes('Título TASK-01')) as HTMLElement;
+    const cells = within(taskRow).getAllByRole('cell');
+    expect(cells[3].textContent).toBe('SPEC-001');
   });
 });

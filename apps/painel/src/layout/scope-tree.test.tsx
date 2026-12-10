@@ -1,8 +1,9 @@
 import { cleanup, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { within } from '@testing-library/react';
 import type { OpenSpec, ProjectSummary, TaskSummary } from '../shared/api';
-import { ancestorIds, scopeNodes } from './scope-nodes';
+import { scopeBranch, scopeNodes } from './scope-nodes';
 import { ScopeTree } from './scope-tree';
 
 afterEach(cleanup);
@@ -25,17 +26,29 @@ function project(id: string, overrides: Partial<ProjectSummary> = {}): ProjectSu
   };
 }
 
-function task(id: string, status: string): TaskSummary {
-  return { id, title: id, status } as TaskSummary;
+function task(id: string, status: string, type = 'tarefa'): TaskSummary {
+  return { id, title: `Título ${id}`, status, type } as TaskSummary;
 }
 
-function spec(id: string, parent: string | undefined, tasks: TaskSummary[]): OpenSpec {
-  return { meta: { id, title: id, parent } as OpenSpec['meta'], plan: false, plan_outdated: false, tasks };
+function spec(id: string, parent: string | undefined, tasks: TaskSummary[], status = 'planned'): OpenSpec {
+  return { meta: { id, title: `Título ${id}`, parent, status } as OpenSpec['meta'], plan: false, plan_outdated: false, tasks };
 }
+
+const reviewTask = { ...task('TASK-01', 'awaiting_review'), pending_reviews: 1 };
+const ACTIVE = [
+  spec('SPEC-021', undefined, [], 'refined'),
+  spec('SPEC-022', undefined, [reviewTask]),
+  spec('SPEC-023', undefined, [task('TASK-01', 'blocked')]),
+  spec('SPEC-030', undefined, [], 'draft'),
+  spec('SPEC-031', undefined, [task('TASK-01', 'done')], 'implemented'),
+];
+const MANY = [...ACTIVE, ...[24, 25, 26, 27, 28, 29].map((n) => spec(`SPEC-0${String(n)}`, undefined, [task('TASK-01', 'in_progress')]))];
+const activeLinks = () => within(screen.getByRole('navigation', { name: 'Em andamento' })).getAllByRole('link');
 
 const PROJECTS = [project('PRJ-001'), project('PRJ-002', { archived: true })];
 const SPECS = [
   spec('SPEC-003', 'PRJ-001', [task('TASK-01', 'done'), task('TASK-02', 'pending')]),
+  spec('SPEC-006', undefined, [task('TASK-01', 'blocked'), task('TASK-02', 'done', 'historia')]),
   spec('SPEC-004', undefined, []),
   spec('SPEC-005', 'PRJ-009', []),
 ];
@@ -48,64 +61,108 @@ describe('scopeNodes', () => {
     expect(nodes[0].children?.map((node) => node.id)).toEqual(['SPEC-003']);
   });
 
-  it('spec sem pai ou com pai desconhecido vira nó raiz', () => {
-    expect(scopeNodes(PROJECTS, SPECS).map((node) => node.id)).toEqual(['PRJ-001', 'SPEC-004', 'SPEC-005']);
-  });
-
-  it('a spec leva as tarefas como filhos e o href de cada nível', () => {
-    const [prj] = scopeNodes(PROJECTS, SPECS);
+  it('cada nó leva nível, título e progresso', () => {
+    const [prj, ...rest] = scopeNodes(PROJECTS, SPECS);
     const specNode = prj.children?.[0];
-    const taskNode = specNode?.children?.[1];
-    expect([prj.href, specNode?.href, taskNode?.href]).toEqual([
-      '/projetos/PRJ-001',
-      '/specs/SPEC-003',
-      '/tarefas/SPEC-003/TASK-02',
-    ]);
-    expect([prj.id, specNode?.id, taskNode?.id]).toEqual(['PRJ-001', 'SPEC-003', 'SPEC-003/TASK-02']);
+    const [done, pending] = specNode?.children ?? [];
+    expect([prj.level, prj.itemId, prj.title, prj.done, prj.total]).toEqual(['project', 'PRJ-001', 'PRJ-001', 1, 2]);
+    expect([specNode?.level, specNode?.title, specNode?.done, specNode?.total]).toEqual(['spec', 'Título SPEC-003', 1, 2]);
+    expect([done.level, done.done, done.total, done.blocked]).toEqual(['task', 1, 1, false]);
+    expect([pending.done, pending.total, pending.blocked]).toEqual([0, 1, false]);
+    const loose = rest.find((node) => node.id === 'SPEC-006')?.children ?? [];
+    expect(loose[0].blocked).toBe(true);
+    expect(loose[1].level).toBe('story');
+  });
+});
+
+describe('scopeBranch', () => {
+  const nodes = scopeNodes(PROJECTS, SPECS);
+
+  it('sem seleção devolve as raízes sem filhos', () => {
+    const branch = scopeBranch(nodes, undefined);
+    expect(branch.nodes.map((node) => node.id)).toEqual(['PRJ-001', 'SPEC-006', 'SPEC-004', 'SPEC-005']);
+    expect(branch.nodes.every((node) => node.children === undefined)).toBe(true);
+    expect(branch.hidden).toBe(0);
+    expect(branch.expanded).toEqual([]);
   });
 
-  it('o meta mostra o progresso concluídas/total', () => {
-    const [prj] = scopeNodes(PROJECTS, SPECS);
-    expect(prj.meta).toBe('1/2');
-    expect(prj.children?.[0].meta).toBe('1/2');
+  it('de uma tarefa devolve projeto, spec e a tarefa, só pelo ramo', () => {
+    const branch = scopeBranch(nodes, 'SPEC-003/TASK-02');
+    expect(branch.nodes.map((node) => node.id)).toEqual(['PRJ-001']);
+    expect(branch.nodes[0].children?.map((node) => node.id)).toEqual(['SPEC-003']);
+    expect(branch.nodes[0].children?.[0].children?.map((node) => node.id)).toEqual(['SPEC-003/TASK-02']);
+    expect(branch.expanded).toEqual(['PRJ-001', 'SPEC-003']);
+    expect(branch.hidden).toBe(1);
+    expect(branch.parent?.id).toBe('SPEC-003');
   });
 
-  it('spec sem tarefas não leva children', () => {
-    expect(scopeNodes(PROJECTS, SPECS)[1].children).toBeUndefined();
-  });
-
-  it('ancestorIds de uma tarefa devolve a spec e o projeto', () => {
-    const nodes = scopeNodes(PROJECTS, SPECS);
-    expect(ancestorIds('SPEC-003/TASK-02', nodes)).toEqual(['PRJ-001', 'SPEC-003']);
-    expect(ancestorIds('NAO-EXISTE', nodes)).toEqual([]);
+  it('de uma spec traz as tarefas dela como filhos', () => {
+    const branch = scopeBranch(nodes, 'SPEC-003');
+    const specNode = branch.nodes[0].children?.[0];
+    expect(specNode?.children?.map((node) => node.id)).toEqual(['SPEC-003/TASK-01', 'SPEC-003/TASK-02']);
+    expect(branch.hidden).toBe(0);
   });
 });
 
 describe('ScopeTree', () => {
-  it('a árvore tem o papel tree e o nome Escopo', () => {
-    render(<ScopeTree projects={PROJECTS} specs={SPECS} />);
-    expect(screen.getByRole('tree', { name: 'Escopo' })).toBeTruthy();
+  it('sem seleção mostra Em andamento com as specs por urgência, sem rascunho nem concluída', () => {
+    render(<ScopeTree projects={PROJECTS} specs={ACTIVE} repo="Loja" />);
+    expect(screen.getByText('Em andamento')).toBeTruthy();
+    const links = activeLinks();
+    expect(links.map((link) => link.getAttribute('href'))).toEqual(['/specs/SPEC-023', '/specs/SPEC-022', '/specs/SPEC-021']);
+    expect(links.map((link) => link.textContent)).toEqual([
+      expect.stringMatching(/SPEC-023.*1 bloqueada.*Título SPEC-023/),
+      expect.stringMatching(/SPEC-022.*1 a conferir.*Título SPEC-022/),
+      expect.stringMatching(/SPEC-021.*1 aprovação.*Título SPEC-021/),
+    ]);
+    expect(screen.queryByText('Raízes de Loja')).toBeNull();
+    expect(screen.queryByRole('tree')).toBeNull();
+    expect(screen.queryByText(/SPEC-030|SPEC-031|PRJ-001/)).toBeNull();
+    expect(screen.queryByRole('link', { name: /Ver todas/ })).toBeNull();
   });
 
-  it('abre com os pais da rota selecionados expandidos', () => {
-    render(<ScopeTree projects={PROJECTS} specs={SPECS} selected="SPEC-003/TASK-02" />);
-    expect(screen.getByRole('link', { name: 'TASK-02' })).toBeTruthy();
-    const item = screen.getByRole('treeitem', { name: 'TASK-02' });
-    expect(item.getAttribute('aria-selected')).toBe('true');
+  it('com 9 specs ativas mostra 5 linhas e Ver todas (9), que leva ao Trabalho', () => {
+    render(<ScopeTree projects={PROJECTS} specs={MANY} repo="Loja" />);
+    const links = activeLinks();
+    const more = screen.getByRole('link', { name: 'Ver todas (9)' });
+    const rows = links.filter((link) => link !== more);
+    expect(rows).toHaveLength(5);
+    expect(rows.slice(0, 3).map((link) => link.getAttribute('href'))).toEqual(['/specs/SPEC-023', '/specs/SPEC-022', '/specs/SPEC-021']);
+    expect(rows[3].textContent).toMatch(/1 em execução/);
+    expect(more.getAttribute('href')).toBe('/projetos');
+    expect(screen.queryByText(/SPEC-030|SPEC-031/)).toBeNull();
   });
 
-  it('a seta para a direita abre um projeto fechado', async () => {
-    const user = userEvent.setup();
-    render(<ScopeTree projects={PROJECTS} specs={SPECS} />);
-    expect(screen.queryByText('SPEC-003')).toBeNull();
-    screen.getByRole('treeitem', { name: /PRJ-001/ }).focus();
-    await user.keyboard('{ArrowRight}');
-    expect(screen.getByText('SPEC-003')).toBeTruthy();
+  it('com 5 specs ativas mostra as 5, sem Ver todas', () => {
+    render(<ScopeTree projects={PROJECTS} specs={MANY.slice(0, 7)} repo="Loja" />);
+    expect(activeLinks()).toHaveLength(5);
+    expect(screen.queryByRole('link', { name: /Ver todas/ })).toBeNull();
+  });
+
+  it('sem spec em andamento mostra o texto vazio', () => {
+    render(<ScopeTree projects={PROJECTS} specs={[spec('SPEC-030', undefined, [], 'draft')]} repo="Loja" />);
+    expect(screen.getByText('Nenhuma spec em andamento.')).toBeTruthy();
+    expect(screen.queryByRole('link')).toBeNull();
+  });
+
+  it('com seleção mostra Ramo do escopo e a linha 1 irmão escondido · ver em SPEC-003', () => {
+    render(<ScopeTree projects={PROJECTS} specs={SPECS} selected="SPEC-003/TASK-02" repo="Loja" />);
+    expect(screen.getByText('Ramo do escopo')).toBeTruthy();
+    expect(screen.getByText(/1 irmão escondido/)).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'ver em SPEC-003' }).getAttribute('href')).toBe('/specs/SPEC-003');
+    expect(screen.getByRole('treeitem', { name: /^Tarefa\s*TASK-02/ }).getAttribute('aria-selected')).toBe('true');
+    expect(screen.queryByText('SPEC-004')).toBeNull();
+  });
+
+  it('a linha do nó mostra o nível, o ID e o título', () => {
+    render(<ScopeTree projects={PROJECTS} specs={SPECS} selected="SPEC-003/TASK-02" repo="Loja" />);
+    const link = screen.getByRole('link', { name: /Tarefa\s*TASK-02/ });
+    expect(link.textContent).toContain('Título TASK-02');
   });
 
   it('Enter navega ao endereço do nó', async () => {
     const user = userEvent.setup();
-    render(<ScopeTree projects={PROJECTS} specs={SPECS} />);
+    render(<ScopeTree projects={PROJECTS} specs={SPECS} selected="SPEC-003" repo="Loja" />);
     screen.getByRole('treeitem', { name: /PRJ-001/ }).focus();
     await user.keyboard('{Enter}');
     expect(location.pathname).toBe('/projetos/PRJ-001');
@@ -113,8 +170,8 @@ describe('ScopeTree', () => {
 
   it('clicar no link de um nó cria uma entrada só no histórico', async () => {
     const user = userEvent.setup();
-    render(<ScopeTree projects={PROJECTS} specs={SPECS} />);
-    const link = screen.getByRole('link', { name: 'PRJ-001' });
+    render(<ScopeTree projects={PROJECTS} specs={SPECS} repo="Loja" />);
+    const link = screen.getByRole('link', { name: /SPEC-006/ });
     const before = history.length;
     await user.click(link);
     expect(history.length).toBe(before + 1);

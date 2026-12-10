@@ -1,11 +1,17 @@
-import { Fragment, useState } from 'react';
+import { Fragment, useState, type ReactNode } from 'react';
 import { listOf, type TaskSummary } from '../../shared/api';
 import { onLinkClick } from '../../shared/router';
 import { BOARD_SECTIONS, isClosedTask, statusLabel, statusTone } from '../../shared/status';
 import { Badge } from '../../ui/badge/badge';
 import { Button } from '../../ui/button/button';
+import { CardLink } from '../../ui/card-link/card-link';
 import { EmptyState } from '../../ui/empty-state/empty-state';
+import { ChevronDownIcon, ChevronRightIcon, InfoIcon, SettingsIcon } from '../../ui/icons';
 import { MultiSelect } from '../../ui/multi-select/multi-select';
+import { Popover } from '../../ui/popover/popover';
+import { LevelChip } from '../../shared/work-item/level-chip';
+import { ProgressRing } from '../../shared/work-item/progress-ring';
+import { statusIcon } from '../work/work-icons';
 import styles from './board.module.css';
 
 /** Cor de status das colunas do fluxo; as de entrada (para aprovar e aprovadas) ficam sem cor. */
@@ -90,10 +96,10 @@ function CountStrip({ items }: { items: StripItem[] }) {
   return (
     <nav aria-label="Contagem do quadro" className={styles.strip}>
       {items.map((item) => (
-        <button key={item.key} type="button" onClick={() => document.querySelector(item.selector)?.scrollIntoView({ block: 'start', behavior: 'smooth' })}>
+        <Button key={item.key} variant="ghost" onClick={() => document.querySelector(item.selector)?.scrollIntoView({ block: 'start', behavior: 'smooth' })}>
           {item.label}
-          <span className={styles.count}>{item.count}</span>
-        </button>
+          <Badge tone="neutral">{item.count}</Badge>
+        </Button>
       ))}
     </nav>
   );
@@ -137,12 +143,14 @@ function waveGroups(cards: BoardTask[]): WaveGroup[] {
 }
 
 /** Quadro kanban só de leitura: uma seção por etapa do fluxo da tarefa; as aprovadas ficam agrupadas por onda. */
-export function Board({ tasks, showSpec = false, group = 'etapa', order = 'numero', view = 'lista' }: { tasks: BoardTask[]; showSpec?: boolean; group?: BoardGroup; order?: BoardOrder; view?: BoardView }) {
+export function Board({ tasks, showSpec = false, group = 'etapa', order = 'numero', view = 'lista', options }: { tasks: BoardTask[]; showSpec?: boolean; group?: BoardGroup; order?: BoardOrder; view?: BoardView; options?: ReactNode }) {
   const closed = new Set(tasks.filter((task) => isClosedTask(task.status)).map((task) => `${task.spec}/${task.id}`));
   const isReady = (task: BoardTask) => task.status === 'approved' && listOf(task.depends_on).every((dep) => closed.has(`${task.spec}/${dep}`));
   const running = (group: WaveGroup) => tasks.some((task) => task.spec === group.spec && task.wave === group.wave && ['queued', 'in_progress', 'awaiting_review', 'executed', 'validating'].includes(task.status));
   const inSection = (task: BoardTask, id: string) => (id === 'ready' ? isReady(task) : id === 'approved' ? !isReady(task) : true);
   const [doneOpen, setDoneOpen] = useState(false);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [anchor, setAnchor] = useState<HTMLButtonElement | null>(null);
   const [visible, setVisible] = useState(readSections);
   const [direction, setDirection] = useState(readDirection);
   const chooseSections = (ids: string[]) => {
@@ -165,33 +173,52 @@ export function Board({ tasks, showSpec = false, group = 'etapa', order = 'numer
     const pendingReviews = task.pending_reviews ?? 0;
     return (
       <li key={`${task.spec}/${task.id}`} className={styles.cardItem}>
-        <a href={`/tarefas/${task.spec}/${task.id}${pendingReviews > 0 ? '#evidencias' : ''}`} onClick={onLinkClick} className={styles.card}>
+        <CardLink href={`/tarefas/${task.spec}/${task.id}${pendingReviews > 0 ? '#evidencias' : ''}`} onClick={onLinkClick}>
+          <span className={styles.cardBody}>
           <span className={styles.cardTop}>
-            <span className={styles.id}>{showSpec ? `${task.spec} · ${task.id}` : task.id}</span>
+            <LevelChip level="task" />
+            <span className={styles.id}>{task.id}</span>
             {task.wave ? <span className={styles.wave}>onda {task.wave}</span> : null}
             {showStatus ? <Badge tone={statusTone(task.status)}>{statusLabel(task.status)}</Badge> : null}
             {pendingReviews > 0 ? <Badge tone="warning">{`${pendingReviews} a conferir`}</Badge> : null}
+            <ProgressRing done={task.status === 'done' ? 1 : 0} total={1} blocked={task.status === 'blocked'} />
           </span>
           <span className={styles.title}>{task.title}</span>
+          {showSpec ? <span className={styles.facts}>em {task.spec}</span> : null}
           {facts.length > 0 ? <span className={styles.facts}>{facts.join(' · ')}</span> : null}
-          {waitingOn.length > 0 ? <span className={styles.waiting}>{`Espera ${waitingOn.join(', ')}${task.waiting_reason ? `: ${task.waiting_reason}` : ''}`}</span> : null}
-          {closesAfter.map((id) => <span key={id} className={styles.closesAfter}>{`Fecha depois de ${id}`}</span>)}
-          {!isClosedTask(task.status) && pendingDeps.length > 0 ? <span className={styles.dependsOn}>Depende de {pendingDeps.join(', ')}</span> : null}
-        </a>
+          {waitingOn.length > 0 ? <Badge tone="warning" className={styles.waiting}>{`Espera ${waitingOn.join(', ')}${task.waiting_reason ? `: ${task.waiting_reason}` : ''}`}</Badge> : null}
+          {closesAfter.map((id) => <Badge key={id} tone="neutral" className={styles.closesAfter}>{`Fecha depois de ${id}`}</Badge>)}
+          {!isClosedTask(task.status) && pendingDeps.length > 0 ? <Badge tone="neutral" className={styles.dependsOn}>Depende de {pendingDeps.join(', ')}</Badge> : null}
+          </span>
+        </CardLink>
       </li>
     );
   };
+
+  const stageFilter = <MultiSelect label="Etapas" options={SECTION_OPTIONS} selected={visible} onChange={chooseSections} summary={summarySections(visible)} shortcuts={SECTION_SHORTCUTS} className={styles.stageFilter} />;
+  const orderToggle = <Button variant="secondary" aria-pressed={direction === 'fluxo'} onClick={toggleDirection}>Ordem do fluxo</Button>;
+  const toolbar = (inside: ReactNode) => (
+    <div className={styles.boardControls}>
+      <Button variant="secondary" icon={<SettingsIcon />} ref={setAnchor} aria-expanded={menuOpen} onClick={() => setMenuOpen((value) => !value)}>Opções do quadro</Button>
+      <Popover open={menuOpen} onClose={() => setMenuOpen(false)} label="Opções do quadro" anchor={anchor} placement="bottom-start">
+        <div className={styles.menu}>{options}{inside}</div>
+      </Popover>
+    </div>
+  );
+  const note = <p className={styles.note}><InfoIcon size={16} aria-hidden="true" /> O quadro só lê: o status é da CLI, por isso não há arrastar.</p>;
 
   if (group !== 'etapa') {
     const groups = groupCards(tasks, group);
     return (
       <div className={styles.board}>
+        {toolbar(null)}
+        {note}
         <CountStrip items={groups.map((entry) => ({ key: entry.key, label: entry.name, count: entry.cards.length, selector: `section[data-group="${entry.key}"]` }))} />
         {groups.map((entry) => (
           <section key={entry.key} className={styles.column} data-group={entry.key} aria-labelledby={`grp-${entry.key}`}>
             <header className={styles.columnHeader}>
               <h3 id={`grp-${entry.key}`}>{entry.name}</h3>
-              <span className={styles.count}>{entry.cards.length}</span>
+              <Badge tone="neutral">{entry.cards.length}</Badge>
             </header>
             <ul className={styles.cards}>{sortCards(entry.cards, order).map(renderCard)}</ul>
           </section>
@@ -204,6 +231,11 @@ export function Board({ tasks, showSpec = false, group = 'etapa', order = 'numer
   const sectionCards = (column: (typeof BOARD_SECTIONS)[number]) => sortCards(tasks.filter((task) => column.statuses.includes(task.status) && inSection(task, column.id)), order);
   const shown = (direction === 'invertido' ? [...BOARD_SECTIONS].reverse() : BOARD_SECTIONS).filter((column) => visible.includes(column.id));
 
+  const columnIcon = (column: (typeof BOARD_SECTIONS)[number]) => {
+    const Icon = statusIcon(column.statuses[0]);
+    return <span className={styles.columnIcon} data-tone={COLUMN_TONE[column.id]} aria-hidden="true"><Icon size={16} aria-hidden="true" /></span>;
+  };
+
   const renderSection = (column: (typeof BOARD_SECTIONS)[number]) => {
     const cards = sectionCards(column);
     return (
@@ -211,18 +243,18 @@ export function Board({ tasks, showSpec = false, group = 'etapa', order = 'numer
         <header className={styles.columnHeader}>
           <h3 id={`col-${column.id}`}>
             {column.id === 'done' && cards.length > 0 ? (
-              <button type="button" className={styles.sectionToggle} aria-expanded={doneOpen} onClick={() => setDoneOpen((open) => !open)}>
-                {COLUMN_TONE[column.id] ? <span className={styles.dot} data-tone={COLUMN_TONE[column.id]} aria-hidden="true" /> : null}
+              <Button variant="ghost" aria-expanded={doneOpen} icon={doneOpen ? <ChevronDownIcon /> : <ChevronRightIcon />} onClick={() => setDoneOpen((open) => !open)}>
+                {columnIcon(column)}
                 {column.label}
-              </button>
+              </Button>
             ) : (
               <>
-                {COLUMN_TONE[column.id] ? <span className={styles.dot} data-tone={COLUMN_TONE[column.id]} aria-hidden="true" /> : null}
+                {columnIcon(column)}
                 {column.label}
               </>
             )}
           </h3>
-          <span className={styles.count}>{cards.length}</span>
+          <Badge tone="neutral">{cards.length}</Badge>
         </header>
         {column.id === 'done' && cards.length > 0 && !doneOpen ? null : (
           <ul className={styles.cards}>
@@ -253,9 +285,8 @@ export function Board({ tasks, showSpec = false, group = 'etapa', order = 'numer
     const blocks = BOARD_BLOCKS.map((block) => ({ ...block, columns: BOARD_SECTIONS.filter((column) => block.sections.includes(column.id) && visible.includes(column.id)) })).filter((block) => block.columns.length > 0);
     return (
       <div className={styles.board}>
-        <div className={styles.boardControls}>
-          <MultiSelect label="Etapas" options={SECTION_OPTIONS} selected={visible} onChange={chooseSections} summary={summarySections(visible)} shortcuts={SECTION_SHORTCUTS} className={styles.stageFilter} />
-        </div>
+        {toolbar(stageFilter)}
+        {note}
         {blocks.length === 0 ? (
           <EmptyState title="Nenhuma raia selecionada" description="Escolha ao menos um status para ver as tarefas." action={<Button variant="secondary" onClick={() => chooseSections(ACTIVE_SECTIONS)}>Voltar às raias ativas</Button>} />
         ) : (
@@ -268,7 +299,7 @@ export function Board({ tasks, showSpec = false, group = 'etapa', order = 'numer
             <section key={block.id} className={styles.block} data-block={block.id} aria-labelledby={`blk-${block.id}`}>
               <header className={styles.blockHeader}>
                 <h2 id={`blk-${block.id}`}>{block.label}</h2>
-                <span className={styles.count}>{block.columns.reduce((sum, column) => sum + sectionCards(column).length, 0)}</span>
+                <Badge tone="neutral">{block.columns.reduce((sum, column) => sum + sectionCards(column).length, 0)}</Badge>
               </header>
               {block.columns.map(renderSection)}
             </section>
@@ -280,16 +311,14 @@ export function Board({ tasks, showSpec = false, group = 'etapa', order = 'numer
 
   return (
       <div className={styles.board}>
-        <div className={styles.boardControls}>
-          <MultiSelect label="Etapas" options={SECTION_OPTIONS} selected={visible} onChange={chooseSections} summary={summarySections(visible)} shortcuts={SECTION_SHORTCUTS} className={styles.stageFilter} />
-          <button type="button" className={styles.orderToggle} aria-pressed={direction === 'fluxo'} onClick={toggleDirection}>Ordem do fluxo</button>
-        </div>
+        {toolbar(<>{stageFilter}{orderToggle}</>)}
+        {note}
         {shown.length === 0 ? (
           <EmptyState title="Nenhuma raia selecionada" description="Escolha ao menos um status para ver as tarefas." action={<Button variant="secondary" onClick={() => chooseSections(ACTIVE_SECTIONS)}>Voltar às raias ativas</Button>} />
         ) : (
           <CountStrip items={shown.map((column) => ({ key: column.id, label: column.label, count: sectionCards(column).length, selector: `section[data-column="${column.id}"]` }))} />
         )}
-        {shown.map(renderSection)}
+        <div className={styles.lanes}>{shown.map(renderSection)}</div>
       </div>
   );
 }

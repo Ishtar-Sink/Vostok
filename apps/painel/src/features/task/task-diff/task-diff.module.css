@@ -63,7 +63,6 @@
 .note {
   margin: 0;
   padding: calc(var(--space) * 2) calc(var(--space) * 3);
-  max-width: 75ch;
   color: var(--text);
   font-family: var(--font-body);
   font-size: var(--font-size-md);

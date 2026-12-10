@@ -23,38 +23,38 @@ beforeAll(() => {
   globalThis.IntersectionObserver = class { observe() {} disconnect() {} unobserve() {} takeRecords() { return []; } } as never;
 });
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); history.replaceState(null, '', '/'); });
-async function openEvidence() { fireEvent.click(await screen.findByRole('tab', { name: 'Evidências' })); }
+const summaryOf = (name: string) => screen.findByRole('tab', { name });
+async function openSection(name: string) { fireEvent.click(await summaryOf(name)); }
+async function openEvidence() { await openSection('Evidências'); }
+const isOpen = async (name: string) => (await summaryOf(name)).getAttribute('aria-selected') === 'true';
 
 describe('TaskPage', () => {
   it('divide a tarefa nas abas Resumo, Evidências, Mudanças e Para o agente', async () => {
     mockFetch(taskDetail());
     render(<TaskPage spec="SPEC-001" task="TASK-02" version={0} />);
-    const tabs = await screen.findAllByRole('tab');
-    expect(tabs.map((t) => t.textContent)).toEqual(['Resumo', 'Evidências', 'Mudanças', 'Para o agente']);
-    expect(screen.getByRole('tablist', { name: 'Partes da tarefa' })).toBeTruthy();
-    expect(tabs[0].getAttribute('aria-selected')).toBe('true');
+    await screen.findByText('Texto executivo.');
+    const labels = within(screen.getByRole('tablist', { name: 'Abas da tarefa' })).getAllByRole('tab').map((tab) => tab.textContent);
+    expect(labels).toEqual(['Resumo', 'Evidências', 'Mudanças', 'Para o agente', 'Condução e aval', 'Dados']);
     const h2 = () => screen.getAllByRole('heading', { level: 2 }).map((h) => h.textContent);
     expect(h2()).toEqual(['Resumo executivo', 'Detalhes técnicos', 'Critérios de conclusão']);
-    fireEvent.click(screen.getByRole('tab', { name: 'Para o agente' }));
+    await openSection('Para o agente');
     expect(h2()).toEqual(['Execução', 'Verificação', 'Registro de execução']);
-    expect(screen.queryByRole('heading', { level: 2, name: 'Resumo executivo' })).toBeNull();
   });
 
   it('esconde onda, perfil e persona vazios', async () => {
     mockFetch(taskDetail({ wave: '', profile: '', persona: '' }));
     render(<TaskPage spec="SPEC-001" task="TASK-02" version={0} />);
-    await screen.findByText('Status');
+    await openSection('Dados');
     expect(screen.queryByText('Onda')).toBeNull();
     expect(screen.queryByText('Perfil')).toBeNull();
     expect(screen.queryByText('Persona')).toBeNull();
-    expect(screen.getByText('Status')).toBeTruthy();
     expect(screen.getByText('Modelo')).toBeTruthy();
   });
 
   it('mostra onda, perfil e persona com valor', async () => {
     mockFetch(taskDetail());
     render(<TaskPage spec="SPEC-001" task="TASK-02" version={0} />);
-    await screen.findByText('Status');
+    await openSection('Dados');
     expect(screen.getByText('Onda')).toBeTruthy();
     expect(screen.getByText('Perfil')).toBeTruthy();
     expect(screen.getByText('Persona')).toBeTruthy();
@@ -80,7 +80,7 @@ describe('TaskPage', () => {
     render(<TaskPage spec="SPEC-001" task="TASK-02" version={0} />);
     expect(await screen.findByText('Não foi possível abrir TASK-02')).toBeTruthy();
   });
-  it('mostra a aba Evidências com o resumo e as categorias', async () => {
+  it('mostra a seção Evidências com o resumo e as categorias', async () => {
     const reviews = [
       { id: 'EV-01', name: 'a.txt', kind: 'automática', status: 'a conferir', reason: '' },
       { id: 'EV-02', name: 'b.txt', kind: 'automática', status: 'conferida', reason: '', reviewed_at: '2020-01-02' },
@@ -133,23 +133,20 @@ describe('anexo de evidência', () => {
     vi.restoreAllMocks();
   });
 
-  it('abre a aba Evidências com #evidencias', async () => {
+  it('abre a seção Evidências com #evidencias', async () => {
     history.pushState(null, '', '/tarefas/SPEC-001/TASK-02#evidencias');
     const { rerender } = await open(attachDetail(manual()));
-    const tab = () => screen.getByRole('tab', { name: 'Evidências' });
-    expect(tab().getAttribute('aria-selected')).toBe('true');
+    expect(await isOpen('Evidências')).toBe(true);
     expect(await screen.findByText(/falta anexar/)).toBeTruthy();
     const taskFetches = () => vi.mocked(fetch).mock.calls.filter(([url]) => String(url).startsWith('/api/tarefas')).length;
     const before = taskFetches();
     rerender(<TaskPage spec="SPEC-001" task="TASK-02" version={1} />);
     await waitFor(() => expect(taskFetches()).toBeGreaterThan(before));
-    expect(tab().getAttribute('aria-selected')).toBe('true');
+    expect(await isOpen('Evidências')).toBe(true);
   });
 });
 
-describe('TaskPage em abas', () => {
-  const tabNames = ['Resumo', 'Evidências', 'Mudanças', 'Para o agente'];
-
+describe('TaskPage em seções', () => {
   const changesBody = { base: 'abc1234', frozen: false, reason: null, added: 1, removed: 0, files: [{ path: 'apps/x.ts', action: 'criado', added: 1, removed: 0, hunks: ['@@ -0,0 +1 @@\n+x'] }] };
   function mockWithChanges() {
     const fetchMock = vi.fn((url: string) => Promise.resolve(url.endsWith('/mudancas') ? json(changesBody) : url.startsWith('/api/tarefas') ? json(taskDetail()) : json(specDetail)));
@@ -157,63 +154,52 @@ describe('TaskPage em abas', () => {
     return fetchMock;
   }
 
-  it('abre a aba Mudanças com #mudancas', async () => {
+  it('abre a seção Mudanças com #mudancas', async () => {
     history.pushState(null, '', '/tarefas/SPEC-001/TASK-02#mudancas');
     mockWithChanges();
     render(<TaskPage spec="SPEC-001" task="TASK-02" version={0} />);
-    expect((await screen.findByRole('tab', { name: 'Mudanças' })).getAttribute('aria-selected')).toBe('true');
+    expect(await isOpen('Mudanças')).toBe(true);
     await screen.findByText('apps/x.ts');
   });
 
-  it('só pede as mudanças com a aba Mudanças aberta', async () => {
+  it('só pede as mudanças com a seção Mudanças aberta', async () => {
     const fetchMock = mockWithChanges();
     render(<TaskPage spec="SPEC-001" task="TASK-02" version={0} />);
-    await screen.findByRole('tab', { name: 'Resumo' });
+    await summaryOf('Resumo');
     const asked = () => fetchMock.mock.calls.filter(([url]) => String(url).endsWith('/mudancas')).length;
     expect(asked()).toBe(0);
-    fireEvent.click(screen.getByRole('tab', { name: 'Mudanças' }));
+    await openSection('Mudanças');
     await waitFor(() => expect(asked()).toBe(1));
-    expect(window.location.hash).toBe('#mudancas');
   });
 
-  it('guarda a aba aberta no hash', async () => {
-    mockFetch(taskDetail());
-    render(<TaskPage spec="SPEC-001" task="TASK-02" version={0} />);
-    fireEvent.click(await screen.findByRole('tab', { name: 'Para o agente' }));
-    expect(window.location.hash).toBe('#agente');
-  });
-
-  it('abre Resumo com hash desconhecido', async () => {
+  it('com hash desconhecido abre a primeira aba', async () => {
     history.pushState(null, '', '/tarefas/SPEC-001/TASK-02#nada');
     mockFetch(taskDetail());
     render(<TaskPage spec="SPEC-001" task="TASK-02" version={0} />);
-    expect((await screen.findByRole('tab', { name: 'Resumo' })).getAttribute('aria-selected')).toBe('true');
+    expect(await isOpen('Resumo')).toBe(true);
   });
 
-  it('não mostra o índice nem os cards e mantém o aside', async () => {
+  it('não mostra o índice nem os cards e mantém a meta', async () => {
     mockFetch(taskDetail());
     const { container } = render(<TaskPage spec="SPEC-001" task="TASK-02" version={0} />);
-    await screen.findByRole('tab', { name: 'Resumo' });
+    await summaryOf('Resumo');
     expect(screen.queryByRole('navigation', { name: 'Nesta tarefa' })).toBeNull();
-    for (const name of tabNames) {
-      fireEvent.click(screen.getByRole('tab', { name }));
-      expect(container.querySelector('.' + cardStyles.root)).toBeNull();
-    }
-    const aside = within(screen.getByRole('complementary'));
-    for (const label of ['Status', 'Onda', 'Depende de', 'Cobre', 'Perfil', 'Persona', 'Modelo', 'Aprovada', 'Tentativas', 'Validação']) expect(aside.getByText(label)).toBeTruthy();
+    expect(container.querySelector('.' + cardStyles.root)).toBeNull();
+    await openSection('Dados');
+    for (const label of ['Onda', 'Depende de', 'Cobre', 'Perfil', 'Persona', 'Modelo', 'Aprovada', 'Tentativas', 'Validação']) expect(screen.getByText(label)).toBeTruthy();
   });
 });
 
-describe('Esperas no aside', () => {
+describe('Esperas nos dados', () => {
   const waitsSpec = { ...specDetail, tasks: [{ id: 'TASK-01', title: 'a', status: 'done', wave: '1', profile: 'padrao', covers: '' }, { id: 'TASK-12', title: 'b', status: 'in_progress', wave: '1', profile: 'padrao', covers: '' }] };
   const mockWaits = (task: unknown) => vi.stubGlobal('fetch', vi.fn((url: string) => Promise.resolve(url.startsWith('/api/tarefas') ? json(task) : json(waitsSpec))));
-  const aside = () => within(screen.getByRole('complementary'));
+  const aside = () => within(screen.getByRole('tabpanel'));
   const row = (label: string) => aside().getByText(label, { selector: 'dt' }).parentElement;
 
-  it('mostra Espera, Fecha depois de e Depende de no aside', async () => {
+  it('mostra Espera, Fecha depois de e Depende de nos dados', async () => {
     mockWaits(taskDetail({ waiting_on: '[TASK-03]', waiting_reason: 'motivo', closes_after: '[TASK-12]', depends_on: '[TASK-01]' }));
     render(<TaskPage spec="SPEC-001" task="TASK-02" version={0} />);
-    await screen.findByText('Fecha depois de', { selector: 'dt' });
+    await openSection('Dados');
     expect(row('Espera')?.textContent).toContain('TASK-03: motivo');
     expect(row('Fecha depois de')?.textContent).toContain('TASK-12');
     expect(row('Depende de')?.textContent).toContain('TASK-01');
@@ -222,7 +208,7 @@ describe('Esperas no aside', () => {
   it('esconde Fecha depois de quando a tarefa já está concluída', async () => {
     mockWaits(taskDetail({ closes_after: '[TASK-01]' }));
     render(<TaskPage spec="SPEC-001" task="TASK-02" version={0} />);
-    await screen.findByText('Depende de', { selector: 'dt' });
+    await openSection('Dados');
     await waitFor(() => expect(aside().getByText('TASK-01', { selector: 'a' })).toBeTruthy());
     expect(aside().queryByText('Fecha depois de', { selector: 'dt' })).toBeNull();
   });
@@ -230,7 +216,7 @@ describe('Esperas no aside', () => {
   it('não mostra espera sem waiting_on', async () => {
     mockWaits(taskDetail({ status: 'done', waiting_on: '[]' }));
     render(<TaskPage spec="SPEC-001" task="TASK-02" version={0} />);
-    await screen.findByText('Depende de', { selector: 'dt' });
+    await openSection('Dados');
     expect(aside().queryByText('Espera', { selector: 'dt' })).toBeNull();
     expect(row('Depende de')?.textContent).toContain('TASK-01');
   });
@@ -258,12 +244,6 @@ const renderTask = async (task = 'TASK-02') => {
 describe('Barra da onda', () => {
   beforeEach(() => { window.scrollTo = vi.fn(); });
 
-  it('volta por padrão ao quadro filtrado pela spec', async () => {
-    mockRoutes({ 'TASK-02': taskDetail({ wave: '1' }) });
-    await renderTask();
-    expect(screen.getByRole('link', { name: /Quadro de SPEC-001|Voltar/ }).getAttribute('href')).toBe('/tarefas?spec=SPEC-001');
-  });
-
   it('mostra a anterior, a próxima e a posição na onda', async () => {
     mockRoutes({ 'TASK-02': taskDetail({ wave: '1' }) });
     const bar = await renderTask();
@@ -284,10 +264,9 @@ describe('Barra da onda', () => {
     expect(window.location.pathname).toBe('/tarefas/SPEC-001/TASK-01');
   });
 
-  it('não troca de tarefa com as setas nas abas, num campo ou com modificador', async () => {
+  it('não troca de tarefa com as setas num campo ou com modificador', async () => {
     mockRoutes({ 'TASK-02': taskDetail({ wave: '1' }) });
     await renderTask();
-    fireEvent.keyDown(screen.getByRole('tab', { name: 'Resumo' }), { key: 'ArrowRight' });
     const input = document.body.appendChild(document.createElement('input'));
     fireEvent.keyDown(input, { key: 'ArrowRight' });
     fireEvent.keyDown(document.body, { key: 'ArrowRight', altKey: true });
@@ -318,7 +297,7 @@ describe('Próxima a conferir', () => {
     const bar = await renderTask();
     fireEvent.click(within(bar).getByRole('button', { name: 'Próxima a conferir' }));
     await waitFor(() => expect(window.location.pathname + window.location.hash).toBe('/tarefas/SPEC-001/TASK-01#evidencias'));
-    expect(screen.getByRole('tab', { name: 'Evidências' }).getAttribute('aria-selected')).toBe('true');
+    expect(await isOpen('Evidências')).toBe(true);
   });
 
   it('avisa e fica na tarefa quando nenhuma tem evidência a conferir', async () => {
@@ -345,29 +324,27 @@ describe('achados da revisão da diff', () => {
     vi.stubGlobal('fetch', vi.fn((url: string) => Promise.resolve(url.endsWith('/mudancas') ? json(changesBody) : url.startsWith('/api/tarefas') ? json(task) : json(specDetail))));
   }
 
-  it('mostra a seção de revisão na aba Mudanças', async () => {
+  it('mostra a seção de revisão em Mudanças', async () => {
     mockWith(withDiffReviews());
     render(<TaskPage spec="SPEC-001" task="TASK-02" version={0} />);
-    fireEvent.click(await screen.findByRole('tab', { name: 'Mudanças' }));
-    const review = await screen.findByRole('heading', { name: 'Revisão da diff' });
+    await openSection('Mudanças');
+    await screen.findByRole('heading', { name: 'Revisão da diff' });
     expect(screen.getByText('Aguarda decisão')).toBeTruthy();
-    const changes = screen.getByRole('heading', { name: 'Mudanças' });
-    expect(review.compareDocumentPosition(changes) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
   it('sem diff_reviews na resposta não mostra a seção', async () => {
     mockWith(taskDetail());
     render(<TaskPage spec="SPEC-001" task="TASK-02" version={0} />);
-    fireEvent.click(await screen.findByRole('tab', { name: 'Mudanças' }));
-    await screen.findByRole('heading', { name: 'Mudanças' });
+    await openSection('Mudanças');
+    await waitFor(() => expect(screen.queryByText('Carregando as mudanças')).toBeNull());
     expect(screen.queryByRole('heading', { name: 'Revisão da diff' })).toBeNull();
   });
 
-  it('a seção não aparece na aba Resumo', async () => {
+  it('a revisão não aparece com a seção Mudanças recolhida', async () => {
     mockWith(withDiffReviews());
     render(<TaskPage spec="SPEC-001" task="TASK-02" version={0} />);
-    await screen.findByRole('tab', { name: 'Resumo' });
-    expect(screen.queryByRole('heading', { name: 'Revisão da diff' })).toBeNull();
+    await summaryOf('Resumo');
+    expect(await isOpen('Mudanças')).toBe(false);
   });
 });
 
@@ -376,10 +353,9 @@ describe('voltas', () => {
 
   it('mostra o selo no cabeçalho e a lista de voltas da tarefa', async () => {
     mockFetch({ ...taskDetail(), loops: [loop()] });
-    const { container } = render(<TaskPage spec="SPEC-001" task="TASK-02" version={0} />);
-    await screen.findAllByRole('tab');
-    expect(within(container.querySelector('header') as HTMLElement).getByText('1 volta')).toBeTruthy();
-    const list = within(screen.getByRole('complementary')).getByRole('list', { name: 'Voltas registradas' });
+    render(<TaskPage spec="SPEC-001" task="TASK-02" version={0} />);
+    await openSection('Condução e aval');
+    const list = screen.getByRole('list', { name: 'Voltas registradas' });
     const items = within(list).getAllByRole('listitem');
     expect(items).toHaveLength(1);
     expect(within(items[0]).getByText('ajustes-tarefa')).toBeTruthy();
@@ -390,15 +366,15 @@ describe('voltas', () => {
 
   it('com freio o selo avisa o freio', async () => {
     mockFetch({ ...taskDetail(), loops: [loop({ count: 12, brake: true })] });
-    const { container } = render(<TaskPage spec="SPEC-001" task="TASK-02" version={0} />);
-    await screen.findAllByRole('tab');
-    expect(within(container.querySelector('header') as HTMLElement).getByText('1 volta · freio')).toBeTruthy();
+    render(<TaskPage spec="SPEC-001" task="TASK-02" version={0} />);
+    await openSection('Condução e aval');
+    expect(within(screen.getByRole('list', { name: 'Voltas registradas' })).getByText('Freio')).toBeTruthy();
   });
 
   it('sem voltas não mostra o selo nem a seção', async () => {
     mockFetch(taskDetail());
     render(<TaskPage spec="SPEC-001" task="TASK-02" version={0} />);
-    await screen.findAllByRole('tab');
+    await openSection('Condução e aval');
     expect(screen.queryByText('Voltas detectadas')).toBeNull();
     expect(screen.queryByText(/\d+ voltas?/)).toBeNull();
   });

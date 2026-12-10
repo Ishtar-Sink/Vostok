@@ -31,6 +31,7 @@ export interface SpecMeta {
   approved_at: string;
   adjustments: string;
   parent?: string;
+  project_wave?: string;
   cancelled_at?: string;
   cancel_reason?: string;
 }

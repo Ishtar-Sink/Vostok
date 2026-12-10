@@ -78,7 +78,7 @@ describe('Prose', () => {
   });
 
   it('mantém a medida de leitura e rola tabelas largas', () => {
-    expect(css).toMatch(/\.root\s*\{[^}]*max-width:\s*68ch/);
+    expect(css).not.toMatch(/\.root\s*\{[^}]*max-width/);
     expect(css).toMatch(/\.root\s*\{[^}]*line-height:\s*var\(--line-height-relaxed/);
     expect(css).toMatch(/\.tableWrap\s*\{[^}]*overflow-x:\s*auto/);
     expect(css).toMatch(/img\s*\{[^}]*max-width:\s*100%/);

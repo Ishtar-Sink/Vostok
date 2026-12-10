@@ -1,152 +1,88 @@
-import { BackLink } from '../../shared/back-link';
-import { formatDate, useResource, type ProjectAutonomy, type ProjectDetail, type ProjectWave } from '../../shared/api';
+import { useResource, type ProjectDetail } from '../../shared/api';
+import { ChildRows } from '../../shared/item-page/child-rows';
+import { ItemHeader } from '../../shared/item-page/item-header';
+import { ItemStateBand } from '../../shared/item-page/item-state-band';
+import { ItemTabs, useItemTabs } from '../../shared/item-page/item-tabs';
+import { leadOf } from '../../shared/item-page/item-text';
 import { LoopsPanel } from '../../shared/loops-panel';
 import { Markdown } from '../../shared/markdown';
-import { onLinkClick } from '../../shared/router';
-import { statusLabel, statusTone } from '../../shared/status';
-import { Badge } from '../../ui/badge/badge';
-import { DataTable, PrimaryCell, ProgressCell } from '../../ui/data-table/data-table';
+import { ItemCard, ItemCardSection } from '../../shared/item-page/item-card';
 import { ErrorState } from '../../ui/error-state/error-state';
 import { LoadingState } from '../../ui/loading-state/loading-state';
-import { PageHeader } from '../../ui/page-header/page-header';
-import { byStatusText, projectStatusLabel, projectStatusTone } from '../projects/project-status';
+import { projectStatusLabel, projectStatusTone } from '../projects/project-status';
+import { AutonomySection, PendenciesSection, ProjectFiles, WavesSection } from './project-aside';
+import { projectState } from './project-state';
 import page from '../../shared/page.module.css';
 import styles from './project-page.module.css';
 
 const NOT_FOUND = 'Não encontrado.';
+const ANCHORS = { brief: 'documento', ordem: 'documento', filhas: 'specs', filhos: 'specs', canceladas: 'specs', arquivos: 'dados' };
 
 export function ProjectPage({ id, version }: { id: string; version: number }) {
   const project = useResource<ProjectDetail>(`/api/projetos/${encodeURIComponent(id)}`, version);
+  const tabs = useItemTabs(ANCHORS);
   if (project.kind === 'loading') return <LoadingState label="Carregando o projeto" rows={8} />;
   if (project.kind === 'error') {
     return project.message === NOT_FOUND ? (
-      <div className={page.stack}>
-        <BackLink fallback="/projetos" label="Projetos" />
-        <ErrorState title="Projeto não encontrado" description={`Nenhum projeto ${id} neste harness.`} />
-      </div>
+      <ErrorState title="Projeto não encontrado" description={`Nenhum projeto ${id} neste harness.`} />
     ) : (
       <ErrorState title="Não foi possível ler o projeto" description={project.message} retryLabel="Tentar de novo" onRetry={project.retry} />
     );
   }
 
-  const { meta, children, loops } = project.data;
+  const { meta, children, loops, autonomy, pendencies, waves } = project.data;
+  const cancelled = project.data.cancelled ?? [];
+  const state = projectState(project.data);
+  const specs = (
+    <>
+      {children.length > 0 ? (
+        <ChildRows
+          label="Specs filhas"
+          rows={children.map((child) => ({ level: 'spec', id: child.id, title: child.title, href: `/specs/${child.id}`, detail: `${child.tasks_done} de ${child.tasks_total}`, status: child.status, progress: { done: child.tasks_done, total: child.tasks_total } }))}
+        />
+      ) : null}
+      {cancelled.length > 0 ? (
+        <>
+          <h3 className={styles.subTitle}>Canceladas</h3>
+          <ChildRows label="Canceladas" rows={cancelled.map((item) => ({ level: 'spec', id: item.id, title: item.title, href: `/specs/${item.id}`, detail: item.reason || '—', status: 'cancelled' }))} />
+        </>
+      ) : null}
+    </>
+  );
+  const wavesCount = waves.length;
+  const document = (
+    <ItemCard>
+      <ItemCardSection title="Brief" headingId="brief">
+        <Markdown source={project.data.brief} untrusted />
+      </ItemCardSection>
+      <ItemCardSection title="Ordem das specs" hint={`${wavesCount} ${wavesCount === 1 ? 'onda' : 'ondas'}`} headingId="ordem">
+        <WavesSection waves={waves} />
+      </ItemCardSection>
+    </ItemCard>
+  );
+  const aval = (
+    <ItemCard>
+      <ItemCardSection title="Aval do projeto">
+        <AutonomySection autonomy={autonomy} />
+      </ItemCardSection>
+      <LoopsPanel loops={loops} spec={meta.id} linkTasks={false} />
+    </ItemCard>
+  );
   return (
     <div className={page.stack}>
-      <PageHeader
-        back={<BackLink fallback="/projetos" label="Projetos" />}
-        eyebrow={meta.id}
-        title={meta.title}
-        actions={<Badge tone={projectStatusTone(meta.status)}>{projectStatusLabel(meta.status)}</Badge>}
+      <ItemHeader level="project" id={meta.id} status={meta.status} statusLabel={projectStatusLabel(meta.status)} statusTone={projectStatusTone(meta.status)} title={meta.title} lead={leadOf(project.data.brief)} />
+      <ItemStateBand state={state} onReveal={tabs.select} />
+      <ItemTabs
+        state={tabs}
+        label="Abas do projeto"
+        tabs={[
+          children.length > 0 || cancelled.length > 0 ? { id: 'specs', label: 'Specs', panel: specs } : null,
+          { id: 'documento', label: 'Documento', panel: document },
+          { id: 'pendencias', label: 'Pendências', panel: <ItemCard><ItemCardSection title="Pendências" hint={String(pendencies.length)}><PendenciesSection items={pendencies} /></ItemCardSection></ItemCard> },
+          { id: 'aval', label: 'Condução e aval', panel: aval },
+          { id: 'dados', label: 'Dados', panel: <ItemCard><ItemCardSection title="Dados e arquivos" headingId="arquivos"><ProjectFiles meta={meta} path={project.data.path} /></ItemCardSection></ItemCard> },
+        ]}
       />
-      <div className={page.docLayout}>
-        <div className={page.docMain}>
-          <section aria-labelledby="projeto-brief" className={page.section}>
-            <h2 id="projeto-brief" className={page.sectionTitle}>Brief</h2>
-            <article>
-              <Markdown source={project.data.brief} untrusted />
-            </article>
-          </section>
-          <section aria-labelledby="projeto-filhas" className={page.section}>
-            <h2 id="projeto-filhas" className={page.sectionTitle}>Specs filhas</h2>
-            {children.length === 0 ? (
-              <p className={styles.note}>Nenhuma spec filha ainda.</p>
-            ) : (
-              <DataTable
-                caption="Specs filhas"
-                rows={children}
-                rowKey={(row) => row.id}
-                rowHref={(row) => `/specs/${row.id}`}
-                columns={[
-                  { id: 'spec', header: 'Spec', primary: true, cell: (row) => <PrimaryCell id={row.id} title={row.title} href={`/specs/${row.id}`} onClick={onLinkClick} /> },
-                  { id: 'status', header: 'Status', width: '150px', cell: (row) => <Badge tone={statusTone(row.status)}>{statusLabel(row.status)}</Badge> },
-                  { id: 'progress', header: 'Tarefas', width: '150px', cell: (row) => <ProgressCell done={row.tasks_done} total={row.tasks_total} /> },
-                ]}
-              />
-            )}
-          </section>
-          {(project.data.cancelled ?? []).length > 0 ? (
-            <section aria-labelledby="projeto-canceladas" className={page.section}>
-              <h2 id="projeto-canceladas" className={page.sectionTitle}>Canceladas</h2>
-              <DataTable
-                caption="Canceladas"
-                rows={project.data.cancelled ?? []}
-                rowKey={(row) => row.id}
-                rowHref={(row) => `/specs/${row.id}`}
-                columns={[
-                  { id: 'spec', header: 'Spec', primary: true, cell: (row) => <PrimaryCell id={row.id} title={row.title} href={`/specs/${row.id}`} onClick={onLinkClick} /> },
-                  { id: 'reason', header: 'Motivo', cell: (row) => row.reason || '—' },
-                ]}
-              />
-            </section>
-          ) : null}
-        </div>
-        <aside className={page.docAside}>
-          <section aria-labelledby="projeto-andamento">
-            <p id="projeto-andamento" className={page.asideTitle}>Andamento</p>
-            <ProgressCell done={project.data.tasks_done} total={project.data.tasks_total} />
-            <p className={styles.note}>{byStatusText(project.data.by_status)}</p>
-          </section>
-          <WavesSection waves={project.data.waves} />
-          <section aria-labelledby="projeto-pendencias">
-            <p id="projeto-pendencias" className={page.asideTitle}>Pendências</p>
-            {project.data.pendencies.length === 0 ? (
-              <p className={styles.note}>Nenhuma pendência aberta.</p>
-            ) : (
-              <ul className={styles.pendencies}>
-                {project.data.pendencies.map((item) => <li key={item}>{item}</li>)}
-              </ul>
-            )}
-          </section>
-          <AutonomySection autonomy={project.data.autonomy} />
-          <LoopsPanel loops={loops} spec={meta.id} linkTasks={false} />
-        </aside>
-      </div>
     </div>
-  );
-}
-
-function WavesSection({ waves }: { waves: ProjectWave[] }) {
-  return (
-    <section aria-labelledby="projeto-ordem">
-      <p id="projeto-ordem" className={page.asideTitle}>Ordem das specs</p>
-      {waves.length === 0 ? (
-        <p className={styles.note}>Nenhuma spec proposta na decomposição.</p>
-      ) : (
-        <ol aria-label="Ordem das specs" className={styles.waves}>
-          {waves.map((wave) => (
-            <li key={wave.wave}>
-              <span className={styles.waveTitle}>{`Onda ${wave.wave}`}</span>
-              <ul className={styles.waveSpecs}>
-                {wave.specs.map((item) => (
-                  <li key={item.proposed}>
-                    <span className={styles.proposed}>{item.proposed}</span>
-                    <span className={styles.waveName}>{item.title}</span>
-                    {item.spec ? <a href={`/specs/${item.spec}`} onClick={onLinkClick} className={page.link}>{item.spec}</a> : <span className={styles.note}>sem spec criada</span>}
-                    {item.status ? <Badge tone={statusTone(item.status)}>{statusLabel(item.status)}</Badge> : null}
-                  </li>
-                ))}
-              </ul>
-            </li>
-          ))}
-        </ol>
-      )}
-    </section>
-  );
-}
-
-function AutonomySection({ autonomy }: { autonomy: ProjectAutonomy | null }) {
-  return (
-    <section aria-labelledby="projeto-aval">
-      <p id="projeto-aval" className={page.asideTitle}>Aval</p>
-      {autonomy === null ? (
-        <p className={styles.note}>Sem aval do projeto.</p>
-      ) : (
-        <div className={styles.aval}>
-          {autonomy.revogado ? <Badge tone="neutral">Aval revogado</Badge> : <span className={styles.avalTitle}>{`Aval até ${autonomy.ate}`}</span>}
-          <span className={styles.note}>{autonomy.revogado ? `revogado em ${formatDate(autonomy.revogado)}` : `desde ${autonomy.desde} · ${formatDate(autonomy.data)}`}</span>
-          {autonomy.motivo ? <span className={styles.note}>{autonomy.motivo}</span> : null}
-        </div>
-      )}
-    </section>
   );
 }

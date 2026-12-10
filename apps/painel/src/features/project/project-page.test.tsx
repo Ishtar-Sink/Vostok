@@ -35,24 +35,14 @@ function open(over: object = {}) {
   mockFetch(() => json(detail(over)));
   render(<ProjectPage id="PRJ-001" version={0} />);
 }
+const pick = async (name: string) => fireEvent.click(await screen.findByRole('tab', { name }));
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 
 describe('ProjectPage', () => {
-  it('mostra o brief, as filhas e o andamento', async () => {
-    open();
-    expect(await screen.findByRole('heading', { name: 'Loja' })).toBeTruthy();
-    expect(screen.getByText('liberado')).toBeTruthy();
-    expect(screen.getByText('Vender pela internet.')).toBeTruthy();
-    const table = screen.getByRole('table', { name: 'Specs filhas' });
-    expect(within(table).getByRole('link', { name: /Catálogo/ }).getAttribute('href')).toBe('/specs/SPEC-101');
-    expect(within(table).getByText('refinada')).toBeTruthy();
-    expect(within(table).getByTitle('1 de 2 concluídas')).toBeTruthy();
-    expect(screen.getByText('1 rascunho · 1 refinada')).toBeTruthy();
-  });
-
   it('mostra a ordem das specs por onda', async () => {
     open();
-    const list = await screen.findByRole('list', { name: 'Ordem das specs' });
+    await pick('Documento');
+    const list = screen.getByRole('list', { name: 'Ordem das specs' });
     expect(within(list).getByText('Onda 1')).toBeTruthy();
     expect(within(list).getByText('Onda 2')).toBeTruthy();
     expect(within(list).getByRole('link', { name: /SPEC-101/ }).getAttribute('href')).toBe('/specs/SPEC-101');
@@ -62,37 +52,41 @@ describe('ProjectPage', () => {
 
   it('mostra as pendências e o vazio delas', async () => {
     open();
-    expect(await screen.findByText('PRJ-001: Definir o meio de pagamento')).toBeTruthy();
+    await pick('Pendências');
+    expect(screen.getByText('PRJ-001: Definir o meio de pagamento')).toBeTruthy();
     cleanup();
     open({ pendencies: [] });
-    expect(await screen.findByText('Nenhuma pendência aberta.')).toBeTruthy();
+    await pick('Pendências');
+    expect(screen.getByText('Nenhuma pendência aberta.')).toBeTruthy();
   });
 
   it('mostra o aval ativo, o revogado e a falta dele', async () => {
     open();
-    expect(await screen.findByText('Aval até implemented')).toBeTruthy();
+    await pick('Condução e aval');
+    expect(screen.getByText('Aval até implemented')).toBeTruthy();
     expect(screen.getByText(/desde clear/)).toBeTruthy();
     cleanup();
     open({ autonomy: { ...detail().autonomy, revogado: '2026-12-06T10:00:00Z' } });
-    expect(await screen.findByText('Aval revogado')).toBeTruthy();
+    await pick('Condução e aval');
+    expect(screen.getByText('Aval revogado')).toBeTruthy();
     cleanup();
     open({ autonomy: null });
-    expect(await screen.findByText('Sem aval do projeto.')).toBeTruthy();
+    await pick('Condução e aval');
+    expect(screen.getByText('Sem aval do projeto.')).toBeTruthy();
   });
 
   it('mostra as voltas', async () => {
     open({ loops: [loop] });
-    expect(await screen.findByText('Voltas detectadas')).toBeTruthy();
+    await pick('Condução e aval');
+    expect(screen.getByText('Voltas detectadas')).toBeTruthy();
     expect(screen.getByText('Freio')).toBeTruthy();
   });
 
   it('mostra as canceladas com o motivo', async () => {
     open({ cancelled: [{ id: 'SPEC-104', title: 'Cupons', reason: 'o cliente desistiu' }] });
-    expect(await screen.findByRole('heading', { name: 'Canceladas' })).toBeTruthy();
-    const table = screen.getByRole('table', { name: 'Canceladas' });
-    expect(within(table).getByText('Motivo')).toBeTruthy();
-    expect(within(table).getByRole('link', { name: /SPEC-104/ }).getAttribute('href')).toBe('/specs/SPEC-104');
-    expect(within(table).getByText('o cliente desistiu')).toBeTruthy();
+    const list = await screen.findByRole('list', { name: 'Canceladas' });
+    expect(within(list).getByRole('link', { name: /SPEC-104/ }).getAttribute('href')).toBe('/specs/SPEC-104');
+    expect(within(list).getByText(/o cliente desistiu/)).toBeTruthy();
   });
 
   it('esconde as canceladas sem nenhuma', async () => {
@@ -102,8 +96,9 @@ describe('ProjectPage', () => {
   });
 
   it('mostra o vazio das filhas', async () => {
-    open({ children: [], by_status: [], tasks_done: 0, tasks_total: 0, waves: [] });
-    expect(await screen.findByText('Nenhuma spec filha ainda.')).toBeTruthy();
+    open({ children: [], by_status: [], tasks_done: 0, tasks_total: 0, waves: [], pendencies: [] });
+    expect(await screen.findByText('Nenhuma spec filha ainda')).toBeTruthy();
+    expect(screen.queryByRole('list', { name: 'Specs filhas' })).toBeNull();
   });
 
   it('mostra o projeto não encontrado', async () => {

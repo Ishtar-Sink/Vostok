@@ -2,7 +2,6 @@
   font-family: var(--font-body);
   color: var(--text);
   line-height: var(--line-height-relaxed, 1.6);
-  max-width: 68ch;
   overflow-wrap: anywhere;
 }
 

@@ -2,7 +2,6 @@ import { cleanup, fireEvent, render, screen, within } from '@testing-library/rea
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Board } from './board';
 import { BOARD_SECTIONS, statusLabel } from '../../shared/status';
-import { TasksPage } from './tasks-page';
 
 const task = (id: string, status: string, over: object = {}) => ({ id, title: `Título ${id}`, status, wave: '1', profile: 'padrao', persona: 'dev', model: '', depends_on: '', covers: '', type: 'tarefa', description: '', last_outcome: null, ...over });
 const meta = (id: string, status = 'planned') => ({ id, title: `Spec ${id}`, status, type: 'feature', author: 'ana', created_at: '2026-01-02', updated_at: '2026-01-03', refined_at: '', approved_at: '2026-01-04', adjustments: '' });
@@ -67,74 +66,6 @@ describe('Board', () => {
   });
 });
 
-describe('TasksPage', () => {
-  const overview = { project: 'p', archived: [], specs: [
-    { meta: meta('SPEC-001'), plan: false, plan_outdated: false, tasks: [task('TASK-01', 'pending')] },
-    { meta: meta('SPEC-002'), plan: false, plan_outdated: false, tasks: [task('TASK-07', 'pending')] },
-  ] };
-
-  it('filters the board by spec', async () => {
-    mockFetch(() => json(overview));
-    render(<TasksPage version={0} />);
-    expect(await screen.findByText('Título TASK-07')).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: /SPEC-001/ }));
-    expect(screen.queryByText('Título TASK-07')).toBeNull();
-    expect(screen.getByText('Título TASK-01')).toBeTruthy();
-  });
-
-  it('lê a spec do endereço e mostra no título', async () => {
-    history.replaceState(null, '', '/tarefas?spec=SPEC-002');
-    mockFetch(() => json(overview));
-    render(<TasksPage version={0} />);
-    expect(await screen.findByText('Título TASK-07')).toBeTruthy();
-    expect(screen.queryByText('Título TASK-01')).toBeNull();
-    expect(screen.getByRole('button', { name: /SPEC-002/ }).getAttribute('aria-pressed')).toBe('true');
-    expect(screen.getByRole('heading', { level: 1 }).textContent).toContain('SPEC-002');
-  });
-
-  it('grava a spec escolhida no endereço sem criar entrada no histórico', async () => {
-    mockFetch(() => json(overview));
-    render(<TasksPage version={0} />);
-    await screen.findByText('Título TASK-07');
-    const before = history.length;
-    fireEvent.click(screen.getByRole('button', { name: /SPEC-001/ }));
-    expect(location.search).toBe('?spec=SPEC-001');
-    expect(history.length).toBe(before);
-    fireEvent.click(screen.getByRole('button', { name: /^Todas/ }));
-    expect(location.search).toBe('');
-  });
-
-  it('avisa quando a spec do endereço não existe', async () => {
-    history.replaceState(null, '', '/tarefas?spec=SPEC-999');
-    mockFetch(() => json(overview));
-    render(<TasksPage version={0} />);
-    expect(await screen.findByText('Spec não encontrada')).toBeTruthy();
-    expect(screen.getByText(/SPEC-999/, { selector: 'p' })).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: 'Ver todas as specs' }));
-    expect(location.search).toBe('');
-    expect(await screen.findByText('Título TASK-01')).toBeTruthy();
-    expect(screen.getByText('Título TASK-07')).toBeTruthy();
-  });
-
-  it('conta na faixa só o que o filtro de spec deixa, agrupado por onda', async () => {
-    history.replaceState(null, '', '/tarefas?spec=SPEC-001');
-    localStorage.setItem('vostok.quadro.agrupamento', 'onda');
-    const waved = { ...overview, specs: [
-      { ...overview.specs[0], tasks: [task('TASK-01', 'pending', { wave: '1' }), task('TASK-02', 'pending', { wave: '1' })] },
-      { ...overview.specs[1], tasks: [task('TASK-07', 'pending', { wave: '2' })] },
-    ] };
-    mockFetch(() => json(waved));
-    render(<TasksPage version={0} />);
-    const strip = await screen.findByRole('navigation', { name: 'Contagem do quadro' });
-    expect(within(strip).getAllByRole('button').map((button) => button.textContent)).toEqual(['Onda 12']);
-  });
-
-  it('shows the error state', async () => {
-    mockFetch(() => new Response('x', { status: 500 }));
-    render(<TasksPage version={0} />);
-    expect(await screen.findByRole('button', { name: 'Tentar de novo' })).toBeTruthy();
-  });
-});
 
 describe('Board por onda', () => {
   const waves = [
@@ -310,65 +241,6 @@ describe('Board agrupado e ordenado', () => {
   });
 });
 
-describe('TasksPage com seletores', () => {
-  const overview = { project: 'p', archived: [], specs: [
-    { meta: meta('SPEC-001'), plan: false, plan_outdated: false, tasks: [task('TASK-01', 'pending', { wave: '1', persona: 'dev' }), task('TASK-02', 'pending', { wave: '2', persona: 'dev' }), task('TASK-03', 'pending', { wave: '2', persona: 'qa' })] },
-    { meta: meta('SPEC-002'), plan: false, plan_outdated: false, tasks: [task('TASK-07', 'pending', { wave: '2', persona: 'dev' })] },
-  ] };
-  const pick = (name: string, value: string) => fireEvent.change(screen.getByRole('combobox', { name }), { target: { value } });
-  const value = (name: string) => (screen.getByRole('combobox', { name }) as HTMLSelectElement).value;
-  const open = async () => { mockFetch(() => json(overview)); render(<TasksPage version={0} />); await screen.findByRole('combobox', { name: 'Agrupar por' }); };
-
-  it('soma os filtros de spec, onda e persona', async () => {
-    await open();
-    fireEvent.click(screen.getByRole('button', { name: /SPEC-001/ }));
-    pick('Onda', '2');
-    pick('Persona', 'dev');
-    expect(screen.getByText('Título TASK-02')).toBeTruthy();
-    expect(screen.queryByText('Título TASK-01')).toBeNull();
-    expect(screen.queryByText('Título TASK-03')).toBeNull();
-    expect(screen.queryByText('Título TASK-07')).toBeNull();
-  });
-
-  it('mostra o estado vazio com os filtros visíveis', async () => {
-    await open();
-    fireEvent.click(screen.getByRole('button', { name: /SPEC-002/ }));
-    pick('Persona', 'qa');
-    expect(screen.getByText('Nenhuma tarefa com esses filtros')).toBeTruthy();
-    expect(screen.getByRole('combobox', { name: 'Persona' })).toBeTruthy();
-  });
-
-  it('guarda e restaura as escolhas do quadro', async () => {
-    await open();
-    pick('Agrupar por', 'onda');
-    pick('Ordenar por', 'spec');
-    pick('Onda', '2');
-    pick('Persona', 'dev');
-    expect(localStorage.getItem('vostok.quadro.agrupamento')).toBe('onda');
-    expect(localStorage.getItem('vostok.quadro.ordem')).toBe('spec');
-    expect(localStorage.getItem('vostok.quadro.onda')).toBe('2');
-    expect(localStorage.getItem('vostok.quadro.persona')).toBe('dev');
-    cleanup();
-    await open();
-    expect([value('Agrupar por'), value('Ordenar por'), value('Onda'), value('Persona')]).toEqual(['onda', 'spec', '2', 'dev']);
-  });
-
-  it('abre com os padrões quando o localStorage falha', async () => {
-    const blocked = () => { throw new Error('bloqueado'); };
-    vi.stubGlobal('localStorage', { getItem: blocked, setItem: blocked, clear: () => undefined });
-    await open();
-    expect([value('Agrupar por'), value('Ordenar por'), value('Onda'), value('Persona')]).toEqual(['etapa', 'numero', 'todas', 'todas']);
-    pick('Agrupar por', 'spec');
-    expect(screen.getByRole('region', { name: 'SPEC-001' })).toBeTruthy();
-  });
-
-  it('usa o padrão com valor desconhecido guardado', async () => {
-    localStorage.setItem('vostok.quadro.agrupamento', 'acao');
-    localStorage.setItem('vostok.quadro.ordem', 'x');
-    await open();
-    expect([value('Agrupar por'), value('Ordenar por')]).toEqual(['etapa', 'numero']);
-  });
-});
 
 describe('Esperas no cartão', () => {
   const t = (id: string, status: string, over: object = {}) => ({ ...task(id, status, over), spec: 'SPEC-001' });
@@ -452,13 +324,15 @@ describe('Filtro de status, ordem e faixa', () => {
   const t = (id: string, status: string, over: object = {}) => ({ ...task(id, status, over), spec: 'SPEC-001' });
   const every = [t('TASK-01', 'pending'), t('TASK-02', 'approved'), t('TASK-03', 'in_progress'), t('TASK-04', 'in_progress'), t('TASK-05', 'executed'), t('TASK-06', 'validating'), t('TASK-07', 'blocked'), t('TASK-08', 'done')];
   const columns = (container: Element) => Array.from(container.querySelectorAll('section[data-column]')).map((column) => column.getAttribute('data-column'));
-  const openMenu = () => fireEvent.click(screen.getByRole('button', { name: /^Etapas:/ }));
+  const openOptions = () => fireEvent.click(screen.getByRole('button', { name: 'Opções do quadro' }));
+  const openMenu = () => { openOptions(); fireEvent.click(screen.getByRole('button', { name: /^Etapas:/ })); };
   const menu = () => within(screen.getByRole('group', { name: 'Etapas' }));
   const checked = (name: string) => (menu().getByRole('checkbox', { name }) as HTMLInputElement).checked;
 
   it('abre só com as raias ativas', () => {
     const { container } = render(<Board tasks={every} />);
     expect(columns(container)).toEqual(['blocked', 'validating', 'executed', 'awaiting_review', 'running', 'queued']);
+    openOptions();
     const trigger = screen.getByRole('button', { name: 'Etapas: Ativas' });
     expect(trigger.getAttribute('aria-expanded')).toBe('false');
     fireEvent.click(trigger);
@@ -481,6 +355,7 @@ describe('Filtro de status, ordem e faixa', () => {
   it('mostra o quadro vazio com o atalho para as ativas sem nenhuma raia', () => {
     localStorage.setItem('vostok.quadro.raias', '[]');
     const { container } = render(<Board tasks={every} />);
+    openOptions();
     expect(screen.getByRole('button', { name: 'Etapas: Nenhuma' })).toBeTruthy();
     expect(screen.getByText('Nenhuma raia selecionada')).toBeTruthy();
     expect(container.querySelector('section[data-column]')).toBeNull();
@@ -521,6 +396,7 @@ describe('Filtro de status, ordem e faixa', () => {
 
   it('volta à ordem do fluxo pelo controle e lembra a escolha', () => {
     render(<Board tasks={every} />);
+    openOptions();
     const toggle = screen.getByRole('button', { name: 'Ordem do fluxo' });
     expect(toggle.getAttribute('aria-pressed')).toBe('false');
     fireEvent.click(toggle);
@@ -555,6 +431,7 @@ describe('Filtro de status, ordem e faixa', () => {
     expect(strip.getAllByRole('button').map((button) => button.textContent)).toEqual(['Onda 12', 'Onda 21']);
     fireEvent.click(strip.getByRole('button', { name: 'Onda 21' }));
     expect(scrollIntoView.mock.contexts[0]).toBe(container.querySelector('section[data-group="2"]'));
+    openOptions();
     expect(screen.queryByRole('button', { name: /^Etapas:/ })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Ordem do fluxo' })).toBeNull();
   });
@@ -592,6 +469,7 @@ describe('Visualização em blocos', () => {
     expect(screen.queryByRole('region', { name: /^A seguir/ })).toBeNull();
     expect(container.querySelector('section[data-column="done"]')).toBeNull();
     expect(ids(container, 'section[data-column]')).toEqual(['queued', 'running', 'awaiting_review', 'executed', 'validating', 'blocked']);
+    fireEvent.click(screen.getByRole('button', { name: 'Opções do quadro' }));
     expect(screen.queryByRole('button', { name: 'Ordem do fluxo' })).toBeNull();
   });
 
@@ -600,53 +478,5 @@ describe('Visualização em blocos', () => {
     const { container } = render(<Board tasks={every} view="blocos" />);
     expect(screen.getByText('Nenhuma raia selecionada')).toBeTruthy();
     expect(container.querySelector('section[data-block]')).toBeNull();
-  });
-});
-
-describe('TasksPage com o seletor de visualização', () => {
-  const overview = { project: 'p', archived: [], specs: [
-    { meta: meta('SPEC-001'), plan: false, plan_outdated: false, tasks: [task('TASK-01', 'pending', { wave: '1', persona: 'dev' }), task('TASK-02', 'pending', { wave: '2', persona: 'dev' }), task('TASK-03', 'pending', { wave: '2', persona: 'qa' })] },
-  ] };
-  const open = async () => { mockFetch(() => json(overview)); render(<TasksPage version={0} />); await screen.findByRole('group', { name: 'Visualização' }); };
-  const switcher = () => within(screen.getByRole('group', { name: 'Visualização' }));
-  const pressed = (name: string) => switcher().getByRole('button', { name }).getAttribute('aria-pressed');
-
-  it('troca para blocos, esconde o Agrupar por e lembra a escolha ao recarregar', async () => {
-    await open();
-    expect(pressed('Lista')).toBe('true');
-    fireEvent.click(switcher().getByRole('button', { name: 'Blocos' }));
-    expect(pressed('Blocos')).toBe('true');
-    expect(localStorage.getItem('vostok.quadro.visualizacao')).toBe('blocos');
-    expect(screen.getByRole('region', { name: /^A seguir/ })).toBeTruthy();
-    expect(screen.queryByRole('combobox', { name: 'Agrupar por' })).toBeNull();
-    cleanup();
-    await open();
-    expect(pressed('Blocos')).toBe('true');
-    expect(screen.getByRole('region', { name: /^A seguir/ })).toBeTruthy();
-  });
-
-  it('volta à lista com uma visualização salva que não existe', async () => {
-    localStorage.setItem('vostok.quadro.visualizacao', 'quadro');
-    await open();
-    expect(pressed('Lista')).toBe('true');
-    expect(screen.getByRole('combobox', { name: 'Agrupar por' })).toBeTruthy();
-    expect(document.querySelector('section[data-block]')).toBeNull();
-  });
-
-  it('abre na lista quando o localStorage falha', async () => {
-    const blocked = () => { throw new Error('bloqueado'); };
-    vi.stubGlobal('localStorage', { getItem: blocked, setItem: blocked, clear: () => undefined });
-    await open();
-    expect(pressed('Lista')).toBe('true');
-    expect(() => fireEvent.click(switcher().getByRole('button', { name: 'Blocos' }))).not.toThrow();
-    expect(screen.getByRole('region', { name: /^Agora/ })).toBeTruthy();
-  });
-
-  it('mantém os filtros de spec, onda e persona nos blocos', async () => {
-    await open();
-    fireEvent.click(switcher().getByRole('button', { name: 'Blocos' }));
-    fireEvent.change(screen.getByRole('combobox', { name: 'Persona' }), { target: { value: 'qa' } });
-    expect(screen.getByText('Título TASK-03')).toBeTruthy();
-    expect(screen.queryByText('Título TASK-01')).toBeNull();
   });
 });

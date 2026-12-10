@@ -1,5 +1,5 @@
 import type { AllSettings, CatalogValue } from '../../shared/api';
-import page from '../../shared/page.module.css';
+import { Button } from '../../ui/button/button';
 import { Card } from '../../ui/card/card';
 import { SelectInput } from './fields/select-input';
 import { SettingField } from './setting-field';
@@ -21,16 +21,16 @@ export function SettingsLayout({ data, values, errors, group, highlighted, onGro
   if (!current) return null;
   return (
     <div className={styles.split}>
-      <div className={styles.groupColumn}>
-        <p className={page.asideTitle} aria-hidden="true">Grupos</p>
+      <Card as="section" aria-labelledby="grupos-h" className={styles.groupColumn}>
+        <h2 id="grupos-h" className={styles.cardTitle}>Grupos</h2>
         <nav aria-label="Grupos de configuração" className={styles.groupList}>
           {groups.map((item) => (
-            <button key={item.name} type="button" aria-current={item.name === current.name ? 'true' : undefined} onClick={() => onGroupChange(item.name)}>
+            <Button key={item.name} variant="ghost" block className={styles.groupButton} aria-current={item.name === current.name ? 'true' : undefined} onClick={() => onGroupChange(item.name)}>
               {item.name}
-            </button>
+            </Button>
           ))}
         </nav>
-      </div>
+      </Card>
       <div className={styles.groupPick}>
         <SelectInput label="Grupo" value={current.name} options={groups.map((item) => item.name)} onChange={onGroupChange} />
       </div>
@@ -41,7 +41,7 @@ export function SettingsLayout({ data, values, errors, group, highlighted, onGro
         className={styles.group}
         data-destaque={highlighted === current.anchor ? 'true' : undefined}
       >
-        <h2 id={`grupo-${current.anchor}`}>{current.name}</h2>
+        <h2 id={`grupo-${current.anchor}`} className={styles.cardTitle}>{current.name}</h2>
         <p className={styles.help}><code>{current.file}</code></p>
         {current.keys.map((key) => (
           <SettingField

@@ -1,6 +1,9 @@
 import { fileUrl, formatDate, useResource, type DocumentGroup } from '../../shared/api';
 import { onLinkClick } from '../../shared/router';
-import { DataTable, PrimaryCell } from '../../ui/data-table/data-table';
+import { Badge } from '../../ui/badge/badge';
+import { LevelChip } from '../../shared/work-item/level-chip';
+import { StatusBadge } from '../../shared/work-item/status-badge';
+import { DataTable } from '../../ui/data-table/data-table';
 import { EmptyState } from '../../ui/empty-state/empty-state';
 import { ErrorState } from '../../ui/error-state/error-state';
 import { LoadingState } from '../../ui/loading-state/loading-state';
@@ -16,14 +19,27 @@ export function DocumentsPage({ version }: { version: number }) {
 
   return (
     <>
-      <PageHeader eyebrow="Documentos" title="Documentos finais" subtitle="Executivo, técnico e evidências de cada spec finalizada, como foram gerados." />
+      <PageHeader title="Documentos finais" subtitle="Executivo, técnico e evidências de cada spec finalizada, como foram gerados." />
       <DataTable
         caption="Documentos finais"
         rows={groups.data}
         rowKey={(row) => row.meta.id}
         empty={<EmptyState title="Nenhuma spec finalizada" description="Os documentos aparecem aqui quando uma spec é finalizada e arquivada." />}
         columns={[
-          { id: 'spec', header: 'Spec', primary: true, cell: (row) => <PrimaryCell id={row.meta.id} title={row.meta.title} href={`/specs/${row.meta.id}`} onClick={onLinkClick} /> },
+          {
+            id: 'spec',
+            header: 'Spec',
+            primary: true,
+            width: '200px',
+            cell: (row) => (
+              <span className={styles.item}>
+                <LevelChip level="spec" />
+                <a href={`/specs/${row.meta.id}`} onClick={onLinkClick} className={styles.id}>{row.meta.id}</a>
+              </span>
+            ),
+          },
+          { id: 'title', header: 'Título', cell: (row) => row.meta.title },
+          { id: 'status', header: 'Status', width: '150px', cell: (row) => <StatusBadge status={row.meta.status} /> },
           {
             id: 'docs',
             header: 'Documentos',
@@ -32,7 +48,7 @@ export function DocumentsPage({ version }: { version: number }) {
               <span className={styles.docs}>
                 {row.docs.map((doc) => (
                   <a key={doc.path} href={fileUrl(doc.path)} target="_blank" rel="noreferrer" className={styles.doc}>
-                    {DOC_LABELS[doc.name] ?? doc.name}
+                    <Badge tone="neutral">{DOC_LABELS[doc.name] ?? doc.name}</Badge>
                   </a>
                 ))}
               </span>

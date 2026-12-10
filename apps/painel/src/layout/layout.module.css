@@ -1,10 +1,14 @@
+/* Contêiner de largura: barras de página (como a de salvar das configurações) leem `--page-pad` e `100cqi`
+   para ir de borda a borda da área de conteúdo, além do `.pageInner`. */
 .page {
-  padding: var(--s6);
+  --page-pad: var(--s6);
+  container-type: inline-size;
+  padding: var(--page-pad);
 }
 
 @media (max-width: 719px) {
   .page {
-    padding: var(--s4);
+    --page-pad: var(--s4);
   }
 }
 
@@ -17,52 +21,77 @@
 .brand {
   display: flex;
   align-items: center;
-  gap: var(--s3);
+  gap: var(--s2);
   min-width: 0;
+  min-height: 40px;
+  padding: 0 var(--s2);
   color: var(--text);
   text-decoration: none;
 }
 
-.mark {
+.brandMark {
   flex: none;
-  width: calc(var(--space) * 8);
-  height: calc(var(--space) * 8);
-  border-radius: var(--radius-md);
-  background: linear-gradient(135deg, var(--brand-from, var(--primary)), var(--brand-to, var(--accent)));
+  width: 32px;
+  height: 32px;
   object-fit: contain;
 }
 
-img.mark {
-  background: none;
-}
-
-.brandText {
+.brandName {
   display: flex;
   flex-direction: column;
   min-width: 0;
-}
-
-.brandName {
-  overflow: hidden;
   font-family: var(--font-display);
   font-size: var(--font-size-lg);
   font-weight: var(--font-weight-bold);
+  letter-spacing: 0.02em;
+  line-height: 1.15;
+}
+
+.brandSub {
+  display: block;
+  overflow: hidden;
+  color: var(--text-muted);
+  font-family: var(--font-body);
+  font-size: var(--font-size-xs);
+  font-weight: var(--font-weight-regular, 400);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.brandProduct {
-  color: var(--text-faint);
+.live {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s2);
+  color: var(--success);
   font-size: var(--font-size-xs);
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
+  white-space: nowrap;
 }
 
-.subtitle {
-  margin: 0 0 var(--s3);
-  padding: 0 var(--s3);
-  color: var(--text-muted);
+.liveDot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+.displayMenu {
+  display: grid;
+  gap: var(--s3);
+  min-width: 220px;
+  padding: var(--s3);
+}
+
+.displayLink {
+  display: flex;
+  align-items: center;
+  gap: var(--s2);
+  color: var(--text);
   font-size: var(--font-size-sm);
+  text-decoration: none;
+}
+
+.displayLink:hover {
+  color: var(--primary);
 }
 
 .footerLink {
@@ -94,6 +123,29 @@ img.mark {
 .trail {
   min-width: 0;
   overflow: hidden;
+}
+
+/* Em coluna, o nível fica acima do nome; `justify-content: center` centraliza na vertical
+   o item de uma linha só, que sem isso ficava no topo da altura mínima do item. */
+.trail :is(a, [aria-current='page']) {
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  gap: 0;
+  padding: 2px var(--s2);
+  font-family: var(--font-body);
+  font-size: var(--font-size-sm);
+  line-height: 1.2;
+}
+
+.trail [aria-current='page'] {
+  font-weight: var(--font-weight-bold);
+}
+
+@media (max-width: 719px) {
+  .trail :is(a, [aria-current='page']) {
+    max-width: 44vw;
+  }
 }
 
 .topbarEnd {

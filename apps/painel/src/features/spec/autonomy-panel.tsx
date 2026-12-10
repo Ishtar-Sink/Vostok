@@ -1,8 +1,8 @@
 import { formatDate, type AutonomyDecision, type SpecAutonomy } from '../../shared/api';
 import { statusLabel } from '../../shared/status';
+import { FactGrid, ItemCardSection } from '../../shared/item-page/item-card';
 import { Badge } from '../../ui/badge/badge';
-import page from '../../shared/page.module.css';
-import styles from './spec-page.module.css';
+import card from '../../shared/item-page/item-page.module.css';
 
 export const SPEC_STATUS_ORDER = ['draft', 'refined', 'approved', 'planned', 'implemented', 'archived'];
 
@@ -19,38 +19,42 @@ const STATE_BADGE = {
   revogada: { tone: 'neutral', label: 'Revogada' },
 } as const;
 
-/** Estado da condução autônoma e decisões registradas, só para leitura (SPEC-082). */
+/** Estado da condução autônoma e decisões registradas, só para leitura (SPEC-082), em seções do cartão da aba. */
 export function AutonomyPanel({ status, autonomy, decisions }: { status: string; autonomy: SpecAutonomy | null; decisions: AutonomyDecision[] }) {
   if (!autonomy && decisions.length === 0) return null;
-  const badge = autonomy ? STATE_BADGE[autonomyState(status, autonomy)] : null;
+  const state = autonomy ? autonomyState(status, autonomy) : null;
+  const badge = state ? STATE_BADGE[state] : null;
   return (
-    <section aria-labelledby="conducao-autonoma">
-      <p id="conducao-autonoma" className={page.asideTitle}>Condução autônoma</p>
+    <>
       {autonomy && badge ? (
-        <>
-          <Badge tone={badge.tone}>{badge.label}</Badge>
-          <dl className={page.meta}>
-            <div><dt>Desde</dt><dd>{statusLabel(autonomy.desde)}</dd></div>
-            <div><dt>Até</dt><dd>{statusLabel(autonomy.ate)}</dd></div>
-            <div><dt>Motivo</dt><dd>{autonomy.motivo}</dd></div>
-            <div><dt>Aval dado em</dt><dd>{formatDate(autonomy.data)}</dd></div>
-          </dl>
-        </>
+        <ItemCardSection title="Condução autônoma" hint={`${state} · até ${statusLabel(autonomy.ate)}`} headingId="conducao-autonoma">
+          <span><Badge tone={badge.tone}>{badge.label}</Badge></span>
+          <FactGrid
+            facts={[
+              ['Desde', statusLabel(autonomy.desde)],
+              ['Até', statusLabel(autonomy.ate)],
+              ['Motivo', autonomy.motivo],
+              ['Aval dado em', formatDate(autonomy.data)],
+            ]}
+          />
+        </ItemCardSection>
       ) : null}
-      {decisions.length > 0 ? (
-        <ol aria-label="Decisões registradas" className={styles.decisions}>
-          {decisions.map((item) => (
-            <li key={`${item.number}-${item.date}`}>
-              <span className={styles.decisionMeta}>{`#${item.number} · ${item.stage} · ${formatDate(item.date)}`}</span>
-              <span>{item.decision}</span>
-              <span className={styles.checks}>{item.checks}</span>
-              <span className={styles.source}>Fonte: {item.source || 'não informada'}</span>
-            </li>
-          ))}
-        </ol>
-      ) : (
-        <p className={styles.note}>Nenhuma decisão registrada.</p>
-      )}
-    </section>
+      <ItemCardSection title="Decisões registradas" hint={String(decisions.length)}>
+        {decisions.length > 0 ? (
+          <ol aria-label="Decisões registradas" className={card.logList}>
+            {decisions.map((item) => (
+              <li key={`${item.number}-${item.date}`}>
+                <span className={card.logMeta}>{`#${item.number} · ${item.stage} · ${formatDate(item.date)}`}</span>
+                <span>{item.decision}</span>
+                {item.checks && item.checks !== '-' ? <span className={card.logMono}>{item.checks}</span> : null}
+                <span className={card.logFaint}>Fonte: {item.source || 'não informada'}</span>
+              </li>
+            ))}
+          </ol>
+        ) : (
+          <p className={card.muted}>Nenhuma decisão registrada.</p>
+        )}
+      </ItemCardSection>
+    </>
   );
 }

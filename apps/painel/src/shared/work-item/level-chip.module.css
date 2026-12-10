@@ -1,0 +1,32 @@
+.levelTag {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  color: var(--text-faint);
+  font-size: 11px;
+  font-weight: var(--font-weight-semibold);
+}
+
+.levelTag svg {
+  width: 12px;
+  height: 12px;
+}
+
+.levelChip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 1px 8px 1px 6px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-pill);
+  background: var(--surface);
+  color: var(--text-muted);
+  font-size: var(--font-size-xs);
+  font-weight: var(--font-weight-semibold);
+  white-space: nowrap;
+}
+
+.levelChip svg {
+  width: 14px;
+  height: 14px;
+}

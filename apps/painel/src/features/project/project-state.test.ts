@@ -1,0 +1,50 @@
+import { describe, expect, it } from 'vitest';
+import type { ProjectDetail } from '../../shared/api';
+import { projectState } from './project-state';
+
+const child = (id: string, status: string) => ({ id, title: id, status, tasks_done: 0, tasks_total: 0 });
+const aval = { desde: 'clear', ate: 'implemented', motivo: 'm', data: '2026-12-01', correlation_hash: '', children_hash: '', revogado: '' };
+const project = (over: Partial<ProjectDetail> = {}): ProjectDetail => ({
+  meta: { id: 'PRJ-001', title: 'Loja', status: 'clear', created_at: '', research: '', research_reason: '' },
+  path: 'p', archived: false, brief: '', children: [], by_status: [], tasks_done: 0, tasks_total: 0, waves: [], pendencies: [], loops: [], autonomy: null,
+  ...over,
+});
+
+describe('projectState', () => {
+  it('conta as specs implementadas ou arquivadas como filhos concluídos', () => {
+    const state = projectState(project({ children: [child('SPEC-101', 'implemented'), child('SPEC-102', 'archived'), child('SPEC-103', 'draft')] }));
+    expect(state.progress).toEqual({ done: 2, total: 3, unit: 'filhos' });
+  });
+
+  it('sem filhas não mostra progresso', () => {
+    expect(projectState(project()).progress).toBeNull();
+  });
+
+  it('com pendências fica parado e oferece ver as pendências', () => {
+    const two = projectState(project({ pendencies: ['a', 'b'] }));
+    expect(two).toMatchObject({ nextLabel: 'Parado', next: '2 pendências esperam você', wait: { label: 'Ver 2 pendências', section: 'pendencias' } });
+    const one = projectState(project({ pendencies: ['a'] }));
+    expect(one).toMatchObject({ next: '1 pendência espera você', wait: { label: 'Ver 1 pendência' } });
+  });
+
+  it('sem pendências aponta a primeira filha aberta', () => {
+    const state = projectState(project({ children: [child('SPEC-101', 'implemented'), child('SPEC-102', 'approved')] }));
+    expect(state).toMatchObject({ nextLabel: 'Próximo passo', next: 'SPEC-102 · aprovada', wait: null });
+  });
+
+  it('com todas as filhas implementadas chega ao fim', () => {
+    const state = projectState(project({ children: [child('SPEC-101', 'implemented')] }));
+    expect(state).toMatchObject({ nextLabel: 'Fim', next: 'Todas as specs filhas implementadas' });
+  });
+
+  it('com aval ativo diz até onde e anda sozinho', () => {
+    const state = projectState(project({ autonomy: aval }));
+    expect(state).toMatchObject({ aval: 'aval até implemented', avalOn: true });
+    expect(state.status.endsWith(' · andando sozinho')).toBe(true);
+  });
+
+  it('com aval revogado ou sem aval avisa', () => {
+    expect(projectState(project({ autonomy: { ...aval, revogado: '2026-12-02' } })).aval).toBe('aval revogado');
+    expect(projectState(project()).aval).toBe('sem aval: o agente espera você a cada portão');
+  });
+});

@@ -1,36 +1,16 @@
-.split { display: grid; grid-template-columns: 15rem minmax(0, 1fr); gap: var(--s6); align-items: start; min-width: 0; }
-.groupColumn { position: sticky; top: 80px; align-self: start; max-height: calc(100vh - 80px - var(--s6)); overflow-y: auto; display: grid; gap: var(--s1); }
+.split { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); gap: var(--s4); align-items: start; min-width: 0; }
+.groupColumn { align-self: start; display: grid; gap: var(--s1); }
 .groupList { display: grid; gap: var(--s1); }
-.groupList button {
-  display: flex;
-  align-items: center;
-  width: 100%;
-  min-height: 40px;
-  padding: var(--s2) var(--s3);
-  border: 0;
-  border-radius: var(--radius-sm);
-  background: transparent;
-  color: var(--text-muted);
-  font-family: var(--font-body);
-  font-size: var(--font-size-md);
-  font-weight: 500;
-  text-align: start;
-  cursor: pointer;
-  transition: background var(--motion-fast) var(--motion-ease-standard);
-}
-.groupList button:hover { background: var(--surface-hover); color: var(--text); }
-.groupList button:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
-.groupList button[aria-current='true'] { background: var(--primary-soft); color: var(--primary); font-weight: 600; }
+.groupList .groupButton { justify-content: flex-start; font-weight: var(--font-weight-semibold, 600); }
+.groupList .groupButton[aria-current='true'] { background: var(--primary-soft); color: var(--primary); }
 .groupPick { display: none; }
 .group { display: grid; gap: 0; min-width: 0; }
-.group h2 { margin: 0 0 var(--s1); font-family: var(--font-display); font-size: var(--font-size-xl); }
+.cardTitle { margin: 0 0 var(--s3); font-family: var(--font-display); font-size: var(--font-size-base); }
 .field { display: grid; gap: var(--s2); padding: var(--s4) 0; min-width: 0; align-content: start; justify-items: start; }
 .field + .field { border-top: 1px solid var(--border); }
 .field > * { max-width: 100%; }
 .help { margin: 0; color: var(--text-muted); font-size: var(--font-size-sm); overflow-wrap: anywhere; }
-.warning { display: flex; gap: var(--s2); align-items: flex-start; margin: 0; padding: var(--s2) var(--s3); border-radius: var(--radius-sm); background: var(--warning-soft); color: var(--warning); font-size: var(--font-size-sm); }
-.warning svg { flex: none; margin-top: 2px; }
-.key { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; color: var(--text-faint); font-size: var(--font-size-xs); overflow-wrap: anywhere; }
+.key { font-family: var(--font-mono); color: var(--text-faint); font-size: var(--font-size-xs); overflow-wrap: anywhere; }
 .ask { display: flex; flex-wrap: wrap; gap: var(--s2); align-items: center; margin: 0; font-size: var(--font-size-sm); }
 .ask code { overflow-wrap: anywhere; }
 
@@ -42,7 +22,11 @@
   transition: background var(--motion-slow) var(--motion-ease-standard);
 }
 
+/* A barra vai de borda a borda da área de conteúdo (da barra lateral à borda direita): a margem negativa
+   cobre o respiro da página e a sobra do `.pageInner` em telas largas, e o mesmo valor no padding alinha o
+   conteúdo à coluna do formulário. `--page-pad` e `100cqi` vêm do `.page` da casca. */
 .actions {
+  --bleed: calc(var(--page-pad, var(--s6)) + max(0px, (100cqi - 1440px) / 2));
   position: sticky;
   bottom: 0;
   z-index: 2;
@@ -51,9 +35,10 @@
   align-items: center;
   justify-content: flex-end;
   gap: var(--s3);
-  padding: var(--s3) 0;
+  margin-inline: calc(var(--bleed) * -1);
+  padding: var(--s3) var(--bleed);
   /* Espaço do botão flutuante Voltar ao topo, que fica no mesmo canto da barra. */
-  padding-right: 168px;
+  padding-right: calc(var(--bleed) + 168px);
   border-top: 1px solid var(--border);
   background: var(--bg-elevated);
   box-shadow: var(--shadow-sm);
@@ -65,23 +50,7 @@
   font-size: var(--font-size-sm);
 }
 
-.saved {
-  margin: 0;
-  color: var(--success);
-  font-weight: 600;
-}
-
-.alert {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--s2);
-  flex-basis: 100%;
-  padding: var(--s2) var(--s3);
-  border-radius: var(--radius-sm);
-  background: var(--danger-soft);
-  color: var(--danger);
-}
+.actions > aside { flex-basis: 100%; }
 
 .leave textarea {
   display: none;
@@ -96,7 +65,7 @@
 @media (max-width: 760px) {
   .actions {
     justify-content: stretch;
-    padding-right: 0;
+    padding-right: var(--bleed);
     padding-bottom: 64px;
   }
 

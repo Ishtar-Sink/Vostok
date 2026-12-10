@@ -33,4 +33,21 @@ describe('SettingsLayout', () => {
     expect(labels).toEqual(['Autonomia', 'Revisões', 'Tarefas', 'Documentos', 'Tema', 'Specs', 'Modelos', 'Memória']);
     expect(labels.some((label) => /\d/.test(label ?? ''))).toBe(false);
   });
+
+  it('os grupos são botões do Button, com o grupo atual marcado', () => {
+    renderLayout();
+    const atual = within(screen.getByRole('navigation', { name: 'Grupos de configuração' })).getByRole('button', { name: /Tema/ });
+    expect(atual.getAttribute('aria-current')).toBe('true');
+    expect(atual.className).toMatch(/root/);
+  });
+
+  it('o grupo e a lista de grupos são cartões lado a lado', () => {
+    renderLayout();
+    const nav = screen.getByRole('navigation', { name: 'Grupos de configuração' });
+    const lista = nav.closest('section') as HTMLElement;
+    expect(within(lista).getByRole('heading', { level: 2, name: 'Grupos' })).toBeTruthy();
+    const atual = screen.getByRole('heading', { level: 2, name: 'Tema' }).closest('section');
+    expect(atual).toBeTruthy();
+    expect(atual).not.toBe(lista);
+  });
 });

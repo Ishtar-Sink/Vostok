@@ -37,12 +37,16 @@
 /* Pílula: sem a linha de baixo, cada aba com borda e fundo próprios. */
 .pillList {
   gap: var(--s2);
+  margin-bottom: var(--s5);
   border-bottom: 0;
 }
 
 .pill {
+  display: inline-flex;
+  align-items: center;
+  min-height: calc(var(--space) * 9);
   margin-bottom: 0;
-  padding: var(--s1) var(--s3);
+  padding: 0 var(--s3);
   border: calc(var(--space) / 4) solid var(--border);
   border-radius: var(--radius-pill);
   font-size: var(--font-size-sm);

@@ -25,9 +25,10 @@
   overflow-y: auto;
 }
 
-/* Com o slot, a lista ocupa só o que precisa e o slot fica logo abaixo dela. */
+/* Com o slot, a lista ocupa só o que precisa, nunca encolhe nem rola: quem rola é o slot abaixo dela. */
 .navWithSlot {
-  flex: 0 1 auto;
+  flex: none;
+  overflow-y: visible;
 }
 
 .slot {

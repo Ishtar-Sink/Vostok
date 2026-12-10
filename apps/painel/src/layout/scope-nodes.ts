@@ -1,31 +1,67 @@
-import type { OpenSpec, ProjectSummary } from '../shared/api';
+import type { OpenSpec, ProjectSummary, TaskSummary } from '../shared/api';
+import { taskLevel, type LevelId } from '../shared/work-item/level-chip';
 import type { TreeNode } from '../ui/tree-view/tree-view.types';
 
-function taskNode(spec: string, task: { id: string }): TreeNode {
-  return { id: `${spec}/${task.id}`, label: task.id, href: `/tarefas/${spec}/${task.id}` };
+export interface ScopeNode extends TreeNode {
+  level: LevelId;
+  itemId: string;
+  title: string;
+  done: number;
+  total: number;
+  blocked: boolean;
+  children?: readonly ScopeNode[];
 }
 
-function specNode(spec: OpenSpec): TreeNode {
+function taskNode(spec: string, task: TaskSummary): ScopeNode {
+  const done = task.status === 'done';
+  return {
+    id: `${spec}/${task.id}`,
+    label: task.id,
+    href: `/tarefas/${spec}/${task.id}`,
+    level: taskLevel(task.type),
+    itemId: task.id,
+    title: task.title,
+    done: done ? 1 : 0,
+    total: 1,
+    blocked: task.status === 'blocked',
+  };
+}
+
+function specNode(spec: OpenSpec): ScopeNode {
   const id = spec.meta.id;
-  const done = spec.tasks.filter((task) => task.status === 'done').length;
-  const node: TreeNode = { id, label: id, href: `/specs/${id}`, meta: `${String(done)}/${String(spec.tasks.length)}` };
+  const node: ScopeNode = {
+    id,
+    label: id,
+    href: `/specs/${id}`,
+    level: 'spec',
+    itemId: id,
+    title: spec.meta.title,
+    done: spec.tasks.filter((task) => task.status === 'done').length,
+    total: spec.tasks.length,
+    blocked: false,
+  };
   if (spec.tasks.length === 0) return node;
   return { ...node, children: spec.tasks.map((task) => taskNode(id, task)) };
 }
 
-function projectNode(project: ProjectSummary, specs: readonly OpenSpec[]): TreeNode {
-  const node: TreeNode = {
+function projectNode(project: ProjectSummary, specs: readonly OpenSpec[]): ScopeNode {
+  const node: ScopeNode = {
     id: project.id,
     label: project.id,
     href: `/projetos/${project.id}`,
-    meta: `${String(project.tasks_done)}/${String(project.tasks_total)}`,
+    level: 'project',
+    itemId: project.id,
+    title: project.title,
+    done: project.tasks_done,
+    total: project.tasks_total,
+    blocked: false,
   };
   const children = specs.filter((spec) => spec.meta.parent === project.id).map(specNode);
   return children.length > 0 ? { ...node, children } : node;
 }
 
 /** Nós do escopo: projetos abertos com as specs filhas e, depois, as specs sem projeto aberto. */
-export function scopeNodes(projects: readonly ProjectSummary[], specs: readonly OpenSpec[]): TreeNode[] {
+export function scopeNodes(projects: readonly ProjectSummary[], specs: readonly OpenSpec[]): ScopeNode[] {
   const open = projects.filter((project) => !project.archived);
   const openIds = new Set(open.map((project) => project.id));
   const loose = specs.filter((spec) => !spec.meta.parent || !openIds.has(spec.meta.parent));
@@ -54,4 +90,44 @@ export function nodeHref(id: string, nodes: readonly TreeNode[]): string | undef
     if (found) return found;
   }
   return undefined;
+}
+
+export interface ScopeBranch {
+  nodes: ScopeNode[];
+  expanded: string[];
+  hidden: number;
+  parent?: ScopeNode;
+}
+
+function withoutChildren(node: ScopeNode): ScopeNode {
+  return { ...node, children: undefined };
+}
+
+function findNode(id: string, nodes: readonly ScopeNode[]): ScopeNode | undefined {
+  for (const node of nodes) {
+    if (node.id === id) return node;
+    const found = findNode(id, node.children ?? []);
+    if (found) return found;
+  }
+  return undefined;
+}
+
+function chain(parents: readonly ScopeNode[], leaf: ScopeNode): ScopeNode {
+  return parents.reduceRight<ScopeNode>((child, parent) => ({ ...parent, children: [child] }), leaf);
+}
+
+/** Ramo do escopo: as raízes sem seleção; com ela, só a cadeia de pais, o nó e os filhos dele. */
+export function scopeBranch(nodes: readonly ScopeNode[], selected: string | undefined): ScopeBranch {
+  const target = selected ? findNode(selected, nodes) : undefined;
+  if (!selected || !target) return { nodes: nodes.map(withoutChildren), expanded: [], hidden: 0 };
+  const parentIds = ancestorIds(selected, nodes);
+  const parents = parentIds.map((id) => findNode(id, nodes) as ScopeNode);
+  const leaf: ScopeNode = { ...target, children: target.children?.map(withoutChildren) };
+  const parent = parents[parents.length - 1];
+  return {
+    nodes: [chain(parents, leaf)],
+    expanded: parentIds,
+    hidden: parent ? (parent.children?.length ?? 1) - 1 : 0,
+    parent,
+  };
 }

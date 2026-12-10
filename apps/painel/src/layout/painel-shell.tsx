@@ -6,21 +6,25 @@ import { COMPACT_QUERY } from '../ui/app-shell/app-shell.constants';
 import { useMediaQuery } from '../ui/app-shell/use-media-query';
 import type { RenderNavLink } from '../ui/app-shell/nav.types';
 import type { ConnectionState } from '../ui/connection-status/connection-status.types';
-import { AppShell, BottomSheet, ConnectionStatus, IconButton, KanbanIcon, MoonIcon, SettingsIcon, SunIcon } from '../ui';
+import { AppShell, BottomSheet, ConnectionStatus, IconButton, KanbanIcon, SettingsIcon } from '../ui';
 import { LineageTrail } from './lineage-trail';
 import { lineageItems } from './lineage';
-import { activeSubtitle, navItems } from './nav-items';
+import { navItems, renderRichNavLink } from './nav-items';
+import { Brand } from './brand';
+import { DisplayMenu } from './display-menu';
 import { ScopeTree } from './scope-tree';
 import styles from './layout.module.css';
 
 export interface PainelShellProps {
   name: string;
+  repo: string;
   icon: string;
   route: Route;
   specs: OpenSpec[];
   projects: ProjectSummary[];
+  pending: number;
   theme: Theme;
-  onToggleTheme: () => void;
+  onThemeChange: (theme: Theme) => void;
   connected: boolean | null;
   children: ReactNode;
 }
@@ -44,6 +48,16 @@ function connectionState(connected: boolean | null): ConnectionState {
   return connected ? 'online' : 'offline';
 }
 
+function ConnectionIndicator({ connected }: { connected: boolean | null }) {
+  if (connected !== true) return <ConnectionStatus state={connectionState(connected)} labels={CONNECTION_LABELS} />;
+  return (
+    <span className={styles.live} role="status">
+      <span className={styles.liveDot} aria-hidden="true" />
+      Ao vivo
+    </span>
+  );
+}
+
 function SettingsLink({ current }: { current: boolean }) {
   return (
     <a href="/configuracoes" className={styles.footerLink} aria-current={current ? 'page' : undefined} onClick={onLinkClick}>
@@ -53,23 +67,11 @@ function SettingsLink({ current }: { current: boolean }) {
   );
 }
 
-function Brand({ name, icon }: { name: string; icon: string }) {
-  return (
-    <a href="/" onClick={onLinkClick} className={styles.brand}>
-      {icon ? <img src={icon} alt="" className={styles.mark} /> : <i className={styles.mark} aria-hidden="true" />}
-      <span className={styles.brandText}>
-        <span className={styles.brandName}>{name}</span>
-        <span className={styles.brandProduct}>Vostok</span>
-      </span>
-    </a>
-  );
-}
-
-export function PainelShell({ name, icon, route, specs, projects, theme, onToggleTheme, connected, children }: PainelShellProps) {
+export function PainelShell({ name, repo, icon, route, specs, projects, pending, theme, onThemeChange, connected, children }: PainelShellProps) {
   const compact = useMediaQuery(COMPACT_QUERY);
   const [treeOpen, setTreeOpen] = useState(false);
   const settingsCurrent = route.page === 'settings';
-  const tree = <ScopeTree projects={projects} specs={specs} selected={selectedNode(route)} />;
+  const tree = <ScopeTree projects={projects} specs={specs} selected={selectedNode(route)} repo={repo} />;
 
   useEffect(() => {
     setTreeOpen(false);
@@ -81,27 +83,18 @@ export function PainelShell({ name, icon, route, specs, projects, theme, onToggl
         mobileNav="bottom"
         sidebar={{
           brand: <Brand name={name} icon={icon} />,
-          items: navItems(route),
-          renderLink,
+          items: navItems(route, pending),
+          renderLink: compact ? renderLink : renderRichNavLink,
           footer: <SettingsLink current={settingsCurrent} />,
-          children: (
-            <>
-              <p className={styles.subtitle}>{activeSubtitle(route)}</p>
-              {tree}
-            </>
-          ),
+          children: tree,
         }}
         topbar={{
           start: compact ? <IconButton aria-label="Abrir a árvore" icon={<KanbanIcon />} onClick={() => { setTreeOpen(true); }} /> : null,
-          center: <div className={styles.trail}><LineageTrail items={lineageItems(route, specs)} /></div>,
+          center: <div className={styles.trail}><LineageTrail items={lineageItems(route, specs, repo)} /></div>,
           end: (
             <div className={styles.topbarEnd}>
-              <ConnectionStatus state={connectionState(connected)} labels={CONNECTION_LABELS} />
-              <IconButton
-                aria-label={theme === 'dark' ? 'Tema claro' : 'Tema escuro'}
-                icon={theme === 'dark' ? <SunIcon /> : <MoonIcon />}
-                onClick={onToggleTheme}
-              />
+              <ConnectionIndicator connected={connected} />
+              <DisplayMenu theme={theme} onThemeChange={onThemeChange} />
             </div>
           ),
         }}

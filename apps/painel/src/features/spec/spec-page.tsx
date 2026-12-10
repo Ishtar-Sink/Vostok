@@ -1,21 +1,25 @@
-import { Fragment, useMemo, useState } from 'react';
-import { BackLink } from '../../shared/back-link';
+import { useEffect, useMemo, useState } from 'react';
 import { buildReferences, type ReferenceIndex } from '../../shared/references';
 import { useReferencePopover } from '../../shared/ref-popover';
-import { Button } from '../../ui/button/button';
-import { navigate } from '../../shared/router';
-import { cancelSpec, formatDate, useResource, type PlanDetail, type SpecDetail } from '../../shared/api';
+import { useResource, type PlanDetail, type SpecDetail } from '../../shared/api';
 import { Markdown } from '../../shared/markdown';
 import { onLinkClick } from '../../shared/router';
-import { countedTasks, statusLabel, statusTone } from '../../shared/status';
-import { Badge } from '../../ui/badge/badge';
-import { LoopsBadge, LoopsPanel } from '../../shared/loops-panel';
-import { AutonomyPanel, autonomyState } from './autonomy-panel';
+import { LoopsPanel } from '../../shared/loops-panel';
+import { AutonomyPanel } from './autonomy-panel';
+import { CancelSection } from './cancel-section';
+import { SpecChildren, SpecDetails, SpecReviews } from './spec-sections';
+import { specState } from './spec-state';
+import { ItemHeader } from '../../shared/item-page/item-header';
+import { ItemStateBand } from '../../shared/item-page/item-state-band';
+import { leadOf } from '../../shared/item-page/item-text';
+import { ProjectLine } from '../../shared/item-page/project-line';
+import { ItemTabs, useItemTabs, type ItemTabsState } from '../../shared/item-page/item-tabs';
+import { ItemCard, ItemCardSection } from '../../shared/item-page/item-card';
+import card from '../../shared/item-page/item-page.module.css';
 import { ErrorState } from '../../ui/error-state/error-state';
 import { LoadingState } from '../../ui/loading-state/loading-state';
+import { Callout } from '../../ui/callout/callout';
 import { Card } from '../../ui/card/card';
-import { ConfirmPopover } from '../../ui/confirm-popover/confirm-popover';
-import { PageHeader } from '../../ui/page-header/page-header';
 import { Tabs } from '../../ui/tabs/tabs';
 import page from '../../shared/page.module.css';
 import styles from './spec-page.module.css';
@@ -35,6 +39,8 @@ function sectionsOf(markdown: string): { title: string; text: string }[] {
   for (const line of markdown.split('\n')) {
     if (line.trimStart().startsWith('```')) fenced = !fenced;
     if (!fenced && line.startsWith('## ')) sections.push({ title: line.slice(3).trim(), lines: [] });
+    // O título `# ...` do documento repete o título da página: fica de fora.
+    if (!fenced && sections.length === 1 && line.startsWith('# ')) continue;
     sections[sections.length - 1].lines.push(line);
   }
   return sections
@@ -63,19 +69,17 @@ function tabFromHash(hash: string, ids: string[]): string {
 /** Status em que a spec ainda pode ser cancelada pelo painel (SPEC-100). */
 const CANCELLABLE = ['draft', 'refined', 'approved', 'planned'];
 
-const TYPE_LABELS: Record<string, string> = { feature: 'Recurso', improvement: 'Melhoria', fix: 'Correção', study: 'Estudo', analysis: 'Análise' };
+const ANCHORS = { ...Object.fromEntries(SPEC_TABS.map((tab) => [tab.id, 'documento'])), filhos: 'tarefas', detalhes: 'dados', arquivos: 'dados', cancelar: 'dados' };
 
 export function SpecPage({ id, view, version }: { id: string; view: View; version: number }) {
   const spec = useResource<SpecDetail>(`/api/specs/${encodeURIComponent(id)}`, version);
+  const itemTabs = useItemTabs(ANCHORS);
   const references = useMemo(() => (spec.kind === 'ready' ? buildReferences(spec.data.markdown, spec.data.tasks, id) : new Map()), [spec, id]);
   if (spec.kind === 'loading') return <LoadingState label={`Carregando ${id}`} rows={8} />;
   if (spec.kind === 'error') return <ErrorState title={`Não foi possível abrir ${id}`} description={spec.message} retryLabel="Tentar de novo" onRetry={spec.retry} />;
 
   const { meta, tasks, plan, plan_outdated } = spec.data;
-  const loops = spec.data.loops ?? [];
   const outdated = plan && plan_outdated;
-  const counted = countedTasks(tasks);
-  const done = counted.filter((task) => task.status === 'done').length;
   const views: { id: View; label: string; show: boolean }[] = [
     { id: 'documento', label: 'Documento', show: true },
     { id: 'plano', label: 'Plano', show: plan },
@@ -83,109 +87,108 @@ export function SpecPage({ id, view, version }: { id: string; view: View; versio
 
   return (
     <div className={page.stack}>
-      <div>
-        <PageHeader
-          back={<BackLink fallback="/specs" label="Specs" />}
-          eyebrow={`${meta.id} · ${TYPE_LABELS[meta.type] ?? meta.type}`}
-          title={meta.title}
-          actions={
-            <div className={styles.headerActions}>
-              <Badge tone={statusTone(meta.status)}>{statusLabel(meta.status)}</Badge>
-              <LoopsBadge loops={loops} />
-              {spec.data.autonomy && autonomyState(meta.status, spec.data.autonomy) === 'ativa' ? <Badge tone="info">Condução autônoma</Badge> : null}
-              {outdated ? <Badge tone="warning">Plano desatualizado</Badge> : null}
-              {tasks.length > 0 ? (
-                <Button variant="secondary" onClick={() => navigate(`/tarefas?spec=${meta.id}`)}>Ver o quadro</Button>
-              ) : null}
-            </div>
-          }
-        />
-        <nav className={styles.views} aria-label="Visões da spec">
-          {views
-            .filter((item) => item.show)
-            .map((item) => (
-              <Fragment key={item.id}>
-                <a href={`/specs/${meta.id}${item.id === 'documento' ? '' : `/${item.id}`}`} onClick={onLinkClick} aria-current={view === item.id ? 'page' : undefined}>
-                  {item.label}
-                </a>
-                {item.id === 'documento' && tasks.length > 0 ? <a href={`/tarefas?spec=${meta.id}`} onClick={onLinkClick}>{`Quadro (${tasks.length})`}</a> : null}
-              </Fragment>
-            ))}
-        </nav>
-      </div>
+      <ItemHeader level="spec" id={meta.id} status={meta.status} title={meta.title} lead={leadOf(spec.data.markdown, 'Objetivo')}>
+        <ProjectLine project={meta.parent} wave={meta.project_wave} />
+      </ItemHeader>
       {view === 'plano' ? (
-        <PlanView id={meta.id} version={version} references={references} outdated={outdated} status={meta.status} />
+        <>
+          <nav className={styles.views} aria-label="Visões da spec">
+            {views.filter((item) => item.show).map((item) => (
+              <a key={item.id} href={`/specs/${meta.id}${item.id === 'documento' ? '' : `/${item.id}`}`} onClick={onLinkClick} aria-current={view === item.id ? 'page' : undefined}>{item.label}</a>
+            ))}
+          </nav>
+          <PlanView id={meta.id} version={version} references={references} outdated={outdated} status={meta.status} />
+        </>
       ) : (
-        <SpecDocument markdown={spec.data.markdown} path={spec.data.path} references={references}>
-          <dl className={page.meta}>
-            <div><dt>Status</dt><dd>{statusLabel(meta.status)}</dd></div>
-            <div><dt>Tipo</dt><dd>{TYPE_LABELS[meta.type] ?? meta.type}</dd></div>
-            <div><dt>Autor</dt><dd>{meta.author}</dd></div>
-            <div><dt>Criada</dt><dd>{formatDate(meta.created_at)}</dd></div>
-            <div><dt>Aprovada</dt><dd>{formatDate(meta.approved_at)}</dd></div>
-            {meta.status === 'cancelled' ? (
-              <>
-                <div><dt>Cancelada</dt><dd>{formatDate(meta.cancelled_at ?? '')}</dd></div>
-                <div><dt>Motivo</dt><dd>{meta.cancel_reason || '—'}</dd></div>
-              </>
-            ) : null}
-            <div><dt>Ajustes</dt><dd>{meta.adjustments || '0'}</dd></div>
-            {outdated ? <div><dt>Plano</dt><dd>Desatualizado: a spec mudou depois do plano.</dd></div> : null}
-            {tasks.length > 0 ? <div><dt>Tarefas</dt><dd>{done} de {counted.length} concluídas</dd></div> : null}
-          </dl>
-          <AutonomyPanel status={meta.status} autonomy={spec.data.autonomy ?? null} decisions={spec.data.decisions ?? []} />
-          <LoopsPanel loops={loops} spec={meta.id} linkTasks />
-          {tasks.length > 0 ? (
-            <section>
-              <div className={styles.asideHeader}>
-                <p className={page.asideTitle}>Tarefas</p>
-                <a href={`/tarefas?spec=${meta.id}`} onClick={onLinkClick} className={page.link}>Quadro</a>
-              </div>
-              <ul className={styles.taskList}>
-                {tasks.map((task) => (
-                  <li key={task.id}>
-                    <a href={`/tarefas/${meta.id}/${task.id}`} onClick={onLinkClick}>
-                      <span className={styles.taskId}>{task.id}</span>
-                      <span className={styles.taskTitle}>{task.title}</span>
-                    </a>
-                    <Badge tone={statusTone(task.status)}>{statusLabel(task.status)}</Badge>
-                  </li>
-                ))}
-              </ul>
-            </section>
-          ) : null}
-          {CANCELLABLE.includes(meta.status) && !spec.data.archived ? <CancelSection id={meta.id} onCancelled={spec.retry} /> : null}
-        </SpecDocument>
+        <SpecDocument spec={spec.data} itemTabs={itemTabs} references={references} outdated={outdated} plan={plan} onCancelled={spec.retry} />
       )}
     </div>
   );
 }
 
-function SpecDocument({ markdown, path, references, children }: { markdown: string; path: string; references: ReferenceIndex; children: React.ReactNode }) {
+function SpecDocument({ spec, itemTabs, references, outdated, plan, onCancelled }: { spec: SpecDetail; itemTabs: ItemTabsState; references: ReferenceIndex; outdated: boolean; plan: boolean; onCancelled: () => void }) {
+  const { meta, tasks, markdown } = spec;
   const tabs = useMemo(() => specTabs(markdown), [markdown]);
   const [active, setActive] = useState(() => tabFromHash(window.location.hash, tabs.map((tab) => tab.id)));
   const selected = tabs.some((tab) => tab.id === active) ? active : tabs[0]?.id;
   const { bind, popover } = useReferencePopover(references);
+  const decisions = spec.decisions ?? [];
+  const loops = spec.loops ?? [];
+  const hasAval = Boolean(spec.autonomy) || decisions.length > 0 || loops.length > 0;
   function select(id: string) {
     setActive(id);
     history.replaceState(history.state, '', '#' + id);
   }
+  useEffect(() => {
+    const onHashChange = () => setActive(tabFromHash(window.location.hash, tabs.map((tab) => tab.id)));
+    window.addEventListener('hashchange', onHashChange);
+    return () => window.removeEventListener('hashchange', onHashChange);
+  }, [tabs]);
+  const reviewing = tasks.filter((task) => (task.pending_reviews ?? 0) > 0);
+  const reviews = reviewing.reduce((sum, task) => sum + (task.pending_reviews ?? 0), 0);
+  const criteria = (markdown.match(/^\s*[-*]\s+\[[ xX]\]\s+\**CA-/gm) ?? []).length;
+  const documentHint = [`${tabs.length} ${tabs.length === 1 ? 'parte' : 'partes'}`, criteria > 0 ? `${criteria} ${criteria === 1 ? 'critério' : 'critérios'}` : ''].filter(Boolean).join(' · ');
+  const document = (
+    <>
+      {outdated ? <Callout tone="warning" title="Plano desatualizado">A spec mudou depois do plano.</Callout> : null}
+      <ItemCard>
+        <ItemCardSection title="Documento" hint={documentHint} actions={plan ? <a href={`/specs/${meta.id}/plano`} onClick={onLinkClick}>Abrir o plano</a> : undefined}>
+          {tabs.length > 0 ? (
+            <Tabs
+              variant="pill"
+              label="Partes da spec"
+              className={card.subtabs}
+              tabs={tabs.map((tab) => ({ id: tab.id, label: tab.label, panel: <Markdown source={tab.source} references={references} bind={bind} /> }))}
+              value={selected}
+              onChange={select}
+            />
+          ) : (
+            <p className={card.muted}>Documento vazio.</p>
+          )}
+        </ItemCardSection>
+      </ItemCard>
+    </>
+  );
+  const aval = (
+    <ItemCard>
+      {hasAval ? (
+        <>
+          <AutonomyPanel status={meta.status} autonomy={spec.autonomy ?? null} decisions={decisions} />
+          <LoopsPanel loops={loops} spec={meta.id} linkTasks />
+        </>
+      ) : (
+        <ItemCardSection title="Aval da spec" hint="sem aval">
+          <p className={card.muted}>Sem aval: o agente espera você a cada portão.</p>
+        </ItemCardSection>
+      )}
+    </ItemCard>
+  );
+  const data = (
+    <ItemCard>
+      <SpecDetails meta={meta} path={spec.path} />
+      {CANCELLABLE.includes(meta.status) && !spec.archived ? (
+        <ItemCardSection title="Cancelar a spec" headingId="cancelar">
+          <CancelSection id={meta.id} onCancelled={onCancelled} />
+        </ItemCardSection>
+      ) : null}
+    </ItemCard>
+  );
   return (
-    <div className={page.docLayout}>
-      <article className={page.docMain}>
-        <Tabs
-          label="Partes da spec"
-          tabs={tabs.map((tab) => ({ id: tab.id, label: tab.label, panel: <Markdown source={tab.source} references={references} bind={bind} /> }))}
-          value={selected}
-          onChange={select}
-        />
-        <div className={styles.pathRow}>
-          <p className={styles.path}>{path}</p>
-        </div>
-      </article>
-      <aside className={page.docAside}>{children}</aside>
+    <>
+      <ItemStateBand state={specState(spec)} onReveal={itemTabs.select} />
+      <ItemTabs
+        state={itemTabs}
+        label="Abas da spec"
+        tabs={[
+          tasks.length > 0 ? { id: 'tarefas', label: 'Tarefas', panel: <SpecChildren meta={meta} tasks={tasks} /> } : null,
+          { id: 'documento', label: 'Documento', panel: document },
+          reviews > 0 ? { id: 'evidencias', label: 'Evidências', panel: <SpecReviews meta={meta} tasks={tasks} /> } : null,
+          { id: 'aval', label: 'Condução e aval', panel: aval },
+          { id: 'dados', label: 'Dados', panel: data },
+        ]}
+      />
       {popover}
-    </div>
+    </>
   );
 }
 
@@ -218,59 +221,5 @@ function PlanView({ id, version, references, outdated, status }: { id: string; v
       </aside>
       {popover}
     </div>
-  );
-}
-
-function CancelSection({ id, onCancelled }: { id: string; onCancelled: () => void }) {
-  const [open, setOpen] = useState(false);
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string | undefined>();
-
-  async function confirm(text: string) {
-    setLoading(true);
-    const result = await cancelSpec(id, text);
-    setLoading(false);
-    if (result.ok) {
-      setOpen(false);
-      setError(undefined);
-      onCancelled();
-      return;
-    }
-    setError(
-      result.tasks.length > 0
-        ? `Não dá para cancelar: ${result.tasks.join(', ')} em execução. Peça ao agente, pelo chat, o rollback das tarefas da ${id} e tente de novo.`
-        : result.message,
-    );
-  }
-
-  function close() {
-    setOpen(false);
-    setError(undefined);
-  }
-
-  return (
-    <section aria-labelledby="spec-cancelar">
-      <p id="spec-cancelar" className={page.asideTitle}>Cancelar a spec</p>
-      <p className={styles.note}>Arquiva a spec sem documentos finais, com o motivo registrado. Não dá para desfazer pelo painel.</p>
-      <div className={styles.cancelAnchor}>
-        <Button variant="secondary" className={styles.cancelButton} onClick={() => setOpen(true)}>Cancelar a spec</Button>
-        <ConfirmPopover
-          open={open}
-          title={`Cancelar a ${id}`}
-          description="O motivo fica registrado na spec arquivada."
-          fieldLabel="Motivo do cancelamento"
-          placeholder="Por que a spec não vai seguir"
-          required
-          requiredMessage="Escreva o motivo."
-          confirmLabel="Confirmar o cancelamento"
-          cancelLabel="Voltar"
-          tone="danger"
-          loading={loading}
-          error={error}
-          onConfirm={confirm}
-          onCancel={close}
-        />
-      </div>
-    </section>
   );
 }

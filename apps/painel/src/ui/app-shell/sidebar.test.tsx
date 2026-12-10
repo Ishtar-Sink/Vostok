@@ -158,7 +158,7 @@ describe('Sidebar', () => {
   });
 
   it('styles the slot only with tokens', () => {
-        expect(css).toMatch(/\.navWithSlot\s*\{[^}]*flex:\s*0 1 auto/);
+        expect(css).toMatch(/\.navWithSlot\s*\{[^}]*flex:\s*none;[^}]*overflow-y:\s*visible/);
     expect(css).toMatch(/\.slot\s*\{[^}]*overflow-y:\s*auto/);
     expect(css).not.toContain('rgb(');
     expect(css).not.toMatch(/#[0-9a-f]{3,8}\b|\d+(\.\d+)?px|\d+ms/i);

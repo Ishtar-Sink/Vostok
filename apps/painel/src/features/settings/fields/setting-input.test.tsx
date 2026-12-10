@@ -1,10 +1,12 @@
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { useState } from 'react';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { CatalogSetting, CatalogValue } from '../../../shared/api';
 import { SettingInput } from './setting-input';
 
 beforeAll(() => {
+  Element.prototype.scrollIntoView = vi.fn();
   HTMLDialogElement.prototype.showModal = function showModal() {
     this.setAttribute('open', '');
   };
@@ -47,10 +49,11 @@ describe('SettingInput', () => {
     expect(onChange).toHaveBeenCalledWith(false);
   });
 
-  it('opções viram seleção', () => {
+  it('opções viram seleção', async () => {
     const onChange = vi.fn();
     render(<Harness onChange={onChange} setting={key({ chave: 'autonomy.evidence_review', tipo: 'opcoes', rotulo: 'Quem confere', opcoes: ['usuario', 'coordenador'], valor: 'usuario' })} />);
-    fireEvent.change(screen.getByRole('combobox', { name: 'Quem confere' }), { target: { value: 'coordenador' } });
+    await userEvent.click(document.getElementById((screen.getByText('Quem confere', { selector: 'label' }) as HTMLLabelElement).htmlFor) as HTMLElement);
+    await userEvent.click(screen.getByRole('option', { name: 'coordenador' }));
     expect(onChange).toHaveBeenCalledWith('coordenador');
   });
 

@@ -1,84 +1,21 @@
-.part { display: grid; gap: 8px; scroll-margin-top: 80px; min-width: 0; }
-.part h2, .part h3 { scroll-margin-top: 80px; }
-.part + .part { padding-top: 20px; border-top: 1px solid var(--border); }
-.tabIntro { margin: 0 0 12px; color: var(--text-faint); font-size: var(--font-size-sm); }
-.partTitle { margin: 0 0 4px; font-family: var(--font-display); font-size: var(--font-size-lg); }
+.tabIntro { margin: 0; color: var(--text-muted); font-size: var(--font-size-sm); }
 .muted { margin: 0; color: var(--text-muted); }
-.dep { margin-right: 8px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; color: var(--primary); text-decoration: none; }
-.results { list-style: none; margin: 0; padding: 4px 16px; border: 1px solid var(--border); border-radius: 14px; background: var(--surface); }
-.results li { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 9px 0; border-bottom: 1px solid var(--border); font-size: var(--font-size-sm); }
-.results li:last-child { border-bottom: 0; }
-.headerActions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.dep { margin-right: var(--s2); font-family: var(--font-mono); color: var(--primary); text-decoration: none; }
+.results { display: flex; flex-wrap: wrap; gap: var(--s3) var(--s6); margin: 0; padding: 0; list-style: none; }
+.results li { display: flex; align-items: center; gap: var(--s2); font-size: var(--font-size-sm); }
 
-.refList {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-1, 4px) var(--space-2, 8px);
-}
+.refList { display: flex; flex-wrap: wrap; gap: var(--s1) var(--s2); }
 
-.waveBar {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px 12px;
-  padding: 6px 12px;
-  border: 1px solid var(--border);
-  border-radius: 12px;
-  background: var(--surface);
-  min-width: 0;
-}
-
-.waveStep {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-width: 32px;
-  min-height: 32px;
-  border-radius: var(--radius-sm);
-  color: var(--primary);
-  line-height: 1;
-  text-decoration: none;
-}
-
-.waveStep:hover {
-  background: var(--primary-soft);
-}
-
-.waveStep:focus-visible {
-  outline: 2px solid var(--primary);
-  outline-offset: 2px;
-}
-
-.wavePosition {
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-  font-size: var(--font-size-sm);
-  display: inline-flex;
-  align-items: center;
-  min-height: 32px;
-  line-height: 1.2;
-  overflow-wrap: anywhere;
-}
-
-.waveBar .waveAction {
-  min-height: 32px;
-  padding-block: 0;
-  line-height: 1.2;
-}
-
-.waveMessage {
-  flex-basis: 100%;
-  margin: 0;
-  color: var(--text-muted);
-  font-size: var(--font-size-sm);
-}
-
-.waveMessage:empty {
-  display: none;
-}
+/* Barra da onda, como no protótipo: cartão baixo com as setas, a posição e a próxima a conferir. */
+.waveBar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2) var(--s3); min-height: calc(var(--s10) + var(--s1)); padding: var(--s1) var(--s3); border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--surface); min-width: 0; }
+.waveStep { display: inline-flex; align-items: center; justify-content: center; width: var(--s8); height: var(--s8); border-radius: var(--radius-sm); color: var(--text-muted); text-decoration: none; }
+.waveStep:hover { background: var(--surface-hover); color: var(--text); }
+.waveStep:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+.wavePosition { display: inline-flex; align-items: center; min-height: var(--s8); color: var(--text); font-family: var(--font-mono); font-size: var(--font-size-sm); overflow-wrap: anywhere; }
+.waveBar .waveAction { min-height: var(--s8); padding-block: 0; font-size: var(--font-size-sm); }
+.waveMessage { flex-basis: 100%; margin: 0; color: var(--text-faint); font-size: var(--font-size-sm); }
+.waveMessage:empty { display: none; }
 
 @media (max-width: 480px) {
-  .waveBar {
-    justify-content: center;
-    text-align: center;
-  }
+  .waveBar { justify-content: center; text-align: center; }
 }

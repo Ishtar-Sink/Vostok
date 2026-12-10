@@ -60,7 +60,6 @@
 
 .subtitle {
   margin: var(--space) 0 0;
-  max-width: 62ch;
   color: var(--text-muted);
   font-family: var(--font-body);
   font-size: var(--font-size-md);

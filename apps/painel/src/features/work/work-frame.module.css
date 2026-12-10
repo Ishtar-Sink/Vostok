@@ -1,0 +1,19 @@
+.bar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s3) var(--s4); margin: var(--s5) 0; }
+.seg { display: inline-flex; gap: calc(var(--space) / 2); padding: calc(var(--space) * 0.75); border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--surface-muted); }
+.seg a { display: inline-flex; align-items: center; gap: var(--s2); min-height: var(--s8); padding: 0 var(--s3); border-radius: var(--radius-sm); color: var(--text-muted); font-size: var(--font-size-sm); font-weight: var(--font-weight-semibold); text-decoration: none; }
+.seg a[aria-current='page'] { background: var(--surface); box-shadow: var(--shadow-sm); color: var(--primary); }
+.seg svg { width: 14px; height: 14px; flex: none; }
+.chips { display: flex; flex-wrap: wrap; gap: var(--s2); }
+.chips .chip { color: var(--text); min-height: calc(var(--space) * 9); padding: 0 var(--s3); border: 1px solid var(--border); border-radius: var(--radius-pill); background: var(--surface); font-size: var(--font-size-sm); font-weight: var(--font-weight-semibold); }
+.chips .chip[aria-pressed='true'] { background: var(--primary-soft); border-color: var(--primary); color: var(--primary); }
+.item { display: inline-flex; align-items: center; gap: var(--s2); padding-left: calc(var(--depth) * var(--s5)); white-space: nowrap; }
+.twistSpace { width: var(--s6); flex: none; }
+.id { font-family: var(--font-mono); font-size: var(--font-size-xs); white-space: nowrap; }
+.titleCell { display: grid; gap: calc(var(--space) / 2); }
+.title { color: var(--text); font-weight: var(--font-weight-semibold); text-decoration: none; }
+.detail { color: var(--text-muted); font-size: var(--font-size-xs); }
+.detail > span + span::before { content: ' · '; }
+.tableWrap th { height: calc(var(--space) * 9); padding: var(--s2) var(--s4); background: var(--surface-muted); color: var(--text-muted); font-size: var(--font-size-xs); font-weight: var(--font-weight-bold); letter-spacing: 0; text-transform: none; }
+.tableWrap td { height: calc(var(--s6) * 2); padding: var(--s2) var(--s4); }
+.parentLink { color: var(--primary); font-family: var(--font-mono); font-size: var(--font-size-xs); text-decoration: none; }
+.parentLink:hover { text-decoration: underline; }

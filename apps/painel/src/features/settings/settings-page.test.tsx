@@ -69,6 +69,15 @@ describe('SettingsPage', () => {
     expect(field('extra_do_usuario').value).toBe('a: 1');
   });
 
+  it('o cabeçalho tem o título e a frase', async () => {
+    mockRead(SETTINGS_FIXTURE);
+    render(<SettingsPage />);
+    await ready();
+    expect(screen.getByRole('heading', { level: 1, name: 'Configurações' })).toBeTruthy();
+    expect(screen.getByText('Todas as configurações do harness deste projeto. Os valores ficam em vostok/config.')).toBeTruthy();
+    expect(screen.queryByText('Projeto')).toBeNull();
+  });
+
   it('mostra o erro da leitura com Tentar de novo', async () => {
     const fake = vi.fn(() => Promise.resolve(new Response('{}', { status: 500 })));
     vi.stubGlobal('fetch', fake);
@@ -93,6 +102,7 @@ describe('SettingsPage', () => {
       { 'autonomy.yml': SETTINGS_FIXTURE.arquivos['autonomy.yml'], 'memory.yml': SETTINGS_FIXTURE.arquivos['memory.yml'] },
       { 'autonomy.max_decisions': 5, 'memory.search_max_results': 9 },
     );
+    expect((await screen.findByRole('status')).tagName).toBe('ASIDE');
     expect((await screen.findByRole('status')).textContent).toBe('Configurações salvas.');
     expect(screen.getByText('Nenhuma mudança.')).toBeTruthy();
   });
@@ -164,6 +174,7 @@ describe('SettingsPage', () => {
     fireEvent.input(field('Limite de decisões'), { target: { value: '3' } });
     fireEvent.click(button('Salvar'));
     const alert = await screen.findByRole('alert');
+    expect(alert.tagName).toBe('ASIDE');
     expect(alert.textContent).toContain('O arquivo autonomy.yml mudou fora do painel.');
     fireEvent.click(within(alert).getByRole('button', { name: 'Recarregar' }));
     await waitFor(() => expect(fake).toHaveBeenCalledTimes(2));

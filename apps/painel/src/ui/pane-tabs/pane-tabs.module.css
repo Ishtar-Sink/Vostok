@@ -1,0 +1,26 @@
+.root {
+  display: flex;
+  gap: var(--s4);
+  padding: 0 var(--s4);
+  border-bottom: 1px solid var(--border);
+}
+
+.root button {
+  padding: var(--s2) 0;
+  border: 0;
+  background: none;
+  color: var(--text-muted);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.root button[aria-selected='true'] {
+  color: var(--primary);
+  box-shadow: inset 0 -2px 0 var(--primary);
+}
+
+.root button:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}

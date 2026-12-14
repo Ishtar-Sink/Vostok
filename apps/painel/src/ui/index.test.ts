@@ -35,6 +35,7 @@ const NOMES = [
   'MultiSelect',
   'NumberField',
   'PageHeader',
+  'PaneTabs',
   'Popover',
   'ProgressBar',
   'Prose',
@@ -68,6 +69,6 @@ describe('índice de ui', () => {
   });
 
   it('o índice tem uma linha por componente e uma para os ícones', () => {
-    expect(indexText.match(/^export \* from /gm)?.length).toBe(55);
+    expect(indexText.match(/^export \* from /gm)?.length).toBe(56);
   });
 });

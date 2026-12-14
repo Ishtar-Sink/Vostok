@@ -30,6 +30,7 @@ export * from './menu-button/menu-button';
 export * from './multi-select/multi-select';
 export * from './number-field/number-field';
 export * from './page-header/page-header';
+export * from './pane-tabs/pane-tabs';
 export * from './popover/popover';
 export * from './progress-bar/progress-bar';
 export * from './prose/prose';

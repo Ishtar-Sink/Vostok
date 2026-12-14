@@ -4,6 +4,7 @@
 pub mod live;
 pub mod overview_data;
 pub mod read;
+pub mod review_queue;
 pub mod server;
 
 use std::fs;

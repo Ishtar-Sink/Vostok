@@ -158,6 +158,7 @@ pub fn route(painel: &Painel, parts: &[&str], query: &str) -> Option<Reply> {
     let layout = Layout::new(painel);
     let reply = match parts {
         ["api", "visao"] => Ok(json(layout.overview())),
+        ["api", "conferencia"] => Ok(json(layout.review_queue())),
         ["api", "versao"] => Ok(json(format!(
             "{{\"versao\":\"{}\"}}",
             live::version(&painel.work)
@@ -405,6 +406,20 @@ impl Layout<'_> {
             archived.join(","),
             self.activity().join(",")
         )
+    }
+
+    /// A fila de conferência: as evidências a conferir das specs abertas, num pedido só (RF-82).
+    fn review_queue(&self) -> String {
+        let specs: Vec<super::review_queue::QueueSpec> = self
+            .specs()
+            .iter()
+            .map(|spec| super::review_queue::QueueSpec {
+                id: spec.id.clone(),
+                title: frontmatter_get(&spec.file, "title").unwrap_or_default(),
+                tasks_dir: self.tasks.join(&spec.id),
+            })
+            .collect();
+        super::review_queue::queue_json(&self.harness(), &specs)
     }
 
     fn specs(&self) -> Vec<SpecFile> {
@@ -1032,7 +1047,7 @@ fn project_dirs(root: &Path) -> Vec<PathBuf> {
         .collect()
 }
 
-fn pair_value(pairs: &[(String, String)], key: &str) -> String {
+pub(super) fn pair_value(pairs: &[(String, String)], key: &str) -> String {
     pairs
         .iter()
         .find(|(name, _)| name == key)
@@ -1282,7 +1297,7 @@ fn decisions_json(file: &Path) -> Vec<String> {
 }
 
 /// Pares `chave: valor` de primeiro nível de um YAML plano, como o `estado.yml`.
-fn estado_pairs(file: &Path) -> Vec<(String, String)> {
+pub(super) fn estado_pairs(file: &Path) -> Vec<(String, String)> {
     fs::read_to_string(file)
         .unwrap_or_default()
         .lines()
@@ -1435,7 +1450,7 @@ fn markdown_files(dir: &Path) -> Vec<PathBuf> {
     files
 }
 
-fn task_dirs(spec_dir: &Path) -> Vec<PathBuf> {
+pub(super) fn task_dirs(spec_dir: &Path) -> Vec<PathBuf> {
     let Ok(entries) = fs::read_dir(spec_dir) else {
         return Vec::new();
     };
@@ -1656,7 +1671,7 @@ impl EvidenceKindNames {
 }
 
 /// Linhas do item da evidência `name` em "Evidências": a linha sem recuo e as recuadas abaixo dela.
-fn evidence_lines<'t>(verification: &'t str, name: &str) -> Vec<&'t str> {
+pub(super) fn evidence_lines<'t>(verification: &'t str, name: &str) -> Vec<&'t str> {
     let start = format!("- `{name}`");
     let mut lines = verification
         .lines()

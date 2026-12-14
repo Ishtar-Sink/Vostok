@@ -17,6 +17,8 @@ const REVIEW_ACCEPTED: &str = "conferida";
 const RECORD_DATE_COLUMN: usize = 2;
 const RECORD_RESULT_COLUMN: usize = 4;
 const SECOND_SECTION: &str = "\n## ";
+const SUMMARY_HEADING: &str = "## Objetivo";
+const SUMMARY_LIMIT: usize = 240;
 
 /// Quantas evidências da tarefa estão em cada estado de conferência; `sem aval` não entra.
 #[derive(Debug, Default, PartialEq, Eq)]
@@ -126,4 +128,38 @@ fn status_since(registro: &str, current: &str, statuses: &[String]) -> String {
     } else {
         String::new()
     }
+}
+
+/// O `meta` da spec (objeto JSON já montado) com a chave `summary` no fim: o resumo curto do Objetivo
+/// do arquivo da spec, vazio quando o arquivo não existe ou não tem a seção.
+pub fn with_summary(meta: &str, file: &Path) -> String {
+    let markdown = fs::read_to_string(file).unwrap_or_default();
+    let object = meta.strip_suffix('}').unwrap_or(meta);
+    format!(
+        "{object},\"summary\":{}}}",
+        json_string(&spec_summary(&markdown))
+    )
+}
+
+/// Primeiro parágrafo da seção "Objetivo", em uma linha só e com no máximo `SUMMARY_LIMIT` caracteres
+/// (mais a reticência): o corte cai numa palavra inteira. Vazio sem a seção ou com a seção vazia.
+fn spec_summary(markdown: &str) -> String {
+    let paragraph: Vec<&str> = markdown
+        .lines()
+        .skip_while(|line| line.trim_end() != SUMMARY_HEADING)
+        .skip(1)
+        .skip_while(|line| line.trim().is_empty())
+        .take_while(|line| !line.trim().is_empty() && !line.starts_with('#'))
+        .map(str::trim)
+        .collect();
+    shorten(&paragraph.join(" "))
+}
+
+fn shorten(text: &str) -> String {
+    if text.chars().count() <= SUMMARY_LIMIT {
+        return text.to_string();
+    }
+    let cut: String = text.chars().take(SUMMARY_LIMIT).collect();
+    let whole = cut.rsplit_once(' ').map_or(cut.as_str(), |(head, _)| head);
+    format!("{}…", whole.trim_end())
 }

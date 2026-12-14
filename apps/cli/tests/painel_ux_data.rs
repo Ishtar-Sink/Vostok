@@ -189,3 +189,152 @@ fn facts_status_since_nas_tres_rotas() {
         assert!(body.contains(SINCE_FIVE), "{target}: {body}");
     }
 }
+
+/// Acrescenta a spec arquivada `id` ao projeto: com a seção Objetivo quando `objective` não é vazio, e com uma tarefa
+/// para cada `(ID, status)`, cada uma com uma linha de registro na data do status.
+fn archive(p: &Path, id: &str, objective: &str, tasks: &[(&str, &str)]) {
+    let body = if objective.is_empty() {
+        "# Arquivada\n".to_string()
+    } else {
+        format!("# Arquivada\n\n## Objetivo\n\n{objective}\n\n## Escopo\n\ntexto\n")
+    };
+    write(
+        p,
+        &format!("vostok/work/.archive/{id}/spec.md"),
+        &format!("---\nid: {id}\ntitle: \"Arquivada {id}\"\ntype: feature\nstatus: archived\n---\n\n{body}"),
+    );
+    for (task, status) in tasks {
+        let dir = format!("vostok/work/.archive/{id}/tasks/{task}");
+        write(
+            p,
+            &format!("{dir}/estado.yml"),
+            &format!("id: {task}\ntitle: \"Tarefa {task}\"\nstatus: {status}\nwave: 1\n"),
+        );
+        write(
+            p,
+            &format!("{dir}/registro.md"),
+            &format!("{REGISTRO_HEAD}| 1 | 2026-12-01T10:00:00Z | detalhamento | {status} | x |\n"),
+        );
+    }
+}
+
+fn visao(painel: &Painel) -> serde_json::Value {
+    serde_json::from_str(&get(painel, "/api/visao")).unwrap()
+}
+
+fn keys_of(task: &serde_json::Value) -> Vec<String> {
+    task.as_object().unwrap().keys().cloned().collect()
+}
+
+#[test]
+fn summary_traz_o_primeiro_paragrafo_do_objetivo_nas_abertas_e_nas_arquivadas() {
+    let (dir, painel) = project("pending", "");
+    write(
+        dir.path(),
+        "vostok/work/specs/refined/SPEC-001-tarefa.md",
+        "---\nid: SPEC-001\ntitle: \"Tarefa\"\ntype: feature\nstatus: planned\n---\n\n# Tarefa\n\n## Objetivo\n\nPrimeira linha.\nSegunda linha.\n\nOutro parágrafo.\n\n## Escopo\n\nx\n",
+    );
+    archive(dir.path(), "SPEC-002", "Resumo da arquivada.", &[]);
+    let value = visao(&painel);
+    assert_eq!(
+        value["specs"][0]["meta"]["summary"],
+        "Primeira linha. Segunda linha."
+    );
+    assert_eq!(
+        value["archived"][0]["meta"]["summary"],
+        "Resumo da arquivada."
+    );
+}
+
+#[test]
+fn summary_vazio_sem_objetivo_ou_com_objetivo_vazio() {
+    let (dir, painel) = project("pending", "");
+    write(
+        dir.path(),
+        "vostok/work/specs/draft/SPEC-003-rascunho.md",
+        "---\nid: SPEC-003\ntitle: \"Rascunho\"\ntype: feature\nstatus: draft\n---\n\n# Rascunho\n",
+    );
+    write(
+        dir.path(),
+        "vostok/work/specs/refined/SPEC-004-vazia.md",
+        "---\nid: SPEC-004\ntitle: \"Vazia\"\ntype: feature\nstatus: refined\n---\n\n# Vazia\n\n## Objetivo\n\n## Escopo\n\nx\n",
+    );
+    let value = visao(&painel);
+    let specs = value["specs"].as_array().unwrap();
+    assert_eq!(specs.len(), 3);
+    for spec in specs {
+        assert_eq!(spec["meta"]["summary"], "", "{spec}");
+    }
+}
+
+#[test]
+fn summary_longo_e_cortado_numa_palavra_inteira_com_reticencias() {
+    let (dir, painel) = project("pending", "");
+    let objective = "palavra ".repeat(60);
+    archive(dir.path(), "SPEC-002", objective.trim(), &[]);
+    let value = visao(&painel);
+    let summary = value["archived"][0]["meta"]["summary"].as_str().unwrap();
+    assert!(summary.chars().count() <= 241, "{summary}");
+    assert!(summary.ends_with('…'), "{summary}");
+    assert!(
+        summary
+            .trim_end_matches('…')
+            .split(' ')
+            .all(|word| word == "palavra"),
+        "{summary}"
+    );
+}
+
+#[test]
+fn archived_traz_as_tarefas_com_os_campos_das_abertas() {
+    let (dir, painel) = project("in_progress", SEVEN_ROWS);
+    archive(
+        dir.path(),
+        "SPEC-002",
+        "",
+        &[("TASK-01", "done"), ("TASK-02", "cancelled")],
+    );
+    let value = visao(&painel);
+    let open = &value["specs"][0]["tasks"][0];
+    let tasks = value["archived"][0]["tasks"].as_array().unwrap();
+    assert_eq!(tasks.len(), 2);
+    assert_eq!(tasks[0]["id"], "TASK-01");
+    assert_eq!(tasks[1]["id"], "TASK-02");
+    assert_eq!(keys_of(&tasks[0]), keys_of(open));
+    assert_eq!(tasks[0]["status_since"], "2026-12-01T10:00:00Z");
+    assert_eq!(value["archived"][0]["tasks_done"], 1);
+    assert_eq!(value["archived"][0]["tasks_total"], 1);
+}
+
+#[test]
+fn archived_sem_tarefas_traz_a_lista_vazia() {
+    let (dir, painel) = project("pending", "");
+    archive(dir.path(), "SPEC-002", "", &[]);
+    let value = visao(&painel);
+    assert!(value["archived"][0]["tasks"].as_array().unwrap().is_empty());
+    assert_eq!(value["archived"][0]["tasks_total"], 0);
+    assert_eq!(value["archived"][0]["tasks_done"], 0);
+}
+
+#[test]
+fn visao_do_repositorio_mede_tamanho_e_tempo() {
+    let harness = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../vostok");
+    if !harness.join("config/main.yml").is_file() {
+        return;
+    }
+    let painel = Painel::new(&Harness { root: harness }).unwrap();
+    let start = std::time::Instant::now();
+    let body = get(&painel, "/api/visao");
+    let ms = start.elapsed().as_millis();
+    let value: serde_json::Value = serde_json::from_str(&body).unwrap();
+    let archived = value["archived"].as_array().unwrap();
+    assert!(
+        archived.iter().all(|spec| spec["tasks"].is_array()),
+        "spec arquivada sem tasks"
+    );
+    println!(
+        "visao arquivadas={} bytes={} ms={ms}",
+        archived.len(),
+        body.len()
+    );
+}

@@ -367,7 +367,7 @@ impl Layout<'_> {
                 let plan_outdated = plan_outdated(&harness, &spec.id);
                 format!(
                     "{{\"meta\":{},\"plan\":{plan},\"plan_outdated\":{plan_outdated},\"tasks\":[{}]}}",
-                    frontmatter_json(&spec.file, SPEC_FIELDS),
+                    super::overview_data::with_summary(&frontmatter_json(&spec.file, SPEC_FIELDS), &spec.file),
                     self.task_summaries(&spec.id).join(",")
                 )
             })
@@ -376,15 +376,19 @@ impl Layout<'_> {
             .archived()
             .iter()
             .map(|(dir, file)| {
-                let statuses: Vec<String> = task_dirs(&dir.join("tasks"))
+                let tasks_dir = dir.join("tasks");
+                let waves = computed_waves(&tasks_dir);
+                let tasks: Vec<String> = task_dirs(&tasks_dir).iter().map(|task| task_summary(task, &harness, &waves)).collect();
+                let statuses: Vec<String> = task_dirs(&tasks_dir)
                     .iter()
                     .map(|task| pair_value(&estado_pairs(&task.join("estado.yml")), "status"))
                     .collect();
                 let done = statuses.iter().filter(|status| *status == "done").count();
                 let total = statuses.iter().filter(|status| *status != "cancelled").count();
                 format!(
-                    "{{\"meta\":{},\"tasks_done\":{done},\"tasks_total\":{total},\"archived\":true}}",
-                    frontmatter_json(file, SPEC_FIELDS)
+                    "{{\"meta\":{},\"tasks_done\":{done},\"tasks_total\":{total},\"archived\":true,\"tasks\":[{}]}}",
+                    super::overview_data::with_summary(&frontmatter_json(file, SPEC_FIELDS), file),
+                    tasks.join(",")
                 )
             })
             .collect();

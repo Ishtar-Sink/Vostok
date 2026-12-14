@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { SpecDetail, TaskSummary } from '../../shared/api';
-import { specState } from './spec-state';
+import { specNotices, specState } from './spec-state';
 
 const task = (id: string, status: string, over: Partial<TaskSummary> = {}): TaskSummary => ({
   id, title: id, status, wave: '1', profile: '', persona: '', model: '', depends_on: '', covers: '', type: 'tarefa', description: '', ...over,
@@ -50,5 +50,25 @@ describe('specState', () => {
     expect(specState(spec('implemented', [], { autonomy: aval })).aval).toBe('aval encerrado');
     expect(specState(spec('planned', [], { autonomy: { ...aval, revogado: '2026-12-02' } })).aval).toBe('aval revogado');
     expect(specState(spec('planned')).aval).toBe('sem aval: o agente espera você a cada portão');
+  });
+
+  it('a pendência da spec usa as palavras de todo lugar', () => {
+    expect(specState(spec('planned', [task('TASK-01', 'blocked')])).pendency).toBe('1 bloqueada');
+    const counts = (a_conferir: number) => ({ a_conferir, nao_geradas: 0, recusadas: 0, conferidas: 0 });
+    const reviewing = specState(spec('planned', [
+      task('TASK-01', 'awaiting_review', { evidence_counts: counts(2) }),
+      task('TASK-02', 'awaiting_review', { evidence_counts: counts(1) }),
+    ]));
+    expect(reviewing.pendency).toBe('3 a conferir');
+    expect(reviewing.wait?.label).toBe('Conferir 3 evidências');
+    expect(specState(spec('planned', [task('TASK-01', 'done')])).pendency).toBe('');
+  });
+
+  it('o aviso de plano desatualizado só aparece com plano e plano desatualizado', () => {
+    const notice = [{ tone: 'warning', title: 'Plano desatualizado', text: 'A spec mudou depois do plano.' }];
+    expect(specNotices({ plan: true, plan_outdated: true })).toEqual(notice);
+    expect(specNotices({ plan: true, plan_outdated: false })).toEqual([]);
+    expect(specNotices({ plan: false, plan_outdated: true })).toEqual([]);
+    expect(specNotices({ plan: false, plan_outdated: false })).toEqual([]);
   });
 });

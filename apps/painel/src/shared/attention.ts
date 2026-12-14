@@ -54,12 +54,15 @@ export function pendencyText(kind: PendencyKind, count: number): string {
 
 const pendency = (kind: PendencyKind, count: number): Pendency => ({ kind, count, text: pendencyText(kind, count) });
 
+/** O que a pendência da tarefa lê dela: o status e a conferência das evidências. */
+export type PendencySource = Pick<TaskSummary, 'status' | 'evidence_counts' | 'pending_reviews'>;
+
 /** Evidências a conferir da tarefa; a CLI anterior à SPEC-117 só mandava `pending_reviews`. */
-export function reviewsOf(task: TaskSummary): number {
+export function reviewsOf(task: PendencySource): number {
   return task.evidence_counts?.a_conferir ?? task.pending_reviews ?? 0;
 }
 
-function taskKind(task: TaskSummary): PendencyKind | null {
+function taskKind(task: PendencySource): PendencyKind | null {
   if (task.status === 'blocked') return 'blocked';
   if (task.status === 'awaiting_review') return reviewsOf(task) > 0 ? 'review' : 'agent';
   if (APPROVAL_STATUSES.includes(task.status)) return 'approval';
@@ -67,10 +70,10 @@ function taskKind(task: TaskSummary): PendencyKind | null {
   return null;
 }
 
-const taskCount = (task: TaskSummary, kind: PendencyKind) => (kind === 'review' ? reviewsOf(task) : 1);
+const taskCount = (task: PendencySource, kind: PendencyKind) => (kind === 'review' ? reviewsOf(task) : 1);
 
 /** A pendência da tarefa; `null` quando nada espera ninguém (aprovada, concluída, cancelada). */
-export function taskPendency(task: TaskSummary): Pendency | null {
+export function taskPendency(task: PendencySource): Pendency | null {
   const kind = taskKind(task);
   return kind ? pendency(kind, taskCount(task, kind)) : null;
 }

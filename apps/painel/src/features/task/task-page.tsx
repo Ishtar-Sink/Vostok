@@ -1,20 +1,22 @@
 import { useEffect, useMemo, useState } from 'react';
-import { listOf, useResource, type SpecDetail, type TaskDetail, type TaskSummary } from '../../shared/api';
+import { useResource, type SpecDetail, type TaskDetail, type TaskSummary } from '../../shared/api';
 import { buildReferences, type ReferenceIndex } from '../../shared/references';
 import { useReferencePopover } from '../../shared/ref-popover';
 import { Markdown, slug } from '../../shared/markdown';
 import { navigate, onLinkClick } from '../../shared/router';
 import { LoopsPanel } from '../../shared/loops-panel';
 import { ItemHeader } from '../../shared/item-page/item-header';
+import { ItemNotices } from '../../shared/item-page/item-notices';
 import { ItemStateBand } from '../../shared/item-page/item-state-band';
+import { SpecLine } from '../../shared/item-page/spec-line';
+import { taskLevel } from '../../shared/work-item/level-chip';
 import { ItemTabs, useItemTabs } from '../../shared/item-page/item-tabs';
 import { TaskDetails, TaskFacts } from './task-sections';
 import { ItemCard, ItemCardSection } from '../../shared/item-page/item-card';
 import card from '../../shared/item-page/item-page.module.css';
 import { statusLabel } from '../../shared/status';
 import { ChevronLeftIcon, ChevronRightIcon } from '../../ui/icons';
-import { taskState } from './task-state';
-import { Callout } from '../../ui/callout/callout';
+import { taskNotices, taskState } from './task-state';
 import { Button } from '../../ui/button/button';
 import { ErrorState } from '../../ui/error-state/error-state';
 import { LoadingState } from '../../ui/loading-state/loading-state';
@@ -122,7 +124,6 @@ export function TaskPage({ spec, task, version }: { spec: string; task: string; 
   const { state, files } = detail.data;
   const loops = detail.data.loops ?? [];
   const specReady = specDetail.kind === 'ready' ? specDetail.data : null;
-  const waitingOn = listOf(state.waiting_on ?? '');
   const results: [string, string][] = [
     ['Testes', state.tests_result],
     ['Regressão', state.regression_result],
@@ -148,11 +149,10 @@ export function TaskPage({ spec, task, version }: { spec: string; task: string; 
   );
   return (
     <div className={page.stack}>
-      <ItemHeader level="task" id={`${spec} · ${state.id}`} status={state.status} title={state.title} lead={state.description?.replace(/`/g, '')} />
-      {state.status === 'blocked' ? <Callout tone="warning" title="Bloqueada">{state.waiting_reason || 'A tarefa está bloqueada.'}</Callout> : null}
-      {state.status !== 'blocked' && waitingOn.length > 0 ? (
-        <Callout tone="info" title="Em espera">{`Espera ${waitingOn.join(', ')}${state.waiting_reason ? `: ${state.waiting_reason}` : ''}`}</Callout>
-      ) : null}
+      <ItemHeader level={taskLevel(state.type ?? '')} id={state.id} status={state.status} title={state.title} lead={state.description?.replace(/`/g, '')}>
+        <SpecLine spec={spec} title={specReady?.meta.title} />
+      </ItemHeader>
+      <ItemNotices notices={taskNotices(state)} />
       <ItemStateBand state={aval} onReveal={tabs.select} />
       {specReady && <WaveBar spec={spec} task={state.id} wave={state.wave ?? ''} tasks={specReady.tasks} onReview={() => tabs.select('evidencias')} />}
       <ItemTabs

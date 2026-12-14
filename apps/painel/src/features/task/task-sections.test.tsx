@@ -78,18 +78,55 @@ describe('TaskPage em abas', () => {
     const { container } = render(<TaskPage spec="SPEC-001" task="TASK-02" version={0} />);
     await ready();
     const header = within(container.querySelector('header') as HTMLElement);
-    for (const text of ['Tarefa', 'SPEC-001 · TASK-02', 'em execução', 'Descrição']) expect(header.getByText(text)).toBeTruthy();
+    for (const text of ['Tarefa', 'TASK-02', 'em execução', 'Descrição']) expect(header.getByText(text)).toBeTruthy();
   });
 
-  it('a faixa mostra estado, próximo passo e o que espera você', async () => {
-    mockRoutes({ 'TASK-02': { ...taskDetail(), reviews: toReview } });
+  it('a faixa mostra estado, próximo passo e a pendência', async () => {
+    mockRoutes({ 'TASK-02': { ...taskDetail({ status: 'awaiting_review' }), reviews: toReview } });
     render(<TaskPage spec="SPEC-001" task="TASK-02" version={0} />);
     await ready();
     const band = screen.getByRole('region', { name: 'O essencial' });
     expect(band.textContent).toContain('0 de 1');
     expect(band.textContent).toContain('evidências conferidas');
+    expect(within(band).getByText('1 a conferir')).toBeTruthy();
     fireEvent.click(within(band).getByRole('button', { name: 'Conferir 1 evidência' }));
     expect(selected()).toBe('Evidências');
+  });
+
+  it('o cabeçalho mostra o ID da tarefa e a spec pai', async () => {
+    mockRoutes();
+    const { container } = render(<TaskPage spec="SPEC-001" task="TASK-02" version={0} />);
+    await ready();
+    const link = within(container.querySelector('header') as HTMLElement).getByRole('link', { name: 'SPEC-001' });
+    expect(link.getAttribute('href')).toBe('/specs/SPEC-001');
+    expect(link.parentElement?.textContent).toBe('Spec SPEC-001 · Spec');
+  });
+
+  it('tarefa aguardando com tudo conferido diz conferi', async () => {
+    mockRoutes({ 'TASK-02': { ...taskDetail({ status: 'awaiting_review' }), reviews: [{ name: 'a.txt', kind: 'automática', status: 'conferida', reason: '' }] } });
+    render(<TaskPage spec="SPEC-001" task="TASK-02" version={0} />);
+    await ready();
+    const band = within(screen.getByRole('region', { name: 'O essencial' }));
+    expect(band.getByText('aguarda o agente')).toBeTruthy();
+    expect(band.getByText('Evidências conferidas. A finalização começa com “conferi” no chat.')).toBeTruthy();
+    expect(band.getByRole('button', { name: 'Copiar a frase “conferi”' })).toBeTruthy();
+    expect(band.queryByRole('button', { name: /Conferir/ })).toBeNull();
+  });
+
+  it('tarefa aguardando com evidência não gerada não tem botão de conferir', async () => {
+    mockRoutes({ 'TASK-02': { ...taskDetail({ status: 'awaiting_review' }), reviews: [{ name: 'a.txt', kind: 'automática', status: 'não gerada', reason: '' }] } });
+    render(<TaskPage spec="SPEC-001" task="TASK-02" version={0} />);
+    await ready();
+    const band = within(screen.getByRole('region', { name: 'O essencial' }));
+    expect(band.getByText('Sem evidência a conferir: 1 evidência não gerada.')).toBeTruthy();
+    expect(band.queryByRole('button', { name: /Conferir/ })).toBeNull();
+  });
+
+  it('tarefa aguardando com evidência recusada diz a correção', async () => {
+    mockRoutes({ 'TASK-02': { ...taskDetail({ status: 'awaiting_review' }), reviews: [{ name: 'a.txt', kind: 'automática', status: 'recusada', reason: '' }] } });
+    render(<TaskPage spec="SPEC-001" task="TASK-02" version={0} />);
+    await ready();
+    expect(within(screen.getByRole('region', { name: 'O essencial' })).getByText('1 evidência recusada. A correção começa com “conferi” no chat.')).toBeTruthy();
   });
 
   it('a tarefa bloqueada mostra o aviso entre o cabeçalho e a faixa', async () => {

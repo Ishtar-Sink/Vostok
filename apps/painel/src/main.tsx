@@ -2,7 +2,7 @@ import { StrictMode, useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import './theme/tokens.css';
 import './app.css';
-import { useLiveVersion, useResource, type Brand, type Overview, type ProjectList } from './shared/api';
+import { useLiveVersion, useResource, type Brand, type Overview } from './shared/api';
 import { applyBrand } from './shared/brand';
 import { useRoute } from './shared/router';
 import { PainelShell } from './layout/painel-shell';
@@ -37,7 +37,6 @@ function App() {
   const brand = useResource<Brand>('/api/marca', version);
   const overview = useResource<Overview>('/api/visao', version);
   const [theme, setTheme] = useState<Theme>(initialTheme);
-  const projects = useResource<ProjectList>('/api/projetos', version);
 
   const data = overview.kind === 'ready' ? overview.data : null;
   const project = data?.project ?? '';
@@ -64,7 +63,6 @@ function App() {
       repo={project || 'Vostok'}
       route={route}
       specs={data?.specs ?? []}
-      projects={projects.kind === 'ready' ? projects.data.projects : []}
       pending={pending}
       theme={theme}
       onThemeChange={setTheme}
@@ -72,6 +70,7 @@ function App() {
     >
       {route.page === 'dashboard' && <HomePage version={version} />}
       {route.page === 'projects' && <ProjectsPage version={version} />}
+      {route.page === 'work' && <ProjectsPage version={version} />}
       {route.page === 'project' && <ProjectPage id={route.id} version={version} />}
       {route.page === 'specs' && <SpecsPage version={version} />}
       {route.page === 'spec' && <SpecPage id={route.id} view={route.view} version={version} />}

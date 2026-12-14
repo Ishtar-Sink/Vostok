@@ -38,7 +38,7 @@ describe('activeSpecs', () => {
   it('a ordem é bloqueada, a conferir, a aprovar, em execução e aguarda o agente', () => {
     const list = activeSpecs([IDLE, RUNNING, APPROVE, REVIEW, BLOCKED]);
     expect(list.map((item) => item.id)).toEqual(['SPEC-001', 'SPEC-002', 'SPEC-003', 'SPEC-004', 'SPEC-005']);
-    expect(list.map((item) => item.urgency)).toEqual(['blocked', 'review', 'approve', 'running', 'idle']);
+    expect(list.map((item) => item.urgency)).toEqual(['blocked', 'review', 'approval', 'running', 'agent']);
   });
 
   it('a spec com mais de uma pendência fica na mais urgente', () => {
@@ -56,15 +56,20 @@ describe('activeSpecs', () => {
   it('a pendência usa as palavras do painel', () => {
     const pending = (item: OpenSpec) => activeSpecs([item])[0].pending;
     expect(pending(BLOCKED)).toBe('1 bloqueada');
-    expect(pending(REVIEW)).toBe('2 a conferir');
+    expect(pending(REVIEW)).toBe('3 a conferir');
     expect(pending(APPROVE)).toBe('1 aprovação');
     expect(pending(spec('SPEC-008', 'approved', [task('TASK-01', 'pending'), task('TASK-02', 'executed')], { plan: true }))).toBe('3 aprovações');
     expect(pending(RUNNING)).toBe('3 em execução');
     expect(pending(IDLE)).toBe('aguarda o agente');
   });
 
+  it('a pendência no plural segue as palavras do painel', () => {
+    const twoBlocked = spec('SPEC-011', 'planned', [task('TASK-01', 'blocked'), task('TASK-02', 'blocked')]);
+    expect(activeSpecs([twoBlocked])[0].pending).toBe('2 bloqueadas');
+  });
+
   it('a tarefa aguardando conferência sem evidência a conferir não conta como a conferir', () => {
     const waiting = spec('SPEC-010', 'planned', [task('TASK-01', 'awaiting_review', { pending_reviews: 0 }), task('TASK-02', 'awaiting_review')]);
-    expect(activeSpecs([waiting])[0]).toMatchObject({ urgency: 'idle', pending: 'aguarda o agente' });
+    expect(activeSpecs([waiting])[0]).toMatchObject({ urgency: 'agent', pending: 'aguarda o agente' });
   });
 });

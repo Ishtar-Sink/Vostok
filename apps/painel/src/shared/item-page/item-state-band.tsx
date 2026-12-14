@@ -1,5 +1,6 @@
 import { navigate } from '../router';
 import { Button } from '../../ui/button/button';
+import { CopyButton } from '../../ui/copy-button/copy-button';
 import { ProgressRing } from '../work-item/progress-ring';
 import styles from './item-page.module.css';
 
@@ -13,10 +14,16 @@ export interface ItemState {
   aval: string;
   avalOn: boolean;
   blocked: boolean;
+  /** Texto da célula Pendência, com as palavras de todo lugar; vazio quando nada espera ninguém. */
+  pendency: string;
+  /** Frases sob a pendência, como "Evidências conferidas. A finalização começa com “conferi” no chat." */
+  pendencyNotes?: string[];
+  /** Frase que o botão de copiar copia, ao lado das frases; sem ele, não há botão. */
+  copy?: string;
   wait: WaitAction | null;
 }
 
-/** Faixa "O essencial": estado, próximo passo e o que espera o usuário, sempre à vista. */
+/** Faixa "O essencial": estado, próximo passo e a pendência, sempre à vista. */
 export function ItemStateBand({ state, onReveal }: { state: ItemState; onReveal: (section: string) => void }) {
   const { progress, wait } = state;
   return (
@@ -44,12 +51,14 @@ export function ItemStateBand({ state, onReveal }: { state: ItemState; onReveal:
         </span>
       </div>
       <div className={`${styles.cell} ${styles.wait}`}>
-        <span className={styles.cellLabel}>O que espera você</span>
+        <span className={styles.cellLabel}>Pendência</span>
+        {state.pendency ? <span className={styles.cellValue}>{state.pendency}</span> : null}
+        {(state.pendencyNotes ?? []).map((note) => <span className={styles.cellNote} key={note}>{note}</span>)}
+        {state.copy ? <CopyButton text={state.copy} label={`Copiar a frase “${state.copy}”`} /> : null}
         {wait ? (
           <Button variant="primary" onClick={() => (wait.href ? navigate(wait.href) : onReveal(wait.section ?? ''))}>{wait.label}</Button>
-        ) : (
-          <span className={styles.cellMuted}>Nada agora.</span>
-        )}
+        ) : null}
+        {!state.pendency && !wait ? <span className={styles.cellMuted}>Nenhuma</span> : null}
       </div>
     </section>
   );

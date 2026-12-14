@@ -8,8 +8,9 @@ import { LoopsPanel } from '../../shared/loops-panel';
 import { AutonomyPanel } from './autonomy-panel';
 import { CancelSection } from './cancel-section';
 import { SpecChildren, SpecDetails, SpecReviews } from './spec-sections';
-import { specState } from './spec-state';
+import { specNotices, specState } from './spec-state';
 import { ItemHeader } from '../../shared/item-page/item-header';
+import { ItemNotices } from '../../shared/item-page/item-notices';
 import { ItemStateBand } from '../../shared/item-page/item-state-band';
 import { leadOf } from '../../shared/item-page/item-text';
 import { ProjectLine } from '../../shared/item-page/project-line';
@@ -18,7 +19,6 @@ import { ItemCard, ItemCardSection } from '../../shared/item-page/item-card';
 import card from '../../shared/item-page/item-page.module.css';
 import { ErrorState } from '../../ui/error-state/error-state';
 import { LoadingState } from '../../ui/loading-state/loading-state';
-import { Callout } from '../../ui/callout/callout';
 import { Card } from '../../ui/card/card';
 import { Tabs } from '../../ui/tabs/tabs';
 import page from '../../shared/page.module.css';
@@ -100,13 +100,13 @@ export function SpecPage({ id, view, version }: { id: string; view: View; versio
           <PlanView id={meta.id} version={version} references={references} outdated={outdated} status={meta.status} />
         </>
       ) : (
-        <SpecDocument spec={spec.data} itemTabs={itemTabs} references={references} outdated={outdated} plan={plan} onCancelled={spec.retry} />
+        <SpecDocument spec={spec.data} itemTabs={itemTabs} references={references} plan={plan} onCancelled={spec.retry} />
       )}
     </div>
   );
 }
 
-function SpecDocument({ spec, itemTabs, references, outdated, plan, onCancelled }: { spec: SpecDetail; itemTabs: ItemTabsState; references: ReferenceIndex; outdated: boolean; plan: boolean; onCancelled: () => void }) {
+function SpecDocument({ spec, itemTabs, references, plan, onCancelled }: { spec: SpecDetail; itemTabs: ItemTabsState; references: ReferenceIndex; plan: boolean; onCancelled: () => void }) {
   const { meta, tasks, markdown } = spec;
   const tabs = useMemo(() => specTabs(markdown), [markdown]);
   const [active, setActive] = useState(() => tabFromHash(window.location.hash, tabs.map((tab) => tab.id)));
@@ -130,7 +130,6 @@ function SpecDocument({ spec, itemTabs, references, outdated, plan, onCancelled 
   const documentHint = [`${tabs.length} ${tabs.length === 1 ? 'parte' : 'partes'}`, criteria > 0 ? `${criteria} ${criteria === 1 ? 'critério' : 'critérios'}` : ''].filter(Boolean).join(' · ');
   const document = (
     <>
-      {outdated ? <Callout tone="warning" title="Plano desatualizado">A spec mudou depois do plano.</Callout> : null}
       <ItemCard>
         <ItemCardSection title="Documento" hint={documentHint} actions={plan ? <a href={`/specs/${meta.id}/plano`} onClick={onLinkClick}>Abrir o plano</a> : undefined}>
           {tabs.length > 0 ? (
@@ -175,6 +174,7 @@ function SpecDocument({ spec, itemTabs, references, outdated, plan, onCancelled 
   );
   return (
     <>
+      <ItemNotices notices={specNotices(spec)} />
       <ItemStateBand state={specState(spec)} onReveal={itemTabs.select} />
       <ItemTabs
         state={itemTabs}

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { checksOf, failureChecksOf, snippetsOf } from './snippet-checks';
+import { checksOf, exitCodeOf, failureChecksOf, snippetsOf, verificationOf } from './snippet-checks';
 
 const LOG = '$ cmd\n# data: d\n# commit: c\n# código de saída: 0\ntest a ... ok\ntest b ... ok\n0 failed\nFAILED x\nFAILED y';
 
@@ -58,5 +58,47 @@ describe('failureChecksOf', () => {
   it('mantém a Falha literal como antes', () => {
     const checks = failureChecksOf(log('tudo certo'), 'se aparecer `FAILED`', '`tudo certo`');
     expect(checks[0]).toMatchObject({ result: 'não apareceu', tone: 'good' });
+  });
+});
+
+describe('exitCodeOf', () => {
+  it('lê o código de saída da quarta linha do log', () => {
+    expect(exitCodeOf(LOG)).toBe('0');
+  });
+
+  it('devolve null sem a linha do código de saída', () => {
+    expect(exitCodeOf('+linha nova')).toBeNull();
+    expect(exitCodeOf(null)).toBeNull();
+  });
+});
+
+describe('verificationOf', () => {
+  const verify = (excerpt: string[], failure: string, exitCode: string | null) =>
+    verificationOf({ excerpt: checksOf(LOG, excerpt, true), failure: failureChecksOf(LOG, failure, undefined) }, exitCode);
+
+  it('log sem divergência', () => {
+    expect(verify(['test a ... ok', 'test b ... ok'], '`panicked`', '0')).toMatchObject({
+      excerptFound: 2,
+      excerptSearched: 2,
+      failureFound: 0,
+      notSearched: 0,
+      diverges: false,
+    });
+  });
+
+  it('Falha achada é divergência', () => {
+    expect(verify(['test a ... ok'], '`FAILED`', '0')).toMatchObject({ failureFound: 1, diverges: true });
+  });
+
+  it('Trecho que não apareceu é divergência', () => {
+    expect(verify(['nada'], '`panicked`', '0')).toMatchObject({ excerptFound: 0, excerptSearched: 1, diverges: true });
+  });
+
+  it('código de saída diferente de 0 é divergência', () => {
+    expect(verify(['test a ... ok'], '`panicked`', '1').diverges).toBe(true);
+  });
+
+  it('texto não buscado não conta como divergência', () => {
+    expect(verify(['+'], '`panicked`', '0')).toMatchObject({ notSearched: 1, excerptSearched: 0, diverges: false });
   });
 });

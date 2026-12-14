@@ -2,8 +2,9 @@ import { act, cleanup, fireEvent, render, screen, within } from '@testing-librar
 import userEvent from '@testing-library/user-event';
 import axe from 'axe-core';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { OpenSpec, ProjectSummary, TaskSummary } from '../shared/api';
+import type { OpenSpec, TaskSummary } from '../shared/api';
 import type { Route } from '../shared/router';
+import { DEFAULT_WORK_PARAMS } from '../shared/work-address';
 import { PainelShell, type PainelShellProps } from './painel-shell';
 
 afterEach(cleanup);
@@ -50,10 +51,6 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-const PROJECTS: ProjectSummary[] = [
-  { id: 'PRJ-001', title: 'PRJ-001', status: 'active', created_at: '', archived: false, specs_total: 1, by_status: [], tasks_done: 1, tasks_total: 2 },
-];
-
 function spec(id: string, parent: string | undefined, tasks: Array<[string, string]>): OpenSpec {
   return {
     meta: { id, title: id, parent } as OpenSpec['meta'],
@@ -69,7 +66,7 @@ const onThemeChange = vi.fn();
 
 function shell(route: Route, overrides: Partial<PainelShellProps> = {}) {
   return render(
-    <PainelShell name="Projeto Loja" repo="Loja" icon="" route={route} specs={SPECS} projects={PROJECTS} pending={3} theme="light" onThemeChange={onThemeChange} connected {...overrides}>
+    <PainelShell name="Projeto Loja" repo="Loja" icon="" route={route} specs={SPECS} pending={3} theme="light" onThemeChange={onThemeChange} connected {...overrides}>
       <p>Conteúdo</p>
     </PainelShell>,
   );
@@ -83,12 +80,13 @@ describe('PainelShell em 1280 px', () => {
     expect(brand.getAttribute('href')).toBe('/');
   });
 
-  it('a barra lateral tem só os menus Início (sem subtítulo) e Trabalho (com subtítulo)', () => {
+  it('a barra lateral tem só os menus Início e Trabalho, sem subtítulo', () => {
     shell({ page: 'dashboard' });
     const nav = within(screen.getByRole('navigation', { name: 'Principal' }));
     expect(nav.getAllByRole('link')).toHaveLength(2);
-    expect(nav.getByRole('link', { name: /^Início/ }).textContent).not.toContain('O que só você');
-    expect(nav.getByRole('link', { name: /^Trabalho/ }).textContent).toContain('A árvore do repositório');
+    const work = nav.getByRole('link', { name: /^Trabalho/ });
+    expect(work.textContent).toBe('Trabalho');
+    expect(work.getAttribute('href')).toBe('/trabalho');
   });
 
   it('o menu Início mostra o contador de pendências', () => {
@@ -105,6 +103,7 @@ describe('PainelShell em 1280 px', () => {
     [TASK_ROUTE, /^Trabalho/],
     [{ page: 'projects' }, /^Trabalho/],
     [{ page: 'documents' }, /^Trabalho/],
+    [{ page: 'work', params: DEFAULT_WORK_PARAMS }, /^Trabalho/],
   ] as Array<[Route, RegExp]>)('o menu da rota atual leva aria-current page (%j)', (route, name) => {
     shell(route);
     const nav = screen.getByRole('navigation', { name: 'Principal' });
@@ -112,12 +111,27 @@ describe('PainelShell em 1280 px', () => {
     expect(nav.querySelectorAll('[aria-current="page"]')).toHaveLength(1);
   });
 
-  it('a árvore do escopo está na barra lateral, abaixo dos menus', () => {
+  it('a lista Em andamento está na barra lateral, abaixo dos menus, e não há árvore', () => {
     shell(TASK_ROUTE);
     const side = screen.getByRole('complementary');
-    const tree = within(side).getByRole('tree', { name: 'Escopo' });
+    const list = within(side).getByRole('navigation', { name: 'Em andamento' });
     const nav = within(side).getByRole('navigation', { name: 'Principal' });
-    expect(nav.compareDocumentPosition(tree) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(nav.compareDocumentPosition(list) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(screen.queryByRole('tree')).toBeNull();
+    expect(screen.queryByText(/Ramo do\s+escopo/)).toBeNull();
+  });
+
+  it('a barra tem a mesma lista na home e na página da tarefa, com a spec da tarefa marcada', () => {
+    const links = () => within(screen.getByRole('navigation', { name: 'Em andamento' })).getAllByRole('link');
+    const summary = () => links().map((link) => [link.getAttribute('href'), link.textContent]);
+    shell({ page: 'dashboard' });
+    const home = summary();
+    for (const link of links()) expect(link.hasAttribute('aria-current')).toBe(false);
+    cleanup();
+    shell(TASK_ROUTE);
+    expect(summary()).toEqual(home);
+    const current = links().find((link) => link.getAttribute('href') === '/specs/SPEC-003');
+    expect(current?.getAttribute('aria-current')).toBe('true');
   });
 
   it('a trilha mostra o nível acima de cada elo', () => {
@@ -158,10 +172,10 @@ describe('PainelShell em 1280 px', () => {
     expect(screen.getByRole('status').textContent).toContain('Reconectando');
   });
 
-  it('não há barra inferior nem botão de abrir a árvore', () => {
+  it('não há barra inferior nem botão de abrir Em andamento', () => {
     shell(TASK_ROUTE);
     expect(screen.getAllByRole('navigation', { name: 'Principal' })).toHaveLength(1);
-    expect(screen.queryByRole('button', { name: 'Abrir a árvore' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Abrir Em andamento' })).toBeNull();
   });
 
   it('sem violação de axe', async () => {
@@ -183,16 +197,17 @@ describe('PainelShell em 400 px', () => {
     expect(within(nav).getAllByRole('link').map((link) => link.textContent?.replace(/\s*\d+$/, ''))).toEqual(['Início', 'Trabalho']);
   });
 
-  it('a árvore abre numa gaveta', async () => {
+  it('a lista Em andamento abre numa gaveta', async () => {
     const user = userEvent.setup();
     shell(TASK_ROUTE);
-    expect(screen.queryByRole('tree')).toBeNull();
-    await user.click(screen.getByRole('button', { name: 'Abrir a árvore' }));
+    expect(screen.queryByRole('navigation', { name: 'Em andamento' })).toBeNull();
+    await user.click(screen.getByRole('button', { name: 'Abrir Em andamento' }));
     const dialog = await screen.findByRole('dialog');
-    expect(within(dialog).getByRole('tree', { name: 'Escopo' })).toBeTruthy();
+    expect(within(dialog).getByRole('navigation', { name: 'Em andamento' })).toBeTruthy();
     expect(within(dialog).getByRole('link', { name: 'Configurações' })).toBeTruthy();
+    expect(within(dialog).getAllByText('Em andamento')).toHaveLength(1);
     fireEvent(dialog, new Event('cancel', { cancelable: true }));
-    expect(screen.queryByRole('tree')).toBeNull();
+    expect(screen.queryByRole('navigation', { name: 'Em andamento' })).toBeNull();
   });
 
   it('a trilha continua na topbar', () => {

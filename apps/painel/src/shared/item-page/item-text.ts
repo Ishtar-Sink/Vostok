@@ -8,7 +8,7 @@ function withoutFrontMatter(lines: string[]): string[] {
 
 function underHeading(lines: string[], heading: string): string[] {
   const start = lines.findIndex((line) => line.trim() === `## ${heading}`);
-  if (start < 0) return lines;
+  if (start < 0) return [];
   const rest = lines.slice(start + 1);
   const end = rest.findIndex((line) => line.startsWith('## '));
   return end < 0 ? rest : rest.slice(0, end);

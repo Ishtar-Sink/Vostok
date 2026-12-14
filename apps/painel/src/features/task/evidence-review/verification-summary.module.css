@@ -1,0 +1,34 @@
+.summary {
+  display: grid;
+  gap: var(--s2);
+}
+
+.rows {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: var(--s1) var(--s3);
+  margin: 0;
+  font-size: var(--font-size-sm);
+}
+
+.rows dt {
+  color: var(--text-faint);
+}
+
+.rows dd {
+  margin: 0;
+}
+
+.verdict {
+  justify-self: start;
+}
+
+.notApplicable {
+  margin: 0;
+  padding: var(--s2) var(--s3);
+  border: 1px dashed var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--bg-elevated);
+  color: var(--text-faint);
+  font-size: var(--font-size-sm);
+}

@@ -1,4 +1,6 @@
 import type { SpecDetail, TaskSummary } from '../../shared/api';
+import { reviewsOf, specPendency } from '../../shared/attention';
+import type { ItemNotice } from '../../shared/item-page/item-notices';
 import type { ItemState } from '../../shared/item-page/item-state-band';
 import { countedTasks, statusLabel } from '../../shared/status';
 import { autonomyState } from './autonomy-panel';
@@ -38,10 +40,15 @@ function avalOf(data: SpecDetail): { aval: string; on: boolean } {
 }
 
 function waitOf(data: SpecDetail): ItemState['wait'] {
-  const reviewing = data.tasks.filter((task) => (task.pending_reviews ?? 0) > 0);
-  const reviews = reviewing.reduce((sum, task) => sum + (task.pending_reviews ?? 0), 0);
+  const reviewing = data.tasks.filter((task) => reviewsOf(task) > 0);
+  const reviews = reviewing.reduce((sum, task) => sum + reviewsOf(task), 0);
   if (reviews === 0) return null;
   return { label: `Conferir ${reviews} evidência${reviews === 1 ? '' : 's'}`, href: `/tarefas/${data.meta.id}/${reviewing[0].id}#evidencias` };
+}
+
+/** O aviso acima da faixa: o plano ficou para trás da spec. */
+export function specNotices(data: Pick<SpecDetail, 'plan' | 'plan_outdated'>): ItemNotice[] {
+  return data.plan && data.plan_outdated ? [{ tone: 'warning', title: 'Plano desatualizado', text: 'A spec mudou depois do plano.' }] : [];
 }
 
 /** A faixa "O essencial" da spec, derivada do que a API já entrega. */
@@ -58,6 +65,7 @@ export function specState(data: SpecDetail): ItemState {
     aval,
     avalOn: on,
     blocked: counted.some((task) => task.status === 'blocked'),
+    pendency: specPendency(data)?.text ?? '',
     wait: waitOf(data),
   };
 }

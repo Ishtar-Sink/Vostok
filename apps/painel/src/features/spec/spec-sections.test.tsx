@@ -80,11 +80,30 @@ describe('SpecPage em abas', () => {
     for (const text of ['SPEC-001', 'planejada', 'Texto.']) expect(header.getByText(text)).toBeTruthy();
   });
 
-  it('a faixa mostra estado, próximo passo e o que espera você', async () => {
+  it('a faixa mostra estado, próximo passo e a pendência', async () => {
     open(detail());
     await ready();
     const band = screen.getByRole('region', { name: 'O essencial' });
-    for (const text of ['1 de 2', 'tarefas', 'TASK-02 · pendente (onda 1)', 'aval até implemented', 'Nada agora.']) expect(band.textContent).toContain(text);
+    for (const text of ['1 de 2', 'tarefas', 'TASK-02 · pendente (onda 1)', 'aval até implemented', '1 aprovação']) expect(band.textContent).toContain(text);
+  });
+
+  it('o aviso de plano desatualizado fica entre o cabeçalho e a faixa', async () => {
+    const { container } = open(detail('planned', { plan_outdated: true }));
+    await ready();
+    const notice = container.querySelector('aside') as HTMLElement;
+    expect(notice.textContent).toContain('Plano desatualizado');
+    expect(follows(container.querySelector('header') as HTMLElement, notice)).toBe(true);
+    expect(follows(notice, screen.getByRole('region', { name: 'O essencial' }))).toBe(true);
+    pick('Documento');
+    expect(screen.getAllByText('Plano desatualizado').length).toBe(1);
+  });
+
+  it('spec sem a seção Objetivo mostra o cabeçalho sem resumo', async () => {
+    const { container } = open(detail('draft', { markdown: '# Título\n\nTexto solto do rascunho.\n', tasks: [], plan: false }));
+    await ready();
+    const header = container.querySelector('header') as HTMLElement;
+    expect(header.textContent).not.toContain('Texto solto do rascunho.');
+    expect(header.querySelector('p')).toBeNull();
   });
 
   it('as tarefas mostram tipo, título, ID, selo e o link do quadro', async () => {

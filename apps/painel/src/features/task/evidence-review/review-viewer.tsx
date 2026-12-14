@@ -7,7 +7,7 @@ import { nextToReview } from './next-to-review';
 import { ReviewFrame, type ReviewFrameProps } from './review-frame';
 import { ReviewActions, type ReviewAction } from './review-actions';
 import { ReviewExplanation, type CheckField } from './review-explanation';
-import { checksOf, failureChecksOf, isVisual, snippetsOf, type SnippetCheck } from './snippet-checks';
+import { checksOf, exitCodeOf, failureChecksOf, isVisual, snippetsOf, type SnippetCheck } from './snippet-checks';
 import styles from './evidence-review.module.css';
 
 const COPY_MESSAGE_MS = 1500;
@@ -187,7 +187,7 @@ export function ReviewViewer({ spec, task, taskStatus, entries, current, onNavig
       onKeyDown={onKeys}
       rootRef={rootRef}
       rootProps={rootProps}
-      side={<ReviewExplanation key={current.name} onSeek={seek} entry={current} checks={checks} logNote={logNote} active={active} onSelect={select} copied={message} />}
+      side={<ReviewExplanation key={current.name} exitCode={exitCodeOf(text.value)} onSeek={seek} entry={current} checks={checks} logNote={logNote} active={active} onSelect={select} copied={message} />}
       main={<EvidenceViewer entry={current} text={text} hits={hits} marks={marks} version={reload} />}
       footer={
         <>

@@ -70,6 +70,14 @@ const sectionTitles = () => within(explanation()).getAllByRole('heading', { leve
 const checks = (name: string) => within(screen.getByRole('list', { name })).getAllByRole('button');
 
 describe('EvidenceReview', () => {
+  it('põe a camada como filha do body, fora da página que tem contenção', () => {
+    mockFiles();
+    const { container } = open(entry());
+    const overlay = screen.getByRole('dialog', { name: 'Testes do quadro passam' }).parentElement;
+    expect(overlay?.parentElement).toBe(document.body);
+    expect(container.contains(overlay)).toBe(false);
+  });
+
   it('mostra a Conferência e a Recusa depois dos blocos da explicação', async () => {
     mockFiles();
     open(entry());
@@ -114,7 +122,7 @@ describe('EvidenceReview', () => {
   it('abre por O que mostra, Onde olhar e Falha, com o resto recolhido', () => {
     mockFiles();
     open(entry({ notes: { shows: 'o resumo dos testes', whereToLook: 'nas linhas do resumo', covers: 'RF-13, CT-11', reproduce: '`pnpm exec vitest run`', excerpt: '`test a ... ok`', failure: 'se aparecer `FAILED`, então o teste quebrou' } }));
-    expect(sectionTitles()).toEqual(['O que mostra', 'Onde olhar', 'Trecho esperado', 'Sinais de falha']);
+    expect(sectionTitles()).toEqual(['Verificação automática', 'O que mostra', 'Onde olhar', 'Trecho esperado', 'Sinais de falha']);
     for (const title of ['Como foi feita', 'Reproduzir', 'Cobre']) {
       const details = within(explanation()).getByText(title, { selector: 'summary' }).closest('details');
       expect(details).toBeTruthy();
@@ -137,22 +145,18 @@ describe('EvidenceReview', () => {
   it('abre pela Prova e pelo Trecho no formato atual', () => {
     mockFiles();
     open(entry());
-    expect(sectionTitles()).toEqual(['O que mostra', 'Trecho esperado', 'Sinais de falha']);
+    expect(sectionTitles()).toEqual(['Verificação automática', 'O que mostra', 'Trecho esperado', 'Sinais de falha']);
     expect(within(explanation()).getByText('Os testes do quadro passam.')).toBeTruthy();
     expect(within(explanation()).queryByText('Prova', { selector: 'summary' })).toBeNull();
   });
 
-  it('não mostra Não se aplica no print, no vídeo nem no diff', () => {
+  it('não mostra Não se aplica no print nem no vídeo', () => {
     mockFiles();
     open(entry({ name: 'tela.png', kind: 'print', kindLabel: 'Print', notes: { shows: 'a tela', whereToLook: 'no centro', failure: 'a tela em branco' } }));
-    expect(sectionTitles()).toEqual(['O que mostra', 'Onde olhar', 'Falha']);
+    expect(sectionTitles()).toEqual(['Verificação automática', 'O que mostra', 'Onde olhar', 'Falha']);
     expect(explanation().textContent).not.toContain('Não se aplica');
     cleanup();
     open(entry({ name: 'a.webm', kind: 'print', kindLabel: 'Vídeo', notes: { shows: 'o vídeo', failure: 'sem imagem' } }));
-    expect(explanation().textContent).not.toContain('Não se aplica');
-    cleanup();
-    mockFiles('+linha nova');
-    open(entry({ name: 'a.diff', kind: 'diff', kindLabel: 'Diff', notes: { excerpt: 'a linha `+linha nova`', failure: '' } }));
     expect(explanation().textContent).not.toContain('Não se aplica');
   });
 
@@ -182,33 +186,33 @@ describe('EvidenceReview', () => {
 
   it('pinta o trecho de verde e a falha de vermelho no log', async () => {
     mockFiles();
-    const { container } = open(entry());
+    open(entry());
     await screen.findByText('apareceu · 1 linha');
-    const lines = (cls: string) => [...container.querySelectorAll(`.${cls}`)].map((line) => line.getAttribute('data-line'));
+    const lines = (cls: string) => [...document.body.querySelectorAll(`.${cls}`)].map((line) => line.getAttribute('data-line'));
     expect(lines(styles.good)).toEqual(['4']);
     expect(lines(styles.bad)).toEqual(['7', '8']);
   });
 
   it('pinta de vermelho a linha que é trecho e falha ao mesmo tempo', async () => {
     mockFiles('$ c\n# data: d\n# commit: c\n# código de saída: 0\nresultado: ok FAILED');
-    const { container } = open(entry({ notes: { excerpt: '`resultado: ok`', failure: '`FAILED`' } }));
-    await waitFor(() => expect(container.querySelectorAll(`.${styles.bad}`)).toHaveLength(1));
-    expect(container.querySelector(`.${styles.bad}`)?.getAttribute('data-line')).toBe('4');
-    expect(container.querySelectorAll(`.${styles.good}`)).toHaveLength(0);
+    open(entry({ notes: { excerpt: '`resultado: ok`', failure: '`FAILED`' } }));
+    await waitFor(() => expect(document.body.querySelectorAll(`.${styles.bad}`)).toHaveLength(1));
+    expect(document.body.querySelector(`.${styles.bad}`)?.getAttribute('data-line')).toBe('4');
+    expect(document.body.querySelectorAll(`.${styles.good}`)).toHaveLength(0);
   });
 
   it('não pinta o trecho que não apareceu nem a falha ausente', async () => {
     mockFiles();
-    const { container } = open(entry({ notes: { excerpt: '`nada`', failure: '`panicked`' } }));
+    open(entry({ notes: { excerpt: '`nada`', failure: '`panicked`' } }));
     await within(evidence()).findByText('test b ... ok');
-    expect(container.querySelectorAll(`.${styles.good}`)).toHaveLength(0);
-    expect(container.querySelectorAll(`.${styles.bad}`)).toHaveLength(0);
+    expect(document.body.querySelectorAll(`.${styles.good}`)).toHaveLength(0);
+    expect(document.body.querySelectorAll(`.${styles.bad}`)).toHaveLength(0);
   });
 
   it('leva o vídeo ao tempo clicado no Onde olhar', () => {
     mockFiles();
-    const { container } = open(entry({ name: 'a.webm', kind: 'print', kindLabel: 'Vídeo', notes: { shows: 'o vídeo', whereToLook: 'aos 0:05 abre a janela e aos 1:10 aparece o aviso' } }));
-    const video = container.querySelector('video') as HTMLVideoElement;
+    open(entry({ name: 'a.webm', kind: 'print', kindLabel: 'Vídeo', notes: { shows: 'o vídeo', whereToLook: 'aos 0:05 abre a janela e aos 1:10 aparece o aviso' } }));
+    const video = document.body.querySelector('video') as HTMLVideoElement;
     fireEvent.click(screen.getByRole('button', { name: '0:05' }));
     expect(video.currentTime).toBe(5);
     fireEvent.click(screen.getByRole('button', { name: '1:10' }));
@@ -254,12 +258,12 @@ describe('EvidenceReview', () => {
 
   it('destaca as linhas do texto clicado e tira ao clicar de novo', async () => {
     mockFiles();
-    const { container } = open(entry());
+    open(entry());
     await screen.findByText('apareceu · 2 linhas');
     const failed = checks('Sinais de falha')[1];
     fireEvent.click(failed);
     expect(failed.getAttribute('aria-pressed')).toBe('true');
-    const hits = () => [...container.querySelectorAll(`.${styles.hit}`)].map((line) => line.getAttribute('data-line'));
+    const hits = () => [...document.body.querySelectorAll(`.${styles.hit}`)].map((line) => line.getAttribute('data-line'));
     expect(hits()).toEqual(['7', '8']);
     fireEvent.click(failed);
     expect(failed.getAttribute('aria-pressed')).toBe('false');
@@ -280,11 +284,11 @@ describe('EvidenceReview', () => {
     const log = Array.from({ length: 94 }, (_, index) => real[index + 1] ?? `linha ${index + 1}`).join('\n');
     mockFiles(log);
     const excerpt = 'as linhas `✓ ... Barra da onda > abre a próxima com → e a anterior com ←`, `✓ ... Próxima a conferir > pula para a próxima tarefa da onda com evidência a conferir`, `... > avisa e fica na tarefa quando nenhuma tem evidência a conferir` e `Test Files  1 passed`.';
-    const { container } = open(entry({ name: 'barra-da-onda.txt', id: 'EV-02', notes: { excerpt, failure: '`×`' } }));
+    open(entry({ name: 'barra-da-onda.txt', id: 'EV-02', notes: { excerpt, failure: '`×`' } }));
     await waitFor(() => expect(screen.getAllByText('apareceu · 1 linha')).toHaveLength(4));
     const numbers = checks('Trecho esperado').map((item) => {
       fireEvent.click(item);
-      return [...container.querySelectorAll(`.${styles.hit} .${styles.lineNumber}`)].map((number) => number.textContent);
+      return [...document.body.querySelectorAll(`.${styles.hit} .${styles.lineNumber}`)].map((number) => number.textContent);
     });
     expect(numbers).toEqual([['83'], ['86'], ['87'], ['90']]);
   });

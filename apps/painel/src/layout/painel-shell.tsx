@@ -1,5 +1,5 @@
 import { useEffect, useState, type ReactNode } from 'react';
-import type { OpenSpec, ProjectSummary } from '../shared/api';
+import type { OpenSpec } from '../shared/api';
 import { onLinkClick, type Route } from '../shared/router';
 import type { Theme } from '../main';
 import { COMPACT_QUERY } from '../ui/app-shell/app-shell.constants';
@@ -12,7 +12,7 @@ import { lineageItems } from './lineage';
 import { navItems, renderRichNavLink } from './nav-items';
 import { Brand } from './brand';
 import { DisplayMenu } from './display-menu';
-import { ScopeTree } from './scope-tree';
+import { ActiveList } from './active-list';
 import styles from './layout.module.css';
 
 export interface PainelShellProps {
@@ -21,7 +21,6 @@ export interface PainelShellProps {
   icon: string;
   route: Route;
   specs: OpenSpec[];
-  projects: ProjectSummary[];
   pending: number;
   theme: Theme;
   onThemeChange: (theme: Theme) => void;
@@ -37,9 +36,9 @@ const renderLink: RenderNavLink = (item, { className, children, 'aria-current': 
   </a>
 );
 
-function selectedNode(route: Route): string | undefined {
-  if (route.page === 'project' || route.page === 'spec') return route.id;
-  if (route.page === 'task') return `${route.spec}/${route.task}`;
+function currentSpec(route: Route): string | undefined {
+  if (route.page === 'spec') return route.id;
+  if (route.page === 'task') return route.spec;
   return undefined;
 }
 
@@ -67,14 +66,14 @@ function SettingsLink({ current }: { current: boolean }) {
   );
 }
 
-export function PainelShell({ name, repo, icon, route, specs, projects, pending, theme, onThemeChange, connected, children }: PainelShellProps) {
+export function PainelShell({ name, repo, icon, route, specs, pending, theme, onThemeChange, connected, children }: PainelShellProps) {
   const compact = useMediaQuery(COMPACT_QUERY);
-  const [treeOpen, setTreeOpen] = useState(false);
+  const [listOpen, setListOpen] = useState(false);
   const settingsCurrent = route.page === 'settings';
-  const tree = <ScopeTree projects={projects} specs={specs} selected={selectedNode(route)} repo={repo} />;
+  const list = <ActiveList specs={specs} current={currentSpec(route)} heading={!compact} />;
 
   useEffect(() => {
-    setTreeOpen(false);
+    setListOpen(false);
   }, [route]);
 
   return (
@@ -86,10 +85,10 @@ export function PainelShell({ name, repo, icon, route, specs, projects, pending,
           items: navItems(route, pending),
           renderLink: compact ? renderLink : renderRichNavLink,
           footer: <SettingsLink current={settingsCurrent} />,
-          children: tree,
+          children: list,
         }}
         topbar={{
-          start: compact ? <IconButton aria-label="Abrir a árvore" icon={<KanbanIcon />} onClick={() => { setTreeOpen(true); }} /> : null,
+          start: compact ? <IconButton aria-label="Abrir Em andamento" icon={<KanbanIcon />} onClick={() => { setListOpen(true); }} /> : null,
           center: <div className={styles.trail}><LineageTrail items={lineageItems(route, specs, repo)} /></div>,
           end: (
             <div className={styles.topbarEnd}>
@@ -105,12 +104,12 @@ export function PainelShell({ name, repo, icon, route, specs, projects, pending,
       </AppShell>
       {compact ? (
         <BottomSheet
-          open={treeOpen}
-          onClose={() => { setTreeOpen(false); }}
-          title="Escopo"
+          open={listOpen}
+          onClose={() => { setListOpen(false); }}
+          title="Em andamento"
           footer={<div className={styles.sheetFooter}><SettingsLink current={settingsCurrent} /></div>}
         >
-          {tree}
+          {list}
         </BottomSheet>
       ) : null}
     </>

@@ -34,6 +34,7 @@ export function projectState(data: ProjectDetail): ItemState {
     aval: avalOf(data.autonomy),
     avalOn: Boolean(data.autonomy),
     blocked: false,
+    pendency: '',
     wait: pendencies > 0 ? { label: `Ver ${pendencies} ${plural(pendencies, 'pendência', 'pendências')}`, section: 'pendencias' } : null,
   };
 }

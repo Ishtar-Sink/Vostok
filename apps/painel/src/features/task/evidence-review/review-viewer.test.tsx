@@ -137,3 +137,20 @@ describe('camada da tela cheia', () => {
     expect(layerOf(frameCss, '.overlay')).toBeGreaterThan(layerOf(bottomNavCss, '.root'));
   });
 });
+
+function ruleOf(css: string, selector: string): string {
+  return new RegExp(`\\${selector}\\s*\\{([^}]*)\\}`).exec(css)?.[1] ?? '';
+}
+
+describe('altura da tela cheia', () => {
+  it('trava a altura do quadro na janela para o rodapé não sumir', () => {
+    const overlay = ruleOf(frameCss, '.overlay');
+    expect(overlay).toMatch(/grid-template-rows:\s*minmax\(0,\s*1fr\)/);
+    expect(overlay).toMatch(/overflow:\s*hidden/);
+    const root = ruleOf(frameCss, '.root');
+    expect(root).toMatch(/grid-template-rows:\s*minmax\(0,\s*1fr\)/);
+    expect(root).toMatch(/min-height:\s*0/);
+    expect(root).toMatch(/height:\s*100%/);
+  });
+});
+

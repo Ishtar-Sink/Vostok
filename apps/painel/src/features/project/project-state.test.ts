@@ -47,4 +47,13 @@ describe('projectState', () => {
     expect(projectState(project({ autonomy: { ...aval, revogado: '2026-12-02' } })).aval).toBe('aval revogado');
     expect(projectState(project()).aval).toBe('sem aval: o agente espera você a cada portão');
   });
+
+  it('a célula Pendência do projeto fica só com o botão', () => {
+    const withPendencies = projectState(project({ pendencies: ['a', 'b'] }));
+    expect(withPendencies.pendency).toBe('');
+    expect(withPendencies.wait?.label).toBe('Ver 2 pendências');
+    const clean = projectState(project());
+    expect(clean.pendency).toBe('');
+    expect(clean.wait).toBeNull();
+  });
 });

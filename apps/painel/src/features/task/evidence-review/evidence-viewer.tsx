@@ -6,12 +6,12 @@ import { VideoPlayer } from '../../../ui/video-player/video-player';
 import { IMAGE, VIDEO, type EvidenceEntry } from '../evidence-list/evidence-items';
 import { stripAnsi } from '../snippet-match';
 import styles from './evidence-review.module.css';
+import { exitCodeOf } from './snippet-checks';
 
 export const TEXT = /\.(md|txt|yml|log|out|diff|csv|json|css|js)$/i;
 
 /** As quatro primeiras linhas de um log gravado pelo harness: comando, data, commit e código de saída. */
 const LOG_HEADER = [/^\$ /, /^# data:/, /^# commit:/, /^# código de saída:/];
-const EXIT_CODE = /^# código de saída: (\d+)/;
 
 export interface TextState {
   value: string | null;
@@ -68,7 +68,7 @@ function LogLines({ text, hits, diff, marks }: { text: string; hits: Set<number>
 /** A evidência aberta no lado direito do modal: imagem, vídeo, log numerado ou o link de baixar. */
 export function EvidenceViewer({ entry, text, hits, marks = new Map(), version = 0 }: { entry: EvidenceEntry; text: TextState; hits: Set<number>; marks?: Map<number, 'good' | 'bad'>; version?: number }) {
   const { file, manual, name } = entry;
-  const exitCode = text.value ? EXIT_CODE.exec(text.value.split('\n', 4)[3] ?? '')?.[1] : undefined;
+  const exitCode = exitCodeOf(text.value);
   const reviewedAt = entry.review?.reviewed_at;
 
   function body() {
@@ -128,7 +128,7 @@ export function EvidenceViewer({ entry, text, hits, marks = new Map(), version =
         <span className={styles.fileName}>{name}</span>
         {file && (!manual || manual.attached) ? <span className={styles.size}>{formatSize(file.size)}</span> : null}
         <span className={styles.barEnd}>
-          {exitCode !== undefined ? <span>{`código de saída ${exitCode}`}</span> : null}
+          {exitCode !== null ? <span>{`código de saída ${exitCode}`}</span> : null}
           {reviewedAt ? <span>{formatDateTime(reviewedAt)}</span> : null}
         </span>
       </div>

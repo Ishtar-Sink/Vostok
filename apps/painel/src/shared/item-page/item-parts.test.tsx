@@ -15,6 +15,7 @@ const state = (over: Partial<ItemState> = {}): ItemState => ({
   aval: 'aval até implemented',
   avalOn: true,
   blocked: false,
+  pendency: '',
   wait: null,
   ...over,
 });
@@ -37,17 +38,35 @@ describe('ItemHeader', () => {
 });
 
 describe('ItemStateBand', () => {
-  it('mostra estado, próximo passo e o que espera você', () => {
+  it('mostra estado, próximo passo e a pendência', () => {
     render(<ItemStateBand state={state()} onReveal={() => undefined} />);
     const band = screen.getByRole('region', { name: 'O essencial' });
-    for (const text of ['Estado', '2 de 3', 'tarefas', 'Próximo passo', 'TASK-03 · pendente', 'aval até implemented', 'O que espera você']) {
+    for (const text of ['Estado', '2 de 3', 'tarefas', 'Próximo passo', 'TASK-03 · pendente', 'aval até implemented', 'Pendência']) {
       expect(band.textContent).toContain(text);
     }
   });
 
-  it('sem ação a faixa diz Nada agora.', () => {
+  it('sem pendência a faixa diz Nenhuma', () => {
     render(<ItemStateBand state={state()} onReveal={() => undefined} />);
-    expect(screen.getByText('Nada agora.')).toBeTruthy();
+    expect(screen.getByText('Nenhuma')).toBeTruthy();
+  });
+
+  it('a Pendência traz o texto, as frases e o botão de copiar a frase', () => {
+    const writeText = vi.fn(() => Promise.resolve());
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
+    render(<ItemStateBand state={state({ pendency: 'aguarda o agente', pendencyNotes: ['Evidências conferidas. A finalização começa com “conferi” no chat.'], copy: 'conferi' })} onReveal={() => undefined} />);
+    const band = screen.getByRole('region', { name: 'O essencial' });
+    expect(band.textContent).toContain('aguarda o agente');
+    expect(band.textContent).toContain('Evidências conferidas. A finalização começa com “conferi” no chat.');
+    fireEvent.click(screen.getByRole('button', { name: 'Copiar a frase “conferi”' }));
+    expect(writeText).toHaveBeenCalledWith('conferi');
+  });
+
+  it('só a célula Pendência tem botão', () => {
+    render(<ItemStateBand state={state({ pendency: '1 a conferir', wait: { label: 'Conferir 1 evidência', section: 'evidencias' } })} onReveal={() => undefined} />);
+    expect(screen.getByText('Estado').closest('div')?.querySelector('button')).toBeNull();
+    expect(screen.getByText('Próximo passo').closest('div')?.querySelector('button')).toBeNull();
+    expect(screen.getByText('Pendência').closest('div')?.querySelector('button')?.textContent).toContain('Conferir 1 evidência');
   });
 
   it('a ação de seção chama onReveal', () => {
@@ -92,5 +111,10 @@ describe('item-text', () => {
     expect(leadOf(md)).toBe('Primeira linha com junção.');
     expect(leadOf('# T\n\n## Objetivo\n\nAlvo da spec.\n\n## Escopo\n\nOutro.', 'Objetivo')).toBe('Alvo da spec.');
     expect(leadOf('# T\n\n- só lista')).toBe('');
+  });
+
+  it('leadOf sem a seção pedida devolve vazio', () => {
+    expect(leadOf('# T\n\nTexto solto.', 'Objetivo')).toBe('');
+    expect(leadOf('# T\n\n## Escopo\n\nOutro.', 'Objetivo')).toBe('');
   });
 });

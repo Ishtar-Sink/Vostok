@@ -5,7 +5,9 @@ import { Badge } from '../../../ui/badge/badge';
 import { CheckList } from '../../../ui/check-list/check-list';
 import { CopyButton } from '../../../ui/copy-button/copy-button';
 import type { EvidenceEntry } from '../evidence-list/evidence-items';
-import { isVisual, type SnippetCheck } from './snippet-checks';
+import { NotApplicable } from './not-applicable';
+import { isVisual, verificationOf, type SnippetCheck } from './snippet-checks';
+import { VerificationSummary } from './verification-summary';
 import styles from './evidence-review.module.css';
 
 export type CheckField = 'excerpt' | 'failure';
@@ -13,6 +15,8 @@ export type CheckField = 'excerpt' | 'failure';
 export interface ReviewExplanationProps {
   entry: EvidenceEntry;
   checks: Record<CheckField, SnippetCheck[]>;
+  /** Código de saída gravado no log; null quando o texto não o traz. */
+  exitCode: string | null;
   /** Mensagem no lugar dos resultados enquanto o log não está disponível; vazia com o log lido. */
   logNote: string;
   active: { field: CheckField; id: string } | null;
@@ -70,7 +74,7 @@ export function timeParts(text: string): (string | { label: string; seconds: num
 }
 
 /** Explicação da evidência, na ordem da conferência: o que mostra, onde olhar, a falha e, recolhido, o resto. */
-export function ReviewExplanation({ entry, checks, logNote, active, onSelect, copied, onSeek }: ReviewExplanationProps) {
+export function ReviewExplanation({ entry, checks, exitCode, logNote, active, onSelect, copied, onSeek }: ReviewExplanationProps) {
   const { notes, review } = entry;
   const visual = isVisual(entry.kindLabel);
   const video = entry.kindLabel === 'Vídeo';
@@ -99,8 +103,13 @@ export function ReviewExplanation({ entry, checks, logNote, active, onSelect, co
   const failureChecks = () => checkList('failure');
 
   function checkBlock(field: CheckField) {
-    if (checks[field].length === 0) return null;
-    return <Block title={FIELD[field].title}>{checkList(field)}</Block>;
+    if (checks[field].length > 0) return <Block title={FIELD[field].title}>{checkList(field)}</Block>;
+    const reason = notes.excerpt ? 'o Trecho não tem texto entre crases para buscar.' : 'a tarefa não escreveu um Trecho para buscar.';
+    return (
+      <Block title={FIELD.excerpt.title}>
+        <NotApplicable reason={reason} />
+      </Block>
+    );
   }
 
   const { reason: aval, adjustment } = splitPreviousSnippet(review?.reason ?? '');
@@ -109,10 +118,12 @@ export function ReviewExplanation({ entry, checks, logNote, active, onSelect, co
   const shows = notes.shows ?? notes.proof;
   const reproduce = (notes.reproduce ?? review?.reproduce)?.replace(/^`+|`+$/g, '').trim();
   const covers = (notes.covers ?? '').split(',').map((id) => id.trim()).filter(Boolean);
+  const failureReason = notes.failure ? 'a Falha não tem texto entre crases para buscar.' : 'a tarefa não escreveu uma Falha para buscar.';
   const hasHow = Boolean(review?.tool || entry.kind || review?.how);
 
   return (
     <>
+      <VerificationSummary visual={visual} note={logNote} verification={verificationOf(checks, exitCode)} />
       <Block title="O que mostra">
         {shows ? <Markdown source={shows} /> : <p className={styles.note}>O planejamento não descreveu o que esta evidência mostra.</p>}
       </Block>
@@ -144,12 +155,11 @@ export function ReviewExplanation({ entry, checks, logNote, active, onSelect, co
       ) : (
         <>
           {checkBlock('excerpt')}
-          {notes.failure || checks.failure.length > 0 ? (
-            <Block title={FIELD.failure.title}>
-              {notes.failure ? <Markdown source={notes.failure} /> : null}
-              {checks.failure.length > 0 ? failureChecks() : null}
-            </Block>
-          ) : null}
+          <Block title={FIELD.failure.title}>
+            {notes.failure ? <Markdown source={notes.failure} /> : null}
+            {checks.failure.length > 0 ? failureChecks() : null}
+            {checks.failure.length === 0 ? <NotApplicable reason={failureReason} /> : null}
+          </Block>
         </>
       )}
       {shows && notes.proof && notes.shows ? (

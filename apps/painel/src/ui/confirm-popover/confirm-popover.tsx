@@ -21,6 +21,8 @@ export interface ConfirmPopoverProps extends Omit<
   placeholder?: string;
   /** Exige texto para confirmar. Padrão: texto opcional. */
   required?: boolean;
+  /** O Enter sem Shift confirma, como o botão de confirmar. Padrão: desligado. */
+  confirmOnEnter?: boolean;
   /** Aviso quando falta o texto obrigatório. Padrão: `Obrigatório`. */
   requiredMessage?: string;
   confirmLabel: string;
@@ -46,6 +48,7 @@ export function ConfirmPopover({
   fieldLabel,
   placeholder,
   required = false,
+  confirmOnEnter = false,
   requiredMessage = 'Obrigatório',
   confirmLabel,
   cancelLabel = 'Cancelar',
@@ -112,6 +115,11 @@ export function ConfirmPopover({
           setMissing(false);
         }}
         aria-required={required || undefined}
+        onKeyDown={(event) => {
+          if (!confirmOnEnter || event.key !== 'Enter' || event.shiftKey || event.nativeEvent.isComposing) return;
+          event.preventDefault();
+          if (!loading) confirm();
+        }}
         aria-invalid={missing || undefined}
         aria-describedby={message ? `${base}-msg` : undefined}
       />

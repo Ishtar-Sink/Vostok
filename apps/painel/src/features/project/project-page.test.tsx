@@ -116,4 +116,53 @@ describe('ProjectPage', () => {
     await waitFor(() => expect(fetchMock.mock.calls.length).toBeGreaterThan(1));
     expect(await screen.findByRole('heading', { name: 'Loja' })).toBeTruthy();
   });
+
+  it('o cabeçalho traz o resumo do brief', async () => {
+    open();
+    expect(await screen.findByText('Vender pela internet.')).toBeTruthy();
+  });
+
+  it('a aba Specs agrupa por onda, com o progresso e as canceladas com o motivo', async () => {
+    open({
+      children: [
+        { id: 'SPEC-101', title: 'Catálogo', status: 'refined', tasks_done: 1, tasks_total: 2 },
+        { id: 'SPEC-102', title: 'Carrinho', status: 'draft', tasks_done: 0, tasks_total: 0 },
+      ],
+      cancelled: [{ id: 'SPEC-104', title: 'Cupons', reason: 'o cliente desistiu' }],
+    });
+    await screen.findByRole('list', { name: 'Specs da onda 1' });
+    expect(screen.getAllByRole('heading', { level: 3 }).map((item) => item.textContent)).toEqual(['Onda 1', 'Sem onda', 'Canceladas']);
+    expect(within(screen.getByRole('list', { name: 'Specs da onda 1' })).getByRole('link', { name: /SPEC-101/ }).textContent).toContain('SPEC-101 · 1 de 2');
+    expect(within(screen.getByRole('list', { name: 'Specs sem onda' })).getByRole('link', { name: /SPEC-102/ })).toBeTruthy();
+    expect(within(screen.getByRole('list', { name: 'Canceladas' })).getByText(/o cliente desistiu/)).toBeTruthy();
+  });
+
+  it('a aba Documento traz o brief inteiro e a ordem das specs', async () => {
+    open();
+    await pick('Documento');
+    expect(screen.getByRole('heading', { name: 'Brief' })).toBeTruthy();
+    expect(screen.getByRole('heading', { name: /Ordem das specs/ })).toBeTruthy();
+    expect(screen.getByRole('list', { name: 'Ordem das specs' })).toBeTruthy();
+  });
+
+  it('a aba Pendências lista as pendências', async () => {
+    open();
+    await pick('Pendências (1)');
+    expect(await screen.findByText('PRJ-001: Definir o meio de pagamento')).toBeTruthy();
+  });
+
+  it('a aba Condução e aval traz o aval e as voltas', async () => {
+    open({ loops: [loop] });
+    await pick('Condução e aval');
+    expect(await screen.findByText(/Aval até implemented/)).toBeTruthy();
+    expect(screen.getAllByText(/Voltas detectadas/).length).toBeGreaterThan(0);
+  });
+
+  it('a aba Dados traz Criado, Pesquisa e Arquivo', async () => {
+    open();
+    await pick('Dados');
+    for (const term of ['Criado', 'Pesquisa', 'Arquivo']) expect(await screen.findByText(term, { selector: 'dt' })).toBeTruthy();
+    const arquivo = screen.getByText('Arquivo', { selector: 'dt' }).nextElementSibling;
+    expect(arquivo?.textContent).toBe('vostok/work/projects/PRJ-001');
+  });
 });

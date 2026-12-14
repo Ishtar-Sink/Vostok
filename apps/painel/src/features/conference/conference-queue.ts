@@ -54,17 +54,39 @@ export function nextUndecided(items: QueueItem[], index: number, decisions: Read
   return null;
 }
 
+export function skipToEnd(
+  items: QueueItem[],
+  index: number,
+  decisions: ReadonlyMap<string, Decision>,
+): { items: QueueItem[]; index: number } | null {
+  const moved = [...items.slice(0, index), ...items.slice(index + 1), items[index]];
+  for (let step = 0; step < items.length - 1; step += 1) {
+    const candidate = (index + step) % (items.length - 1);
+    if (!decisions.has(itemKey(moved[candidate]))) return { items: moved, index: candidate };
+  }
+  return null;
+}
+
 function plural(count: number, one: string, many: string): string {
   return `${count} ${count === 1 ? one : many}`;
 }
 
-export function handoffText(session: Session, decisions: ReadonlyMap<string, Decision>, from: QueueItem, to: QueueItem): string {
-  const results = session.items.filter((item) => sameTask(item, from)).map((item) => decisions.get(itemKey(item)));
+export function handoffText(
+  session: Session,
+  decisions: ReadonlyMap<string, Decision>,
+  from: QueueItem,
+  to: QueueItem,
+  skipped: ReadonlySet<string> = new Set(),
+): string {
+  const ofTask = session.items.filter((item) => sameTask(item, from));
+  const results = ofTask.map((item) => decisions.get(itemKey(item)));
+  const skippedCount = ofTask.filter((item) => skipped.has(itemKey(item)) && !decisions.has(itemKey(item))).length;
   const accepted = results.filter((result) => result === 'aceita').length;
   const rejected = results.filter((result) => result === 'recusada').length;
   const parts = [
     accepted > 0 ? plural(accepted, 'aceita', 'aceitas') : '',
     rejected > 0 ? plural(rejected, 'recusada', 'recusadas') : '',
+    skippedCount > 0 ? plural(skippedCount, 'pulada', 'puladas') : '',
   ].filter(Boolean);
   const title = session.tasks.find((task) => task.spec === to.spec && task.task === to.task)?.task_title ?? '';
   return `${from.task}: ${parts.join(', ')}. Próxima: ${to.task} · ${title}`;

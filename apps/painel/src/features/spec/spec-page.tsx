@@ -3,7 +3,7 @@ import { buildReferences, type ReferenceIndex } from '../../shared/references';
 import { useReferencePopover } from '../../shared/ref-popover';
 import { useResource, type PlanDetail, type SpecDetail } from '../../shared/api';
 import { Markdown } from '../../shared/markdown';
-import { onLinkClick } from '../../shared/router';
+import { reviewsOf } from '../../shared/attention';
 import { LoopsPanel } from '../../shared/loops-panel';
 import { AutonomyPanel } from './autonomy-panel';
 import { CancelSection } from './cancel-section';
@@ -78,35 +78,22 @@ export function SpecPage({ id, view, version }: { id: string; view: View; versio
   if (spec.kind === 'loading') return <LoadingState label={`Carregando ${id}`} rows={8} />;
   if (spec.kind === 'error') return <ErrorState title={`Não foi possível abrir ${id}`} description={spec.message} retryLabel="Tentar de novo" onRetry={spec.retry} />;
 
-  const { meta, tasks, plan, plan_outdated } = spec.data;
+  const { meta, plan, plan_outdated } = spec.data;
   const outdated = plan && plan_outdated;
-  const views: { id: View; label: string; show: boolean }[] = [
-    { id: 'documento', label: 'Documento', show: true },
-    { id: 'plano', label: 'Plano', show: plan },
-  ];
 
   return (
     <div className={page.stack}>
       <ItemHeader level="spec" id={meta.id} status={meta.status} title={meta.title} lead={leadOf(spec.data.markdown, 'Objetivo')}>
         <ProjectLine project={meta.parent} wave={meta.project_wave} />
       </ItemHeader>
-      {view === 'plano' ? (
-        <>
-          <nav className={styles.views} aria-label="Visões da spec">
-            {views.filter((item) => item.show).map((item) => (
-              <a key={item.id} href={`/specs/${meta.id}${item.id === 'documento' ? '' : `/${item.id}`}`} onClick={onLinkClick} aria-current={view === item.id ? 'page' : undefined}>{item.label}</a>
-            ))}
-          </nav>
-          <PlanView id={meta.id} version={version} references={references} outdated={outdated} status={meta.status} />
-        </>
-      ) : (
-        <SpecDocument spec={spec.data} itemTabs={itemTabs} references={references} plan={plan} onCancelled={spec.retry} />
-      )}
+      <SpecDocument spec={spec.data} itemTabs={itemTabs} references={references} plan={plan} outdated={outdated} startOnPlan={view === 'plano'} version={version} onCancelled={spec.retry} />
     </div>
   );
 }
 
-function SpecDocument({ spec, itemTabs, references, plan, onCancelled }: { spec: SpecDetail; itemTabs: ItemTabsState; references: ReferenceIndex; plan: boolean; onCancelled: () => void }) {
+type SpecDocumentProps = { spec: SpecDetail; itemTabs: ItemTabsState; references: ReferenceIndex; plan: boolean; outdated: boolean; startOnPlan: boolean; version: number; onCancelled: () => void };
+
+function SpecDocument({ spec, itemTabs, references, plan, outdated, startOnPlan, version, onCancelled }: SpecDocumentProps) {
   const { meta, tasks, markdown } = spec;
   const tabs = useMemo(() => specTabs(markdown), [markdown]);
   const [active, setActive] = useState(() => tabFromHash(window.location.hash, tabs.map((tab) => tab.id)));
@@ -124,14 +111,19 @@ function SpecDocument({ spec, itemTabs, references, plan, onCancelled }: { spec:
     window.addEventListener('hashchange', onHashChange);
     return () => window.removeEventListener('hashchange', onHashChange);
   }, [tabs]);
-  const reviewing = tasks.filter((task) => (task.pending_reviews ?? 0) > 0);
-  const reviews = reviewing.reduce((sum, task) => sum + (task.pending_reviews ?? 0), 0);
+  useEffect(() => {
+    if (startOnPlan && itemTabs.wanted === '') {
+      window.history.replaceState(window.history.state, '', `/specs/${meta.id}`);
+      itemTabs.select('plano');
+    }
+  }, []);
+  const reviews = tasks.reduce((sum, task) => sum + reviewsOf(task), 0);
   const criteria = (markdown.match(/^\s*[-*]\s+\[[ xX]\]\s+\**CA-/gm) ?? []).length;
   const documentHint = [`${tabs.length} ${tabs.length === 1 ? 'parte' : 'partes'}`, criteria > 0 ? `${criteria} ${criteria === 1 ? 'critério' : 'critérios'}` : ''].filter(Boolean).join(' · ');
   const document = (
     <>
       <ItemCard>
-        <ItemCardSection title="Documento" hint={documentHint} actions={plan ? <a href={`/specs/${meta.id}/plano`} onClick={onLinkClick}>Abrir o plano</a> : undefined}>
+        <ItemCardSection title="Documento" hint={[documentHint, outdated ? 'plano desatualizado' : ''].filter(Boolean).join(' · ')} actions={plan ? <a href={`/specs/${meta.id}?aba=plano`} onClick={(event) => { event.preventDefault(); itemTabs.select('plano'); }}>Abrir o plano</a> : undefined}>
           {tabs.length > 0 ? (
             <CardTabs
               label="Partes da spec"
@@ -182,7 +174,8 @@ function SpecDocument({ spec, itemTabs, references, plan, onCancelled }: { spec:
         tabs={[
           tasks.length > 0 ? { id: 'tarefas', label: 'Tarefas', count: countOf(tasks.length), panel: <SpecChildren meta={meta} tasks={tasks} /> } : null,
           { id: 'documento', label: 'Documento', panel: document },
-          reviews > 0 ? { id: 'evidencias', label: 'Evidências', count: countOf(reviews), panel: <SpecReviews meta={meta} tasks={tasks} /> } : null,
+          plan ? { id: 'plano', label: 'Plano', panel: <PlanView id={meta.id} version={version} references={references} outdated={outdated} status={meta.status} /> } : null,
+          tasks.length > 0 ? { id: 'evidencias', label: 'Evidências', count: countOf(reviews), panel: <SpecReviews meta={meta} tasks={tasks} /> } : null,
           { id: 'conducao', label: 'Condução e aval', panel: aval },
           { id: 'dados', label: 'Dados', panel: data },
         ]}

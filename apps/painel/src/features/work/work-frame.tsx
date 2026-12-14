@@ -6,37 +6,41 @@ import { LevelChip } from '../../shared/work-item/level-chip';
 import type { WorkRow } from './work-rows';
 import styles from './work-frame.module.css';
 
-/** Título que leva ao item, com as partes de apoio numa linha apagada. */
-export function TitleCell({ row }: { row: WorkRow }) {
-  return (
-    <span className={styles.titleCell}>
-      <a href={row.href} onClick={onLinkClick} className={styles.title}>{row.title}</a>
-      {row.detail.length > 0 ? <span className={styles.detail}>{row.detail.map((part) => <span key={part}>{part}</span>)}</span> : null}
-    </span>
-  );
-}
-
 export function WorkId({ children }: { children: ReactNode }) {
   return <span className={styles.id}>{children}</span>;
 }
 
 interface ItemCellProps {
   row: WorkRow;
-  open: boolean;
-  onToggle: (key: string) => void;
+  open?: boolean;
+  onToggle?: (key: string) => void;
+  withParent?: boolean;
 }
 
-/** Célula Item da árvore: seta de abrir, chip do nível e ID, recuada pela profundidade. */
-export function ItemCell({ row, open, onToggle }: ItemCellProps) {
+/** Célula Item: seta de abrir, chip do nível, ID e título juntos, recuados pela profundidade; o pai e os detalhes vão na linha de apoio. */
+export function ItemCell({ row, open = false, onToggle, withParent = false }: ItemCellProps) {
   return (
     <span className={styles.item} style={{ '--depth': row.depth } as CSSProperties}>
-      {row.hasChildren ? (
-        <IconButton aria-label={`${open ? 'Fechar' : 'Abrir'} os filhos de ${row.id}`} aria-expanded={open} icon={open ? <ChevronDownIcon /> : <ChevronRightIcon />} onClick={() => onToggle(row.key)} />
-      ) : (
-        <span className={styles.twistSpace} />
-      )}
+      {onToggle ? (
+        row.hasChildren ? (
+          <IconButton aria-label={`${open ? 'Fechar' : 'Abrir'} os filhos de ${row.id}`} aria-expanded={open} icon={open ? <ChevronDownIcon /> : <ChevronRightIcon />} onClick={() => onToggle(row.key)} />
+        ) : (
+          <span className={styles.twistSpace} />
+        )
+      ) : null}
       <LevelChip level={row.level} />
-      <WorkId>{row.id}</WorkId>
+      <span className={styles.titleCell}>
+        <span className={styles.itemTop}>
+          <WorkId>{row.id}</WorkId>
+          <a href={row.href} onClick={onLinkClick} className={styles.title}>{row.title}</a>
+        </span>
+        {withParent || row.detail.length > 0 ? (
+          <span className={styles.detail}>
+            {withParent && row.parent ? <ParentLink row={row} /> : null}
+            {row.detail.map((part) => <span key={part}>{part}</span>)}
+          </span>
+        ) : null}
+      </span>
     </span>
   );
 }

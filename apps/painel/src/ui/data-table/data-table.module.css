@@ -32,3 +32,6 @@
   .table td:not([data-primary])::before { content: attr(data-label); display: block; margin-bottom: 2px; color: var(--text-faint); font-size: var(--font-size-xs); text-transform: uppercase; letter-spacing: 0.06em; }
   .table tbody tr[data-link]:hover td { background: none; }
 }
+
+  .sortButton { all: unset; cursor: pointer; font: inherit; color: inherit; }
+  .sortButton:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }

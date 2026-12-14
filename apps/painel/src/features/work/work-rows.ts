@@ -23,6 +23,9 @@ export interface WorkRow {
   href: string;
   depth: number;
   hasChildren: boolean;
+  pendency: string;
+  wave: string;
+  persona: string;
 }
 
 export interface Work {
@@ -35,6 +38,24 @@ export interface Work {
 }
 
 const TYPE_LABELS: Record<string, string> = { feature: 'Recurso', improvement: 'Melhoria', fix: 'Correção', study: 'Estudo', analysis: 'Análise' };
+
+export const MAX_ROWS = 300;
+export type SortKey = 'wave' | 'persona';
+export interface SortState {
+  key: SortKey;
+  direction: 'ascending' | 'descending';
+}
+
+export function sortRows(rows: WorkRow[], sort: SortState | null): WorkRow[] {
+  if (!sort) return rows;
+  const factor = sort.direction === 'ascending' ? 1 : -1;
+  const empty = (row: WorkRow) => sort.key === 'wave' && row.wave === '';
+  return [...rows].sort((a, b) => {
+    if (empty(a) !== empty(b)) return empty(a) ? 1 : -1;
+    if (sort.key === 'wave') return (Number(a.wave) - Number(b.wave)) * factor;
+    return a.persona.localeCompare(b.persona, 'pt-BR') * factor;
+  });
+}
 
 type SpecKind = 'open' | 'draft' | 'archived';
 
@@ -91,6 +112,9 @@ function specRow(entry: SpecEntry, depth: number): WorkRow {
     href: `/specs/${meta.id}`,
     depth,
     hasChildren: entry.tasks.length > 0,
+    pendency: entry.open ? (specPendency(entry.open)?.text ?? '') : '',
+    wave: '',
+    persona: '',
   };
 }
 
@@ -110,6 +134,9 @@ function taskRow(spec: string, task: TaskSummary, depth: number): WorkRow {
     href: `/tarefas/${spec}/${task.id}`,
     depth,
     hasChildren: false,
+    pendency: taskPendency(task)?.text ?? '',
+    wave: task.wave,
+    persona: task.persona,
   };
 }
 
@@ -157,6 +184,9 @@ export function buildWork(projects: ProjectSummary[] | undefined, overview: Part
     href: `/projetos/${project.id}`,
     depth: 0,
     hasChildren: true,
+    pendency: '',
+    wave: '',
+    persona: '',
   });
 
   const loose = selected.filter((entry) => !entry.meta.parent || !projectIds.has(entry.meta.parent));

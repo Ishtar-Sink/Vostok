@@ -94,6 +94,10 @@ export interface QueueNavigation {
   onNext?: () => void;
   /** Devolve `false` quando a fila não tem outra a conferir. */
   onDecided: (action: 'aceitar' | 'recusar') => boolean;
+  /** Manda a evidência para o fim da fila; devolve `false` quando a fila não tem outra a conferir. */
+  onSkip?: () => boolean;
+  /** Chamado depois de retirar uma decisão. */
+  onWithdrawn?: () => void;
 }
 
 /** Visor da conferência: a explicação da evidência à esquerda e a evidência aberta à direita. */
@@ -101,6 +105,7 @@ export function ReviewViewer({ spec, task, taskStatus, entries, current, onNavig
   const rootRef = useRef<HTMLDivElement>(null);
   const [reload, setReload] = useState(0);
   const [notice, setNotice] = useState<{ text: string; alert: boolean } | null>(null);
+  const [shortcut, setShortcut] = useState<{ action: 'aceitar' | 'recusar'; n: number } | undefined>();
   const text = useEvidenceText(current, reload);
   const [active, setActive] = useState<{ field: CheckField; id: string } | null>(null);
   const [pane, setPane] = useState<ReviewFrameProps['pane']>('side');
@@ -166,17 +171,33 @@ export function ReviewViewer({ spec, task, taskStatus, entries, current, onNavig
   const goNext = queue ? queue.onNext : next && (() => onNavigate(next.name));
   const position = queue ? queue.position : index >= 0 ? `${index + 1} de ${entries.length}` : '';
 
+  function skip() {
+    if (queue?.onSkip && !queue.onSkip()) setNotice({ text: 'Não há outra evidência a conferir na fila.', alert: false });
+  }
+
   function onKeys(event: KeyboardEvent<HTMLDivElement>) {
     if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
     if ((event.target as Element).closest?.('input, textarea')) return;
-    if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
-    const go = event.key === 'ArrowLeft' ? goPrevious : goNext;
-    event.preventDefault();
-    go?.();
+    if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
+      const go = event.key === 'ArrowLeft' ? goPrevious : goNext;
+      event.preventDefault();
+      go?.();
+      return;
+    }
+    const key = event.key.toLowerCase();
+    if (!queue || current.review?.status !== 'a conferir' || (event.target as Element).closest?.('[role="dialog"]')) return;
+    if (key === 'a' || key === 'r') {
+      event.preventDefault();
+      setShortcut((previous) => ({ action: key === 'a' ? 'aceitar' : 'recusar', n: (previous?.n ?? 0) + 1 }));
+    } else if (key === 's') {
+      event.preventDefault();
+      skip();
+    }
   }
 
   function done(action: ReviewAction) {
     if (action === 'retirar') {
+      queue?.onWithdrawn?.();
       setNotice({ text: 'Decisão retirada: a evidência volta para A conferir.', alert: false });
       return;
     }
@@ -225,7 +246,18 @@ export function ReviewViewer({ spec, task, taskStatus, entries, current, onNavig
               {notice.text}
             </p>
           ) : null}
-          {taskStatus !== 'done' ? <ReviewActions spec={spec} task={task} entry={current} onDone={done} onChanged={changed} /> : null}
+          {taskStatus !== 'done' ? (
+            <ReviewActions
+              spec={spec}
+              task={task}
+              entry={current}
+              onDone={done}
+              onChanged={changed}
+              shortcut={shortcut}
+              onSkip={queue?.onSkip ? skip : undefined}
+              keys={Boolean(queue)}
+            />
+          ) : null}
         </>
       }
     />

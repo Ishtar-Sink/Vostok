@@ -43,26 +43,26 @@ describe('SpecPage em abas', () => {
     expect(container.querySelector('details')).toBeNull();
   });
 
-  it('as abas são Tarefas, Documento, Condução e aval e Dados, com Tarefas aberta', async () => {
+  it('as abas são Tarefas, Documento, Plano, Evidências, Condução e aval e Dados, com Tarefas aberta', async () => {
     open(detail());
     await ready();
-    expect(tabs().map((tab) => tab.textContent)).toEqual(['Tarefas2', 'Documento', 'Condução e aval', 'Dados']);
+    expect(tabs().map((tab) => tab.textContent)).toEqual(['Tarefas2', 'Documento', 'Plano', 'Evidências', 'Condução e aval', 'Dados']);
     expect(selected()).toBe('Tarefas2');
   });
 
   it('spec sem tarefas abre em Documento', async () => {
     open(detail('planned', { tasks: [] }));
     await ready();
-    expect(tabs().map((tab) => tab.textContent)).toEqual(['Documento', 'Condução e aval', 'Dados']);
+    expect(tabs().map((tab) => tab.textContent)).toEqual(['Documento', 'Plano', 'Condução e aval', 'Dados']);
     expect(selected()).toBe('Documento');
   });
 
   it('com evidência a conferir aparece a aba Evidências', async () => {
     open(detail('planned', { tasks: [task('TASK-01', 'done'), { ...task('TASK-02', 'in_progress'), pending_reviews: 2 }] }));
     await ready();
-    expect(tabs().map((tab) => tab.textContent)).toEqual(['Tarefas2', 'Documento', 'Evidências2', 'Condução e aval', 'Dados']);
+    expect(tabs().map((tab) => tab.textContent)).toEqual(['Tarefas2', 'Documento', 'Plano', 'Evidências2', 'Condução e aval', 'Dados']);
     pick('Evidências (2)');
-    const list = screen.getByRole('list', { name: 'Evidências a conferir' });
+    const list = screen.getByRole('list', { name: 'Evidências por tarefa' });
     expect(list.textContent).toContain('2 a conferir');
   });
 

@@ -75,7 +75,7 @@ describe('TaskPage', () => {
     mockFetch(taskDetail());
     render(<TaskPage spec="SPEC-001" task="TASK-02" version={0} />);
     await openEvidence();
-    expect(await screen.findByText(/aparecem aqui quando a tarefa é finalizada/)).toBeTruthy();
+    expect(await screen.findByText('Sem evidências. Geradas na execução da tarefa.')).toBeTruthy();
     cleanup();
     mockFetch({ erro: 'x' }, 500);
     render(<TaskPage spec="SPEC-001" task="TASK-02" version={0} />);
@@ -251,6 +251,17 @@ describe('Barra da onda', () => {
     expect(bar.textContent).toContain('TASK-02 · Onda 1 · 2 de 3');
     expect(within(bar).getByRole('link', { name: 'Tarefa anterior: TASK-01' }).getAttribute('href')).toBe('/tarefas/SPEC-001/TASK-01');
     expect(within(bar).getByRole('link', { name: 'Próxima tarefa: TASK-03' }).getAttribute('href')).toBe('/tarefas/SPEC-001/TASK-03');
+  });
+
+  it('o clique nas setas troca de tarefa e a do meio mostra 2 de 3', async () => {
+    mockRoutes({ 'TASK-02': taskDetail({ wave: '1' }) });
+    const bar = await renderTask();
+    expect(bar.textContent).toContain('TASK-02 · Onda 1 · 2 de 3');
+    fireEvent.click(within(bar).getByRole('link', { name: 'Próxima tarefa: TASK-03' }));
+    expect(window.location.pathname).toBe('/tarefas/SPEC-001/TASK-03');
+    history.replaceState(null, '', '/');
+    fireEvent.click(within(bar).getByRole('link', { name: 'Tarefa anterior: TASK-01' }));
+    expect(window.location.pathname).toBe('/tarefas/SPEC-001/TASK-01');
   });
 
   it('abre a próxima com → e a anterior com ←', async () => {

@@ -1,6 +1,6 @@
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import axe from 'axe-core';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { DataTable, PrimaryCell, ProgressCell, type Column } from './data-table';
 import css from './data-table.module.css?raw';
 
@@ -74,6 +74,19 @@ describe('DataTable', () => {
   it('a fonte do ID e o raio vêm dos tokens', () => {
     expect(css).toContain('font-family: var(--font-mono)');
     expect(css).toMatch(/\.frame\s*\{[^}]*border-radius:\s*var\(--radius-lg\)/);
+  });
+
+  it('coluna ordenável mostra um botão com aria-sort e chama onToggle', () => {
+    const onToggle = vi.fn();
+    const colunasOrdenaveis: Column<Row>[] = [
+      { id: 'id', header: 'ID', cell: (r) => r.id },
+      { id: 'wave', header: 'Onda', cell: () => '1', sort: { direction: 'ascending', onToggle } },
+    ];
+    render(<DataTable caption="t" columns={colunasOrdenaveis} rows={[{ id: 'a', n: 1 }]} rowKey={(r) => r.id} />);
+    expect(screen.getByRole('columnheader', { name: 'Onda' }).getAttribute('aria-sort')).toBe('ascending');
+    fireEvent.click(screen.getByRole('button', { name: 'Onda' }));
+    expect(onToggle).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole('button', { name: 'ID' })).toBeNull();
   });
 
   it('não tem violação de acessibilidade', async () => {

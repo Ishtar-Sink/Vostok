@@ -14,7 +14,8 @@
 .titleCell { display: grid; gap: calc(var(--space) / 2); }
 .title { color: var(--text); font-weight: var(--font-weight-semibold); text-decoration: none; }
 .detail { color: var(--text-muted); font-size: var(--font-size-xs); }
-.detail > span + span::before { content: ' · '; }
+.detail > * + *::before { content: ' · '; }
+.itemTop { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--s2); }
 .tableWrap th { height: calc(var(--space) * 9); padding: var(--s2) var(--s4); background: var(--surface-muted); color: var(--text-muted); font-size: var(--font-size-xs); font-weight: var(--font-weight-bold); letter-spacing: 0; text-transform: none; }
 .tableWrap td { height: calc(var(--s6) * 2); padding: var(--s2) var(--s4); }
 .parentLink { color: var(--primary); font-family: var(--font-mono); font-size: var(--font-size-xs); text-decoration: none; }

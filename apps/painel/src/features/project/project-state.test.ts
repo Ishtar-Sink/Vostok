@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { ProjectDetail } from '../../shared/api';
-import { projectState } from './project-state';
+import { groupByWave, projectState } from './project-state';
 
 const child = (id: string, status: string) => ({ id, title: id, status, tasks_done: 0, tasks_total: 0 });
 const aval = { desde: 'clear', ate: 'implemented', motivo: 'm', data: '2026-12-01', correlation_hash: '', children_hash: '', revogado: '' };
@@ -55,5 +55,27 @@ describe('projectState', () => {
     const clean = projectState(project());
     expect(clean.pendency).toBe('');
     expect(clean.wait).toBeNull();
+  });
+});
+
+describe('groupByWave', () => {
+  const plain = (id: string) => ({ id, title: id, status: 'draft', tasks_done: 0, tasks_total: 0 });
+  const wave = (number: number, ...specs: string[]) => ({ wave: number, specs: specs.map((spec) => ({ proposed: `P-${spec}`, title: spec, spec, status: '' })) });
+
+  it('agrupa as specs pela onda da decomposição e deixa as sem onda por último', () => {
+    expect(groupByWave([plain('A'), plain('B'), plain('C')], [wave(1, 'A'), wave(2, 'C')])).toEqual([
+      { title: 'Onda 1', children: [plain('A')] },
+      { title: 'Onda 2', children: [plain('C')] },
+      { title: 'Sem onda', children: [plain('B')] },
+    ]);
+  });
+
+  it('a onda sem spec criada não aparece', () => {
+    expect(groupByWave([plain('A')], [wave(1, 'A'), wave(2)])).toEqual([{ title: 'Onda 1', children: [plain('A')] }]);
+  });
+
+  it('sem nenhuma spec numa onda devolve um grupo sem título', () => {
+    expect(groupByWave([plain('A')], [])).toEqual([{ title: '', children: [plain('A')] }]);
+    expect(groupByWave([], [wave(1, 'A')])).toEqual([]);
   });
 });

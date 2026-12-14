@@ -23,12 +23,18 @@ export function SpecChildren({ meta, tasks }: { meta: SpecMeta; tasks: TaskSumma
   );
 }
 
+const noun = (count: number, one: string, many: string) => `${String(count)} ${count === 1 ? one : many}`;
+
+export function evidenceSummary(task: TaskSummary): string {
+  const counts = task.evidence_counts ?? { a_conferir: task.pending_reviews ?? 0, nao_geradas: 0, recusadas: 0, conferidas: 0 };
+  return [`${String(counts.a_conferir)} a conferir`, noun(counts.nao_geradas, 'não gerada', 'não geradas'), noun(counts.recusadas, 'recusada', 'recusadas'), noun(counts.conferidas, 'conferida', 'conferidas')].join(' · ');
+}
+
 export function SpecReviews({ meta, tasks }: { meta: SpecMeta; tasks: TaskSummary[] }) {
-  const reviewing = tasks.filter((task) => (task.pending_reviews ?? 0) > 0);
   return (
     <ChildRows
-      label="Evidências a conferir"
-      rows={reviewing.map((task) => ({ level: 'task', id: task.id, title: task.title, href: `/tarefas/${meta.id}/${task.id}#evidencias`, detail: `${task.pending_reviews} a conferir`, status: task.status }))}
+      label="Evidências por tarefa"
+      rows={tasks.map((task) => ({ level: 'task', id: task.id, title: task.title, href: `/tarefas/${meta.id}/${task.id}?aba=evidencias`, detail: evidenceSummary(task), status: task.status }))}
     />
   );
 }
@@ -42,8 +48,12 @@ export function SpecDetails({ meta, path }: { meta: SpecMeta; path: string }) {
           ['Status', statusLabel(meta.status)],
           ['Tipo', TYPE_LABELS[meta.type] ?? meta.type],
           ['Autor', meta.author],
+          ['Projeto', meta.parent || '—'],
+          ['Onda', meta.project_wave || '—'],
           ['Criada', formatDate(meta.created_at)],
+          ['Refinada', formatDate(meta.refined_at)],
           ['Aprovada', formatDate(meta.approved_at)],
+          ['Atualizada', formatDate(meta.updated_at)],
           cancelled && ['Cancelada', formatDate(meta.cancelled_at ?? '')],
           cancelled && ['Motivo', meta.cancel_reason || '—'],
           ['Ajustes', meta.adjustments || '0'],

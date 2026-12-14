@@ -1,6 +1,6 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
-import { acceptEvidence, type EvidenceReview as Review } from '../../../shared/api';
+import { acceptEvidence, withdrawReview, type EvidenceReview as Review } from '../../../shared/api';
 import type { EvidenceEntry } from '../evidence-list/evidence-items';
 import { zIndex } from '../../../theme/tokens';
 import bottomNavCss from '../../../ui/app-shell/bottom-nav.module.css?raw';
@@ -156,8 +156,17 @@ describe('altura da tela cheia', () => {
 
 
 describe('Navegação da fila', () => {
-  function openInQueue(queue: { position: string; onPrevious?: () => void; onNext?: () => void; onDecided: (action: 'aceitar' | 'recusar') => boolean }) {
-    const current = entry({ review: { sha256: 'h1' } });
+  function openInQueue(
+    queue: {
+      position: string;
+      onPrevious?: () => void;
+      onNext?: () => void;
+      onDecided: (action: 'aceitar' | 'recusar') => boolean;
+      onSkip?: () => boolean;
+      onWithdrawn?: () => void;
+    },
+    current = entry({ review: { sha256: 'h1' } }),
+  ) {
     const onNavigate = vi.fn();
     const view = render(
       <ReviewViewer spec="SPEC-001" task="TASK-02" taskStatus="executed" entries={[current]} current={current} onNavigate={onNavigate} onClose={vi.fn()} queue={queue} />,
@@ -207,5 +216,53 @@ describe('Navegação da fila', () => {
     openInQueue({ position: '1 de 1', onDecided: vi.fn(() => false) });
     await acceptCurrent();
     expect((await screen.findByText('Não há outra evidência a conferir na fila.')).getAttribute('role')).toBe('status');
+  });
+
+  it('A abre o aceite e R a recusa só com a fila', () => {
+    mockFiles();
+    const alone = open(entry());
+    fireEvent.keyDown(alone.container.firstElementChild!, { key: 'a' });
+    expect(screen.queryByRole('dialog')).toBeNull();
+    alone.unmount();
+
+    const { container } = openInQueue({ position: '1 de 2', onDecided: vi.fn(() => true) });
+    fireEvent.keyDown(container.firstElementChild!, { key: 'a' });
+    expect(screen.getByRole('dialog', { name: 'Aceitar a evidência' })).toBeTruthy();
+    fireEvent.click(within(screen.getByRole('dialog', { name: 'Aceitar a evidência' })).getByRole('button', { name: 'Cancelar' }));
+    fireEvent.keyDown(container.firstElementChild!, { key: 'r' });
+    expect(screen.getByRole('dialog', { name: 'Recusar a evidência' })).toBeTruthy();
+  });
+
+  it('S entrega o pulo à fila e avisa quando não há outra', () => {
+    mockFiles();
+    const onSkip = vi.fn(() => false);
+    const { container } = openInQueue({ position: '1 de 1', onDecided: vi.fn(() => true), onSkip });
+    fireEvent.keyDown(container.firstElementChild!, { key: 's' });
+    fireEvent.click(screen.getByRole('button', { name: 'Pular' }));
+    expect(onSkip).toHaveBeenCalledTimes(2);
+    expect(screen.getByText('Não há outra evidência a conferir na fila.').getAttribute('role')).toBe('status');
+  });
+
+  it('os atalhos não valem com o foco num campo de texto', () => {
+    mockFiles();
+    const onSkip = vi.fn(() => true);
+    const { container } = openInQueue({ position: '1 de 2', onDecided: vi.fn(() => true), onSkip });
+    fireEvent.keyDown(container.firstElementChild!, { key: 'r' });
+    const field = screen.getByRole('textbox', { name: 'Motivo da recusa' });
+    fireEvent.keyDown(field, { key: 's' });
+    fireEvent.keyDown(field, { key: 'a' });
+    expect(onSkip).not.toHaveBeenCalled();
+    expect(screen.getAllByRole('dialog')).toHaveLength(1);
+  });
+
+  it('entrega a retirada à fila', async () => {
+    mockFiles();
+    vi.mocked(withdrawReview).mockResolvedValue({ ok: true });
+    const onWithdrawn = vi.fn();
+    openInQueue({ position: '1 de 2', onDecided: vi.fn(() => true), onWithdrawn }, entry({ review: { status: 'conferida', sha256: 'h1' } }));
+    fireEvent.click(screen.getByRole('button', { name: 'Retirar conferência' }));
+    fireEvent.input(screen.getByRole('textbox', { name: 'Motivo da retirada' }), { target: { value: 'engano' } });
+    fireEvent.click(within(screen.getByRole('dialog', { name: 'Retirar a decisão' })).getByRole('button', { name: 'Retirar' }));
+    await waitFor(() => expect(onWithdrawn).toHaveBeenCalledTimes(1));
   });
 });

@@ -31,7 +31,7 @@ export const projects = [project('PRJ-001'), project('PRJ-002', { archived: true
 export const overview: Overview = {
   project: 'x',
   specs: [
-    { meta: meta('SPEC-001', { parent: 'PRJ-001' }), plan: true, plan_outdated: false, tasks: [task('TASK-01', 'done'), task('TASK-02', 'approved', { wave: '' }), task('TASK-03', 'blocked')] },
+    { meta: meta('SPEC-001', { parent: 'PRJ-001' }), plan: true, plan_outdated: false, tasks: [task('TASK-01', 'done', { persona: 'dev' }), task('TASK-02', 'approved', { wave: '', persona: 'qa' }), task('TASK-03', 'blocked', { persona: 'arq' })] },
     { meta: meta('SPEC-004', { status: 'draft' }), plan: false, plan_outdated: false, tasks: [] },
   ],
   archived: [

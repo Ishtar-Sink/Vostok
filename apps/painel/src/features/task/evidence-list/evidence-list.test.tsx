@@ -96,13 +96,22 @@ describe('EvidenceList', () => {
     expect(within(row).getAllByText(/a\.txt/).length).toBeGreaterThan(0);
   });
 
-  it('mostra os cards com ID, tipo, título, estado e data, sem preview', () => {
+  it('mostra os cards com ID, tipo, título, estado e data, sem preview no log', () => {
     render(<EvidenceList detail={detail(MIXED, [], VERIFICATION)} headingId="evidencias" />);
     fireEvent.click(screen.getByRole('button', { name: 'Cards' }));
     const card = screen.getByText('Testes do quadro passam').closest('button') as HTMLElement;
     for (const text of ['EV-04', 'Log', 'Conferida', '02/01/2020']) expect(within(card).getByText(text)).toBeTruthy();
-    const container = card.parentElement as HTMLElement;
-    expect(container.querySelector('img, video, pre')).toBeNull();
+    expect(card.querySelector('img, video, pre')).toBeNull();
+  });
+
+  it('o card do print mostra a miniatura da imagem e a lista não mostra', () => {
+    render(<EvidenceList detail={detail(MIXED)} headingId="evidencias" />);
+    expect(document.querySelector('img')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Cards' }));
+    const thumb = document.querySelector('img') as HTMLImageElement;
+    expect(thumb.getAttribute('src')).toBe('/arquivos/x/tela.png');
+    expect(thumb.getAttribute('alt')).toBe('');
+    expect(document.querySelectorAll('img')).toHaveLength(1);
   });
 
   it('lembra a visualização escolhida ao recarregar', () => {
@@ -209,7 +218,7 @@ describe('EvidenceList', () => {
 
   it('mostra o aviso sem evidências e sem resumo', () => {
     render(<EvidenceList detail={detail([])} headingId="evidencias" />);
-    expect(screen.getByText('Elas aparecem aqui quando a tarefa é finalizada.')).toBeTruthy();
+    expect(screen.getByText('Sem evidências. Geradas na execução da tarefa.')).toBeTruthy();
     expect(screen.queryByRole('group', { name: 'Filtrar por estado' })).toBeNull();
   });
 });

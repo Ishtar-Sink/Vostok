@@ -1,6 +1,6 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { acceptEvidence, rejectEvidence, type TaskDetail } from '../../shared/api';
+import { acceptEvidence, rejectEvidence, withdrawReview, type TaskDetail } from '../../shared/api';
 import type { ConferenceQueue } from '../../shared/review-queue-api';
 import { ConferencePage } from './conference-page';
 
@@ -18,6 +18,7 @@ beforeAll(() => {
 
 beforeEach(() => {
   window.history.pushState(null, '', '/conferir');
+  DETAILS = buildDetails();
 });
 
 afterEach(() => {
@@ -46,13 +47,17 @@ function detail(task: string, items: Item[]): TaskDetail {
   };
 }
 
-const DETAILS: Record<string, TaskDetail> = {
-  '/api/tarefas/SPEC-001/TASK-01': detail('TASK-01', [
-    { id: 'EV-01', name: 'log.txt', title: 'Log da casca' },
-    { id: 'EV-02', name: 'tela.txt', title: 'Tela da casca' },
-  ]),
-  '/api/tarefas/SPEC-001/TASK-02': detail('TASK-02', [{ id: 'EV-01', name: 'log.txt', title: 'Log do Início' }]),
-};
+function buildDetails(): Record<string, TaskDetail> {
+  return {
+    '/api/tarefas/SPEC-001/TASK-01': detail('TASK-01', [
+      { id: 'EV-01', name: 'log.txt', title: 'Log da casca' },
+      { id: 'EV-02', name: 'tela.txt', title: 'Tela da casca' },
+    ]),
+    '/api/tarefas/SPEC-001/TASK-02': detail('TASK-02', [{ id: 'EV-01', name: 'log.txt', title: 'Log do Início' }]),
+  };
+}
+
+let DETAILS = buildDetails();
 
 function mockApi(queue: ConferenceQueue = QUEUE) {
   const fetchMock = vi.fn((url: string) => {
@@ -65,6 +70,15 @@ function mockApi(queue: ConferenceQueue = QUEUE) {
 }
 
 const popover = (name: string) => screen.getByRole('dialog', { name });
+
+function keys(): HTMLElement {
+  return screen.getByRole('region', { name: 'Conferência de evidências' }).querySelector<HTMLElement>('[tabindex="-1"]')!;
+}
+
+function markDecided(index: number) {
+  const reviews = DETAILS['/api/tarefas/SPEC-001/TASK-01'].reviews!;
+  reviews[index] = { ...reviews[index], status: 'conferida', reason: 'ok', reviewed_at: '2026-12-14T10:00:00Z' };
+}
 
 function accept() {
   fireEvent.click(screen.getByRole('button', { name: 'Aceitar' }));
@@ -174,7 +188,6 @@ describe('ConferencePage', () => {
     mockApi();
     render(<ConferencePage entry={NO_ENTRY} version={0} />);
     await screen.findByRole('heading', { name: 'Log da casca' });
-    const keys = () => screen.getByRole('region', { name: 'Conferência de evidências' }).querySelector('[tabindex="-1"]')!;
     fireEvent.keyDown(keys(), { key: 'ArrowRight' });
     await screen.findByRole('heading', { name: 'Tela da casca' });
     fireEvent.keyDown(keys(), { key: 'ArrowRight' });
@@ -211,5 +224,126 @@ describe('ConferencePage', () => {
     await screen.findByRole('heading', { name: 'Log da casca' });
     fireEvent.click(screen.getByRole('button', { name: 'Fechar (Esc)' }));
     expect(window.location.pathname).toBe('/');
+  });
+  it('pular deixa a evidência para o fim da fila sem decidir', async () => {
+    mockApi();
+    vi.mocked(acceptEvidence).mockResolvedValue({ ok: true });
+    render(<ConferencePage entry={NO_ENTRY} version={0} />);
+    await screen.findByRole('heading', { name: 'Log da casca' });
+    fireEvent.click(screen.getByRole('button', { name: 'Pular' }));
+    await screen.findByRole('heading', { name: 'Tela da casca' });
+    expect(screen.getByText('1 de 3 · TASK-01: 1 de 2')).toBeTruthy();
+    expect(screen.getByText('0 de 3 decididas')).toBeTruthy();
+    expect(acceptEvidence).not.toHaveBeenCalled();
+    fireEvent.keyDown(keys(), { key: 'ArrowRight' });
+    await screen.findByRole('heading', { name: 'Log do Início' });
+    fireEvent.keyDown(keys(), { key: 'ArrowRight' });
+    await screen.findByRole('heading', { name: 'Log da casca' });
+    expect(screen.getByText('3 de 3 · TASK-01: 2 de 2')).toBeTruthy();
+  });
+
+  it('pular na última da tarefa traz o aviso com a pulada', async () => {
+    mockApi();
+    render(<ConferencePage entry={{ spec: 'SPEC-001', task: 'TASK-01', evidence: 'EV-02' }} version={0} />);
+    await screen.findByRole('heading', { name: 'Tela da casca' });
+    fireEvent.click(screen.getByRole('button', { name: 'Pular' }));
+    await screen.findByRole('heading', { name: 'Log do Início' });
+    expect(screen.getByText('2 de 3 · TASK-02: 1 de 1')).toBeTruthy();
+    expect(screen.getByText('TASK-01: 1 pulada. Próxima: TASK-02 · Início')).toBeTruthy();
+  });
+
+  it('S pula e A abre o aceite que Enter confirma', async () => {
+    mockApi();
+    vi.mocked(acceptEvidence).mockResolvedValue({ ok: true });
+    render(<ConferencePage entry={NO_ENTRY} version={0} />);
+    await screen.findByRole('heading', { name: 'Log da casca' });
+    fireEvent.keyDown(keys(), { key: 's' });
+    await screen.findByRole('heading', { name: 'Tela da casca' });
+    fireEvent.keyDown(keys(), { key: 'a' });
+    fireEvent.keyDown(within(popover('Aceitar a evidência')).getByRole('textbox'), { key: 'Enter' });
+    expect(acceptEvidence).toHaveBeenCalledWith('SPEC-001', 'TASK-01', 'EV-02', 'h1', '');
+    await screen.findByRole('heading', { name: 'Log do Início' });
+  });
+
+  it('R abre a recusa e Enter sem motivo não grava', async () => {
+    mockApi();
+    vi.mocked(rejectEvidence).mockResolvedValue({ ok: true });
+    render(<ConferencePage entry={NO_ENTRY} version={0} />);
+    await screen.findByRole('heading', { name: 'Log da casca' });
+    fireEvent.keyDown(keys(), { key: 'r' });
+    const field = within(popover('Recusar a evidência')).getByRole('textbox');
+    fireEvent.keyDown(field, { key: 'Enter' });
+    expect(rejectEvidence).not.toHaveBeenCalled();
+    expect(screen.getByRole('alert').textContent).toBe('Obrigatório');
+    fireEvent.input(field, { target: { value: 'falta o título' } });
+    fireEvent.keyDown(field, { key: 'Enter' });
+    await waitFor(() => expect(rejectEvidence).toHaveBeenCalledWith('SPEC-001', 'TASK-01', 'EV-01', 'h1', 'falta o título'));
+  });
+
+  it('Esc com a caixa aberta só cancela a caixa', async () => {
+    mockApi();
+    render(<ConferencePage entry={NO_ENTRY} version={0} />);
+    await screen.findByRole('heading', { name: 'Log da casca' });
+    fireEvent.keyDown(keys(), { key: 'a' });
+    fireEvent.keyDown(within(popover('Aceitar a evidência')).getByRole('textbox'), { key: 'Escape' });
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(window.location.pathname).toBe('/conferir');
+  });
+
+  it('Esc sai e mantém o que já foi decidido', async () => {
+    mockApi();
+    vi.mocked(acceptEvidence).mockResolvedValue({ ok: true });
+    render(<ConferencePage entry={NO_ENTRY} version={0} />);
+    await screen.findByRole('heading', { name: 'Log da casca' });
+    accept();
+    await screen.findByRole('heading', { name: 'Tela da casca' });
+    fireEvent.keyDown(keys(), { key: 'Escape' });
+    expect(window.location.pathname).toBe('/');
+    expect(acceptEvidence).toHaveBeenCalledTimes(1);
+    expect(rejectEvidence).not.toHaveBeenCalled();
+    expect(withdrawReview).not.toHaveBeenCalled();
+  });
+
+  it('voltar a uma decidida mostra o aval e Retirar', async () => {
+    mockApi();
+    vi.mocked(acceptEvidence).mockResolvedValue({ ok: true });
+    render(<ConferencePage entry={NO_ENTRY} version={0} />);
+    await screen.findByRole('heading', { name: 'Log da casca' });
+    accept();
+    await screen.findByRole('heading', { name: 'Tela da casca' });
+    markDecided(0);
+    fireEvent.click(screen.getByRole('button', { name: 'Anterior (←)' }));
+    await screen.findByRole('heading', { name: 'Log da casca' });
+    expect(screen.getByText(/Aval: “ok”/)).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Retirar conferência' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Aceitar' })).toBeNull();
+  });
+
+  it('retirar devolve a evidência às decididas a menos', async () => {
+    mockApi();
+    vi.mocked(acceptEvidence).mockResolvedValue({ ok: true });
+    vi.mocked(withdrawReview).mockResolvedValue({ ok: true });
+    render(<ConferencePage entry={NO_ENTRY} version={0} />);
+    await screen.findByRole('heading', { name: 'Log da casca' });
+    accept();
+    await screen.findByRole('heading', { name: 'Tela da casca' });
+    markDecided(0);
+    fireEvent.click(screen.getByRole('button', { name: 'Anterior (←)' }));
+    await screen.findByRole('heading', { name: 'Log da casca' });
+    fireEvent.click(screen.getByRole('button', { name: 'Retirar conferência' }));
+    fireEvent.input(screen.getByRole('textbox', { name: 'Motivo da retirada' }), { target: { value: 'engano' } });
+    fireEvent.click(within(popover('Retirar a decisão')).getByRole('button', { name: 'Retirar' }));
+    await waitFor(() => expect(withdrawReview).toHaveBeenCalledWith('SPEC-001', 'TASK-01', 'EV-01', 'h1', 'engano'));
+    expect(await screen.findByText('Decisão retirada: a evidência volta para A conferir.')).toBeTruthy();
+    expect(screen.getByText('0 de 3 decididas')).toBeTruthy();
+  });
+
+  it('devolve o foco ao visor quando ele cai no corpo da página', async () => {
+    mockApi();
+    const { rerender } = render(<ConferencePage entry={NO_ENTRY} version={0} />);
+    await screen.findByRole('heading', { name: 'Log da casca' });
+    (document.activeElement as HTMLElement).blur();
+    rerender(<ConferencePage entry={NO_ENTRY} version={1} />);
+    await waitFor(() => expect(document.activeElement).toBe(keys()));
   });
 });

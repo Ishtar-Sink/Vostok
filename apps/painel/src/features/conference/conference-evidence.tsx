@@ -23,6 +23,11 @@ export function ConferenceEvidence({ item, version, queue, onClose }: Conference
     layer.current?.querySelector<HTMLElement>('[tabindex="-1"]')?.focus({ preventScroll: true });
   }, [Boolean(entry)]);
 
+  // depois de retirar, o botão some e o foco cai no corpo: sem o visor em foco, Esc e os atalhos não chegam
+  useEffect(() => {
+    if (document.activeElement === document.body) layer.current?.querySelector<HTMLElement>('[tabindex="-1"]')?.focus({ preventScroll: true });
+  });
+
   if (detail.kind === 'loading') return <LoadingState className={styles.state} label="Carregando a evidência" />;
   if (detail.kind === 'error') return <ErrorState className={styles.state} description={detail.message} onRetry={detail.retry} />;
   if (!entry) {

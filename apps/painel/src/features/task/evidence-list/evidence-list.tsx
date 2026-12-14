@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { formatDateTime, type TaskDetail } from '../../../shared/api';
+import { fileUrl, formatDateTime, type TaskDetail } from '../../../shared/api';
 import { Badge, type BadgeTone } from '../../../ui/badge/badge';
 import { ListIcon } from '../../../ui/view-switcher/view-icons';
 import { ViewSwitcher } from '../../../ui/view-switcher/view-switcher';
@@ -94,6 +94,7 @@ function Card({ entry, onOpen }: ItemProps) {
         <span className={styles.id}>{entry.id}</span>
         <Badge tone="neutral">{entry.kindLabel}</Badge>
       </span>
+      {entry.kindLabel === 'Print' && entry.file ? <img src={fileUrl(entry.file.path)} alt="" loading="lazy" className={styles.thumb} /> : null}
       <span className={styles.cardTitle}>{entry.title}</span>
       {file && <small className={styles.cardFile}>{file}</small>}
       <span className={styles.foot}>
@@ -123,7 +124,7 @@ export function EvidenceList({ detail, headingId }: EvidenceListProps) {
         <h2 id={headingId} className={styles.title}>
           Evidências
         </h2>
-        <p className={styles.muted}>Elas aparecem aqui quando a tarefa é finalizada.</p>
+        <p className={styles.muted}>Sem evidências. Geradas na execução da tarefa.</p>
       </>
     );
   }

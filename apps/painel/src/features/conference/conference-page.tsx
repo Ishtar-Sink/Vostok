@@ -7,7 +7,7 @@ import { Button, EmptyState, ErrorState, LoadingState, Toast, ToastRegion } from
 import frameStyles from '../task/evidence-review/review-frame.module.css';
 import { ConferenceEvidence } from './conference-evidence';
 import { ConferenceProgress } from './conference-progress';
-import { handoffText, itemKey, nextUndecided, sessionOf, type Decision, type Session } from './conference-queue';
+import { handoffText, itemKey, nextUndecided, sessionOf, skipToEnd, type Decision, type Session } from './conference-queue';
 import styles from './conference-page.module.css';
 
 export interface ConferencePageProps {
@@ -25,7 +25,10 @@ function ConferenceJourney({ session, version, onClose }: ConferenceJourneyProps
   const [index, setIndex] = useState(session.start);
   const [decisions, setDecisions] = useState<ReadonlyMap<string, Decision>>(new Map());
   const [handoff, setHandoff] = useState<string | null>(null);
-  const current = session.items[index];
+  const [items, setItems] = useState(session.items);
+  const [skipped, setSkipped] = useState<ReadonlySet<string>>(new Set());
+  const live: Session = { ...session, items };
+  const current = items[index];
 
   function go(target: number) {
     setHandoff(null);
@@ -35,25 +38,46 @@ function ConferenceJourney({ session, version, onClose }: ConferenceJourneyProps
   function decided(action: 'aceitar' | 'recusar'): boolean {
     const updated = new Map(decisions).set(itemKey(current), action === 'aceitar' ? 'aceita' : 'recusada');
     setDecisions(updated);
-    const target = nextUndecided(session.items, index, updated);
+    const target = nextUndecided(items, index, updated);
     if (target === null) return false;
-    const following = session.items[target];
+    const following = items[target];
     const changesTask = following.spec !== current.spec || following.task !== current.task;
-    setHandoff(changesTask ? handoffText(session, updated, current, following) : null);
+    setHandoff(changesTask ? handoffText(live, updated, current, following, skipped) : null);
     setIndex(target);
     return true;
   }
 
+  function skip(): boolean {
+    const moved = skipToEnd(items, index, decisions);
+    if (!moved) return false;
+    const marked = new Set(skipped).add(itemKey(current));
+    const following = moved.items[moved.index];
+    const changesTask = following.spec !== current.spec || following.task !== current.task;
+    setSkipped(marked);
+    setItems(moved.items);
+    setIndex(moved.index);
+    setHandoff(changesTask ? handoffText({ ...session, items: moved.items }, decisions, current, following, marked) : null);
+    return true;
+  }
+
+  function withdrawn() {
+    const rest = new Map(decisions);
+    rest.delete(itemKey(current));
+    setDecisions(rest);
+  }
+
   const queue = {
-    position: `${index + 1} de ${session.items.length}`,
+    position: `${index + 1} de ${items.length}`,
     onPrevious: index > 0 ? () => go(index - 1) : undefined,
-    onNext: index < session.items.length - 1 ? () => go(index + 1) : undefined,
+    onNext: index < items.length - 1 ? () => go(index + 1) : undefined,
     onDecided: decided,
+    onSkip: skip,
+    onWithdrawn: withdrawn,
   };
 
   return (
     <>
-      <ConferenceProgress session={session} index={index} decisions={decisions} />
+      <ConferenceProgress session={live} index={index} decisions={decisions} />
       <ConferenceEvidence key={itemKey(current)} item={current} version={version} onClose={onClose} queue={queue} />
       {handoff ? (
         <ToastRegion className={styles.handoff}>

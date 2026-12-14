@@ -4,7 +4,6 @@ import { statusLabel, statusTone } from '../../shared/status';
 import { Badge } from '../../ui/badge/badge';
 import page from '../../shared/page.module.css';
 import { FactGrid } from '../../shared/item-page/item-card';
-import card from '../../shared/item-page/item-page.module.css';
 import styles from './project-page.module.css';
 
 export function WavesSection({ waves }: { waves: ProjectWave[] }) {
@@ -61,10 +60,5 @@ export function AutonomySection({ autonomy }: { autonomy: ProjectAutonomy | null
 }
 
 export function ProjectFiles({ meta, path }: { meta: ProjectDetail['meta']; path: string }) {
-  return (
-    <>
-      <FactGrid facts={[['Criado', formatDate(meta.created_at)], ['Pesquisa', `${meta.research || '—'}${meta.research_reason ? ` · ${meta.research_reason}` : ''}`]]} />
-      <p className={card.path}>{path}</p>
-    </>
-  );
+  return <FactGrid facts={[['Criado', formatDate(meta.created_at)], ['Pesquisa', `${meta.research || '—'}${meta.research_reason ? ` · ${meta.research_reason}` : ''}`], ['Arquivo', path]]} />;
 }

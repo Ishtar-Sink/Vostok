@@ -84,7 +84,7 @@ describe('ProjectPage em abas', () => {
     open();
     await ready();
     expect(selected()).toBe('Specs2');
-    const list = screen.getByRole('list', { name: 'Specs filhas' });
+    const list = screen.getByRole('list', { name: 'Specs da onda 1' });
     const link = within(list).getAllByRole('link')[0];
     expect(link.getAttribute('href')).toBe('/specs/SPEC-101');
     for (const text of ['Spec', 'Catálogo', 'SPEC-101 · 1 de 2', 'implementada']) expect(link.textContent).toContain(text);
@@ -95,7 +95,7 @@ describe('ProjectPage em abas', () => {
     open({ cancelled: [{ id: 'SPEC-104', title: 'Cupons', reason: 'x' }] });
     await ready();
     expect(selected()).toBe('Specs3');
-    const children = screen.getByRole('list', { name: 'Specs filhas' });
+    const children = screen.getByRole('list', { name: 'Specs da onda 1' });
     const cancelled = screen.getByRole('list', { name: 'Canceladas' });
     expect(within(cancelled).getByRole('link', { name: /SPEC-104/ })).toBeTruthy();
     expect(follows(children, cancelled)).toBe(true);
@@ -104,7 +104,7 @@ describe('ProjectPage em abas', () => {
   it('sem canceladas a lista Canceladas não aparece', async () => {
     open();
     await ready();
-    expect(screen.getByRole('list', { name: 'Specs filhas' })).toBeTruthy();
+    expect(screen.getByRole('list', { name: 'Specs da onda 1' })).toBeTruthy();
     expect(screen.queryByRole('list', { name: 'Canceladas' })).toBeNull();
     expect(screen.queryByRole('heading', { name: 'Canceladas' })).toBeNull();
   });

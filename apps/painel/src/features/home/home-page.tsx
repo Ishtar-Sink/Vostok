@@ -24,22 +24,22 @@ function todayLabel(): string {
   return text.charAt(0).toUpperCase() + text.slice(1);
 }
 
+const evidenceLabel = (count: number) => `${String(count)} ${count === 1 ? 'evidência' : 'evidências'}`;
+
 function WaitingRow({ item }: { item: WaitingItem }) {
   const age = item.since ? waitingAge(item.since, Date.now()) : undefined;
+  const amount = item.quantity ?? (item.evidences ? evidenceLabel(item.evidences) : undefined);
   return (
-    <li>
+    <li className={styles.line}>
       <CardLink href={item.href} onClick={onLinkClick} className={styles.row}>
-        <span className={styles.rowText}>
-          <b>{item.action}</b>
-          <span>
-            <LevelChip level={item.level} /> <span className={styles.rowId}>{item.itemId}</span> · {item.title}
-          </span>
+        <LevelChip level={item.level} />
+        <b className={styles.action}>{item.action}</b>
+        <span className={styles.item}>
+          <span className={styles.rowId}>{item.itemId}</span> {item.title}
+          {item.note ? <span className={styles.note}> · {item.note}</span> : null}
         </span>
-        <span className={styles.rowMeta}>
-          {item.quantity ? <span>{item.quantity}</span> : null}
-          {age ? <span>{age}</span> : null}
-          <ChevronRightIcon size={16} />
-        </span>
+        <span className={styles.amount}>{[amount, age].filter(Boolean).join(' · ')}</span>
+        <ChevronRightIcon size={16} />
       </CardLink>
     </li>
   );

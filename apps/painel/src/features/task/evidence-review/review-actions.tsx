@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { acceptEvidence, rejectEvidence, withdrawReview, type ReviewResult } from '../../../shared/api';
 import { Button } from '../../../ui/button/button';
 import { ConfirmPopover, type ConfirmPopoverTone } from '../../../ui/confirm-popover/confirm-popover';
@@ -57,14 +57,24 @@ export interface ReviewActionsProps {
   onDone: (action: ReviewAction) => void;
   /** Chamado quando o servidor recusa porque a evidência mudou; a caixa fecha. */
   onChanged: (message: string) => void;
+  /** Atalho do teclado: abre a caixa de aceite ou de recusa (cada tecla traz um `n` novo). */
+  shortcut?: { action: 'aceitar' | 'recusar'; n: number };
+  /** Manda a evidência para o fim da fila, pelo botão Pular. */
+  onSkip?: () => void;
+  /** Mostra as dicas de tecla e deixa o Enter confirmar a caixa (conferência em tela cheia). */
+  keys?: boolean;
 }
 
 /** Botões do rodapé do modal: Recusar e Aceitar na evidência a conferir, Retirar na já decidida. */
-export function ReviewActions({ spec, task, entry, onDone, onChanged }: ReviewActionsProps) {
+export function ReviewActions({ spec, task, entry, onDone, onChanged, shortcut, onSkip, keys }: ReviewActionsProps) {
   const [asking, setAsking] = useState<ReviewAction | null>(null);
   const [sending, setSending] = useState(false);
   const [error, setError] = useState('');
   const status = entry.review?.status;
+
+  useEffect(() => {
+    if (shortcut && status === 'a conferir') ask(shortcut.action);
+  }, [shortcut]);
 
   if (!entry.id || (status !== 'a conferir' && status !== 'conferida' && status !== 'recusada')) return null;
 
@@ -95,10 +105,15 @@ export function ReviewActions({ spec, task, entry, onDone, onChanged }: ReviewAc
     <div className={styles.actions}>
       {status === 'a conferir' ? (
         <>
-          <Button variant="secondary" className={styles.reject} onClick={() => ask('recusar')}>
+          {onSkip ? (
+            <Button variant="ghost" title="Pular (S)" onClick={onSkip}>
+              Pular
+            </Button>
+          ) : null}
+          <Button variant="secondary" className={styles.reject} title={keys ? 'Recusar (R)' : undefined} onClick={() => ask('recusar')}>
             Recusar
           </Button>
-          <Button variant="primary" onClick={() => ask('aceitar')}>
+          <Button variant="primary" title={keys ? 'Aceitar (A)' : undefined} onClick={() => ask('aceitar')}>
             Aceitar
           </Button>
         </>
@@ -108,7 +123,7 @@ export function ReviewActions({ spec, task, entry, onDone, onChanged }: ReviewAc
         </Button>
       )}
       {asking ? (
-        <ConfirmPopover open {...ASK[asking]} loading={sending} error={error} onCancel={() => setAsking(null)} onConfirm={send} />
+        <ConfirmPopover open {...ASK[asking]} confirmOnEnter={keys} loading={sending} error={error} onCancel={() => setAsking(null)} onConfirm={send} />
       ) : null}
     </div>
   );

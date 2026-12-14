@@ -53,12 +53,11 @@ describe('SpecPage', () => {
     expect(container.querySelector('section[data-column]')).toBeNull();
   });
 
-  it('shows the plan view and its empty state when there is no plan', async () => {
+  it('o endereço antigo do plano abre a aba Plano', async () => {
     mockFetch((url) => (url.startsWith('/api/planos') ? json({ id: 'SPEC-001', path: 'p.md', markdown: '## Plano\nx' }) : json(detail('vostok/work/specs/approved/SPEC-001.md'))));
     render(<SpecPage id="SPEC-001" view="plano" version={0} />);
     expect(await screen.findByText('Revisão')).toBeTruthy();
-    expect(screen.queryByRole('tablist')).toBeNull();
-    expect(screen.queryByRole('navigation', { name: 'Nesta página' })).toBeNull();
+    expect(screen.getByRole('tab', { name: 'Plano', selected: true })).toBeTruthy();
   });
 
   it('shows the plan error state', async () => {

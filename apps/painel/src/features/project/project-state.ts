@@ -1,4 +1,4 @@
-import type { ProjectDetail } from '../../shared/api';
+import type { ProjectChild, ProjectDetail, ProjectWave } from '../../shared/api';
 import type { ItemState } from '../../shared/item-page/item-state-band';
 import { statusLabel } from '../../shared/status';
 import { projectStatusLabel } from '../projects/project-status';
@@ -37,4 +37,17 @@ export function projectState(data: ProjectDetail): ItemState {
     pendency: '',
     wait: pendencies > 0 ? { label: `Ver ${pendencies} ${plural(pendencies, 'pendência', 'pendências')}`, section: 'pendencias' } : null,
   };
+}
+
+export interface WaveGroup { title: string; children: ProjectChild[] }
+
+export function groupByWave(children: ProjectChild[], waves: ProjectWave[]): WaveGroup[] {
+  const waveOf = new Map<string, number>();
+  for (const wave of waves) for (const item of wave.specs) if (item.spec) waveOf.set(item.spec, wave.wave);
+  const groups = waves
+    .map((wave) => ({ title: `Onda ${String(wave.wave)}`, children: children.filter((child) => waveOf.get(child.id) === wave.wave) }))
+    .filter((group) => group.children.length > 0);
+  const loose = children.filter((child) => !waveOf.has(child.id));
+  if (groups.length === 0) return loose.length > 0 ? [{ title: '', children: loose }] : [];
+  return loose.length > 0 ? [...groups, { title: 'Sem onda', children: loose }] : groups;
 }

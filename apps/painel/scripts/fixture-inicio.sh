@@ -27,10 +27,11 @@ write_spec() {
 }
 
 write_task() {
-  local spec="$1" id="$2" title="$3" status="$4" dir="vostok/work/tasks/$1/$2"
+  local spec="$1" id="$2" title="$3" status="$4" reason="${5:-}" dir="vostok/work/tasks/$1/$2"
   mkdir -p "$dir"
   printf 'id: %s\nspec: %s\ntitle: "%s"\ndescription: "Tarefa de exemplo."\nprofile: padrao\npersona: desenvolvedor\ndepends_on: []\ncloses_after: []\nwave: 1\ncovers: []\ntype: tarefa\nlabels: [%s]\nstatus: %s\nadjustments: 0\nattempts: 0\n' \
     "$id" "$spec" "$title" "$spec" "$status" > "$dir/estado.yml"
+  [ -z "$reason" ] || printf 'waiting_reason: "%s"\n' "$reason" >> "$dir/estado.yml"
 }
 
 # Declara N evidências (print) na tarefa; com "gerada", grava também as imagens, que ficam a conferir.
@@ -47,15 +48,25 @@ write_evidence() {
   printf '## Registro de execução\n\n| # | Data | Etapa | Resultado | Detalhe |\n|---|---|---|---|---|\n\n## Histórico de ajustes\n\n| # | Data | Origem | Resumo |\n|---|---|---|---|\n' > "$dir/registro.md"
 }
 
+# Grava em registro.md a entrada no status atual, N dias atrás, que a linha do Início usa como idade.
+write_since() {
+  local dir="vostok/work/tasks/$1/$2" status="$3" days="$4"
+  mkdir -p "$dir"
+  printf '## Registro de execução\n\n| # | Data | Etapa | Resultado | Detalhe |\n|---|---|---|---|---|\n| 1 | %s | estado | %s | |\n\n## Histórico de ajustes\n\n| # | Data | Origem | Resumo |\n|---|---|---|---|\n' "$(date -u -d "$days days ago" +%Y-%m-%dT%H:%M:%SZ)" "$status" > "$dir/registro.md"
+}
+
 # SPEC-001: 1 bloqueio, 2 tarefas a aprovar (uma linha), 3 conferências (9 evidências) e 1 tarefa aguardando o agente.
 write_spec refined SPEC-001 "Catálogo" planned 09
-write_task SPEC-001 TASK-01 "Vitrine" blocked
+write_task SPEC-001 TASK-01 "Vitrine" blocked "aguarda a revisão do contrato de pagamentos, que o time ainda não respondeu ao pedido feito na semana passada"
+write_since SPEC-001 TASK-01 blocked 3
 write_task SPEC-001 TASK-02 "Filtro por preço" pending
 write_task SPEC-001 TASK-03 "Filtro por marca" pending
 write_task SPEC-001 TASK-04 "Ordenação" awaiting_review
 write_evidence SPEC-001 TASK-04 gerada 3
+write_since SPEC-001 TASK-04 awaiting_review 5
 write_task SPEC-001 TASK-05 "Paginação" awaiting_review
 write_evidence SPEC-001 TASK-05 gerada 2
+write_since SPEC-001 TASK-05 awaiting_review 1
 write_task SPEC-001 TASK-06 "Busca" awaiting_review
 write_evidence SPEC-001 TASK-06 gerada 4
 write_task SPEC-001 TASK-07 "Destaques" awaiting_review

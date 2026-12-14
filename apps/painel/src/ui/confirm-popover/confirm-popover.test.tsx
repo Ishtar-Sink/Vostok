@@ -110,4 +110,21 @@ describe('ConfirmPopover', () => {
     expect(root.className).toContain('extra');
     expect(root.getAttribute('role')).toBe('dialog');
   });
+
+  it('Enter confirma com o texto e Shift+Enter quebra a linha', () => {
+    render(<Harness confirmOnEnter />);
+    fireEvent.input(field(), { target: { value: 'x' } });
+    fireEvent.keyDown(field(), { key: 'Enter', shiftKey: true });
+    expect(onConfirm).not.toHaveBeenCalled();
+    fireEvent.keyDown(field(), { key: 'Enter' });
+    expect(onConfirm).toHaveBeenCalledTimes(1);
+    expect(onConfirm).toHaveBeenCalledWith('x');
+  });
+
+  it('sem confirmOnEnter o Enter não confirma', () => {
+    render(<Harness />);
+    fireEvent.input(field(), { target: { value: 'x' } });
+    fireEvent.keyDown(field(), { key: 'Enter' });
+    expect(onConfirm).not.toHaveBeenCalled();
+  });
 });

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { Overview } from '../../shared/api';
 import { DEFAULT_WORK_PARAMS, type WorkParams } from '../../shared/work-address';
 import { overview, projects } from './work-fixture';
-import { buildWork, stateCounts } from './work-rows';
+import { MAX_ROWS, buildWork, sortRows, stateCounts } from './work-rows';
 
 const ids = (rows: { id: string }[]) => rows.map((row) => row.id);
 const params = (over: Partial<WorkParams> = {}): WorkParams => ({ ...DEFAULT_WORK_PARAMS, ...over });
@@ -82,6 +82,36 @@ describe('buildWork', () => {
     expect(ids(buildWork(projects, { project: 'x' } as Overview, params()).roots)).toEqual([]);
     expect(ids(buildWork(undefined, overview, params()).roots)).toEqual(['SPEC-001']);
     expect(buildWork(undefined, {} as Overview, params({ state: 'todas' })).list).toEqual([]);
+  });
+
+  it('a linha traz pendência, onda e persona', () => {
+    const rows = work({ level: 'tarefas' }).list;
+    expect(rows.map((row) => row.wave)).toEqual(['1', '', '1']);
+    expect(rows.map((row) => row.persona)).toEqual(['dev', 'qa', 'arq']);
+    expect(rows[2].pendency).toBe('1 bloqueada');
+    expect(rows[0].pendency).toBe('');
+  });
+
+  it('o limite da tabela é de 300 linhas', () => {
+    expect(MAX_ROWS).toBe(300);
+  });
+});
+
+describe('sortRows', () => {
+  const rows = work({ level: 'tarefas' }).list;
+
+  it('sem ordem mantém a lista', () => {
+    expect(sortRows(rows, null)).toBe(rows);
+  });
+
+  it('a onda ordena como número e deixa a sem onda por último', () => {
+    expect(ids(sortRows(rows, { key: 'wave', direction: 'ascending' }))).toEqual(['TASK-01', 'TASK-03', 'TASK-02']);
+    expect(ids(sortRows(rows, { key: 'wave', direction: 'descending' }))).toEqual(['TASK-01', 'TASK-03', 'TASK-02']);
+  });
+
+  it('a persona ordena em ordem alfabética', () => {
+    expect(ids(sortRows(rows, { key: 'persona', direction: 'ascending' }))).toEqual(['TASK-03', 'TASK-01', 'TASK-02']);
+    expect(ids(sortRows(rows, { key: 'persona', direction: 'descending' }))).toEqual(['TASK-02', 'TASK-01', 'TASK-03']);
   });
 });
 

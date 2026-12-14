@@ -11,6 +11,8 @@ export interface Column<T> {
   width?: string;
   /** A coluna principal ocupa o espaço livre e vira o topo do cartão no celular. */
   primary?: boolean;
+  /** Coluna ordenável: o cabeçalho vira botão e o `th` leva `aria-sort`. */
+  sort?: { direction: 'ascending' | 'descending' | 'none'; onToggle: () => void };
 }
 
 export interface DataTableProps<T> {
@@ -39,8 +41,15 @@ export function DataTable<T>({ caption, columns, rows, rowKey, rowHref, empty }:
         <thead>
           <tr>
             {columns.map((column) => (
-              <th key={column.id} scope="col" data-align={column.align ?? 'start'}>
-                {column.header}
+              <th key={column.id} scope="col" data-align={column.align ?? 'start'} aria-sort={column.sort?.direction}>
+                {column.sort ? (
+                  <button type="button" className={styles.sortButton} onClick={column.sort.onToggle}>
+                    {column.header}
+                    <span aria-hidden="true">{column.sort.direction === 'ascending' ? ' ▲' : column.sort.direction === 'descending' ? ' ▼' : ''}</span>
+                  </button>
+                ) : (
+                  column.header
+                )}
               </th>
             ))}
           </tr>

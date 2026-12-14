@@ -11,12 +11,17 @@ import { ErrorState } from '../../ui/error-state/error-state';
 import { LoadingState } from '../../ui/loading-state/loading-state';
 import { projectStatusLabel, projectStatusTone } from '../projects/project-status';
 import { AutonomySection, PendenciesSection, ProjectFiles, WavesSection } from './project-aside';
-import { projectState } from './project-state';
+import { groupByWave, projectState } from './project-state';
 import page from '../../shared/page.module.css';
 import styles from './project-page.module.css';
 
 const NOT_FOUND = 'Não encontrado.';
 const ANCHORS = { brief: 'documento', ordem: 'documento', filhas: 'specs', filhos: 'specs', canceladas: 'specs', arquivos: 'dados', aval: 'conducao' };
+
+function groupLabel(title: string): string {
+  if (title === '') return 'Specs filhas';
+  return title === 'Sem onda' ? 'Specs sem onda' : `Specs da onda ${title.replace('Onda ', '')}`;
+}
 
 export function ProjectPage({ id, version }: { id: string; version: number }) {
   const project = useResource<ProjectDetail>(`/api/projetos/${encodeURIComponent(id)}`, version);
@@ -35,12 +40,15 @@ export function ProjectPage({ id, version }: { id: string; version: number }) {
   const state = projectState(project.data);
   const specs = (
     <>
-      {children.length > 0 ? (
-        <ChildRows
-          label="Specs filhas"
-          rows={children.map((child) => ({ level: 'spec', id: child.id, title: child.title, href: `/specs/${child.id}`, detail: `${child.tasks_done} de ${child.tasks_total}`, status: child.status, progress: { done: child.tasks_done, total: child.tasks_total } }))}
-        />
-      ) : null}
+      {groupByWave(children, waves).map((group) => (
+        <div key={group.title || 'filhas'}>
+          {group.title ? <h3 className={styles.subTitle}>{group.title}</h3> : null}
+          <ChildRows
+            label={groupLabel(group.title)}
+            rows={group.children.map((child) => ({ level: 'spec', id: child.id, title: child.title, href: `/specs/${child.id}`, detail: `${String(child.tasks_done)} de ${String(child.tasks_total)}`, status: child.status, progress: { done: child.tasks_done, total: child.tasks_total } }))}
+          />
+        </div>
+      ))}
       {cancelled.length > 0 ? (
         <>
           <h3 className={styles.subTitle}>Canceladas</h3>

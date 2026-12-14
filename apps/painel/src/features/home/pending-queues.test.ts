@@ -28,32 +28,32 @@ const spec = (id: string, status: string, over: Partial<OpenSpec> = {}): OpenSpe
 const one = (specs: OpenSpec[]) => waitingItems(specs)[0];
 
 describe('waitingItems', () => {
-  it('spec refinada vai para Aprovar com a ação Aprovar a spec', () => {
+  it('spec refinada vai para Aprovar com a ação Aprovar spec', () => {
     const item = one([spec('SPEC-001', 'refined')]);
-    expect(item).toMatchObject({ verb: 'approve', action: 'Aprovar a spec', level: 'spec', itemId: 'SPEC-001', href: '/specs/SPEC-001', title: 'Spec SPEC-001' });
+    expect(item).toMatchObject({ verb: 'approve', action: 'Aprovar spec', level: 'spec', itemId: 'SPEC-001', href: '/specs/SPEC-001', title: 'Spec SPEC-001' });
     expect(item.since).toBe('2026-12-09T10:00:00Z');
   });
 
-  it('spec aprovada com plano vai para Aprovar com Aprovar o plano', () => {
+  it('spec aprovada com plano vai para Aprovar com Aprovar plano', () => {
     const item = one([spec('SPEC-001', 'approved', { plan: true })]);
-    expect(item).toMatchObject({ verb: 'approve', action: 'Aprovar o plano', href: '/specs/SPEC-001/plano' });
-    expect(one([spec('SPEC-001', 'approved', { plan: true, plan_outdated: true })]).action).toBe('Aprovar o plano desatualizado');
+    expect(item).toMatchObject({ verb: 'approve', action: 'Aprovar plano', href: '/specs/SPEC-001/plano' });
+    expect(one([spec('SPEC-001', 'approved', { plan: true, plan_outdated: true })]).action).toBe('Aprovar plano desatualizado');
   });
 
   it('spec aprovada sem plano não entra', () => {
     expect(waitingItems([spec('SPEC-001', 'approved')])).toEqual([]);
   });
 
-  it('tarefa pendente vai para Aprovar com Aprovar a tarefa', () => {
+  it('tarefa pendente vai para Aprovar com Aprovar tarefa', () => {
     const item = one([spec('SPEC-003', 'planned', { tasks: [task('TASK-02', 'pending')] })]);
-    expect(item).toMatchObject({ verb: 'approve', action: 'Aprovar a tarefa', itemId: 'SPEC-003 · TASK-02', level: 'task', href: '/tarefas/SPEC-003/TASK-02', title: 'Título TASK-02' });
+    expect(item).toMatchObject({ verb: 'approve', action: 'Aprovar tarefa', itemId: 'SPEC-003 · TASK-02', level: 'task', href: '/tarefas/SPEC-003/TASK-02', title: 'Título TASK-02' });
     expect(one([spec('SPEC-003', 'planned', { tasks: [task('TASK-02', 'pending', { type: 'historia' })] })]).level).toBe('story');
   });
 
   it('tarefa aguardando conferência vai para Conferir com o número de evidências', () => {
     const action = (over: Partial<TaskSummary>) => one([spec('SPEC-003', 'planned', { tasks: [task('TASK-01', 'awaiting_review', over)] })]);
-    expect(action({ pending_reviews: 2 })).toMatchObject({ verb: 'review', action: 'Conferir 2 evidências' });
-    expect(action({ pending_reviews: 1 }).action).toBe('Conferir 1 evidência');
+    expect(action({ pending_reviews: 2 })).toMatchObject({ verb: 'review', action: 'Conferir', evidences: 2 });
+    expect(action({ pending_reviews: 1 })).toMatchObject({ action: 'Conferir', evidences: 1 });
   });
 
   it('tarefa aguardando conferência sem evidência a conferir não entra', () => {
@@ -64,15 +64,22 @@ describe('waitingItems', () => {
 
   it('tarefa bloqueada vai para Destravar com o motivo', () => {
     const action = (over: Partial<TaskSummary>) => one([spec('SPEC-003', 'planned', { tasks: [task('TASK-02', 'blocked', over)] })]);
-    expect(action({ waiting_reason: 'aguarda a TASK-01' })).toMatchObject({ verb: 'unblock', action: 'Destravar: aguarda a TASK-01' });
-    expect(action({}).action).toBe('Destravar a tarefa');
+    expect(action({ waiting_reason: 'aguarda a TASK-01' })).toMatchObject({ verb: 'unblock', action: 'Destravar', note: 'aguarda a TASK-01' });
+    expect(action({}).note).toBeUndefined();
+  });
+
+  it('a tarefa leva a data de entrada no status e some sem registro', () => {
+    const since = (over: Partial<TaskSummary>) => one([spec('SPEC-003', 'planned', { tasks: [task('TASK-02', 'pending', over)] })]).since;
+    expect(since({ status_since: '2026-12-01T10:00:00Z' })).toBe('2026-12-01T10:00:00Z');
+    expect(since({ status_since: '' })).toBeUndefined();
+    expect(since({})).toBeUndefined();
   });
 
   it('tarefa executada e spec implementada vão para Aprovar com Finalizar', () => {
     const items = waitingItems([spec('SPEC-002', 'implemented'), spec('SPEC-003', 'planned', { tasks: [task('TASK-03', 'executed')] })]);
     expect(items.map((item) => [item.verb, item.action])).toEqual([
-      ['approve', 'Finalizar a tarefa'],
-      ['approve', 'Finalizar a spec'],
+      ['approve', 'Finalizar tarefa'],
+      ['approve', 'Finalizar spec'],
     ]);
     expect(items[1].since).toBe('2026-12-09T11:00:00Z');
   });
@@ -105,12 +112,12 @@ describe('homeGroups', () => {
 
   it('Bloqueios e conferências traz as bloqueadas antes das a conferir', () => {
     const specs = [spec('SPEC-003', 'planned', { tasks: [task('TASK-01', 'awaiting_review', { pending_reviews: 2 }), task('TASK-02', 'blocked')] })];
-    expect(actions(specs, 'attention')).toEqual(['Destravar a tarefa', 'Conferir 2 evidências']);
+    expect(actions(specs, 'attention')).toEqual(['Destravar', 'Conferir']);
   });
 
   it('Aprovações traz o que espera aprovação ou finalização', () => {
     const specs = [spec('SPEC-001', 'refined'), spec('SPEC-003', 'planned', { tasks: [task('TASK-01', 'pending'), task('TASK-02', 'executed')] })];
-    expect(actions(specs, 'approvals')).toEqual(['Finalizar a tarefa', 'Aprovar a spec', 'Aprovar a tarefa']);
+    expect(actions(specs, 'approvals')).toEqual(['Finalizar tarefa', 'Aprovar spec', 'Aprovar tarefa']);
     expect(actions(specs, 'attention')).toEqual([]);
     expect(actions(specs, 'running')).toEqual([]);
   });
@@ -122,7 +129,7 @@ describe('homeGroups', () => {
       spec('SPEC-003', 'planned', { tasks: [task('TASK-01', 'pending'), task('TASK-02', 'executed'), task('TASK-03', 'pending')] }),
       spec('SPEC-004', 'implemented'),
     ];
-    expect(actions(specs, 'approvals')).toEqual(['Finalizar a spec', 'Finalizar a tarefa', 'Aprovar o plano', 'Aprovar a spec', 'Aprovar tarefas']);
+    expect(actions(specs, 'approvals')).toEqual(['Finalizar spec', 'Finalizar tarefa', 'Aprovar plano', 'Aprovar spec', 'Aprovar tarefas']);
   });
 
   it('a tarefa aguardando conferência sem evidência a conferir vai para Em execução como Aguarda o agente', () => {
@@ -131,10 +138,10 @@ describe('homeGroups', () => {
         tasks: [task('TASK-01', 'awaiting_review', { pending_reviews: 2 }), task('TASK-02', 'awaiting_review', { pending_reviews: 0 }), task('TASK-03', 'awaiting_review'), task('TASK-04', 'in_progress')],
       }),
     ];
-    expect(actions(specs, 'attention')).toEqual(['Conferir 2 evidências']);
+    expect(actions(specs, 'attention')).toEqual(['Conferir']);
     const running = homeGroups(specs)[2];
     expect(running.items.map((item) => [item.action, item.verb, item.href, item.quantity])).toEqual([['Em execução', 'run', '/specs/SPEC-003', '3 tarefas']]);
-    expect(waitingItems(specs).map((item) => item.action)).toEqual(['Conferir 2 evidências']);
+    expect(waitingItems(specs).map((item) => item.action)).toEqual(['Conferir']);
   });
 
   const RUNNING_FIXTURE = [
@@ -150,7 +157,7 @@ describe('homeGroups', () => {
 
   it('a tarefa em execução não conta como pendência', () => {
     const items = waitingItems(RUNNING_FIXTURE);
-    expect(items.map((item) => item.action)).toEqual(['Aprovar a tarefa']);
+    expect(items.map((item) => item.action)).toEqual(['Aprovar tarefa']);
     expect(items.filter((item) => item.verb === 'run')).toEqual([]);
   });
 
@@ -163,8 +170,8 @@ describe('homeGroups', () => {
   it('a tarefa sozinha na spec continua sendo a linha da tarefa', () => {
     const items = homeGroups([spec('SPEC-060', 'planned', { tasks: [task('TASK-01', 'pending'), task('TASK-02', 'executed')] })])[1].items;
     expect(items.map((item) => [item.action, item.quantity])).toEqual([
-      ['Finalizar a tarefa', undefined],
-      ['Aprovar a tarefa', undefined],
+      ['Finalizar tarefa', undefined],
+      ['Aprovar tarefa', undefined],
     ]);
   });
 

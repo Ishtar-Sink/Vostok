@@ -3,6 +3,8 @@ import { cleanup, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { OpenSpec, TaskSummary } from '../../shared/api';
+import { blockOf } from '../../theme/css-blocks';
+import css from './home-page.module.css?raw';
 import { HomePage } from './home-page';
 
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
@@ -37,7 +39,7 @@ const COM_PENDENCIAS = [
   spec('SPEC-003', 'planned', {
     tasks: [
       task('TASK-01', 'awaiting_review', { pending_reviews: 2 }),
-      task('TASK-02', 'blocked', { waiting_reason: 'aguarda a TASK-01' }),
+      task('TASK-02', 'blocked', { waiting_reason: 'aguarda a TASK-01', status_since: '2026-12-05T12:00:00' }),
       task('TASK-03', 'in_progress'),
     ],
   }),
@@ -130,8 +132,8 @@ describe('HomePage', () => {
     await screen.findByRole('heading', { level: 1 });
     const links = linksOf(/^Bloqueios e conferências/);
     expect(links).toHaveLength(2);
-    expect(links[0].textContent).toMatch(/Destravar: aguarda a TASK-01/);
-    expect(links[1].textContent).toMatch(/Conferir 2 evidências/);
+    expect(links[0].textContent).toMatch(/Destravar.*aguarda a TASK-01/);
+    expect(links[1].textContent).toMatch(/Conferir.*2 evidências/);
     expect(links[1].getAttribute('href')).toBe('/tarefas/SPEC-003/TASK-01');
   });
 
@@ -152,16 +154,16 @@ describe('HomePage', () => {
     expect(more.getAttribute('href')).toBe('/trabalho?pendencia=1');
     const rows = within(region).getAllByRole('link').filter((link) => link !== more);
     expect(rows.map((link) => link.querySelector('b')?.textContent)).toEqual([
-      'Finalizar a spec',
-      'Finalizar a tarefa',
-      'Finalizar a tarefa',
-      'Finalizar a tarefa',
-      'Aprovar o plano',
-      'Aprovar a spec',
-      'Aprovar a spec',
+      'Finalizar spec',
+      'Finalizar tarefa',
+      'Finalizar tarefa',
+      'Finalizar tarefa',
+      'Aprovar plano',
+      'Aprovar spec',
+      'Aprovar spec',
       'Aprovar tarefas',
-      'Aprovar a tarefa',
-      'Aprovar a tarefa',
+      'Aprovar tarefa',
+      'Aprovar tarefa',
     ]);
     expect(rows[7].textContent).toContain('2 tarefas');
     expect(follows(rows[9], more)).toBe(true);
@@ -280,5 +282,62 @@ describe('HomePage', () => {
       expect(result.violations).toEqual([]);
       cleanup();
     }
+  });
+
+  it('a linha tem os cinco campos na ordem', async () => {
+    stubOverview(COM_PENDENCIAS);
+    render(<HomePage version={0} />);
+    await screen.findByRole('heading', { level: 1 });
+    const [row] = linksOf(/^Bloqueios e conferências/);
+    expect(Array.from(row.children).map((child) => child.tagName.toLowerCase())).toEqual(['span', 'b', 'span', 'span', 'svg']);
+    expect(row.children[1].textContent).toBe('Destravar');
+    expect(row.children[2].textContent).toContain('SPEC-003 · TASK-02');
+    expect(row.children[2].textContent).toContain('aguarda a TASK-01');
+    expect(row.children[3].textContent).toBe('há 5 dias');
+  });
+
+  it('a conferência traz as evidências na coluna da quantidade', async () => {
+    stubOverview(COM_PENDENCIAS);
+    render(<HomePage version={0} />);
+    await screen.findByRole('heading', { level: 1 });
+    const [, review] = linksOf(/^Bloqueios e conferências/);
+    expect(review.children[3].textContent).toBe('2 evidências');
+  });
+
+  it('a linha sem registro da entrada aparece sem a idade', async () => {
+    stubOverview([spec('SPEC-001', 'planned', { tasks: [task('TASK-01', 'blocked')] })]);
+    render(<HomePage version={0} />);
+    await screen.findByRole('heading', { level: 1 });
+    const [row] = linksOf(/^Bloqueios e conferências/);
+    expect(row.children[3].textContent).toBe('');
+  });
+});
+
+describe('linha do Início (CSS)', () => {
+  it('as linhas dividem as colunas da lista (subgrid), então o item começa depois da ação mais longa', () => {
+    expect(blockOf(css, '.rows')['grid-template-columns']).toBe('auto auto minmax(0, 1fr) auto auto');
+    expect(blockOf(css, '.line')['grid-template-columns']).toBe('subgrid');
+    expect(blockOf(css, '.rows .row')['grid-template-columns']).toBe('subgrid');
+  });
+
+  it('o texto é centralizado pelo desenho das letras', () => {
+    for (const selector of ['.action', '.amount']) {
+      expect(blockOf(css, selector)['text-box']).toBe('trim-both cap alphabetic');
+    }
+  });
+
+  it('o item não apara o texto, para o corte do overflow não comer as descendentes', () => {
+    expect(blockOf(css, '.item')['overflow']).toBe('hidden');
+    expect(blockOf(css, '.item')['text-box']).toBeUndefined();
+  });
+
+  it('a quantidade e a idade ficam numa coluna à direita', () => {
+    expect(blockOf(css, '.amount')['justify-self']).toBe('end');
+    expect(blockOf(css, '.amount')['text-align']).toBe('end');
+  });
+
+  it('o item e o motivo do bloqueio são cortados com reticências numa linha', () => {
+    expect(blockOf(css, '.item')['text-overflow']).toBe('ellipsis');
+    expect(blockOf(css, '.item')['white-space']).toBe('nowrap');
   });
 });

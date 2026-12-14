@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { ConferenceQueue } from '../../shared/review-queue-api';
-import { decidedText, handoffText, itemKey, nextUndecided, positionText, sessionOf, taskSegments, type Decision } from './conference-queue';
+import { decidedText, handoffText, itemKey, nextUndecided, positionText, sessionOf, skipToEnd, taskSegments, type Decision } from './conference-queue';
 
 const ev = (id: string, title: string) => ({ id, title, type: 'log' as const, notes: {}, hash: 'h' });
 
@@ -72,6 +72,33 @@ describe('fila da conferência', () => {
   it('o aviso da troca diz o resultado da tarefa e a próxima', () => {
     const decisions = decided([itemKey(items[0]), 'aceita'], [itemKey(items[1]), 'recusada']);
     expect(handoffText(session, decisions, items[1], items[2])).toBe('TASK-01: 1 aceita, 1 recusada. Próxima: TASK-02 · Início');
+  });
+
+  it('pular manda a evidência para o fim da fila', () => {
+    const moved = skipToEnd(items, 0, decided());
+    expect(moved?.index).toBe(0);
+    expect(moved?.items).toEqual([items[1], items[2], items[3], items[0]]);
+  });
+
+  it('pular com a seguinte já decidida segue para a primeira sem decisão', () => {
+    const moved = skipToEnd(items, 0, decided([itemKey(items[1]), 'aceita']));
+    expect(moved?.index).toBe(1);
+    expect(moved?.items[moved.index]).toBe(items[2]);
+  });
+
+  it('pular sem outra a conferir devolve null', () => {
+    const others = decided([itemKey(items[0]), 'aceita'], [itemKey(items[2]), 'aceita'], [itemKey(items[3]), 'recusada']);
+    expect(skipToEnd(items, 1, others)).toBeNull();
+  });
+
+  it('o aviso da troca conta as puladas', () => {
+    const decisions = decided([itemKey(items[0]), 'aceita']);
+    expect(handoffText(session, decisions, items[1], items[2], new Set([itemKey(items[1])]))).toBe(
+      'TASK-01: 1 aceita, 1 pulada. Próxima: TASK-02 · Início',
+    );
+    expect(handoffText(session, decided(), items[1], items[2], new Set([itemKey(items[0]), itemKey(items[1])]))).toBe(
+      'TASK-01: 2 puladas. Próxima: TASK-02 · Início',
+    );
   });
 
   it('o aviso usa o plural e omite o que é zero', () => {

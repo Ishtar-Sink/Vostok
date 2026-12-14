@@ -10,7 +10,9 @@ const renderLink: RenderBreadcrumbLink = (item, { className, children }) => (
   </a>
 );
 
-export function LineageTrail({ items }: { items: readonly LineageItem[] }) {
+const FULL_TRAIL_ITEMS = 5;
+
+export function LineageTrail({ items, compact = false }: { items: readonly LineageItem[]; compact?: boolean }) {
   const withLevel = items.map((item) => (item.level ? { ...item, adornment: <LevelTag level={item.level} /> } : item));
-  return <Breadcrumbs items={withLevel} renderLink={renderLink} />;
+  return <Breadcrumbs items={withLevel} renderLink={renderLink} maxItems={compact ? 2 : FULL_TRAIL_ITEMS} keepFirst={!compact} />;
 }

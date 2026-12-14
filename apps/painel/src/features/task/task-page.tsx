@@ -10,8 +10,9 @@ import { ItemNotices } from '../../shared/item-page/item-notices';
 import { ItemStateBand } from '../../shared/item-page/item-state-band';
 import { SpecLine } from '../../shared/item-page/spec-line';
 import { taskLevel } from '../../shared/work-item/level-chip';
-import { ItemTabs, useItemTabs } from '../../shared/item-page/item-tabs';
+import { countOf, ItemTabs, useItemTabs } from '../../shared/item-page/item-tabs';
 import { TaskDetails, TaskFacts } from './task-sections';
+import { CardTabs } from '../../shared/item-page/card-tabs';
 import { ItemCard, ItemCardSection } from '../../shared/item-page/item-card';
 import card from '../../shared/item-page/item-page.module.css';
 import { statusLabel } from '../../shared/status';
@@ -38,7 +39,7 @@ const AGENT = [
   { file: 'registro', title: 'Registro de execução' },
 ];
 
-const ANCHORS = { documento: 'resumo', detalhes: 'dados', arquivos: 'dados' };
+const ANCHORS = { documento: 'resumo', detalhes: 'dados', arquivos: 'dados', aval: 'conducao' };
 const NO_REVIEW_MESSAGE = 'Nenhuma outra tarefa da onda tem evidência a conferir.';
 const KEY_BLOCKERS = 'input, textarea, select, [contenteditable="true"], [role="tablist"], dialog';
 
@@ -116,7 +117,7 @@ export function TaskPage({ spec, task, version }: { spec: string; task: string; 
   const specDetail = useResource<SpecDetail>(`/api/specs/${encodeURIComponent(spec)}`, version);
   const references = useMemo(() => (specDetail.kind === 'ready' ? buildReferences(specDetail.data.markdown, specDetail.data.tasks, spec) : new Map()), [specDetail, spec]);
   const { bind, popover } = useReferencePopover(references);
-  const tabs = useItemTabs(ANCHORS);
+  const tabs = useItemTabs('task', ANCHORS);
 
   if (detail.kind === 'loading') return <LoadingState label={`Carregando ${task}`} rows={8} />;
   if (detail.kind === 'error') return <ErrorState title={`Não foi possível abrir ${task}`} description={detail.message} retryLabel="Tentar de novo" onRetry={detail.retry} />;
@@ -134,9 +135,23 @@ export function TaskPage({ spec, task, version }: { spec: string; task: string; 
   const agent = (
     <>
       <p className={styles.tabIntro}>Roteiro que o agente segue: arquivos, passos, comandos de verificação e o registro de cada etapa.</p>
-      <ItemCard><TaskParts parts={AGENT} files={files} empty="Vazio." references={references} bind={bind} /></ItemCard>
+      <ItemCard>
+        <ItemCardSection title="Para o agente" hint={`${AGENT.length} partes`}>
+          <CardTabs
+            label="Partes do roteiro"
+            tabs={AGENT.map((part) => ({
+              id: part.file,
+              label: part.title,
+              panel: files[part.file] ? <Markdown source={stripTitle(files[part.file])} prefix={`${part.file}-`} references={references} bind={bind} /> : <p className={card.muted}>Vazio.</p>,
+            }))}
+          />
+        </ItemCardSection>
+      </ItemCard>
     </>
   );
+  const reviewList = detail.data.reviews ?? [];
+  const criteria = (files.criterios ?? '').match(/^\s*- \[[ xX]\]/gm)?.length ?? 0;
+  const awaitsReview = state.status === 'awaiting_review' && reviewList.some((review) => review.status === 'a conferir');
   const conducted = specReady?.autonomy && !specReady.autonomy.revogado ? specReady.autonomy : null;
   const conduction = (
     <ItemCard>
@@ -157,13 +172,15 @@ export function TaskPage({ spec, task, version }: { spec: string; task: string; 
       {specReady && <WaveBar spec={spec} task={state.id} wave={state.wave ?? ''} tasks={specReady.tasks} onReview={() => tabs.select('evidencias')} />}
       <ItemTabs
         state={tabs}
+        level="task"
+        facts={{ awaitsReview }}
         label="Abas da tarefa"
         tabs={[
-          { id: 'resumo', label: 'Resumo', panel: <ItemCard><TaskParts parts={HUMAN} files={files} empty="Ainda não escrito." references={references} bind={bind} /></ItemCard> },
-          { id: 'evidencias', label: 'Evidências', panel: <EvidenceList detail={detail.data} headingId="evidencias-lista" /> },
+          { id: 'resumo', label: 'Resumo', count: countOf(criteria), panel: <ItemCard><TaskParts parts={HUMAN} files={files} empty="Ainda não escrito." references={references} bind={bind} /></ItemCard> },
+          { id: 'evidencias', label: 'Evidências', count: countOf(reviewList.length), panel: <EvidenceList detail={detail.data} headingId="evidencias-lista" /> },
           { id: 'mudancas', label: 'Mudanças', panel: <><DiffReview reviews={diffReviews} /><TaskDiff spec={spec} task={state.id} status={state.status} version={version} /></> },
           { id: 'agente', label: 'Para o agente', panel: agent },
-          { id: 'aval', label: 'Condução e aval', panel: conduction },
+          { id: 'conducao', label: 'Condução e aval', panel: conduction },
           { id: 'dados', label: 'Dados', panel: <ItemCard><TaskFacts state={state} spec={spec} specTasks={specReady?.tasks ?? null} bind={bind} /><TaskDetails state={state} results={results} /></ItemCard> },
         ]}
       />

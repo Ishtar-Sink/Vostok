@@ -66,7 +66,7 @@ const onThemeChange = vi.fn();
 
 function shell(route: Route, overrides: Partial<PainelShellProps> = {}) {
   return render(
-    <PainelShell name="Projeto Loja" repo="Loja" icon="" route={route} specs={SPECS} pending={3} theme="light" onThemeChange={onThemeChange} connected {...overrides}>
+    <PainelShell name="Projeto Loja" icon="" route={route} specs={SPECS} pending={3} theme="light" onThemeChange={onThemeChange} connected {...overrides}>
       <p>Conteúdo</p>
     </PainelShell>,
   );
@@ -134,16 +134,14 @@ describe('PainelShell em 1280 px', () => {
     expect(current?.getAttribute('aria-current')).toBe('true');
   });
 
-  it('a trilha mostra o nível acima de cada elo', () => {
+  it('a trilha mostra o caminho do item a partir de Início e Trabalho', () => {
     shell(TASK_ROUTE);
     const trail = within(screen.getByRole('banner')).getByRole('navigation', { name: 'Trilha' });
     const links = within(trail).getAllByRole('link');
-    expect(links).toHaveLength(3);
-    expect(within(trail).getByRole('link', { name: /Loja/ })).toBeTruthy();
-    expect(within(trail).getByRole('link', { name: /PRJ-001/ })).toBeTruthy();
-    expect(within(trail).getByRole('link', { name: /SPEC-003/ })).toBeTruthy();
-    for (const word of ['Repositório', 'Projeto', 'Spec']) expect(within(trail).getByText(word)).toBeTruthy();
+    expect(links.map((link) => link.getAttribute('href'))).toEqual(['/', '/trabalho', '/projetos/PRJ-001', '/specs/SPEC-003']);
+    expect(links.map((link) => link.textContent)).toEqual([expect.stringContaining('Início'), expect.stringContaining('Trabalho'), expect.stringContaining('PRJ-001'), expect.stringContaining('SPEC-003')]);
     expect(within(trail).getByText('TASK-02').getAttribute('aria-current')).toBe('page');
+    expect(trail.textContent).not.toContain('Repositório');
   });
 
   it('a barra lateral leva o link Configurações', () => {
@@ -152,13 +150,14 @@ describe('PainelShell em 1280 px', () => {
     expect(link.getAttribute('href')).toBe('/configuracoes');
   });
 
-  it('o botão de ajustes troca o tema', async () => {
+  it('o botão de tema troca o tema e não há menu de exibição', async () => {
     const user = userEvent.setup();
     onThemeChange.mockClear();
     shell({ page: 'dashboard' });
-    await user.click(screen.getByRole('button', { name: 'Exibição: tema' }));
-    await user.click(screen.getByRole('radio', { name: 'Escuro' }));
+    await user.click(screen.getByRole('button', { name: 'Usar o tema escuro' }));
     expect(onThemeChange).toHaveBeenCalledWith('dark');
+    expect(screen.queryByRole('button', { name: /Exibição/ })).toBeNull();
+    expect(within(screen.getByRole('complementary')).getByRole('link', { name: 'Configurações' }).getAttribute('href')).toBe('/configuracoes');
   });
 
   it('conectado mostra Ao vivo; Conectando e Reconectando seguem', () => {
@@ -210,9 +209,17 @@ describe('PainelShell em 400 px', () => {
     expect(screen.queryByRole('navigation', { name: 'Em andamento' })).toBeNull();
   });
 
-  it('a trilha continua na topbar', () => {
+  it('a trilha mostra só o pai e o item atual, e o resto fica no botão Mais níveis', async () => {
+    const user = userEvent.setup();
     shell(TASK_ROUTE);
-    expect(within(screen.getByRole('banner')).getByRole('navigation', { name: 'Trilha' })).toBeTruthy();
+    const banner = within(screen.getByRole('banner'));
+    expect(banner.getByRole('button', { name: 'Abrir Em andamento' })).toBeTruthy();
+    const trail = banner.getByRole('navigation', { name: 'Trilha' });
+    expect(within(trail).getByRole('link', { name: /SPEC-003/ })).toBeTruthy();
+    expect(within(trail).getByText('TASK-02').getAttribute('aria-current')).toBe('page');
+    expect(within(trail).queryByRole('link', { name: 'Início' })).toBeNull();
+    await user.click(within(trail).getByRole('button', { name: 'Mais níveis' }));
+    for (const name of [/Início/, /Trabalho/, /PRJ-001/]) expect(within(trail).getByRole('link', { name })).toBeTruthy();
   });
 
   it('sem violação de axe', async () => {

@@ -22,7 +22,7 @@ describe('Tabs', () => {
 
   it('a contagem aparece, inclusive o zero', () => {
     render(<Tabs label="Seções" tabs={abas} />);
-    expect(screen.getByRole('tab', { name: /Arquivos\s*0/})).toBeTruthy();
+    expect(screen.getByRole('tab', { name: 'Arquivos (0)'})).toBeTruthy();
   });
 
   it('clique troca o painel e chama onChange com o id', async () => {
@@ -40,7 +40,7 @@ describe('Tabs', () => {
     render(<Tabs label="Seções" tabs={abas} />);
     screen.getByRole('tab', { name: 'Resumo' }).focus();
     await user.keyboard('{ArrowRight}');
-    expect(document.activeElement).toBe(screen.getByRole('tab', { name: /Arquivos\s*0/}));
+    expect(document.activeElement).toBe(screen.getByRole('tab', { name: 'Arquivos (0)'}));
     await user.keyboard('{End}');
     expect(document.activeElement).toBe(screen.getByRole('tab', { name: 'Notas' }));
     await user.keyboard('{Home}');
@@ -73,5 +73,11 @@ describe('Tabs', () => {
     );
     const resultado = await axe.run(container, { rules: { 'color-contrast': { enabled: false } } });
     expect(resultado.violations).toEqual([]);
+  });
+
+  it('o nome acessível separa o rótulo da contagem', () => {
+    render(<Tabs label="Seções" tabs={abas} />);
+    expect(screen.getByRole('tab', { name: 'Arquivos (0)' })).toBeTruthy();
+    expect(screen.getByRole('tab', { name: 'Resumo' })).toBeTruthy();
   });
 });

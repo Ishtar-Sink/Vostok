@@ -1,0 +1,53 @@
+import { useEffect, useState } from 'react';
+import { useResource, type Overview, type ProjectList } from '../../shared/api';
+import { navigate, writeSearchParam } from '../../shared/router';
+import { workHref, type WorkParams } from '../../shared/work-address';
+import { Button } from '../../ui/button/button';
+import { EmptyState } from '../../ui/empty-state/empty-state';
+import { ErrorState } from '../../ui/error-state/error-state';
+import { LoadingState } from '../../ui/loading-state/loading-state';
+import { PageHeader } from '../../ui/page-header/page-header';
+import { WorkControls } from './work-controls';
+import styles from './work-frame.module.css';
+import { buildWork, stateCounts } from './work-rows';
+import { WorkCards, WorkList, WorkTree } from './work-views';
+
+const plural = (count: number, one: string, many: string) => `${String(count)} ${count === 1 ? one : many}`;
+
+export function WorkPage({ params, version }: { params: WorkParams; version: number }) {
+  const overview = useResource<Overview>('/api/visao', version);
+  const projects = useResource<ProjectList>('/api/projetos', version);
+  const [search, setSearch] = useState(params.search);
+  useEffect(() => {
+    setSearch(params.search);
+  }, [params.search]);
+
+  if (overview.kind === 'loading' || projects.kind === 'loading') return <LoadingState label="Carregando o trabalho" rows={6} />;
+  if (overview.kind === 'error') return <ErrorState title="Não foi possível ler o harness" description={overview.message} retryLabel="Tentar de novo" onRetry={overview.retry} />;
+  if (projects.kind === 'error') return <ErrorState title="Não foi possível ler o harness" description={projects.message} retryLabel="Tentar de novo" onRetry={projects.retry} />;
+
+  const current = { ...params, search };
+  const work = buildWork(projects.data.projects, overview.data, current);
+  const onSearch = (text: string) => {
+    setSearch(text);
+    writeSearchParam('busca', text.trim() === '' ? null : text.trim());
+  };
+  const clear = () => {
+    setSearch('');
+    navigate(workHref({ view: params.view, level: params.level }));
+  };
+
+  return (
+    <>
+      <PageHeader title="Trabalho" />
+      <WorkControls params={current} counts={stateCounts(overview.data)} onSearch={onSearch} />
+      <p className={styles.summary}>{`${plural(work.specs, 'spec', 'specs')} · ${plural(work.tasks, 'tarefa', 'tarefas')}`}</p>
+      {work.list.length === 0 ? (
+        <EmptyState title="Nenhum item com estes filtros" description="Troque os filtros ou limpe a busca." action={<Button variant="secondary" onClick={clear}>Limpar filtros</Button>} />
+      ) : null}
+      {work.list.length > 0 && params.view === 'arvore' ? <WorkTree key={params.level} work={work} expandSpecs={params.level === 'tarefas'} /> : null}
+      {work.list.length > 0 && params.view === 'lista' ? <WorkList work={work} /> : null}
+      {work.list.length > 0 && params.view === 'quadro' ? <WorkCards work={work} /> : null}
+    </>
+  );
+}

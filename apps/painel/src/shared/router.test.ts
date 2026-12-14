@@ -42,21 +42,26 @@ describe('parseRoute', () => {
   });
 });
 
-describe('Quadro único', () => {
+describe('Endereços antigos do Trabalho', () => {
   afterEach(() => history.replaceState(null, '', '/'));
 
-  it('aponta o quadro antigo da spec para o menu Tarefas', () => {
-    expect(redirectOf('/specs/SPEC-001/quadro')).toBe('/tarefas?spec=SPEC-001');
-    expect(redirectOf('/specs/SPEC-001')).toBeNull();
-    expect(redirectOf('/tarefas')).toBeNull();
-    expect(redirectOf('/specs/SPEC-001/plano')).toBeNull();
+  it('leva os endereços antigos para o /trabalho com os parâmetros equivalentes', () => {
+    expect(redirectOf('/projetos')).toBe('/trabalho');
+    expect(redirectOf('/specs')).toBe('/trabalho?vista=lista');
+    expect(redirectOf('/tarefas')).toBe('/trabalho?vista=quadro&nivel=tarefas');
+    expect(redirectOf('/tarefas', '?spec=SPEC-001')).toBe('/trabalho?vista=quadro&nivel=tarefas&busca=SPEC-001');
+    expect(redirectOf('/projetos', '?pendencia=1')).toBe('/trabalho?pendencia=1');
+    expect(redirectOf('/specs/SPEC-001/quadro')).toBe('/trabalho?vista=quadro&nivel=tarefas&busca=SPEC-001');
+    for (const path of ['/specs/SPEC-001', '/specs/SPEC-001/plano', '/projetos/PRJ-001', '/tarefas/SPEC-001/TASK-01', '/trabalho']) {
+      expect(redirectOf(path)).toBeNull();
+    }
   });
 
   it('troca o endereço sem criar entrada no histórico', () => {
     history.pushState(null, '', '/specs/SPEC-001/quadro');
     const before = history.length;
     applyRedirect();
-    expect(location.pathname + location.search).toBe('/tarefas?spec=SPEC-001');
+    expect(location.pathname + location.search).toBe('/trabalho?vista=quadro&nivel=tarefas&busca=SPEC-001');
     expect(history.length).toBe(before);
   });
 

@@ -6,13 +6,11 @@ import { useLiveVersion, useResource, type Brand, type Overview } from './shared
 import { applyBrand } from './shared/brand';
 import { useRoute } from './shared/router';
 import { PainelShell } from './layout/painel-shell';
+import { WorkPage } from './features/work/work-page';
 import { HomePage } from './features/home/home-page';
 import { waitingItems } from './features/home/pending-queues';
-import { ProjectsPage } from './features/projects/projects-page';
 import { ProjectPage } from './features/project/project-page';
-import { SpecsPage } from './features/specs/specs-page';
 import { SpecPage } from './features/spec/spec-page';
-import { TasksPage } from './features/board/tasks-page';
 import { TaskPage } from './features/task/task-page';
 import { DocumentsPage } from './features/documents/documents-page';
 import { SettingsPage } from './features/settings/settings-page';
@@ -60,7 +58,6 @@ function App() {
     <PainelShell
       name={brandData?.brand.name || project || 'Vostok'}
       icon={brandData?.icon_data ?? ''}
-      repo={project || 'Vostok'}
       route={route}
       specs={data?.specs ?? []}
       pending={pending}
@@ -69,12 +66,9 @@ function App() {
       connected={connected}
     >
       {route.page === 'dashboard' && <HomePage version={version} />}
-      {route.page === 'projects' && <ProjectsPage version={version} />}
-      {route.page === 'work' && <ProjectsPage version={version} />}
+      {route.page === 'work' && <WorkPage params={route.params} version={version} />}
       {route.page === 'project' && <ProjectPage id={route.id} version={version} />}
-      {route.page === 'specs' && <SpecsPage version={version} />}
       {route.page === 'spec' && <SpecPage id={route.id} view={route.view} version={version} />}
-      {route.page === 'tasks' && <TasksPage version={version} />}
       {route.page === 'task' && <TaskPage spec={route.spec} task={route.task} version={version} />}
       {route.page === 'documents' && <DocumentsPage version={version} />}
       {route.page === 'settings' && <SettingsPage />}

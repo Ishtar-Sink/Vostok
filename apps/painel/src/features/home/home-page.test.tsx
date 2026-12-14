@@ -1,5 +1,6 @@
 import axe from 'axe-core';
 import { cleanup, render, screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { OpenSpec, TaskSummary } from '../../shared/api';
 import { HomePage } from './home-page';
@@ -47,20 +48,28 @@ const MUITAS = Array.from({ length: 7 }, (_, index) => spec(`SPEC-00${String(ind
 const tasksOf = (prefix: number, status: string, count: number, over: Partial<TaskSummary> = {}) =>
   Array.from({ length: count }, (_, index) => task(`TASK-${String(prefix + index).padStart(2, '0')}`, status, over));
 
-// 1 bloqueio, 3 tarefas a conferir, 12 aprovações de todos os tipos e 2 specs em execução.
+// 1 bloqueio, 3 tarefas a conferir (10 evidências), 12 aprovações de todos os tipos e 2 specs em execução.
 const DOZE = [
   spec('SPEC-001', 'refined'),
   spec('SPEC-002', 'refined'),
   spec('SPEC-003', 'approved', { plan: true }),
   spec('SPEC-004', 'planned', {
-    tasks: [task('TASK-01', 'blocked'), ...tasksOf(2, 'awaiting_review', 3, { pending_reviews: 1 }), ...tasksOf(5, 'pending', 5), ...tasksOf(10, 'executed', 3)],
+    tasks: [
+      task('TASK-01', 'blocked'),
+      task('TASK-02', 'awaiting_review', { pending_reviews: 2 }),
+      task('TASK-03', 'awaiting_review', { pending_reviews: 3 }),
+      task('TASK-04', 'awaiting_review', { pending_reviews: 5 }),
+    ],
   }),
   spec('SPEC-005', 'implemented'),
   spec('SPEC-006', 'planned', { tasks: [task('TASK-01', 'in_progress')] }),
   spec('SPEC-007', 'planned', { tasks: [task('TASK-01', 'in_progress')] }),
+  ...[10, 11, 12].map((number) => spec(`SPEC-0${String(number)}`, 'planned', { tasks: [task('TASK-01', 'executed')] })),
+  spec('SPEC-020', 'planned', { tasks: tasksOf(1, 'pending', 2) }),
+  ...[21, 22, 23, 24].map((number) => spec(`SPEC-0${String(number)}`, 'planned', { tasks: [task('TASK-01', 'pending')] })),
 ];
 
-const DEZ = [spec('SPEC-001', 'refined'), spec('SPEC-004', 'planned', { tasks: [...tasksOf(1, 'pending', 6), ...tasksOf(7, 'executed', 3)] })];
+const DEZ = Array.from({ length: 10 }, (_, index) => spec(`SPEC-${String(index + 1).padStart(3, '0')}`, 'refined'));
 
 const stubOverview = (specs: OpenSpec[]) => vi.stubGlobal('fetch', vi.fn(() => Promise.resolve(json(overview(specs)))));
 
@@ -76,7 +85,7 @@ afterEach(() => {
 });
 
 const groupHeadings = () => screen.getAllByRole('heading', { level: 2 }).map((item) => item.textContent);
-const summary = () => Array.from(document.querySelectorAll('p')).find((item) => /^\d+ pendências?$/.test(item.textContent));
+const summary = () => Array.from(document.querySelectorAll('p')).find((item) => /^\d+ pendências?:/.test(item.textContent));
 const linksOf = (name: RegExp) => within(screen.getByRole('region', { name })).getAllByRole('link');
 const follows = (before: Node, after: Node) => Boolean(before.compareDocumentPosition(after) & Node.DOCUMENT_POSITION_FOLLOWING);
 
@@ -93,12 +102,12 @@ describe('HomePage', () => {
     stubOverview(COM_PENDENCIAS);
     render(<HomePage version={0} />);
     await screen.findByRole('heading', { level: 1 });
-    expect(summary()?.textContent).toBe('5 pendências');
+    expect(summary()?.textContent).toBe('5 pendências: 1 bloqueio, 1 conferência (2 evidências), 3 aprovações.');
     cleanup();
     stubOverview([spec('SPEC-001', 'refined')]);
     render(<HomePage version={0} />);
     await screen.findByRole('heading', { level: 1 });
-    expect(summary()?.textContent).toBe('1 pendência');
+    expect(summary()?.textContent).toBe('1 pendência: 1 aprovação.');
   });
 
   it('a ordem é resumo, Bloqueios e conferências, Aprovações e Em execução', async () => {
@@ -140,7 +149,7 @@ describe('HomePage', () => {
     await screen.findByRole('heading', { level: 1 });
     const region = screen.getByRole('region', { name: /^Aprovações/ });
     const more = within(region).getByRole('link', { name: 'Ver todas (12)' });
-    expect(more.getAttribute('href')).toBe('/projetos?pendencia=1');
+    expect(more.getAttribute('href')).toBe('/trabalho?pendencia=1');
     const rows = within(region).getAllByRole('link').filter((link) => link !== more);
     expect(rows.map((link) => link.querySelector('b')?.textContent)).toEqual([
       'Finalizar a spec',
@@ -150,13 +159,14 @@ describe('HomePage', () => {
       'Aprovar o plano',
       'Aprovar a spec',
       'Aprovar a spec',
-      'Aprovar a tarefa',
+      'Aprovar tarefas',
       'Aprovar a tarefa',
       'Aprovar a tarefa',
     ]);
+    expect(rows[7].textContent).toContain('2 tarefas');
     expect(follows(rows[9], more)).toBe(true);
     expect(within(region).getByRole('heading', { level: 2 }).textContent).toBe('Aprovações12');
-    expect(summary()?.textContent).toBe('16 pendências');
+    expect(summary()?.textContent).toBe('17 pendências: 1 bloqueio, 3 conferências (10 evidências), 13 aprovações.');
     expect(linksOf(/^Em execução/)).toHaveLength(2);
   });
 
@@ -172,21 +182,50 @@ describe('HomePage', () => {
     stubOverview([spec('SPEC-001', 'refined'), spec('SPEC-003', 'planned', { tasks: [task('TASK-01', 'awaiting_review', { pending_reviews: 0 })] })]);
     render(<HomePage version={0} />);
     await screen.findByRole('heading', { level: 1 });
-    expect(summary()?.textContent).toBe('1 pendência');
+    expect(summary()?.textContent).toBe('1 pendência: 1 aprovação.');
     expect(screen.queryByRole('heading', { name: /^Bloqueios e conferências/ })).toBeNull();
     expect(screen.queryByText(/Conferir/)).toBeNull();
     const links = linksOf(/^Em execução/);
     expect(links).toHaveLength(1);
     expect(links[0].textContent).toMatch(/Aguarda o agente/);
-    expect(links[0].getAttribute('href')).toBe('/tarefas/SPEC-003/TASK-01');
+    expect(links[0].textContent).toMatch(/1 tarefa/);
+    expect(links[0].getAttribute('href')).toBe('/specs/SPEC-003');
   });
 
-  it('Em execução lista as tarefas que o agente executa', async () => {
+  it('Em execução lista uma linha por spec, sem botão', async () => {
     stubOverview(COM_PENDENCIAS);
     render(<HomePage version={0} />);
     await screen.findByRole('heading', { level: 1 });
     const links = linksOf(/^Em execução/);
-    expect(links.map((link) => link.getAttribute('href'))).toEqual(['/tarefas/SPEC-003/TASK-03']);
+    expect(links.map((link) => link.getAttribute('href'))).toEqual(['/specs/SPEC-003']);
+    expect(within(screen.getByRole('region', { name: /^Em execução/ })).queryByRole('button')).toBeNull();
+    expect(links[0].textContent).toMatch(/1 tarefa/);
+  });
+
+  it('o cabeçalho de Bloqueios e conferências tem Conferir tudo com o total de evidências', async () => {
+    stubOverview(COM_PENDENCIAS);
+    render(<HomePage version={0} />);
+    await screen.findByRole('heading', { level: 1 });
+    const button = within(screen.getByRole('region', { name: /^Bloqueios e conferências/ })).getByRole('button', { name: 'Conferir tudo (2)' });
+    await userEvent.click(button);
+    expect(window.location.pathname).toBe('/conferir');
+    window.history.replaceState(null, '', '/');
+    cleanup();
+    stubOverview([spec('SPEC-001', 'refined')]);
+    render(<HomePage version={0} />);
+    await screen.findByRole('heading', { level: 1 });
+    expect(screen.queryByRole('button', { name: /Conferir tudo/ })).toBeNull();
+  });
+
+  it('tarefas da mesma spec com a mesma ação viram uma linha da spec', async () => {
+    stubOverview([spec('SPEC-060', 'planned', { tasks: [task('TASK-01', 'pending'), task('TASK-02', 'pending')] })]);
+    render(<HomePage version={0} />);
+    await screen.findByRole('heading', { level: 1 });
+    const links = linksOf(/^Aprovações/);
+    expect(links).toHaveLength(1);
+    expect(links[0].getAttribute('href')).toBe('/specs/SPEC-060');
+    for (const text of ['Aprovar tarefas', 'SPEC-060', '2 tarefas']) expect(links[0].textContent).toContain(text);
+    expect(links[0].textContent).not.toContain('TASK-01');
   });
 
   it('o grupo de pendência sem itens não aparece', async () => {

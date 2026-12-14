@@ -112,7 +112,7 @@ describe('SpecPage em abas', () => {
   it('mostra as quatro abas na spec de recurso, com a seção não prevista em Visão geral', async () => {
     mockFetch(route('/api/specs/', withMarkdown(feature)));
     render(<SpecPage id="SPEC-001" view="documento" version={0} />);
-    await screen.findByRole('tab', { name: 'Tarefas' });
+    await screen.findByRole('tab', { name: 'Tarefas (2)' });
     expect(within(panel()).queryByText('texto-objetivo')).toBeNull();
     await pick('Documento');
     expect(tabNames()).toEqual(['Visão geral', 'Requisitos', 'Testes e aceite', 'Decisões']);
@@ -332,7 +332,7 @@ describe('cancelamento', () => {
     const body = { ...detail('vostok/work/specs/approved/SPEC-001.md'), tasks: [task('TASK-01', 'done'), task('TASK-02', 'cancelled'), task('TASK-03', 'pending')] };
     mockFetch(route('/api/specs/', body));
     render(<SpecPage id="SPEC-001" view="documento" version={0} />);
-    await screen.findByRole('tab', { name: 'Tarefas' });
+    await screen.findByRole('tab', { name: 'Tarefas (3)' });
     expect(screen.getByRole('region', { name: 'O essencial' }).textContent).toContain('1 de 2');
   });
 });

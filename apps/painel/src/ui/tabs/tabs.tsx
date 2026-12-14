@@ -98,6 +98,7 @@ export function Tabs({
               onBlur={() => {
                 setFocused(undefined);
               }}
+              aria-label={tab.count === undefined ? undefined : `${tab.label} (${tab.count})`}
               onKeyDown={(event) => {
                 onKeyDown(event, index);
               }}

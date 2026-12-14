@@ -1,9 +1,10 @@
 import { formatDate, type ArchivedSpec, type OpenSpec, type Overview, type ProjectSummary, type SpecMeta, type TaskSummary } from '../../shared/api';
+import { specPendency, taskPendency, type Pendency } from '../../shared/attention';
+import type { WorkParams, WorkState } from '../../shared/work-address';
 import { countedTasks, statusLabel, statusTone } from '../../shared/status';
 import type { BadgeTone } from '../../ui/badge/badge';
 import { byStatusText, projectStatusLabel, projectStatusTone } from '../projects/project-status';
 
-export type WorkState = 'ativas' | 'arquivadas' | 'canceladas' | 'todas';
 export type WorkLevel = 'project' | 'spec' | 'task';
 
 export interface WorkRow {
@@ -27,15 +28,19 @@ export interface WorkRow {
 export interface Work {
   roots: WorkRow[];
   childrenOf: (key: string) => WorkRow[];
+  /** Uma linha por item do nível escolhido, na ordem das specs. */
   list: WorkRow[];
+  specs: number;
+  tasks: number;
 }
 
 const TYPE_LABELS: Record<string, string> = { feature: 'Recurso', improvement: 'Melhoria', fix: 'Correção', study: 'Estudo', analysis: 'Análise' };
 
-type SpecKind = 'open' | 'archived' | 'cancelled';
+type SpecKind = 'open' | 'draft' | 'archived';
 
 interface SpecEntry {
   kind: SpecKind;
+  open?: OpenSpec;
   meta: SpecMeta;
   tasks: TaskSummary[];
   done: number;
@@ -43,19 +48,26 @@ interface SpecEntry {
 }
 
 const ALLOWED_KINDS: Record<WorkState, SpecKind[]> = {
-  ativas: ['open'],
+  andamento: ['open'],
+  rascunhos: ['draft'],
   arquivadas: ['archived'],
-  canceladas: ['cancelled'],
-  todas: ['open', 'archived', 'cancelled'],
+  todas: ['open', 'draft', 'archived'],
 };
 
 const openEntry = (spec: OpenSpec): SpecEntry => {
   const counted = countedTasks(spec.tasks);
-  return { kind: 'open', meta: spec.meta, tasks: spec.tasks, done: counted.filter((task) => task.status === 'done').length, total: counted.length };
+  return {
+    kind: spec.meta.status === 'draft' ? 'draft' : 'open',
+    open: spec,
+    meta: spec.meta,
+    tasks: spec.tasks,
+    done: counted.filter((task) => task.status === 'done').length,
+    total: counted.length,
+  };
 };
 
 const closedEntry = (spec: ArchivedSpec): SpecEntry => ({
-  kind: spec.meta.status === 'cancelled' ? 'cancelled' : 'archived',
+  kind: 'archived',
   meta: spec.meta,
   tasks: [],
   done: spec.tasks_done ?? spec.tasks_total,
@@ -101,20 +113,34 @@ function taskRow(spec: string, task: TaskSummary, depth: number): WorkRow {
   };
 }
 
-/** Árvore e lista do trabalho a partir dos projetos e das specs, já filtradas pelo estado. */
-export function buildWork(projects: ProjectSummary[] | undefined, overview: Partial<Overview>, state: WorkState): Work {
-  const allowed = ALLOWED_KINDS[state];
-  const entries = [...(overview.specs ?? []).map(openEntry), ...(overview.archived ?? []).map(closedEntry)];
-  const visibleSpecs = entries.filter((entry) => allowed.includes(entry.kind));
-  const projectIds = new Set((projects ?? []).map((project) => project.id));
-  const specsOf = (projectId: string) => visibleSpecs.filter((entry) => entry.meta.parent === projectId);
+const USER_KINDS: readonly string[] = ['blocked', 'review', 'approval'];
+const waitsForUser = (pendency: Pendency | null) => pendency !== null && USER_KINDS.includes(pendency.kind);
+const plain = (text: string) => text.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
+const hits = (query: string, id: string, title: string) => plain(`${id} ${title}`).includes(query);
 
-  const visibleProjects = (projects ?? []).filter((project) => {
-    if (state === 'canceladas') return false;
-    if (state === 'ativas') return !project.archived;
-    if (state === 'arquivadas') return project.archived || specsOf(project.id).length > 0;
-    return true;
+function selectSpecs(entries: SpecEntry[], params: WorkParams): SpecEntry[] {
+  const query = plain(params.search.trim());
+  const allowed = ALLOWED_KINDS[params.state];
+  return entries.flatMap((entry) => {
+    if (query === '' && !allowed.includes(entry.kind)) return [];
+    const specHit = query === '' || hits(query, entry.meta.id, entry.meta.title);
+    let tasks = specHit ? entry.tasks : entry.tasks.filter((task) => hits(query, task.id, task.title));
+    if (!specHit && tasks.length === 0) return [];
+    if (params.pending) {
+      tasks = tasks.filter((task) => waitsForUser(taskPendency(task)));
+      if (tasks.length === 0 && !(entry.open && waitsForUser(specPendency(entry.open)))) return [];
+    }
+    return [{ ...entry, tasks }];
   });
+}
+
+/** Árvore, lista e contagem do trabalho: o conjunto definido por estado, nível, pendência e busca. */
+export function buildWork(projects: ProjectSummary[] | undefined, overview: Partial<Overview>, params: WorkParams): Work {
+  const entries = [...(overview.specs ?? []).map(openEntry), ...(overview.archived ?? []).map(closedEntry)];
+  const selected = selectSpecs(entries, params);
+  const projectIds = new Set((projects ?? []).map((project) => project.id));
+  const specsOf = (projectId: string) => selected.filter((entry) => entry.meta.parent === projectId);
+  const visibleProjects = (projects ?? []).filter((project) => specsOf(project.id).length > 0);
 
   const projectRow = (project: ProjectSummary): WorkRow => ({
     key: project.id,
@@ -130,37 +156,30 @@ export function buildWork(projects: ProjectSummary[] | undefined, overview: Part
     total: project.tasks_total,
     href: `/projetos/${project.id}`,
     depth: 0,
-    hasChildren: specsOf(project.id).length > 0,
+    hasChildren: true,
   });
 
-  const loose = visibleSpecs.filter((entry) => !entry.meta.parent || !projectIds.has(entry.meta.parent) || state === 'canceladas');
+  const loose = selected.filter((entry) => !entry.meta.parent || !projectIds.has(entry.meta.parent));
   const roots = [...visibleProjects.map(projectRow), ...loose.map((entry) => specRow(entry, 0))];
 
   const childrenOf = (key: string): WorkRow[] => {
     if (projectIds.has(key)) return specsOf(key).map((entry) => specRow(entry, 1));
-    const spec = visibleSpecs.find((entry) => entry.meta.id === key);
+    const spec = selected.find((entry) => entry.meta.id === key);
     return spec ? spec.tasks.map((task) => taskRow(key, task, 2)) : [];
   };
 
-  const withTasks = visibleSpecs.filter((entry) => entry.tasks.length > 0);
-  const list = [
-    ...visibleProjects.map(projectRow),
-    ...visibleSpecs.map((entry) => specRow(entry, 0)),
-    ...withTasks.flatMap((entry) => entry.tasks.map((task) => taskRow(entry.meta.id, task, 0))),
-  ];
-  return { roots, childrenOf, list };
+  const list =
+    params.level === 'specs'
+      ? selected.map((entry) => specRow(entry, 0))
+      : selected.flatMap((entry) => entry.tasks.map((task) => taskRow(entry.meta.id, task, 0)));
+  const tasks = selected.reduce((sum, entry) => sum + entry.tasks.length, 0);
+  return { roots, childrenOf, list, specs: selected.length, tasks };
 }
 
-/** Contagem de cada estado da árvore: projetos e specs juntos, com as specs arquivadas em "Arquivadas". */
-export function treeCounts(projects: ProjectSummary[] | undefined, overview: Partial<Overview>): Record<'ativas' | 'arquivadas' | 'todas', number> {
-  const list = projects ?? [];
-  const closed = overview.archived ?? [];
-  const archivedProjects = list.filter((project) => project.archived).length;
-  const archivedSpecs = closed.filter((spec) => spec.meta.status !== 'cancelled').length;
-  const openSpecs = (overview.specs ?? []).length;
-  return {
-    ativas: list.length - archivedProjects + openSpecs,
-    arquivadas: archivedProjects + archivedSpecs,
-    todas: list.length + openSpecs + closed.length,
-  };
+/** Contagem de specs de cada estado, para os botões de Estado. */
+export function stateCounts(overview: Partial<Overview>): Record<WorkState, number> {
+  const open = overview.specs ?? [];
+  const drafts = open.filter((spec) => spec.meta.status === 'draft').length;
+  const archived = (overview.archived ?? []).length;
+  return { andamento: open.length - drafts, rascunhos: drafts, arquivadas: archived, todas: open.length + archived };
 }

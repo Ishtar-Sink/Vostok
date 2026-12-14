@@ -6,6 +6,7 @@ import type { BreadcrumbItem, BreadcrumbsProps, RenderBreadcrumbLink } from './b
 const DEFAULT_MAX_ITEMS = 4;
 const DEFAULT_LABELS = { navigation: 'Trilha', more: 'Mais níveis' } as const;
 const MIN_VISIBLE_ITEMS = 3;
+const MIN_TAIL_ITEMS = 1;
 
 interface CrumbProps {
   item: BreadcrumbItem;
@@ -48,9 +49,10 @@ interface MoreProps {
   hidden: readonly BreadcrumbItem[];
   renderLink: RenderBreadcrumbLink | undefined;
   label: string;
+  leading: boolean;
 }
 
-function More({ hidden, renderLink, label }: MoreProps) {
+function More({ hidden, renderLink, label, leading }: MoreProps) {
   const [open, setOpen] = useState(false);
   const button = useRef<HTMLButtonElement>(null);
   const listId = useId();
@@ -66,7 +68,7 @@ function More({ hidden, renderLink, label }: MoreProps) {
     // O Escape fecha a lista aberta; os controles focáveis são o botão e os links dela.
     // eslint-disable-next-line jsx-a11y/no-noninteractive-element-interactions
     <li className={styles.more} onKeyDown={handleKeyDown}>
-      <Separator />
+      {leading ? <Separator /> : null}
       <button
         ref={button}
         type="button"
@@ -94,13 +96,16 @@ function More({ hidden, renderLink, label }: MoreProps) {
 }
 
 /** Trilha de navegação; com mais níveis que `maxItems`, os do meio vão para o botão `…`. */
-export function Breadcrumbs({ items, maxItems = DEFAULT_MAX_ITEMS, renderLink, labels }: BreadcrumbsProps) {
+export function Breadcrumbs({ items, maxItems = DEFAULT_MAX_ITEMS, keepFirst = true, renderLink, labels }: BreadcrumbsProps) {
   const text = { ...DEFAULT_LABELS, ...labels };
-  const limit = Math.max(maxItems, MIN_VISIBLE_ITEMS);
+  const limit = Math.max(maxItems, keepFirst ? MIN_VISIBLE_ITEMS : MIN_TAIL_ITEMS);
   const collapsed = items.length > limit;
-  const tail = collapsed ? items.slice(items.length - (limit - 2)) : items.slice(1);
-  const hidden = collapsed ? items.slice(1, items.length - (limit - 2)) : [];
-  const first = items[0];
+  const tailSize = keepFirst ? limit - 2 : limit;
+  const headSize = keepFirst ? 1 : 0;
+  const tailStart = collapsed ? items.length - tailSize : headSize;
+  const tail = items.slice(tailStart);
+  const hidden = collapsed ? items.slice(headSize, tailStart) : [];
+  const first = keepFirst ? items[0] : undefined;
   const lastId = items[items.length - 1]?.id;
 
   return (
@@ -111,10 +116,10 @@ export function Breadcrumbs({ items, maxItems = DEFAULT_MAX_ITEMS, renderLink, l
             <Crumb item={first} last={first.id === lastId} renderLink={renderLink} />
           </li>
         )}
-        {collapsed ? <More hidden={hidden} renderLink={renderLink} label={text.more} /> : null}
-        {tail.map((item) => (
+        {collapsed ? <More hidden={hidden} renderLink={renderLink} label={text.more} leading={keepFirst} /> : null}
+        {tail.map((item, index) => (
           <li key={item.id} className={styles.item}>
-            <Separator />
+            {keepFirst || collapsed || index > 0 ? <Separator /> : null}
             <Crumb item={item} last={item.id === lastId} renderLink={renderLink} />
           </li>
         ))}

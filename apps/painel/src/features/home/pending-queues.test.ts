@@ -122,7 +122,7 @@ describe('homeGroups', () => {
       spec('SPEC-003', 'planned', { tasks: [task('TASK-01', 'pending'), task('TASK-02', 'executed'), task('TASK-03', 'pending')] }),
       spec('SPEC-004', 'implemented'),
     ];
-    expect(actions(specs, 'approvals')).toEqual(['Finalizar a spec', 'Finalizar a tarefa', 'Aprovar o plano', 'Aprovar a spec', 'Aprovar a tarefa', 'Aprovar a tarefa']);
+    expect(actions(specs, 'approvals')).toEqual(['Finalizar a spec', 'Finalizar a tarefa', 'Aprovar o plano', 'Aprovar a spec', 'Aprovar tarefas']);
   });
 
   it('a tarefa aguardando conferência sem evidência a conferir vai para Em execução como Aguarda o agente', () => {
@@ -133,11 +133,7 @@ describe('homeGroups', () => {
     ];
     expect(actions(specs, 'attention')).toEqual(['Conferir 2 evidências']);
     const running = homeGroups(specs)[2];
-    expect(running.items.map((item) => [item.action, item.verb, item.href])).toEqual([
-      ['Em execução', 'run', '/tarefas/SPEC-003/TASK-04'],
-      ['Aguarda o agente', 'run', '/tarefas/SPEC-003/TASK-02'],
-      ['Aguarda o agente', 'run', '/tarefas/SPEC-003/TASK-03'],
-    ]);
+    expect(running.items.map((item) => [item.action, item.verb, item.href, item.quantity])).toEqual([['Em execução', 'run', '/specs/SPEC-003', '3 tarefas']]);
     expect(waitingItems(specs).map((item) => item.action)).toEqual(['Conferir 2 evidências']);
   });
 
@@ -147,18 +143,45 @@ describe('homeGroups', () => {
     }),
   ];
 
-  it('Em execução traz uma linha por tarefa queued, in_progress e validating', () => {
+  it('Em execução traz uma linha por spec com tarefa queued, in_progress ou validating', () => {
     const running = homeGroups(RUNNING_FIXTURE)[2];
-    expect(running.items.map((item) => [item.action, item.verb, item.href])).toEqual([
-      ['Em execução', 'run', '/tarefas/SPEC-004/TASK-01'],
-      ['Em execução', 'run', '/tarefas/SPEC-004/TASK-02'],
-      ['Em execução', 'run', '/tarefas/SPEC-004/TASK-03'],
-    ]);
+    expect(running.items.map((item) => [item.action, item.verb, item.href, item.quantity])).toEqual([['Em execução', 'run', '/specs/SPEC-004', '3 tarefas']]);
   });
 
   it('a tarefa em execução não conta como pendência', () => {
     const items = waitingItems(RUNNING_FIXTURE);
     expect(items.map((item) => item.action)).toEqual(['Aprovar a tarefa']);
     expect(items.filter((item) => item.verb === 'run')).toEqual([]);
+  });
+
+  it('tarefas da mesma spec com a mesma ação viram uma linha da spec com a quantidade', () => {
+    const approvals = (status: string) => homeGroups([spec('SPEC-060', 'planned', { tasks: [task('TASK-01', status), task('TASK-02', status)] })])[1].items;
+    expect(approvals('pending')).toMatchObject([{ action: 'Aprovar tarefas', level: 'spec', itemId: 'SPEC-060', quantity: '2 tarefas', href: '/specs/SPEC-060' }]);
+    expect(approvals('executed')[0].action).toBe('Finalizar tarefas');
+  });
+
+  it('a tarefa sozinha na spec continua sendo a linha da tarefa', () => {
+    const items = homeGroups([spec('SPEC-060', 'planned', { tasks: [task('TASK-01', 'pending'), task('TASK-02', 'executed')] })])[1].items;
+    expect(items.map((item) => [item.action, item.quantity])).toEqual([
+      ['Finalizar a tarefa', undefined],
+      ['Aprovar a tarefa', undefined],
+    ]);
+  });
+
+  it('a conferência traz as evidências a conferir da tarefa', () => {
+    const counts = { a_conferir: 5, nao_geradas: 0, recusadas: 0, conferidas: 0 };
+    const specs = [spec('SPEC-003', 'planned', { tasks: [task('TASK-01', 'awaiting_review', { pending_reviews: 2 }), task('TASK-02', 'awaiting_review', { evidence_counts: counts })] })];
+    expect(homeGroups(specs)[0].items.map((item) => item.evidences)).toEqual([2, 5]);
+  });
+
+  it('Em execução mostra Aguarda o agente só quando a spec não tem tarefa em execução', () => {
+    const specs = [
+      spec('SPEC-001', 'planned', { tasks: [task('TASK-01', 'awaiting_review')] }),
+      spec('SPEC-002', 'planned', { tasks: [task('TASK-01', 'in_progress'), task('TASK-02', 'awaiting_review')] }),
+    ];
+    expect(homeGroups(specs)[2].items.map((item) => [item.action, item.quantity])).toEqual([
+      ['Aguarda o agente', '1 tarefa'],
+      ['Em execução', '2 tarefas'],
+    ]);
   });
 });

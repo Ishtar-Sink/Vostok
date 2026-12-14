@@ -30,7 +30,6 @@ const selected = () => tabs().find((tab) => tab.getAttribute('aria-selected') ==
 const pick = (name: string) => fireEvent.click(screen.getByRole('tab', { name }));
 const panel = () => screen.getAllByRole('tabpanel')[0];
 const follows = (before: Element, after: Element) => Boolean(before.compareDocumentPosition(after) & Node.DOCUMENT_POSITION_FOLLOWING);
-const LABELS = ['Resumo', 'Evidências', 'Mudanças', 'Para o agente', 'Condução e aval', 'Dados'];
 const ready = () => screen.findByRole('heading', { level: 1, name: 'Criar a tela' });
 
 beforeAll(() => {
@@ -62,8 +61,8 @@ describe('TaskPage em abas', () => {
     mockRoutes();
     render(<TaskPage spec="SPEC-001" task="TASK-02" version={0} />);
     await ready();
-    expect(tabs().map((tab) => tab.textContent)).toEqual(LABELS);
-    expect(selected()).toBe('Resumo');
+    expect(tabs().map((tab) => tab.textContent)).toEqual(['Resumo1', 'Evidências', 'Mudanças', 'Para o agente', 'Condução e aval', 'Dados']);
+    expect(selected()).toBe('Resumo1');
   });
 
   it('não tem Voltar', async () => {
@@ -90,7 +89,7 @@ describe('TaskPage em abas', () => {
     expect(band.textContent).toContain('evidências conferidas');
     expect(within(band).getByText('1 a conferir')).toBeTruthy();
     fireEvent.click(within(band).getByRole('button', { name: 'Conferir 1 evidência' }));
-    expect(selected()).toBe('Evidências');
+    expect(selected()).toBe('Evidências1');
   });
 
   it('o cabeçalho mostra o ID da tarefa e a spec pai', async () => {
@@ -166,19 +165,19 @@ describe('TaskPage em abas', () => {
     mockRoutes();
     render(<TaskPage spec="SPEC-001" task="TASK-02" version={0} />);
     await ready();
-    expect(selected()).toBe('Resumo');
+    expect(selected()).toBe('Resumo1');
     cleanup();
     window.location.hash = '#documento';
     render(<TaskPage spec="SPEC-001" task="TASK-02" version={0} />);
     await ready();
-    expect(selected()).toBe('Resumo');
+    expect(selected()).toBe('Resumo1');
   });
 
   it('a próxima a conferir abre a aba Evidências', async () => {
     mockRoutes({ 'TASK-03': { ...taskDetail({ id: 'TASK-03' }), reviews: toReview } });
     render(<TaskPage spec="SPEC-001" task="TASK-02" version={0} />);
     await ready();
-    expect(selected()).toBe('Resumo');
+    expect(selected()).toBe('Resumo1');
     fireEvent.click(await screen.findByRole('button', { name: 'Próxima a conferir' }));
     await waitFor(() => expect(selected()).toBe('Evidências'));
   });
@@ -206,9 +205,9 @@ describe('TaskPage em abas', () => {
     mockRoutes({ 'TASK-02': { ...taskDetail(), loops: [loop], diff_reviews: [{ persona: 'dev', round: '1', date: '2026-11-30T15:00:00Z', diff_hash: 'abc', findings: [] }] } });
     const { container } = render(<TaskPage spec="SPEC-001" task="TASK-02" version={0} />);
     await ready();
-    for (const label of LABELS) {
-      pick(label);
-      expect(selected()).toBe(label);
+    for (const [name, text] of [['Resumo (1)', 'Resumo1'], ['Evidências', 'Evidências'], ['Mudanças', 'Mudanças'], ['Para o agente', 'Para o agente'], ['Condução e aval', 'Condução e aval'], ['Dados', 'Dados']]) {
+      pick(name);
+      expect(selected()).toBe(text);
       const ids = Array.from(container.querySelectorAll('[id]')).map((item) => item.id);
       expect(ids.length).toBeGreaterThan(5);
       expect(ids.filter((id, index) => ids.indexOf(id) !== index)).toEqual([]);
@@ -222,5 +221,55 @@ describe('TaskPage em abas', () => {
     // O salto de h1 para h3 e a caixa sem nome da lista de critérios são do conteúdo da aba, não das abas.
     const result = await axe.run(container, { rules: { 'color-contrast': { enabled: false }, 'heading-order': { enabled: false }, label: { enabled: false } } });
     expect(result.violations.map((item) => item.id)).toEqual([]);
+  });
+
+  it('aguardando conferência com evidência a conferir abre na aba Evidências', async () => {
+    mockRoutes({ 'TASK-02': { ...taskDetail({ status: 'awaiting_review' }), reviews: toReview } });
+    render(<TaskPage spec="SPEC-001" task="TASK-02" version={0} />);
+    await ready();
+    expect(selected()).toBe('Evidências1');
+    expect(window.location.search).toBe('');
+  });
+
+  it('o parâmetro aba abre a aba da tarefa', async () => {
+    history.replaceState(null, '', '/tarefas/SPEC-001/TASK-02?aba=mudancas');
+    mockRoutes();
+    render(<TaskPage spec="SPEC-001" task="TASK-02" version={0} />);
+    await ready();
+    expect(selected()).toBe('Mudanças');
+    pick('Dados');
+    expect(window.location.search).toBe('?aba=dados');
+  });
+
+  it('a âncora antiga #aval abre Condução e aval', async () => {
+    window.location.hash = '#aval';
+    mockRoutes();
+    render(<TaskPage spec="SPEC-001" task="TASK-02" version={0} />);
+    await ready();
+    expect(selected()).toBe('Condução e aval');
+  });
+
+  it('as abas Resumo e Evidências mostram a contagem', async () => {
+    mockRoutes({ 'TASK-02': { ...taskDetail(), reviews: [{ name: 'a.txt', kind: 'automática', status: 'conferida', reason: '' }, { name: 'b.txt', kind: 'automática', status: 'recusada', reason: 'x' }] } });
+    render(<TaskPage spec="SPEC-001" task="TASK-02" version={0} />);
+    await ready();
+    expect(screen.getByRole('tab', { name: 'Resumo (1)' }).textContent).toBe('Resumo1');
+    expect(screen.getByRole('tab', { name: 'Evidências (2)' }).textContent).toBe('Evidências2');
+    expect(screen.getByRole('tab', { name: 'Dados' }).textContent).toBe('Dados');
+  });
+
+  it('Para o agente tem as partes em pílulas de 32 px', async () => {
+    mockRoutes();
+    render(<TaskPage spec="SPEC-001" task="TASK-02" version={0} />);
+    await ready();
+    pick('Para o agente');
+    const parts = screen.getByRole('tablist', { name: 'Partes do roteiro' });
+    const items = within(parts).getAllByRole('tab');
+    expect(items.map((tab) => tab.textContent)).toEqual(['Execução', 'Verificação', 'Registro de execução']);
+    for (const tab of items) expect(tab.className).toMatch(/pill/);
+    expect(screen.getByText('Passos.')).toBeTruthy();
+    fireEvent.click(within(parts).getByRole('tab', { name: 'Verificação' }));
+    expect(screen.getByText('Comandos.')).toBeTruthy();
+    expect(screen.queryByText('Passos.')).toBeNull();
   });
 });

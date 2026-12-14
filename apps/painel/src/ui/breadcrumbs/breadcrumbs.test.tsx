@@ -97,6 +97,26 @@ describe('Breadcrumbs', () => {
     expect(within(link).getByTestId('ornamento')).toBeTruthy();
   });
 
+  it('com keepFirst falso e maxItems 2 ficam só os dois últimos e o resto vai para o botão Mais níveis, sem separador antes dele', async () => {
+    const user = userEvent.setup();
+    render(<Breadcrumbs items={items} keepFirst={false} maxItems={2} />);
+    expect(screen.queryByRole('link', { name: 'Início' })).toBeNull();
+    expect(screen.queryByRole('link', { name: 'Specs' })).toBeNull();
+    expect(screen.getByRole('link', { name: 'Tarefas' })).toBeTruthy();
+    expect(screen.getByText('TASK-11')).toBeTruthy();
+    const botao = screen.getByRole('button', { name: 'Mais níveis' });
+    expect(botao.closest('li')?.querySelector('[aria-hidden="true"]')).toBeNull();
+    await user.click(botao);
+    const lista = document.getElementById(botao.getAttribute('aria-controls') ?? '');
+    expect(Array.from(lista?.querySelectorAll('a') ?? []).map((link) => link.textContent)).toEqual(['Início', 'Specs', 'SPEC-117']);
+  });
+
+  it('com keepFirst falso e até maxItems itens mostra todos, sem botão', () => {
+    render(<Breadcrumbs items={items.slice(0, 2)} keepFirst={false} maxItems={2} />);
+    expect(screen.queryByRole('button')).toBeNull();
+    expect(screen.getAllByRole('listitem')).toHaveLength(2);
+  });
+
   it('sem violação de axe', async () => {
     const { container } = render(<Breadcrumbs items={items} maxItems={4} />);
     const resultado = await axe.run(container, { rules: { 'color-contrast': { enabled: false } } });

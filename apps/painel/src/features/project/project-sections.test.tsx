@@ -30,7 +30,7 @@ const selected = () => tabs().find((tab) => tab.getAttribute('aria-selected') ==
 const pick = (name: string) => fireEvent.click(screen.getByRole('tab', { name }));
 const ready = () => screen.findByRole('heading', { level: 1, name: 'Loja' });
 const follows = (before: Element, after: Element) => Boolean(before.compareDocumentPosition(after) & Node.DOCUMENT_POSITION_FOLLOWING);
-afterEach(() => { cleanup(); vi.unstubAllGlobals(); window.location.hash = ''; });
+afterEach(() => { cleanup(); vi.unstubAllGlobals(); window.location.hash = ''; history.replaceState(null, '', '/'); });
 
 describe('ProjectPage em abas', () => {
   it('tem o cabeçalho, a faixa e as abas em pílula, sem barra da onda nem seção recolhida', async () => {
@@ -50,8 +50,8 @@ describe('ProjectPage em abas', () => {
   it('as abas são Specs, Documento, Pendências, Condução e aval e Dados, com Specs aberta', async () => {
     open();
     await ready();
-    expect(tabs().map((tab) => tab.textContent)).toEqual(['Specs', 'Documento', 'Pendências', 'Condução e aval', 'Dados']);
-    expect(selected()).toBe('Specs');
+    expect(tabs().map((tab) => tab.textContent)).toEqual(['Specs2', 'Documento', 'Pendências1', 'Condução e aval', 'Dados']);
+    expect(selected()).toBe('Specs2');
   });
 
   it('não tem Voltar', async () => {
@@ -76,14 +76,14 @@ describe('ProjectPage em abas', () => {
     const band = screen.getByRole('region', { name: 'O essencial' });
     for (const text of ['Estado', '1 de 2', 'filhos', 'Parado', '1 pendência espera você']) expect(band.textContent).toContain(text);
     fireEvent.click(within(band).getByRole('button', { name: 'Ver 1 pendência' }));
-    expect(selected()).toBe('Pendências');
+    expect(selected()).toBe('Pendências1');
     expect(screen.getByText('PRJ-001: Definir o meio de pagamento')).toBeTruthy();
   });
 
   it('os filhos mostram tipo, título, ID, progresso, selo e anel', async () => {
     open();
     await ready();
-    expect(selected()).toBe('Specs');
+    expect(selected()).toBe('Specs2');
     const list = screen.getByRole('list', { name: 'Specs filhas' });
     const link = within(list).getAllByRole('link')[0];
     expect(link.getAttribute('href')).toBe('/specs/SPEC-101');
@@ -94,7 +94,7 @@ describe('ProjectPage em abas', () => {
   it('as canceladas aparecem na aba Specs, abaixo das filhas', async () => {
     open({ cancelled: [{ id: 'SPEC-104', title: 'Cupons', reason: 'x' }] });
     await ready();
-    expect(selected()).toBe('Specs');
+    expect(selected()).toBe('Specs3');
     const children = screen.getByRole('list', { name: 'Specs filhas' });
     const cancelled = screen.getByRole('list', { name: 'Canceladas' });
     expect(within(cancelled).getByRole('link', { name: /SPEC-104/ })).toBeTruthy();
@@ -112,7 +112,7 @@ describe('ProjectPage em abas', () => {
   it('sem filhas nem canceladas a primeira aba é Documento', async () => {
     open({ children: [] });
     await ready();
-    expect(tabs().map((tab) => tab.textContent)).toEqual(['Documento', 'Pendências', 'Condução e aval', 'Dados']);
+    expect(tabs().map((tab) => tab.textContent)).toEqual(['Documento', 'Pendências1', 'Condução e aval', 'Dados']);
     expect(selected()).toBe('Documento');
   });
 
@@ -120,7 +120,7 @@ describe('ProjectPage em abas', () => {
     window.location.hash = '#pendencias';
     open();
     await ready();
-    expect(selected()).toBe('Pendências');
+    expect(selected()).toBe('Pendências1');
   });
 
   it('a âncora antiga #brief abre a aba Documento', async () => {
@@ -130,5 +130,34 @@ describe('ProjectPage em abas', () => {
     expect(selected()).toBe('Documento');
     pick('Dados');
     expect(selected()).toBe('Dados');
+  });
+
+  it('o parâmetro aba abre a aba do projeto', async () => {
+    history.replaceState(null, '', '/projetos/PRJ-001?aba=pendencias');
+    open();
+    await ready();
+    expect(selected()).toBe('Pendências1');
+    pick('Dados');
+    expect(window.location.search).toBe('?aba=dados');
+    pick('Specs (2)');
+    expect(window.location.search).toBe('');
+    cleanup();
+    history.replaceState(null, '', '/');
+    window.location.hash = '#aval';
+    open();
+    await ready();
+    expect(selected()).toBe('Condução e aval');
+  });
+
+  it('as abas Specs e Pendências mostram a contagem', async () => {
+    open();
+    await ready();
+    expect(screen.getByRole('tab', { name: 'Specs (2)' }).textContent).toBe('Specs2');
+    expect(screen.getByRole('tab', { name: 'Pendências (1)' }).textContent).toBe('Pendências1');
+    expect(screen.getByRole('tab', { name: 'Documento' }).textContent).toBe('Documento');
+    cleanup();
+    open({ cancelled: [{ id: 'SPEC-103', title: 'Frete', reason: 'fora' }] });
+    await ready();
+    expect(screen.getByRole('tab', { name: 'Specs (3)' }).textContent).toBe('Specs3');
   });
 });

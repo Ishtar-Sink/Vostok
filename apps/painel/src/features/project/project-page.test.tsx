@@ -36,7 +36,7 @@ function open(over: object = {}) {
   render(<ProjectPage id="PRJ-001" version={0} />);
 }
 const pick = async (name: string) => fireEvent.click(await screen.findByRole('tab', { name }));
-afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
+afterEach(() => { cleanup(); vi.unstubAllGlobals(); history.replaceState(null, '', '/'); });
 
 describe('ProjectPage', () => {
   it('mostra a ordem das specs por onda', async () => {
@@ -52,7 +52,7 @@ describe('ProjectPage', () => {
 
   it('mostra as pendências e o vazio delas', async () => {
     open();
-    await pick('Pendências');
+    await pick('Pendências (1)');
     expect(screen.getByText('PRJ-001: Definir o meio de pagamento')).toBeTruthy();
     cleanup();
     open({ pendencies: [] });

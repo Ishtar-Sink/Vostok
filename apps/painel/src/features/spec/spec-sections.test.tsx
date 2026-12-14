@@ -46,8 +46,8 @@ describe('SpecPage em abas', () => {
   it('as abas são Tarefas, Documento, Condução e aval e Dados, com Tarefas aberta', async () => {
     open(detail());
     await ready();
-    expect(tabs().map((tab) => tab.textContent)).toEqual(['Tarefas', 'Documento', 'Condução e aval', 'Dados']);
-    expect(selected()).toBe('Tarefas');
+    expect(tabs().map((tab) => tab.textContent)).toEqual(['Tarefas2', 'Documento', 'Condução e aval', 'Dados']);
+    expect(selected()).toBe('Tarefas2');
   });
 
   it('spec sem tarefas abre em Documento', async () => {
@@ -60,8 +60,8 @@ describe('SpecPage em abas', () => {
   it('com evidência a conferir aparece a aba Evidências', async () => {
     open(detail('planned', { tasks: [task('TASK-01', 'done'), { ...task('TASK-02', 'in_progress'), pending_reviews: 2 }] }));
     await ready();
-    expect(tabs().map((tab) => tab.textContent)).toEqual(['Tarefas', 'Documento', 'Evidências', 'Condução e aval', 'Dados']);
-    pick('Evidências');
+    expect(tabs().map((tab) => tab.textContent)).toEqual(['Tarefas2', 'Documento', 'Evidências2', 'Condução e aval', 'Dados']);
+    pick('Evidências (2)');
     const list = screen.getByRole('list', { name: 'Evidências a conferir' });
     expect(list.textContent).toContain('2 a conferir');
   });
@@ -109,7 +109,7 @@ describe('SpecPage em abas', () => {
   it('as tarefas mostram tipo, título, ID, selo e o link do quadro', async () => {
     open(detail());
     await ready();
-    expect(selected()).toBe('Tarefas');
+    expect(selected()).toBe('Tarefas2');
     const list = screen.getByRole('list', { name: 'Tarefas da spec' });
     const second = within(list).getAllByRole('link')[1];
     for (const text of ['Tarefa', 'Título TASK-02', 'TASK-02 · onda 1', 'pendente']) expect(second.textContent).toContain(text);
@@ -168,5 +168,39 @@ describe('SpecPage em abas', () => {
     pick('Dados');
     expect(screen.getByText('vostok/work/specs/approved/SPEC-001.md')).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Cancelar a spec' })).toBeNull();
+  });
+
+  it('o parâmetro aba abre a aba da spec', async () => {
+    history.replaceState(null, '', '/specs/SPEC-001?aba=dados');
+    open(detail());
+    await ready();
+    expect(selected()).toBe('Dados');
+    pick('Documento');
+    expect(window.location.search).toBe('?aba=documento');
+    pick('Tarefas (2)');
+    expect(window.location.search).toBe('');
+    cleanup();
+    history.replaceState(null, '', '/');
+    window.location.hash = '#aval';
+    open(detail());
+    await ready();
+    expect(selected()).toBe('Condução e aval');
+  });
+
+  it('as abas Tarefas e Evidências mostram a contagem', async () => {
+    open(detail('planned', { tasks: [{ ...task('TASK-01', 'done'), pending_reviews: 2 }, task('TASK-02', 'pending')] }));
+    await ready();
+    expect(screen.getByRole('tab', { name: 'Tarefas (2)' }).textContent).toBe('Tarefas2');
+    expect(screen.getByRole('tab', { name: 'Evidências (2)' }).textContent).toBe('Evidências2');
+    expect(screen.getByRole('tab', { name: 'Documento' }).textContent).toBe('Documento');
+  });
+
+  it('o Documento tem as partes em pílulas de 32 px', async () => {
+    open(detail());
+    await ready();
+    pick('Documento');
+    const parts = screen.getByRole('tablist', { name: 'Partes da spec' });
+    for (const tab of within(parts).getAllByRole('tab')) expect(tab.className).toMatch(/pill/);
+    expect((parts.parentElement as HTMLElement).className).toMatch(/subtabs/);
   });
 });

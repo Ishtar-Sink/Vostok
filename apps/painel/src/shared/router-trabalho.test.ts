@@ -48,8 +48,8 @@ describe('aba no endereço do item', () => {
 
 describe('trilha e leitura do endereço', () => {
   it('desenha a trilha das rotas novas', () => {
-    expect(lineageItems({ page: 'work', params: DEFAULT_WORK_PARAMS }, [], 'Loja').map((item) => item.label)).toEqual(['Loja', 'Trabalho']);
-    expect(lineageItems({ page: 'conference', entry: { spec: null, task: null, evidence: null } }, [], 'Loja').map((item) => item.label)).toEqual(['Início', 'Conferir']);
+    expect(lineageItems({ page: 'work', params: DEFAULT_WORK_PARAMS }, []).map((item) => item.label)).toEqual(['Início', 'Trabalho']);
+    expect(lineageItems({ page: 'conference', entry: { spec: null, task: null, evidence: null } }, []).map((item) => item.label)).toEqual(['Início', 'Conferir']);
   });
 
   it('useRoute lê o search do endereço', () => {

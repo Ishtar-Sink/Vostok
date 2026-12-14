@@ -25,8 +25,17 @@ describe('endereços aceitos hoje', () => {
     expect(parseRoute(pathname)).toEqual(route);
   });
 
-  it('o quadro antigo da spec redireciona para o quadro único', () => {
-    expect(redirectOf('/specs/SPEC-029/quadro')).toBe('/tarefas?spec=SPEC-029');
+  it('o quadro antigo da spec redireciona para o Trabalho', () => {
+    expect(redirectOf('/specs/SPEC-029/quadro')).toBe('/trabalho?vista=quadro&nivel=tarefas&busca=SPEC-029');
+  });
+
+  it.each([
+    ['/projetos', '/trabalho'],
+    ['/specs', '/trabalho?vista=lista'],
+    ['/tarefas', '/trabalho?vista=quadro&nivel=tarefas'],
+  ])('cada endereço de lista antigo cai no /trabalho: %s', (pathname, target) => {
+    expect(redirectOf(pathname)).toBe(target);
+    expect(parseRoute(target.split('?')[0] ?? '').page).toBe('work');
   });
 
   it.each([

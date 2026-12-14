@@ -1,10 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import boardCss from './board/board.module.css?raw';
 import boardRaw from './board/board.tsx?raw';
-import tasksPage from './board/tasks-page.tsx?raw';
 import documentsCss from './documents/documents-page.module.css?raw';
 import documentsPage from './documents/documents-page.tsx?raw';
-import projectsPage from './projects/projects-page.tsx?raw';
 import blockInput from './settings/fields/block-input.tsx?raw';
 import colorInput from './settings/fields/color-input.tsx?raw';
 import compositeInput from './settings/fields/composite-input.tsx?raw';
@@ -16,23 +14,26 @@ import settingField from './settings/setting-field.tsx?raw';
 import settingsLayout from './settings/settings-layout.tsx?raw';
 import settingsCss from './settings/settings-page.module.css?raw';
 import settingsPage from './settings/settings-page.tsx?raw';
-import specsPage from './specs/specs-page.tsx?raw';
 import workCss from './work/work-frame.module.css?raw';
 import workFrame from './work/work-frame.tsx?raw';
+import workControls from './work/work-controls.tsx?raw';
 import workIcons from './work/work-icons.tsx?raw';
+import workPage from './work/work-page.tsx?raw';
+import workViewsCss from './work/work-views.module.css?raw';
+import workViews from './work/work-views.tsx?raw';
 
 const RAW_CONTROL = /<(select|textarea|button|input|fieldset)[\s>]/;
 const RAW_CONTROL_WITHOUT_FIELDSET = /<(select|textarea|button|input)[\s>]/;
 
 const screens = {
-  'projects-page': projectsPage,
-  'specs-page': specsPage,
   'documents-page': documentsPage,
-  'tasks-page': tasksPage,
   board: boardRaw,
   'settings-page': settingsPage,
   'settings-layout': settingsLayout,
   'work-frame': workFrame,
+  'work-page': workPage,
+  'work-controls': workControls,
+  'work-views': workViews,
   'work-icons': workIcons,
   'setting-field': settingField,
   'text-input': textInput,
@@ -61,11 +62,12 @@ describe('telas de lista e de configurações', () => {
     ['fields', fieldsCss],
     ['documents-page', documentsCss],
     ['work-frame', workCss],
+    ['work-views', workViewsCss],
   ])('o CSS das telas não repete botão, seleção nem campo: %s', (_name, css) => {
     expect(css).not.toMatch(/\.filters|appearance|\.selectWrap|\.chevron|\.orderToggle|\.sectionToggle|\.groupList button|\.control\b|\.notice|\.saved|\.alert|\.warning/);
   });
 
-  it.each(['projects-page', 'specs-page', 'documents-page', 'tasks-page', 'settings-page'])('cada tela abre com o PageHeader: %s', (name) => {
-    expect(screens[name as keyof typeof screens]).toMatch(/<PageHeader|<WorkFrame/);
+  it.each(['work-page', 'documents-page', 'settings-page'])('cada tela abre com o PageHeader: %s', (name) => {
+    expect(screens[name as keyof typeof screens]).toMatch(/<PageHeader/);
   });
 });

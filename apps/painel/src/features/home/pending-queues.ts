@@ -1,4 +1,5 @@
 import type { OpenSpec, TaskSummary } from '../../shared/api';
+import { reviewsOf } from '../../shared/attention';
 import { taskLevel, type LevelId } from '../../shared/work-item/level-chip';
 
 export type Verb = 'approve' | 'review' | 'unblock' | 'run';
@@ -13,6 +14,10 @@ export interface WaitingItem {
   title: string;
   href: string;
   since?: string;
+  /** Texto da linha que agrupa tarefas, como `2 tarefas`. */
+  quantity?: string;
+  /** Evidências a conferir da linha de conferência. */
+  evidences?: number;
 }
 
 export interface HomeGroup {
@@ -37,16 +42,17 @@ function taskItem(spec: OpenSpec, task: TaskSummary, verb: Verb, action: string)
     itemId: `${spec.meta.id} · ${task.id}`,
     title: task.title,
     href: `/tarefas/${spec.meta.id}/${task.id}`,
+    evidences: verb === 'review' ? reviewsOf(task) : undefined,
   };
 }
 
 /** Só há o que conferir quando alguma evidência já foi gerada e ainda não foi conferida. */
 function hasReviews(task: TaskSummary): boolean {
-  return (task.pending_reviews ?? 0) > 0;
+  return reviewsOf(task) > 0;
 }
 
 function evidenceAction(task: TaskSummary): string {
-  const pending = task.pending_reviews ?? 0;
+  const pending = reviewsOf(task);
   return pending === 1 ? 'Conferir 1 evidência' : `Conferir ${String(pending)} evidências`;
 }
 
@@ -86,18 +92,37 @@ export function waitingItems(specs: OpenSpec[]): WaitingItem[] {
   ];
 }
 
-/** As tarefas que o agente executa agora e as que esperam ele gerar as evidências: não pedem nada ao usuário. */
+const tasksLabel = (count: number) => (count === 1 ? '1 tarefa' : `${String(count)} tarefas`);
+
+function specRow(spec: OpenSpec, action: string, count: number, verb: Verb): WaitingItem {
+  const id = spec.meta.id;
+  return { key: `${id}:${action}`, verb, action, level: 'spec', itemId: id, title: spec.meta.title, href: `/specs/${id}`, quantity: tasksLabel(count) };
+}
+
+/** Tarefas da mesma spec com o mesmo status viram uma linha da spec; a tarefa sozinha segue como linha da tarefa. */
+function groupedTasks(specs: OpenSpec[], status: string, single: string, many: string): WaitingItem[] {
+  return specs.flatMap((spec) => {
+    const tasks = spec.tasks.filter((task) => task.status === status);
+    if (tasks.length < 2) return tasks.map((task) => taskItem(spec, task, 'approve', single));
+    return [specRow(spec, many, tasks.length, 'approve')];
+  });
+}
+
+/** Uma linha por spec com tarefas que o agente executa ou que esperam ele gerar as evidências: não pedem nada ao usuário. */
 export function runningItems(specs: OpenSpec[]): WaitingItem[] {
-  return [
-    ...RUNNING_STATUSES.flatMap((status) => tasksWhere(specs, status, 'run', () => 'Em execução')),
-    ...tasksWhere(specs, 'awaiting_review', 'run', () => 'Aguarda o agente', (task) => !hasReviews(task)),
-  ];
+  return specs.flatMap((spec) => {
+    const running = spec.tasks.filter((task) => RUNNING_STATUSES.includes(task.status));
+    const waiting = spec.tasks.filter((task) => task.status === 'awaiting_review' && !hasReviews(task));
+    if (running.length + waiting.length === 0) return [];
+    const action = running.length > 0 ? 'Em execução' : 'Aguarda o agente';
+    return [{ ...specRow(spec, action, running.length + waiting.length, 'run'), key: `${spec.meta.id}:running` }];
+  });
 }
 
 /** Ordem das aprovações: finalizar spec, finalizar tarefas, aprovar plano, aprovar spec e aprovar tarefas. */
 function approvalRank(item: WaitingItem): number {
   if (item.action === 'Finalizar a spec') return 0;
-  if (item.action === 'Finalizar a tarefa') return 1;
+  if (item.action.startsWith('Finalizar')) return 1;
   if (item.action.startsWith('Aprovar o plano')) return 2;
   return item.action === 'Aprovar a spec' ? 3 : 4;
 }
@@ -107,7 +132,11 @@ export function homeGroups(specs: OpenSpec[]): HomeGroup[] {
   const items = waitingItems(specs);
   const blocked = items.filter((item) => item.verb === 'unblock');
   const reviews = items.filter((item) => item.verb === 'review');
-  const approvals = items.filter((item) => item.verb === 'approve').sort((a, b) => approvalRank(a) - approvalRank(b));
+  const approvals = [
+    ...items.filter((item) => item.verb === 'approve' && item.level === 'spec'),
+    ...groupedTasks(specs, 'executed', 'Finalizar a tarefa', 'Finalizar tarefas'),
+    ...groupedTasks(specs, 'pending', 'Aprovar a tarefa', 'Aprovar tarefas'),
+  ].sort((a, b) => approvalRank(a) - approvalRank(b));
   return [
     { id: 'attention', label: 'Bloqueios e conferências', items: [...blocked, ...reviews] },
     { id: 'approvals', label: 'Aprovações', items: approvals },

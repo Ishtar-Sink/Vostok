@@ -2,7 +2,7 @@ import { useResource, type ProjectDetail } from '../../shared/api';
 import { ChildRows } from '../../shared/item-page/child-rows';
 import { ItemHeader } from '../../shared/item-page/item-header';
 import { ItemStateBand } from '../../shared/item-page/item-state-band';
-import { ItemTabs, useItemTabs } from '../../shared/item-page/item-tabs';
+import { countOf, ItemTabs, useItemTabs } from '../../shared/item-page/item-tabs';
 import { leadOf } from '../../shared/item-page/item-text';
 import { LoopsPanel } from '../../shared/loops-panel';
 import { Markdown } from '../../shared/markdown';
@@ -16,11 +16,11 @@ import page from '../../shared/page.module.css';
 import styles from './project-page.module.css';
 
 const NOT_FOUND = 'Não encontrado.';
-const ANCHORS = { brief: 'documento', ordem: 'documento', filhas: 'specs', filhos: 'specs', canceladas: 'specs', arquivos: 'dados' };
+const ANCHORS = { brief: 'documento', ordem: 'documento', filhas: 'specs', filhos: 'specs', canceladas: 'specs', arquivos: 'dados', aval: 'conducao' };
 
 export function ProjectPage({ id, version }: { id: string; version: number }) {
   const project = useResource<ProjectDetail>(`/api/projetos/${encodeURIComponent(id)}`, version);
-  const tabs = useItemTabs(ANCHORS);
+  const tabs = useItemTabs('project', ANCHORS);
   if (project.kind === 'loading') return <LoadingState label="Carregando o projeto" rows={8} />;
   if (project.kind === 'error') {
     return project.message === NOT_FOUND ? (
@@ -74,12 +74,13 @@ export function ProjectPage({ id, version }: { id: string; version: number }) {
       <ItemStateBand state={state} onReveal={tabs.select} />
       <ItemTabs
         state={tabs}
+        level="project"
         label="Abas do projeto"
         tabs={[
-          children.length > 0 || cancelled.length > 0 ? { id: 'specs', label: 'Specs', panel: specs } : null,
+          children.length > 0 || cancelled.length > 0 ? { id: 'specs', label: 'Specs', count: countOf(children.length + cancelled.length), panel: specs } : null,
           { id: 'documento', label: 'Documento', panel: document },
-          { id: 'pendencias', label: 'Pendências', panel: <ItemCard><ItemCardSection title="Pendências" hint={String(pendencies.length)}><PendenciesSection items={pendencies} /></ItemCardSection></ItemCard> },
-          { id: 'aval', label: 'Condução e aval', panel: aval },
+          { id: 'pendencias', label: 'Pendências', count: countOf(pendencies.length), panel: <ItemCard><ItemCardSection title="Pendências" hint={String(pendencies.length)}><PendenciesSection items={pendencies} /></ItemCardSection></ItemCard> },
+          { id: 'conducao', label: 'Condução e aval', panel: aval },
           { id: 'dados', label: 'Dados', panel: <ItemCard><ItemCardSection title="Dados e arquivos" headingId="arquivos"><ProjectFiles meta={meta} path={project.data.path} /></ItemCardSection></ItemCard> },
         ]}
       />

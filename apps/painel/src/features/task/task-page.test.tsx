@@ -34,11 +34,12 @@ describe('TaskPage', () => {
     render(<TaskPage spec="SPEC-001" task="TASK-02" version={0} />);
     await screen.findByText('Texto executivo.');
     const labels = within(screen.getByRole('tablist', { name: 'Abas da tarefa' })).getAllByRole('tab').map((tab) => tab.textContent);
-    expect(labels).toEqual(['Resumo', 'Evidências', 'Mudanças', 'Para o agente', 'Condução e aval', 'Dados']);
+    expect(labels).toEqual(['Resumo1', 'Evidências', 'Mudanças', 'Para o agente', 'Condução e aval', 'Dados']);
     const h2 = () => screen.getAllByRole('heading', { level: 2 }).map((h) => h.textContent);
     expect(h2()).toEqual(['Resumo executivo', 'Detalhes técnicos', 'Critérios de conclusão']);
     await openSection('Para o agente');
-    expect(h2()).toEqual(['Execução', 'Verificação', 'Registro de execução']);
+    expect(h2()).toEqual(['Para o agente']);
+    expect(within(screen.getByRole('tablist', { name: 'Partes do roteiro' })).getAllByRole('tab').map((tab) => tab.textContent)).toEqual(['Execução', 'Verificação', 'Registro de execução']);
   });
 
   it('esconde onda, perfil e persona vazios', async () => {
@@ -87,7 +88,7 @@ describe('TaskPage', () => {
     ];
     mockFetch({ ...taskDetail({}, [{ name: 'a.txt', path: 'x/a.txt', size: 1 }, { name: 'b.txt', path: 'x/b.txt', size: 1 }]), reviews });
     render(<TaskPage spec="SPEC-001" task="TASK-02" version={0} />);
-    await openEvidence();
+    await openSection('Evidências (2)');
     expect(await screen.findByRole('group', { name: 'Filtrar por estado' })).toBeTruthy();
     expect(screen.getByRole('heading', { level: 3, name: /A conferir/ })).toBeTruthy();
     expect(screen.getByRole('heading', { level: 3, name: /Conferidas/ })).toBeTruthy();
@@ -165,7 +166,7 @@ describe('TaskPage em seções', () => {
   it('só pede as mudanças com a seção Mudanças aberta', async () => {
     const fetchMock = mockWithChanges();
     render(<TaskPage spec="SPEC-001" task="TASK-02" version={0} />);
-    await summaryOf('Resumo');
+    await summaryOf('Resumo (1)');
     const asked = () => fetchMock.mock.calls.filter(([url]) => String(url).endsWith('/mudancas')).length;
     expect(asked()).toBe(0);
     await openSection('Mudanças');
@@ -176,13 +177,13 @@ describe('TaskPage em seções', () => {
     history.pushState(null, '', '/tarefas/SPEC-001/TASK-02#nada');
     mockFetch(taskDetail());
     render(<TaskPage spec="SPEC-001" task="TASK-02" version={0} />);
-    expect(await isOpen('Resumo')).toBe(true);
+    expect(await isOpen('Resumo (1)')).toBe(true);
   });
 
   it('não mostra o índice nem os cards e mantém a meta', async () => {
     mockFetch(taskDetail());
     const { container } = render(<TaskPage spec="SPEC-001" task="TASK-02" version={0} />);
-    await summaryOf('Resumo');
+    await summaryOf('Resumo (1)');
     expect(screen.queryByRole('navigation', { name: 'Nesta tarefa' })).toBeNull();
     expect(container.querySelector('.' + cardStyles.root)).toBeNull();
     await openSection('Dados');
@@ -343,7 +344,7 @@ describe('achados da revisão da diff', () => {
   it('a revisão não aparece com a seção Mudanças recolhida', async () => {
     mockWith(withDiffReviews());
     render(<TaskPage spec="SPEC-001" task="TASK-02" version={0} />);
-    await summaryOf('Resumo');
+    await summaryOf('Resumo (1)');
     expect(await isOpen('Mudanças')).toBe(false);
   });
 });

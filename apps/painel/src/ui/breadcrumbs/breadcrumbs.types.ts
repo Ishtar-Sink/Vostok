@@ -22,6 +22,8 @@ export interface BreadcrumbsProps {
   items: readonly BreadcrumbItem[];
   /** Acima disso, os níveis do meio vão para o botão `…`. Padrão: `4`. */
   maxItems?: number;
+  /** Com false, o primeiro nível não fica fixo: o que passa de maxItems (mínimo 1) vai todo para o botão com reticências, e ficam só os últimos maxItems níveis. Padrão: true. */
+  keepFirst?: boolean;
   /** Desenha cada link com o roteador do produto; sem ele, um `<a href>` simples. */
   renderLink?: RenderBreadcrumbLink;
   /** Textos visíveis e nomes acessíveis. Padrão: `{ navigation: 'Trilha', more: 'Mais níveis' }`. */

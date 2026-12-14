@@ -13,6 +13,12 @@ describe('trilha e barras da página', () => {
     expect(item['justify-content']).toBe('center');
   });
 
+  it('a trilha não corta o menu dos níveis escondidos', () => {
+    const trail = blockOf(layoutCss, '.trail');
+    expect(trail.overflow).toBeUndefined();
+    expect(trail['min-width']).toBe('0');
+  });
+
   it('a página expõe o respiro e a largura para as barras de borda a borda', () => {
     const page = blockOf(layoutCss, '.page');
     expect(page['container-type']).toBe('inline-size');

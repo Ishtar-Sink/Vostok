@@ -74,26 +74,6 @@
   background: currentColor;
 }
 
-.displayMenu {
-  display: grid;
-  gap: var(--s3);
-  min-width: 220px;
-  padding: var(--s3);
-}
-
-.displayLink {
-  display: flex;
-  align-items: center;
-  gap: var(--s2);
-  color: var(--text);
-  font-size: var(--font-size-sm);
-  text-decoration: none;
-}
-
-.displayLink:hover {
-  color: var(--primary);
-}
-
 .footerLink {
   display: flex;
   align-items: center;
@@ -122,7 +102,6 @@
 
 .trail {
   min-width: 0;
-  overflow: hidden;
 }
 
 /* Em coluna, o nível fica acima do nome; `justify-content: center` centraliza na vertical

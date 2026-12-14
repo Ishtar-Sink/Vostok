@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { knownTab, TAB_PARAM, type ItemLevel } from './item-tabs';
-import { parseConferenceEntry, parseWorkParams, type ConferenceEntry, type WorkParams } from './work-address';
+import { parseConferenceEntry, parseWorkParams, workHref, type ConferenceEntry, type WorkParams } from './work-address';
 
 export type Route =
   | { page: 'dashboard' }
@@ -45,15 +45,22 @@ export function parseRoute(pathname: string, search = ''): Route {
   return { page: 'missing' };
 }
 
-/** Endereço do quadro único para o endereço antigo do quadro de uma spec; os demais não mudam. */
-export function redirectOf(pathname: string): string | null {
+/** Endereço do Trabalho para os endereços antigos de lista e do quadro da spec; os demais não mudam. */
+export function redirectOf(pathname: string, search = ''): string | null {
   const [first, id, third, ...rest] = pathname.split('/').filter(Boolean).map(decodeURIComponent);
-  return first === 'specs' && third === 'quadro' && id && rest.length === 0 ? `/tarefas?spec=${encodeURIComponent(id)}` : null;
+  const pending = parseWorkParams(search).pending;
+  if (first === 'projetos' && id === undefined) return workHref({ pending });
+  if (first === 'specs' && id === undefined) return workHref({ view: 'lista', pending });
+  if (first === 'tarefas' && id === undefined) {
+    return workHref({ view: 'quadro', level: 'tarefas', pending, search: new URLSearchParams(search).get('spec') ?? '' });
+  }
+  if (first === 'specs' && third === 'quadro' && id && rest.length === 0) return workHref({ view: 'quadro', level: 'tarefas', search: id });
+  return null;
 }
 
 /** Troca o endereço antigo pelo novo sem criar entrada no histórico, para o Voltar não prender. */
 export function applyRedirect() {
-  const target = redirectOf(window.location.pathname);
+  const target = redirectOf(window.location.pathname, window.location.search);
   if (target) window.history.replaceState(window.history.state, '', target);
 }
 

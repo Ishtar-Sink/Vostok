@@ -11,13 +11,12 @@ import { LineageTrail } from './lineage-trail';
 import { lineageItems } from './lineage';
 import { navItems, renderRichNavLink } from './nav-items';
 import { Brand } from './brand';
-import { DisplayMenu } from './display-menu';
+import { ThemeButton } from './theme-button';
 import { ActiveList } from './active-list';
 import styles from './layout.module.css';
 
 export interface PainelShellProps {
   name: string;
-  repo: string;
   icon: string;
   route: Route;
   specs: OpenSpec[];
@@ -66,7 +65,7 @@ function SettingsLink({ current }: { current: boolean }) {
   );
 }
 
-export function PainelShell({ name, repo, icon, route, specs, pending, theme, onThemeChange, connected, children }: PainelShellProps) {
+export function PainelShell({ name, icon, route, specs, pending, theme, onThemeChange, connected, children }: PainelShellProps) {
   const compact = useMediaQuery(COMPACT_QUERY);
   const [listOpen, setListOpen] = useState(false);
   const settingsCurrent = route.page === 'settings';
@@ -89,11 +88,11 @@ export function PainelShell({ name, repo, icon, route, specs, pending, theme, on
         }}
         topbar={{
           start: compact ? <IconButton aria-label="Abrir Em andamento" icon={<KanbanIcon />} onClick={() => { setListOpen(true); }} /> : null,
-          center: <div className={styles.trail}><LineageTrail items={lineageItems(route, specs, repo)} /></div>,
+          center: <div className={styles.trail}><LineageTrail items={lineageItems(route, specs)} compact={compact} /></div>,
           end: (
             <div className={styles.topbarEnd}>
               <ConnectionIndicator connected={connected} />
-              <DisplayMenu theme={theme} onThemeChange={onThemeChange} />
+              <ThemeButton theme={theme} onThemeChange={onThemeChange} />
             </div>
           ),
         }}

@@ -14,13 +14,13 @@ import { ItemNotices } from '../../shared/item-page/item-notices';
 import { ItemStateBand } from '../../shared/item-page/item-state-band';
 import { leadOf } from '../../shared/item-page/item-text';
 import { ProjectLine } from '../../shared/item-page/project-line';
-import { ItemTabs, useItemTabs, type ItemTabsState } from '../../shared/item-page/item-tabs';
+import { countOf, ItemTabs, useItemTabs, type ItemTabsState } from '../../shared/item-page/item-tabs';
+import { CardTabs } from '../../shared/item-page/card-tabs';
 import { ItemCard, ItemCardSection } from '../../shared/item-page/item-card';
 import card from '../../shared/item-page/item-page.module.css';
 import { ErrorState } from '../../ui/error-state/error-state';
 import { LoadingState } from '../../ui/loading-state/loading-state';
 import { Card } from '../../ui/card/card';
-import { Tabs } from '../../ui/tabs/tabs';
 import page from '../../shared/page.module.css';
 import styles from './spec-page.module.css';
 
@@ -69,11 +69,11 @@ function tabFromHash(hash: string, ids: string[]): string {
 /** Status em que a spec ainda pode ser cancelada pelo painel (SPEC-100). */
 const CANCELLABLE = ['draft', 'refined', 'approved', 'planned'];
 
-const ANCHORS = { ...Object.fromEntries(SPEC_TABS.map((tab) => [tab.id, 'documento'])), filhos: 'tarefas', detalhes: 'dados', arquivos: 'dados', cancelar: 'dados' };
+const ANCHORS = { ...Object.fromEntries(SPEC_TABS.map((tab) => [tab.id, 'documento'])), filhos: 'tarefas', detalhes: 'dados', arquivos: 'dados', cancelar: 'dados', aval: 'conducao' };
 
 export function SpecPage({ id, view, version }: { id: string; view: View; version: number }) {
   const spec = useResource<SpecDetail>(`/api/specs/${encodeURIComponent(id)}`, version);
-  const itemTabs = useItemTabs(ANCHORS);
+  const itemTabs = useItemTabs('spec', ANCHORS);
   const references = useMemo(() => (spec.kind === 'ready' ? buildReferences(spec.data.markdown, spec.data.tasks, id) : new Map()), [spec, id]);
   if (spec.kind === 'loading') return <LoadingState label={`Carregando ${id}`} rows={8} />;
   if (spec.kind === 'error') return <ErrorState title={`Não foi possível abrir ${id}`} description={spec.message} retryLabel="Tentar de novo" onRetry={spec.retry} />;
@@ -133,10 +133,8 @@ function SpecDocument({ spec, itemTabs, references, plan, onCancelled }: { spec:
       <ItemCard>
         <ItemCardSection title="Documento" hint={documentHint} actions={plan ? <a href={`/specs/${meta.id}/plano`} onClick={onLinkClick}>Abrir o plano</a> : undefined}>
           {tabs.length > 0 ? (
-            <Tabs
-              variant="pill"
+            <CardTabs
               label="Partes da spec"
-              className={card.subtabs}
               tabs={tabs.map((tab) => ({ id: tab.id, label: tab.label, panel: <Markdown source={tab.source} references={references} bind={bind} /> }))}
               value={selected}
               onChange={select}
@@ -178,12 +176,14 @@ function SpecDocument({ spec, itemTabs, references, plan, onCancelled }: { spec:
       <ItemStateBand state={specState(spec)} onReveal={itemTabs.select} />
       <ItemTabs
         state={itemTabs}
+        level="spec"
+        facts={{ hasTasks: tasks.length > 0 }}
         label="Abas da spec"
         tabs={[
-          tasks.length > 0 ? { id: 'tarefas', label: 'Tarefas', panel: <SpecChildren meta={meta} tasks={tasks} /> } : null,
+          tasks.length > 0 ? { id: 'tarefas', label: 'Tarefas', count: countOf(tasks.length), panel: <SpecChildren meta={meta} tasks={tasks} /> } : null,
           { id: 'documento', label: 'Documento', panel: document },
-          reviews > 0 ? { id: 'evidencias', label: 'Evidências', panel: <SpecReviews meta={meta} tasks={tasks} /> } : null,
-          { id: 'aval', label: 'Condução e aval', panel: aval },
+          reviews > 0 ? { id: 'evidencias', label: 'Evidências', count: countOf(reviews), panel: <SpecReviews meta={meta} tasks={tasks} /> } : null,
+          { id: 'conducao', label: 'Condução e aval', panel: aval },
           { id: 'dados', label: 'Dados', panel: data },
         ]}
       />

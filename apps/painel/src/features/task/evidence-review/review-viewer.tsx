@@ -81,10 +81,23 @@ export interface ReviewViewerProps {
   onNavigate: (name: string) => void;
   onClose: () => void;
   rootProps?: HTMLAttributes<HTMLDivElement>;
+  /** Navegação da fila da tela `/conferir`: troca a da tarefa no rodapé, nas setas e depois da decisão. */
+  queue?: QueueNavigation;
+}
+
+export interface QueueNavigation {
+  /** Posição mostrada no rodapé, como "9 de 40". */
+  position: string;
+  /** Sem a função, o botão Anterior fica desligado. */
+  onPrevious?: () => void;
+  /** Sem a função, o botão Próxima fica desligado. */
+  onNext?: () => void;
+  /** Devolve `false` quando a fila não tem outra a conferir. */
+  onDecided: (action: 'aceitar' | 'recusar') => boolean;
 }
 
 /** Visor da conferência: a explicação da evidência à esquerda e a evidência aberta à direita. */
-export function ReviewViewer({ spec, task, taskStatus, entries, current, onNavigate, onClose, rootProps }: ReviewViewerProps) {
+export function ReviewViewer({ spec, task, taskStatus, entries, current, onNavigate, onClose, rootProps, queue }: ReviewViewerProps) {
   const rootRef = useRef<HTMLDivElement>(null);
   const [reload, setReload] = useState(0);
   const [notice, setNotice] = useState<{ text: string; alert: boolean } | null>(null);
@@ -149,19 +162,26 @@ export function ReviewViewer({ spec, task, taskStatus, entries, current, onNavig
   const index = entries.findIndex((item) => item.name === current.name);
   const previous = index > 0 ? entries[index - 1] : undefined;
   const next = index === -1 ? entries[0] : entries[index + 1];
+  const goPrevious = queue ? queue.onPrevious : previous && (() => onNavigate(previous.name));
+  const goNext = queue ? queue.onNext : next && (() => onNavigate(next.name));
+  const position = queue ? queue.position : index >= 0 ? `${index + 1} de ${entries.length}` : '';
 
   function onKeys(event: KeyboardEvent<HTMLDivElement>) {
     if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
     if ((event.target as Element).closest?.('input, textarea')) return;
-    const target = event.key === 'ArrowLeft' ? previous : event.key === 'ArrowRight' ? next : undefined;
     if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
+    const go = event.key === 'ArrowLeft' ? goPrevious : goNext;
     event.preventDefault();
-    if (target) onNavigate(target.name);
+    go?.();
   }
 
   function done(action: ReviewAction) {
     if (action === 'retirar') {
       setNotice({ text: 'Decisão retirada: a evidência volta para A conferir.', alert: false });
+      return;
+    }
+    if (queue) {
+      if (!queue.onDecided(action)) setNotice({ text: 'Não há outra evidência a conferir na fila.', alert: false });
       return;
     }
     const following = nextToReview(entries, current.name);
@@ -192,11 +212,11 @@ export function ReviewViewer({ spec, task, taskStatus, entries, current, onNavig
       footer={
         <>
           <nav aria-label="Navegar entre as evidências" className={styles.nav}>
-            <button type="button" className={styles.navButton} aria-label="Anterior (←)" title="Anterior (←)" disabled={!previous} onClick={() => previous && onNavigate(previous.name)}>
+            <button type="button" className={styles.navButton} aria-label="Anterior (←)" title="Anterior (←)" disabled={!goPrevious} onClick={() => goPrevious?.()}>
               ‹
             </button>
-            <span className={styles.position}>{index >= 0 ? `${index + 1} de ${entries.length}` : ''}</span>
-            <button type="button" className={styles.navButton} aria-label="Próxima (→)" title="Próxima (→)" disabled={!next} onClick={() => next && onNavigate(next.name)}>
+            <span className={styles.position}>{position}</span>
+            <button type="button" className={styles.navButton} aria-label="Próxima (→)" title="Próxima (→)" disabled={!goNext} onClick={() => goNext?.()}>
               ›
             </button>
           </nav>

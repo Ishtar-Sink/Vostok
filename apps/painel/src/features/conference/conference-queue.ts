@@ -1,0 +1,79 @@
+import type { ConferenceQueue, ConferenceTask } from '../../shared/review-queue-api';
+import type { ConferenceEntry } from '../../shared/work-address';
+import type { ProgressSegment } from '../../ui/segmented-progress/segmented-progress.types';
+
+export type Decision = 'aceita' | 'recusada';
+
+export interface QueueItem {
+  spec: string;
+  task: string;
+  id: string;
+}
+
+/** A fila de uma visita a `/conferir`: as tarefas já giradas pela entrada e as evidências em ordem. */
+export interface Session {
+  tasks: ConferenceTask[];
+  items: QueueItem[];
+  start: number;
+}
+
+export function itemKey(item: QueueItem): string {
+  return `${item.spec}/${item.task}/${item.id}`;
+}
+
+function sameTask(a: QueueItem, b: { spec: string; task: string }): boolean {
+  return a.spec === b.spec && a.task === b.task;
+}
+
+export function sessionOf(queue: ConferenceQueue, entry: ConferenceEntry): Session {
+  const found = queue.tasks.findIndex((task) => task.spec === entry.spec && (!entry.task || task.task === entry.task));
+  const first = Math.max(found, 0);
+  const tasks = [...queue.tasks.slice(first), ...queue.tasks.slice(0, first)];
+  const items = tasks.flatMap((task) => task.evidences.map((evidence) => ({ spec: task.spec, task: task.task, id: evidence.id })));
+  const inEntry = (item: QueueItem) => item.spec === entry.spec && item.task === entry.task && item.id === entry.evidence;
+  const start = found >= 0 && entry.task && entry.evidence ? Math.max(items.findIndex(inEntry), 0) : 0;
+  return { tasks, items, start };
+}
+
+export function positionText(items: QueueItem[], index: number): string {
+  const item = items[index];
+  const ofTask = items.filter((candidate) => sameTask(candidate, item));
+  const inTask = ofTask.indexOf(item) + 1;
+  return `${index + 1} de ${items.length} · ${item.task}: ${inTask} de ${ofTask.length}`;
+}
+
+export function decidedText(decisions: ReadonlyMap<string, Decision>, total: number): string {
+  return `${decisions.size} de ${total} decididas`;
+}
+
+export function nextUndecided(items: QueueItem[], index: number, decisions: ReadonlyMap<string, Decision>): number | null {
+  for (let step = 1; step < items.length; step += 1) {
+    const candidate = (index + step) % items.length;
+    if (!decisions.has(itemKey(items[candidate]))) return candidate;
+  }
+  return null;
+}
+
+function plural(count: number, one: string, many: string): string {
+  return `${count} ${count === 1 ? one : many}`;
+}
+
+export function handoffText(session: Session, decisions: ReadonlyMap<string, Decision>, from: QueueItem, to: QueueItem): string {
+  const results = session.items.filter((item) => sameTask(item, from)).map((item) => decisions.get(itemKey(item)));
+  const accepted = results.filter((result) => result === 'aceita').length;
+  const rejected = results.filter((result) => result === 'recusada').length;
+  const parts = [
+    accepted > 0 ? plural(accepted, 'aceita', 'aceitas') : '',
+    rejected > 0 ? plural(rejected, 'recusada', 'recusadas') : '',
+  ].filter(Boolean);
+  const title = session.tasks.find((task) => task.spec === to.spec && task.task === to.task)?.task_title ?? '';
+  return `${from.task}: ${parts.join(', ')}. Próxima: ${to.task} · ${title}`;
+}
+
+export function taskSegments(session: Session, decisions: ReadonlyMap<string, Decision>, current: QueueItem): ProgressSegment[] {
+  return session.tasks.map((task) => {
+    const done = task.evidences.every((evidence) => decisions.has(itemKey({ spec: task.spec, task: task.task, id: evidence.id })));
+    const tone = done ? 'success' : sameTask(current, task) ? 'primary' : 'neutral';
+    return { id: `${task.spec}/${task.task}`, label: task.task, value: task.evidences.length, tone };
+  });
+}

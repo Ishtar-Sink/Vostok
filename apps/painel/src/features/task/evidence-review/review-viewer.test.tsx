@@ -154,3 +154,58 @@ describe('altura da tela cheia', () => {
   });
 });
 
+
+describe('Navegação da fila', () => {
+  function openInQueue(queue: { position: string; onPrevious?: () => void; onNext?: () => void; onDecided: (action: 'aceitar' | 'recusar') => boolean }) {
+    const current = entry({ review: { sha256: 'h1' } });
+    const onNavigate = vi.fn();
+    const view = render(
+      <ReviewViewer spec="SPEC-001" task="TASK-02" taskStatus="executed" entries={[current]} current={current} onNavigate={onNavigate} onClose={vi.fn()} queue={queue} />,
+    );
+    return { ...view, onNavigate };
+  }
+
+  async function acceptCurrent() {
+    fireEvent.click(screen.getByRole('button', { name: 'Aceitar' }));
+    fireEvent.click(within(screen.getByRole('dialog', { name: 'Aceitar a evidência' })).getByRole('button', { name: 'Aceitar' }));
+  }
+
+  it('mostra a posição da fila e navega pelas funções dela', () => {
+    mockFiles();
+    const onPrevious = vi.fn();
+    const onNext = vi.fn();
+    const { container, onNavigate } = openInQueue({ position: '2 de 5', onPrevious, onNext, onDecided: vi.fn(() => true) });
+    expect(screen.getByText('2 de 5')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Próxima (→)' }));
+    expect(onNext).toHaveBeenCalledTimes(1);
+    fireEvent.keyDown(container.firstElementChild!, { key: 'ArrowLeft' });
+    expect(onPrevious).toHaveBeenCalledTimes(1);
+    expect(onNavigate).not.toHaveBeenCalled();
+  });
+
+  it('desliga o botão sem a função da fila', () => {
+    mockFiles();
+    openInQueue({ position: '1 de 5', onNext: vi.fn(), onDecided: vi.fn(() => true) });
+    expect((screen.getByRole('button', { name: 'Anterior (←)' }) as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByRole('button', { name: 'Próxima (→)' }) as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  it('entrega a decisão à fila depois de aceitar', async () => {
+    mockFiles();
+    vi.mocked(acceptEvidence).mockResolvedValue({ ok: true });
+    const onDecided = vi.fn(() => true);
+    const { onNavigate } = openInQueue({ position: '1 de 2', onDecided });
+    await acceptCurrent();
+    await waitFor(() => expect(onDecided).toHaveBeenCalledWith('aceitar'));
+    expect(onNavigate).not.toHaveBeenCalled();
+    expect(screen.queryByText('Não há outra evidência a conferir na fila.')).toBeNull();
+  });
+
+  it('avisa quando a fila não tem outra a conferir', async () => {
+    mockFiles();
+    vi.mocked(acceptEvidence).mockResolvedValue({ ok: true });
+    openInQueue({ position: '1 de 1', onDecided: vi.fn(() => false) });
+    await acceptCurrent();
+    expect((await screen.findByText('Não há outra evidência a conferir na fila.')).getAttribute('role')).toBe('status');
+  });
+});

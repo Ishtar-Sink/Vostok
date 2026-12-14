@@ -12,6 +12,7 @@ import { waitingItems } from './features/home/pending-queues';
 import { ProjectPage } from './features/project/project-page';
 import { SpecPage } from './features/spec/spec-page';
 import { TaskPage } from './features/task/task-page';
+import { ConferencePage } from './features/conference/conference-page';
 import { DocumentsPage } from './features/documents/documents-page';
 import { SettingsPage } from './features/settings/settings-page';
 import { EmptyState } from './ui/empty-state/empty-state';
@@ -70,6 +71,7 @@ function App() {
       {route.page === 'project' && <ProjectPage id={route.id} version={version} />}
       {route.page === 'spec' && <SpecPage id={route.id} view={route.view} version={version} />}
       {route.page === 'task' && <TaskPage spec={route.spec} task={route.task} version={version} />}
+      {route.page === 'conference' && <ConferencePage entry={route.entry} version={version} />}
       {route.page === 'documents' && <DocumentsPage version={version} />}
       {route.page === 'settings' && <SettingsPage />}
       {route.page === 'missing' && <EmptyState title="Página não encontrada" description="Volte pelo menu da barra lateral." />}

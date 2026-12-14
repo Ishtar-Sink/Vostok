@@ -624,8 +624,9 @@ impl Layout<'_> {
                 )
             })
             .collect();
+        let facts = super::overview_data::TaskFacts::read(&self.harness(), &dir);
         Ok(json(format!(
-            "{{\"spec\":{},\"archived\":{archived},\"state\":{},\"files\":{{{}}},\"evidence\":[{}],\"reviews\":[{}],\"diff_reviews\":[{}],\"loops\":{}}}",
+            "{{\"spec\":{},\"archived\":{archived},\"state\":{},\"files\":{{{}}},\"evidence\":[{}],\"reviews\":[{}],\"diff_reviews\":[{}],\"loops\":{},{}}}",
             json_string(spec),
             json_object(&with_task_facts(
                 estado_pairs(&dir.join("estado.yml")),
@@ -637,7 +638,8 @@ impl Layout<'_> {
             evidence.join(","),
             reviews.join(","),
             diff_reviews(&dir).join(","),
-            loops_json(&loops::list_for_task(&self.harness(), spec, task))
+            loops_json(&loops::list_for_task(&self.harness(), spec, task)),
+            facts.json_fields()
         )))
     }
 
@@ -1387,17 +1389,14 @@ fn task_summary(dir: &Path, harness: &Harness, waves: &BTreeMap<String, usize>) 
             (key.to_string(), value)
         })
         .collect();
-    let pending_reviews = crate::commands::task::evidence_review_states(&harness.root, dir)
-        .iter()
-        .filter(|review| review.status == "a conferir")
-        .count();
+    let facts = super::overview_data::TaskFacts::read(harness, dir);
     let object = json_object(&pairs);
     let fields = object.strip_suffix('}').unwrap_or(&object);
-    format!("{fields},\"pending_reviews\":{pending_reviews}}}")
+    format!("{fields},{}}}", facts.summary_fields())
 }
 
 /// Pares `chave: valor` de um grupo de primeiro nível, com as aspas e os comentários removidos.
-fn yaml_group(content: &str, name: &str) -> Vec<(String, String)> {
+pub(super) fn yaml_group(content: &str, name: &str) -> Vec<(String, String)> {
     let header = format!("{name}:");
     let mut lines = content.lines().skip_while(|line| line.trim_end() != header);
     lines.next();

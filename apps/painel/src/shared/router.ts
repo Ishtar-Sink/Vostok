@@ -1,37 +1,47 @@
 import { useEffect, useState } from 'react';
+import { knownTab, TAB_PARAM, type ItemLevel } from './item-tabs';
+import { parseConferenceEntry, parseWorkParams, type ConferenceEntry, type WorkParams } from './work-address';
 
 export type Route =
   | { page: 'dashboard' }
+  | { page: 'work'; params: WorkParams }
+  | { page: 'conference'; entry: ConferenceEntry }
   | { page: 'projects' }
-  | { page: 'project'; id: string }
+  | { page: 'project'; id: string; tab?: string }
   | { page: 'specs' }
-  | { page: 'spec'; id: string; view: 'documento' | 'plano' }
+  | { page: 'spec'; id: string; view: 'documento' | 'plano'; tab?: string }
   | { page: 'tasks' }
-  | { page: 'task'; spec: string; task: string }
+  | { page: 'task'; spec: string; task: string; tab?: string }
   | { page: 'documents' }
   | { page: 'settings' }
   | { page: 'missing' };
 
 const SPEC_VIEWS = ['documento', 'plano'] as const;
 
-export function parseRoute(pathname: string): Route {
+export function parseRoute(pathname: string, search = ''): Route {
   const parts = pathname.split('/').filter(Boolean).map(decodeURIComponent);
   const [first, second, third] = parts;
+  const tabOf = (level: ItemLevel) => {
+    const tab = knownTab(level, new URLSearchParams(search).get(TAB_PARAM));
+    return tab ? { tab } : {};
+  };
   if (parts.length === 0) return { page: 'dashboard' };
+  if (first === 'trabalho' && parts.length === 1) return { page: 'work', params: parseWorkParams(search) };
+  if (first === 'conferir' && parts.length === 1) return { page: 'conference', entry: parseConferenceEntry(search) };
   if (first === 'documentos' && parts.length === 1) return { page: 'documents' };
   if (first === 'configuracoes' && parts.length === 1) return { page: 'settings' };
   if (first === 'projetos' && parts.length === 1) return { page: 'projects' };
-  if (first === 'projetos' && parts.length === 2) return { page: 'project', id: second };
+  if (first === 'projetos' && parts.length === 2) return { page: 'project', id: second, ...tabOf('project') };
   if (first === 'specs' && parts.length === 1) return { page: 'specs' };
   if (first === 'specs' && third === 'quadro' && parts.length === 3) return { page: 'tasks' };
   if (first === 'specs' && parts.length <= 3) {
     const view = (SPEC_VIEWS as readonly string[]).includes(third ?? '') ? (third as (typeof SPEC_VIEWS)[number]) : 'documento';
-    return { page: 'spec', id: second, view };
+    return { page: 'spec', id: second, view, ...tabOf('spec') };
   }
   // Endereço antigo do plano, de antes de ele virar uma aba da spec.
   if (first === 'planos' && parts.length === 2) return { page: 'spec', id: second, view: 'plano' };
   if (first === 'tarefas' && parts.length === 1) return { page: 'tasks' };
-  if (first === 'tarefas' && parts.length === 3) return { page: 'task', spec: second, task: third };
+  if (first === 'tarefas' && parts.length === 3) return { page: 'task', spec: second, task: third, ...tabOf('task') };
   return { page: 'missing' };
 }
 
@@ -113,12 +123,12 @@ export function navigate(href: string) {
 export function useRoute(): Route {
   const [route, setRoute] = useState(() => {
     applyRedirect();
-    return parseRoute(window.location.pathname);
+    return parseRoute(window.location.pathname, window.location.search);
   });
   useEffect(() => {
     const update = () => {
       applyRedirect();
-      setRoute(parseRoute(window.location.pathname));
+      setRoute(parseRoute(window.location.pathname, window.location.search));
     };
     window.addEventListener('popstate', update);
     const uninstall = installScrollRestoration();

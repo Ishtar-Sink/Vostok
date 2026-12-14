@@ -17,3 +17,76 @@ export function remainingTasks(specs: OpenSpec[]): RemainingTask[] {
       .sort((a, b) => waveOrder(a.wave) - waveOrder(b.wave) || a.id.localeCompare(b.id)),
   );
 }
+
+export type PendencyKind = 'blocked' | 'review' | 'approval' | 'running' | 'agent';
+
+export interface Pendency {
+  kind: PendencyKind;
+  count: number;
+  text: string;
+}
+
+/** Da mais urgente para a menos urgente: bloqueada, a conferir, a aprovar, em execução, aguarda o agente. */
+export const PENDENCY_ORDER: readonly PendencyKind[] = ['blocked', 'review', 'approval', 'running', 'agent'];
+
+const RUNNING_STATUSES = ['queued', 'in_progress', 'validating'];
+const APPROVAL_STATUSES = ['pending', 'executed'];
+const SPEC_APPROVAL_STATUSES = ['refined', 'implemented'];
+const WAITING_AGENT_TEXT = 'aguarda o agente';
+
+const plural = (count: number, one: string, many: string) => (count === 1 ? one : many);
+
+/** As palavras da pendência, as mesmas no Início, na barra lateral, no Trabalho e na página do item (RF-33). */
+export function pendencyText(kind: PendencyKind, count: number): string {
+  switch (kind) {
+    case 'blocked':
+      return `${count} ${plural(count, 'bloqueada', 'bloqueadas')}`;
+    case 'review':
+      return `${count} a conferir`;
+    case 'approval':
+      return `${count} ${plural(count, 'aprovação', 'aprovações')}`;
+    case 'running':
+      return `${count} em execução`;
+    case 'agent':
+      return WAITING_AGENT_TEXT;
+  }
+}
+
+const pendency = (kind: PendencyKind, count: number): Pendency => ({ kind, count, text: pendencyText(kind, count) });
+
+/** Evidências a conferir da tarefa; a CLI anterior à SPEC-117 só mandava `pending_reviews`. */
+export function reviewsOf(task: TaskSummary): number {
+  return task.evidence_counts?.a_conferir ?? task.pending_reviews ?? 0;
+}
+
+function taskKind(task: TaskSummary): PendencyKind | null {
+  if (task.status === 'blocked') return 'blocked';
+  if (task.status === 'awaiting_review') return reviewsOf(task) > 0 ? 'review' : 'agent';
+  if (APPROVAL_STATUSES.includes(task.status)) return 'approval';
+  if (RUNNING_STATUSES.includes(task.status)) return 'running';
+  return null;
+}
+
+const taskCount = (task: TaskSummary, kind: PendencyKind) => (kind === 'review' ? reviewsOf(task) : 1);
+
+/** A pendência da tarefa; `null` quando nada espera ninguém (aprovada, concluída, cancelada). */
+export function taskPendency(task: TaskSummary): Pendency | null {
+  const kind = taskKind(task);
+  return kind ? pendency(kind, taskCount(task, kind)) : null;
+}
+
+function specApprovals(spec: OpenSpec): number {
+  const { status } = spec.meta;
+  return SPEC_APPROVAL_STATUSES.includes(status) || (status === 'approved' && spec.plan) ? 1 : 0;
+}
+
+/** A pendência mais urgente da spec, com a quantidade dela; `a conferir` soma as evidências das tarefas. */
+export function specPendency(spec: OpenSpec): Pendency | null {
+  const counts: Record<PendencyKind, number> = { blocked: 0, review: 0, approval: specApprovals(spec), running: 0, agent: 0 };
+  for (const task of spec.tasks) {
+    const kind = taskKind(task);
+    if (kind) counts[kind] += taskCount(task, kind);
+  }
+  const kind = PENDENCY_ORDER.find((candidate) => counts[candidate] > 0);
+  return kind ? pendency(kind, counts[kind]) : null;
+}

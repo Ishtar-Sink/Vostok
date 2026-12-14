@@ -44,7 +44,10 @@ export function lineageItems(route: Route, specs: readonly LineageSpec[], repo =
       return [{ id: 'settings', label: 'Configurações' }];
     case 'missing':
       return [HOME, { id: 'missing', label: 'Não encontrada' }];
+    case 'conference':
+      return [HOME, { id: 'conference', label: 'Conferir' }];
     case 'projects':
+    case 'work':
       return [{ ...repoItem(repo), href: undefined }, { ...WORK, href: undefined }];
     case 'specs':
     case 'tasks':

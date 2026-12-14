@@ -2,6 +2,7 @@
 //! a leitura dos arquivos de `vostok/` e o aviso ao vivo das mudanças.
 
 pub mod live;
+pub mod overview_data;
 pub mod read;
 pub mod server;
 

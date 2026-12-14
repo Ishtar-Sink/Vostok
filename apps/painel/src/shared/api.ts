@@ -1,23 +1,8 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 
-export interface TaskSummary {
-  id: string;
-  title: string;
-  status: string;
-  wave: string;
-  profile: string;
-  persona: string;
-  model: string;
-  depends_on: string;
-  covers: string;
-  type: string;
-  description: string;
-  check_result?: string;
-  waiting_on?: string;
-  waiting_reason?: string;
-  closes_after?: string;
-  pending_reviews?: number;
-}
+import type { EvidenceCounts, TaskSummary } from './task-summary';
+
+export type { EvidenceCounts, TaskSummary };
 
 export interface SpecMeta {
   id: string;
@@ -196,6 +181,8 @@ export interface TaskDetail {
   reviews?: EvidenceReview[];
   diff_reviews?: DiffReviewData[];
   loops?: LoopItem[];
+  evidence_counts?: EvidenceCounts;
+  status_since?: string;
 }
 
 export interface DiffFinding { number: string; severity: string; location: string; problem: string; suggestion: string; decision: string; }

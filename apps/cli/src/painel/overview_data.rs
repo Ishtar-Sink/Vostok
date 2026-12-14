@@ -1,0 +1,129 @@
+//! Dados que o painel soma ao resumo de cada tarefa: a contagem de evidências por estado e a data da
+//! entrada no status atual (SPEC-117, RF-81, RF-83).
+
+use std::fs;
+use std::path::Path;
+
+use super::json_string;
+use super::read::yaml_group;
+use crate::commands::task::{evidence_review_states, ReviewState};
+use crate::harness::Harness;
+use crate::support::{markdown_cell, markdown_table_rows};
+
+const REVIEW_PENDING: &str = "a conferir";
+const REVIEW_NOT_GENERATED: &str = "não gerada";
+const REVIEW_REJECTED: &str = "recusada";
+const REVIEW_ACCEPTED: &str = "conferida";
+const RECORD_DATE_COLUMN: usize = 2;
+const RECORD_RESULT_COLUMN: usize = 4;
+const SECOND_SECTION: &str = "\n## ";
+
+/// Quantas evidências da tarefa estão em cada estado de conferência; `sem aval` não entra.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct EvidenceCounts {
+    pub a_conferir: usize,
+    pub nao_geradas: usize,
+    pub recusadas: usize,
+    pub conferidas: usize,
+}
+
+impl EvidenceCounts {
+    fn of(reviews: &[ReviewState]) -> Self {
+        let count = |state: &str| {
+            reviews
+                .iter()
+                .filter(|review| review.status == state)
+                .count()
+        };
+        Self {
+            a_conferir: count(REVIEW_PENDING),
+            nao_geradas: count(REVIEW_NOT_GENERATED),
+            recusadas: count(REVIEW_REJECTED),
+            conferidas: count(REVIEW_ACCEPTED),
+        }
+    }
+
+    fn json(&self) -> String {
+        format!(
+            "{{\"a_conferir\":{},\"nao_geradas\":{},\"recusadas\":{},\"conferidas\":{}}}",
+            self.a_conferir, self.nao_geradas, self.recusadas, self.conferidas
+        )
+    }
+}
+
+/// Os campos novos do resumo da tarefa.
+pub struct TaskFacts {
+    pub counts: EvidenceCounts,
+    pub status_since: String,
+}
+
+impl TaskFacts {
+    /// Lê a tarefa em pasta: as conferências pelo `ReviewState` e a entrada no status pelo `registro.md`.
+    pub fn read(harness: &Harness, dir: &Path) -> Self {
+        let counts = EvidenceCounts::of(&evidence_review_states(&harness.root, dir));
+        let registro = fs::read_to_string(dir.join("registro.md")).unwrap_or_default();
+        let status_since = status_since(&registro, &current_status(dir), &status_names(harness));
+        Self {
+            counts,
+            status_since,
+        }
+    }
+
+    /// `"pending_reviews":N` seguido de `json_fields`: o fim do resumo de cada tarefa.
+    pub fn summary_fields(&self) -> String {
+        format!(
+            "\"pending_reviews\":{},{}",
+            self.counts.a_conferir,
+            self.json_fields()
+        )
+    }
+
+    /// `"evidence_counts":{...},"status_since":"..."`, sem chaves em volta, para entrar num objeto.
+    pub fn json_fields(&self) -> String {
+        format!(
+            "\"evidence_counts\":{},\"status_since\":{}",
+            self.counts.json(),
+            json_string(&self.status_since)
+        )
+    }
+}
+
+fn current_status(dir: &Path) -> String {
+    fs::read_to_string(dir.join("estado.yml"))
+        .unwrap_or_default()
+        .lines()
+        .find_map(|line| line.strip_prefix("status:"))
+        .map(|value| value.trim().trim_matches('"').to_string())
+        .unwrap_or_default()
+}
+
+/// Os nomes dos status do grupo `status` de `config/tasks.yml`.
+fn status_names(harness: &Harness) -> Vec<String> {
+    let content = fs::read_to_string(harness.config_file("tasks.yml")).unwrap_or_default();
+    yaml_group(&content, "status")
+        .into_iter()
+        .map(|(_, name)| name)
+        .collect()
+}
+
+/// Data da linha do registro em que a tarefa entrou no status atual: a primeira da última
+/// sequência de linhas cujo Resultado é um status. Vazia sem registro ou quando a última
+/// linha de status não é a do status atual.
+fn status_since(registro: &str, current: &str, statuses: &[String]) -> String {
+    let log = registro.split(SECOND_SECTION).next().unwrap_or("");
+    let mut since = String::new();
+    let mut last = String::new();
+    for row in markdown_table_rows(log) {
+        let result = markdown_cell(&row, RECORD_RESULT_COLUMN);
+        if !statuses.contains(&result) || result == last {
+            continue;
+        }
+        since = markdown_cell(&row, RECORD_DATE_COLUMN);
+        last = result;
+    }
+    if last == current {
+        since
+    } else {
+        String::new()
+    }
+}

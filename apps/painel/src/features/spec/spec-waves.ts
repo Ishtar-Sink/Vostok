@@ -10,7 +10,7 @@ export interface TaskWave {
 }
 
 const NO_WAVE_LABEL = 'Sem onda';
-const NO_WAVE_KEY = 'sem-onda';
+export const NO_WAVE_KEY = 'sem-onda';
 const waveOrder = (wave: string) => (wave === '' ? Number.POSITIVE_INFINITY : Number(wave));
 
 /** As tarefas da spec por onda, em ordem numérica e com a sem onda no fim; a onda toda concluída ou cancelada começa recolhida. */

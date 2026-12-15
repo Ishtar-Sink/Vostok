@@ -14,6 +14,7 @@
 .table tbody tr[data-link]:focus-visible td { box-shadow: inset 0 2px 0 var(--primary), inset 0 -2px 0 var(--primary); }
 .table tbody tr[data-link]:focus-visible td:first-child { box-shadow: inset 0 2px 0 var(--primary), inset 0 -2px 0 var(--primary), inset 2px 0 0 var(--primary); }
 .table tbody tr[data-link]:focus-visible td:last-child { box-shadow: inset 0 2px 0 var(--primary), inset 0 -2px 0 var(--primary), inset -2px 0 0 var(--primary); }
+.table tr[data-group] td { height: auto; padding: 0; background: var(--surface-muted); }
 .primaryLink { display: grid; gap: 4px; color: inherit; text-decoration: none; min-width: 0; }
 .primaryLink:focus-visible { outline: 2px solid var(--primary); outline-offset: 4px; border-radius: 4px; }
 .id { font-family: var(--font-mono); font-size: var(--font-size-xs); color: var(--primary); letter-spacing: 0.02em; }
@@ -24,6 +25,8 @@
 .fill { display: block; height: 100%; border-radius: inherit; background: var(--success); }
 .count { color: var(--text-muted); font-size: var(--font-size-sm); font-variant-numeric: tabular-nums; min-width: 3ch; }
 
+@media (min-width: 721px) { .table tbody tr[data-group]:not(:first-child) td { border-top: 1px solid var(--border); } }
+
 @media (max-width: 720px) {
   .frame { overflow: visible; border: 0; background: none; box-shadow: none; }
   .table, .table tbody, .table tr, .table td { display: block; }
@@ -33,6 +36,8 @@
   .table td { padding: 0; height: auto; border: 0; text-align: left !important; min-width: 0; overflow-wrap: anywhere; }
   .table td:not([data-primary]):last-child:nth-child(even) { grid-column: 1 / -1; }
   .table td[data-primary] { grid-column: 1 / -1; }
+  .table tr[data-group] { display: block; padding: 0; border-radius: var(--radius-md); overflow: hidden; background: var(--surface-muted); }
+  .table tr[data-group] td::before { content: none; }
   .table td:not([data-primary])::before { content: attr(data-label); display: block; margin-bottom: 2px; color: var(--text-faint); font-size: var(--font-size-xs); text-transform: uppercase; letter-spacing: 0.06em; }
   .table tbody tr[data-link]:hover td { background: none; }
   .table tbody tr:focus-within td { background: none; }

@@ -134,9 +134,17 @@ describe('SpecPage em abas', () => {
     open(detail());
     await ready();
     expect(selected()).toBe('Tarefas2');
-    const table = screen.getByRole('table', { name: 'Tarefas: Onda 1' });
+    const table = screen.getByRole('table', { name: 'Tarefas da spec' });
     for (const text of ['Tarefa', 'Título TASK-02', 'TASK-02', 'pendente']) expect(table.textContent).toContain(text);
     expect(screen.getByRole('link', { name: 'Ver no quadro' }).getAttribute('href')).toBe('/tarefas?spec=SPEC-001');
+  });
+
+  it('o link Ver no quadro fica depois da tabela das tarefas', async () => {
+    open(detail());
+    await ready();
+    const table = screen.getByRole('table', { name: 'Tarefas da spec' });
+    const link = screen.getByRole('link', { name: 'Ver no quadro' });
+    expect(follows(table, link)).toBe(true);
   });
 
   it('o documento continua com as partes em abas', async () => {

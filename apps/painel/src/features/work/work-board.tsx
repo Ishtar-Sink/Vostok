@@ -1,9 +1,9 @@
 import { onLinkClick } from '../../shared/router';
 import { workHref, type WorkParams } from '../../shared/work-address';
-import { LevelChip } from '../../shared/work-item/level-chip';
+import { ProgressRing } from '../../shared/work-item/progress-ring';
 import { Badge } from '../../ui/badge/badge';
 import { CardLink } from '../../ui/card-link/card-link';
-import { WorkId } from './work-frame';
+import { ActionText, ToneText, WorkId } from './work-frame';
 import type { Work, WorkRow } from './work-rows';
 import styles from './work-board.module.css';
 
@@ -38,27 +38,69 @@ interface BoardColumnData {
   rows: WorkRow[];
 }
 
+const taskId = (row: WorkRow) => [row.parent, row.id].filter(Boolean).join(' · ');
+
+/** Linha de cima do cartão: spec, tarefa e onda na tarefa; ID e anel com "n/m" na spec. */
+function CardTop({ row }: { row: WorkRow }) {
+  if (row.level === 'task') {
+    return (
+      <>
+        <WorkId>{taskId(row)}</WorkId>
+        {row.wave ? <span className={styles.wave}>{`onda ${row.wave}`}</span> : null}
+      </>
+    );
+  }
+  return (
+    <>
+      <WorkId>{row.id}</WorkId>
+      {row.total > 0 ? (
+        <span className={styles.progress}>
+          <ProgressRing done={row.done} total={row.total} size={18} />
+          {`${String(row.done)}/${String(row.total)}`}
+        </span>
+      ) : null}
+    </>
+  );
+}
+
+/** Texto de ação ou de pendência do cartão: só o que espera o usuário, em vermelho no bloqueio e em roxo nas demais. */
+function CardNote({ row }: { row: WorkRow }) {
+  if (row.action) {
+    return row.action.cardText === null ? null : (
+      <span className={styles.note}>
+        <ActionText action={row.action} place="card" />
+      </span>
+    );
+  }
+  if (row.pendency !== '' && row.pendencyTone !== undefined && row.pendencyTone !== 'muted') {
+    return (
+      <span className={styles.note}>
+        <ToneText tone={row.pendencyTone}>{row.pendency}</ToneText>
+      </span>
+    );
+  }
+  return null;
+}
+
 function BoardCard({ row }: { row: WorkRow }) {
   return (
     <li>
       <CardLink href={row.href} onClick={onLinkClick} className={styles.card}>
         <span className={styles.cardTop}>
-          <LevelChip level={row.level} />
-          <WorkId>{row.id}</WorkId>
+          <CardTop row={row} />
           {row.archived ? <Badge tone="neutral">Arquivada</Badge> : null}
         </span>
         <span className={styles.cardTitle}>{row.title}</span>
-        {row.pendency ? <span className={styles.cardNote}>{row.pendency}</span> : null}
+        <CardNote row={row} />
       </CardLink>
     </li>
   );
 }
 
 function BoardColumn({ column, params }: { column: BoardColumnData; params: WorkParams }) {
-  const title = `${column.label} (${String(column.rows.length)})`;
   return (
     <section className={styles.column}>
-      <h2 className={styles.columnTitle}>{title}</h2>
+      <h2 className={styles.columnHead}><span>{column.label}</span><Badge tone="neutral">{String(column.rows.length)}</Badge></h2>
       <ul aria-label={column.label} className={styles.cards}>
         {column.rows.slice(0, BOARD_LIMIT).map((row) => (
           <BoardCard key={row.key} row={row} />
@@ -83,7 +125,7 @@ export function WorkBoard({ work, params }: { work: Work; params: WorkParams }) 
           <BoardColumn key={column.status} column={column} params={params} />
         ))}
       </div>
-      {empty.length > 0 ? <p className={styles.empty}>{`Sem itens: ${empty.join(', ')}.`}</p> : null}
+      {empty.length > 0 ? <p className={styles.empty}>{`Colunas vazias: ${empty.join(', ')}.`}</p> : null}
     </>
   );
 }

@@ -1,7 +1,7 @@
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import axe from 'axe-core';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { DataTable, PrimaryCell, ProgressCell, type Column } from './data-table';
+import { DataTable, PrimaryCell, ProgressCell, type Column, type RowGroups } from './data-table';
 import css from './data-table.module.css?raw';
 
 afterEach(cleanup);
@@ -154,5 +154,42 @@ describe('DataTable', () => {
     it('o contorno de foco da linha fica nas células', () => {
       expect(css).toMatch(/tr\[data-link\]:focus-visible td \{ box-shadow: inset 0 2px 0 var\(--primary\), inset 0 -2px 0 var\(--primary\); \}/);
     });
+  });
+});
+
+describe('DataTable em grupos', () => {
+  const grupos: RowGroups<Row> = {
+    of: (r) => (r.n > 3 ? 'grande' : 'pequeno'),
+    header: (key, rows) => <button type="button">{`${key}: ${String(rows.length)}`}</button>,
+    isOpen: (key) => key !== 'pequeno',
+  };
+
+  it('cada grupo começa por uma linha de cabeçalho que ocupa todas as colunas', () => {
+    const { container } = render(tabela({ groups: { ...grupos, isOpen: () => true } }));
+    const cabecalhos = container.querySelectorAll('tr[data-group]');
+    expect(cabecalhos).toHaveLength(2);
+    expect(cabecalhos[0].querySelector('td')?.getAttribute('colspan')).toBe('2');
+    expect(Array.from(cabecalhos).map((tr) => tr.textContent)).toEqual(['pequeno: 1', 'grande: 1']);
+    expect(Array.from(container.querySelectorAll('tbody tr')).map((tr) => tr.textContent)).toEqual(['pequeno: 1', 'SPEC-13', 'grande: 1', 'SPEC-25']);
+  });
+
+  it('o grupo recolhido mostra só o cabeçalho', () => {
+    render(tabela({ groups: grupos }));
+    expect(screen.queryByText('SPEC-1')).toBeNull();
+    expect(screen.getByText('SPEC-2')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'pequeno: 1' })).toBeTruthy();
+  });
+
+  it('o cabeçalho do grupo não é linha de dado nem abre a linha por clique', () => {
+    const { container } = render(tabela({ groups: grupos, rowHref: (r) => `/x/${r.id}` }));
+    const cabecalho = container.querySelector('tr[data-group]') as HTMLElement;
+    expect(cabecalho.hasAttribute('data-link')).toBe(false);
+    expect(cabecalho.hasAttribute('tabindex')).toBe(false);
+    expect((screen.getByText('SPEC-2').closest('tr') as HTMLElement).hasAttribute('data-link')).toBe(true);
+  });
+
+  it('o estilo dá fundo próprio ao cabeçalho do grupo e o torna uma faixa no celular', () => {
+    expect(css).toMatch(/\.table tr\[data-group\] td \{[^}]*padding: 0;[^}]*background: var\(--surface-muted\);/);
+    expect(css).toMatch(/@media \(max-width: 720px\) \{[\s\S]*\.table tr\[data-group\] \{[^}]*display: block;[^}]*padding: 0;/);
   });
 });

@@ -1,6 +1,7 @@
 import { formatDate, type SpecMeta, type TaskSummary } from '../../shared/api';
 import { ChildRows } from '../../shared/item-page/child-rows';
 import { onLinkClick } from '../../shared/router';
+import { KanbanIcon } from '../../ui/icons';
 import { statusLabel } from '../../shared/status';
 import page from '../../shared/page.module.css';
 import { FactGrid, ItemCardSection } from '../../shared/item-page/item-card';
@@ -13,12 +14,12 @@ export const TYPE_LABELS: Record<string, string> = { feature: 'Recurso', improve
 export function SpecChildren({ meta, tasks, archived }: { meta: SpecMeta; tasks: TaskSummary[]; archived?: boolean }) {
   return (
     <>
+      <SpecTasks spec={meta.id} tasks={tasks} archived={archived} />
       {tasks.length > 0 && (
-        <div className={styles.childrenHead}>
-          <a href={`/tarefas?spec=${meta.id}`} onClick={onLinkClick} className={page.link}>Ver no quadro</a>
+        <div className={styles.childrenFoot}>
+          <a href={`/tarefas?spec=${meta.id}`} onClick={onLinkClick} className={page.link}><KanbanIcon />Ver no quadro</a>
         </div>
       )}
-      <SpecTasks spec={meta.id} tasks={tasks} archived={archived} />
     </>
   );
 }

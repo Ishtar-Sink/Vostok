@@ -1,4 +1,6 @@
-.childrenHead { display: flex; justify-content: flex-end; }
+.childrenFoot { display: flex; justify-content: flex-start; margin-top: var(--s3); }
+.childrenFoot a { display: inline-flex; align-items: center; gap: var(--s2); }
+.childrenFoot svg { width: 16px; height: 16px; flex: none; }
 .note { margin: 0; color: var(--text-muted); font-size: var(--font-size-sm); }
 
 .cancelAnchor {

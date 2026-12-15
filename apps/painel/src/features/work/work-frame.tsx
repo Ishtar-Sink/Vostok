@@ -3,6 +3,7 @@ import { onLinkClick } from '../../shared/router';
 import { IconButton } from '../../ui/icon-button/icon-button';
 import { ChevronDownIcon, ChevronRightIcon } from '../../ui/icons';
 import { LevelChip } from '../../shared/work-item/level-chip';
+import type { ActionTone, TaskAction } from '../../shared/attention';
 import type { WorkRow } from './work-rows';
 import styles from './work-frame.module.css';
 
@@ -17,6 +18,17 @@ interface ItemCellProps {
   withParent?: boolean;
 }
 
+/** Texto colorido pelo tom da ação ou da pendência: vermelho, roxo ou apagado. */
+export function ToneText({ tone, children }: { tone: ActionTone; children: ReactNode }) {
+  return <span className={styles[tone]}>{children}</span>;
+}
+
+/** A ação da tarefa: na tabela, o texto de `action.text`; no cartão, o de `action.cardText`, e nada quando é `null`. */
+export function ActionText({ action, place }: { action: TaskAction; place: 'table' | 'card' }) {
+  const text = place === 'table' ? action.text : action.cardText;
+  return text === null ? null : <ToneText tone={action.tone}>{text}</ToneText>;
+}
+
 /** Célula Item: seta só no projeto, chip do nível, ID e título juntos (sem link), recuados pela profundidade; o pai e os detalhes vão na linha de apoio. */
 export function ItemCell({ row, open = false, onToggle, withParent = false }: ItemCellProps) {
   return (
@@ -28,10 +40,10 @@ export function ItemCell({ row, open = false, onToggle, withParent = false }: It
           <span className={styles.twistSpace} />
         )
       ) : null}
-      <LevelChip level={row.level} />
+      {row.group ? null : <LevelChip level={row.level} />}
       <span className={styles.titleCell}>
         <span className={styles.itemTop}>
-          <WorkId>{row.id}</WorkId>
+          {row.group ? null : <WorkId>{row.id}</WorkId>}
           <span className={styles.title}>{row.title}</span>
         </span>
         {withParent || row.detail.length > 0 ? (

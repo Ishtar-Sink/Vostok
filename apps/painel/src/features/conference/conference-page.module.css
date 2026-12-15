@@ -2,40 +2,14 @@
   grid-template-rows: auto minmax(0, 1fr);
 }
 
-.progress {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--s2) var(--s4);
-  padding: var(--s2) var(--s6);
-  border-bottom: 1px solid var(--border);
-  background: var(--surface);
-}
-
-.position {
-  margin: 0;
-  font-weight: 600;
-  font-variant-numeric: tabular-nums;
-}
-
-.decided {
-  margin: 0;
-  color: var(--text-muted);
-  font-size: var(--font-size-sm);
-}
-
-.bar {
-  flex: 1 1 12rem;
-  min-width: 8rem;
-}
-
 .viewer {
   display: grid;
   min-height: 0;
 }
 
-/* o aviso da troca fica acima do rodapé do visor, sem cobrir Recusar e Aceitar */
+/* o aviso da troca fica acima do rodapé do visor e atrás da caixa de Recusar ou Aceitar, sem cobrir os botões */
 .handoff {
+  z-index: 1;
   bottom: calc(var(--s6) * 3 + var(--s2));
 }
 
@@ -46,14 +20,6 @@
 }
 
 @media (max-width: 760px) {
-  .progress {
-    padding: var(--s2) var(--s4);
-  }
-
-  .bar {
-    flex-basis: 100%;
-  }
-
   .handoff {
     bottom: calc(var(--s6) * 5);
   }

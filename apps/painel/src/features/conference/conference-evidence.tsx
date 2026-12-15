@@ -10,11 +10,12 @@ export interface ConferenceEvidenceProps {
   item: QueueItem;
   version: number;
   queue: QueueNavigation;
+  taskTitle: string;
   onClose: () => void;
 }
 
 /** A evidência atual da fila, lida da tarefa dela e aberta no mesmo visor da conferência da tarefa. */
-export function ConferenceEvidence({ item, version, queue, onClose }: ConferenceEvidenceProps) {
+export function ConferenceEvidence({ item, version, queue, taskTitle, onClose }: ConferenceEvidenceProps) {
   const detail = useResource<TaskDetail>(`/api/tarefas/${encodeURIComponent(item.spec)}/${encodeURIComponent(item.task)}`, version);
   const entry = detail.kind === 'ready' ? evidenceEntries(detail.data).find((candidate) => candidate.id === item.id) : undefined;
   const layer = useRef<HTMLDivElement>(null);
@@ -44,6 +45,7 @@ export function ConferenceEvidence({ item, version, queue, onClose }: Conference
         onNavigate={() => undefined}
         onClose={onClose}
         queue={queue}
+        origin={{ taskTitle }}
         rootProps={{ tabIndex: -1, 'aria-label': entry.title }}
       />
     </div>

@@ -46,6 +46,11 @@
   color: var(--warning);
 }
 
+.pill[data-category='nao-geradas'] {
+  background: var(--surface-muted);
+  color: var(--text-muted);
+}
+
 .pill[data-category='recusadas'] {
   background: var(--danger-soft);
   color: var(--danger);

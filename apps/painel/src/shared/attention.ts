@@ -93,3 +93,50 @@ export function specPendency(spec: OpenSpec): Pendency | null {
   const kind = PENDENCY_ORDER.find((candidate) => counts[candidate] > 0);
   return kind ? pendency(kind, counts[kind]) : null;
 }
+
+/** Cor de um texto de ação ou de pendência: vermelho, roxo ou apagado (RF-33, RF-49, RF-62). */
+export type ActionTone = 'danger' | 'primary' | 'muted';
+
+export type TaskActionKind = 'unblock' | 'review' | 'approve' | 'finalize' | 'agent' | 'none';
+
+/** A ação da tarefa na coluna Pendência da aba Tarefas e no cartão do Quadro. */
+export interface TaskAction {
+  kind: TaskActionKind;
+  /** Quantidade que o texto cita: as evidências a conferir em `review`; 0 nas demais. */
+  count: number;
+  /** Texto da tabela: o verbo da ação, "aguarda o agente" ou um traço. */
+  text: string;
+  /** Texto do cartão: o mesmo da tabela, ou `null` quando nada espera o usuário (`agent` e `none`). */
+  cardText: string | null;
+  tone: ActionTone;
+}
+
+const NO_ACTION_TEXT = '—';
+
+const PENDENCY_TONES: Record<PendencyKind, ActionTone> = { blocked: 'danger', review: 'primary', approval: 'primary', running: 'muted', agent: 'muted' };
+
+/** A cor da pendência de uma spec: vermelha no bloqueio, roxa no que espera o usuário, apagada no resto. */
+export function pendencyTone(kind: PendencyKind | null): ActionTone {
+  return kind ? PENDENCY_TONES[kind] : 'muted';
+}
+
+const action = (kind: TaskActionKind, text: string, tone: ActionTone, count = 0): TaskAction => ({
+  kind,
+  count,
+  text,
+  cardText: tone === 'muted' ? null : text,
+  tone,
+});
+
+/** A ação da tarefa, pela tabela "Ação da tarefa" da SPEC-117; as palavras da pendência em `taskPendency` não mudam. */
+export function taskAction(task: PendencySource): TaskAction {
+  if (task.status === 'blocked') return action('unblock', 'Destravar', 'danger');
+  if (task.status === 'awaiting_review') {
+    const reviews = reviewsOf(task);
+    if (reviews === 0) return action('agent', WAITING_AGENT_TEXT, 'muted');
+    return action('review', `Conferir ${String(reviews)} ${plural(reviews, 'evidência', 'evidências')}`, 'primary', reviews);
+  }
+  if (task.status === 'pending') return action('approve', 'Aprovar tarefa', 'primary');
+  if (task.status === 'executed') return action('finalize', 'Finalizar tarefa', 'primary');
+  return action('none', NO_ACTION_TEXT, 'muted');
+}

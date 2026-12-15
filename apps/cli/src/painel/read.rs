@@ -648,7 +648,7 @@ impl Layout<'_> {
             "{{\"spec\":{},\"archived\":{archived},\"state\":{},\"files\":{{{}}},\"evidence\":[{}],\"reviews\":[{}],\"diff_reviews\":[{}],\"loops\":{},{}}}",
             json_string(spec),
             json_object(&with_task_facts(
-                estado_pairs(&dir.join("estado.yml")),
+                registered_pairs(&dir.join("estado.yml")),
                 &dir,
                 &self.harness(),
                 &computed_waves(dir.parent().unwrap_or(dir.as_path()))
@@ -1313,6 +1313,14 @@ fn registered(value: &str) -> &str {
         "-" | "null" => "",
         value => value,
     }
+}
+
+/// Os pares do `estado.yml` com os campos sem valor vazios, para a tela não mostrar `null`.
+fn registered_pairs(file: &Path) -> Vec<(String, String)> {
+    estado_pairs(file)
+        .into_iter()
+        .map(|(key, value)| (key, registered(&value).to_string()))
+        .collect()
 }
 
 /// Onda de cada tarefa da pasta, calculada pelas dependências como no `task status`.
@@ -1998,6 +2006,20 @@ wave: 1
         assert!(visao.contains(r#""waiting_reason":"""#), "{visao}");
         assert!(visao.contains(r#""closes_after":"""#), "{visao}");
         assert!(visao.contains(r#""waiting_on":"""#), "{visao}");
+    }
+
+    #[test]
+    fn tarefa_campos_null_saem_vazios() {
+        let (dir, painel) = project();
+        write(
+            dir.path(),
+            "vostok/work/tasks/SPEC-001/TASK-02/estado.yml",
+            "id: TASK-02\ntitle: \"Segunda\"\nstatus: blocked\nwave: 1\nwaiting_on: []\nwaiting_reason: null\nadjusted_at: null\n",
+        );
+        let tarefa = body(&get(&painel, "/api/tarefas/SPEC-001/TASK-02"));
+        assert!(tarefa.contains(r#""status":"blocked""#), "{tarefa}");
+        assert!(tarefa.contains(r#""waiting_reason":"""#), "{tarefa}");
+        assert!(tarefa.contains(r#""adjusted_at":"""#), "{tarefa}");
     }
 
     #[test]

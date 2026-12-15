@@ -1,11 +1,13 @@
 import { formatDate, type ArchivedSpec, type OpenSpec, type Overview, type ProjectSummary, type SpecMeta, type TaskSummary } from '../../shared/api';
-import { specPendency, taskPendency, type Pendency } from '../../shared/attention';
+import { pendencyTone, specPendency, taskAction, taskPendency, type ActionTone, type Pendency, type TaskAction } from '../../shared/attention';
 import type { WorkParams, WorkState } from '../../shared/work-address';
 import { countedTasks, statusLabel, statusTone } from '../../shared/status';
 import type { BadgeTone } from '../../ui/badge/badge';
 import { byStatusText, projectStatusLabel, projectStatusTone } from '../projects/project-status';
 
 export type WorkLevel = 'project' | 'spec' | 'task';
+
+export const NO_PROJECT_KEY = 'sem-projeto';
 
 export interface WorkRow {
   key: string;
@@ -25,6 +27,12 @@ export interface WorkRow {
   hasChildren: boolean;
   archived: boolean;
   pendency: string;
+  /** Cor da pendência da spec: vermelha no bloqueio, roxa no que espera o usuário, apagada no resto; só a linha de spec a tem. */
+  pendencyTone?: ActionTone;
+  /** A ação da tarefa (texto e cor da aba Tarefas e do Quadro); só a linha de tarefa a tem. */
+  action?: TaskAction;
+  /** A linha "Specs sem projeto" da Árvore, com `total` igual ao número de specs; sem status, pendência nem Abrir. */
+  group?: true;
   wave: string;
   persona: string;
 }
@@ -39,6 +47,15 @@ export interface Work {
 }
 
 const TYPE_LABELS: Record<string, string> = { feature: 'Recurso', improvement: 'Melhoria', fix: 'Correção', study: 'Estudo', analysis: 'Análise' };
+
+const countText = (count: number, one: string, many: string) => `${String(count)} ${count === 1 ? one : many}`;
+
+/** O que a coluna Progresso escreve ao lado do anel: "0 de 7 tarefas" ou "sem tarefas" no projeto e na spec, "N specs" no grupo e nada na tarefa, em que o total é ela mesma. */
+export function progressText(row: WorkRow): string {
+  if (row.group) return countText(row.total, 'spec', 'specs');
+  if (row.level === 'task') return '';
+  return row.total === 0 ? 'sem tarefas' : `${String(row.done)} de ${countText(row.total, 'tarefa', 'tarefas')}`;
+}
 
 export const MAX_ROWS = 300;
 export type SortKey = 'wave' | 'persona';
@@ -98,6 +115,7 @@ const closedEntry = (spec: ArchivedSpec): SpecEntry => ({
 
 function specRow(entry: SpecEntry, depth: number): WorkRow {
   const { meta } = entry;
+  const pending = entry.open ? specPendency(entry.open) : null;
   return {
     key: meta.id,
     level: 'spec',
@@ -114,7 +132,8 @@ function specRow(entry: SpecEntry, depth: number): WorkRow {
     depth,
     hasChildren: entry.tasks.length > 0,
     archived: entry.kind === 'archived',
-    pendency: entry.open ? (specPendency(entry.open)?.text ?? '') : '',
+    pendency: pending?.text ?? '',
+    pendencyTone: pendencyTone(pending?.kind ?? null),
     wave: '',
     persona: '',
   };
@@ -139,6 +158,7 @@ export function taskRow(spec: string, task: TaskSummary, depth: number, archived
     hasChildren: false,
     archived,
     pendency: taskPendency(task)?.text ?? '',
+    action: taskAction(task),
     wave: task.wave,
     persona: task.persona,
   };
@@ -194,10 +214,33 @@ export function buildWork(projects: ProjectSummary[] | undefined, overview: Part
     persona: '',
   });
 
+  const groupRow = (specs: number): WorkRow => ({
+    key: NO_PROJECT_KEY,
+    level: 'project',
+    group: true,
+    id: NO_PROJECT_KEY,
+    title: 'Specs sem projeto',
+    detail: [],
+    status: '',
+    statusLabel: '',
+    tone: 'neutral',
+    parent: null,
+    done: 0,
+    total: specs,
+    href: '',
+    depth: 0,
+    hasChildren: true,
+    archived: false,
+    pendency: '',
+    wave: '',
+    persona: '',
+  });
+
   const loose = selected.filter((entry) => !entry.meta.parent || !projectIds.has(entry.meta.parent));
-  const roots = [...visibleProjects.map(projectRow), ...loose.map((entry) => specRow(entry, 0))];
+  const roots = [...visibleProjects.map(projectRow), ...(loose.length > 0 ? [groupRow(loose.length)] : [])];
 
   const childrenOf = (key: string): WorkRow[] => {
+    if (key === NO_PROJECT_KEY) return loose.map((entry) => specRow(entry, 1));
     if (projectIds.has(key)) return specsOf(key).map((entry) => specRow(entry, 1));
     const spec = selected.find((entry) => entry.meta.id === key);
     return spec ? spec.tasks.map((task) => taskRow(key, task, 2, spec.kind === 'archived')) : [];

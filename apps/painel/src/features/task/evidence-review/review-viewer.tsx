@@ -1,5 +1,6 @@
-import { useEffect, useMemo, useRef, useState, type HTMLAttributes, type KeyboardEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type HTMLAttributes, type KeyboardEvent, type ReactNode } from 'react';
 import { readTextPreview } from '../../../shared/api';
+import { onLinkClick } from '../../../shared/router';
 import { Badge, type BadgeTone } from '../../../ui/badge/badge';
 import { Button } from '../../../ui/button/button';
 import { CATEGORIES, type EvidenceEntry } from '../evidence-list/evidence-items';
@@ -88,6 +89,8 @@ export interface ReviewViewerProps {
   archived?: boolean;
   /** Mostra "Continuar na fila" no rodapé. */
   onContinueQueue?: () => void;
+  /** Tela cheia da fila: mostra no topo da explicação a spec e a tarefa, com link, e o tipo da evidência ao lado do ID. */
+  origin?: { taskTitle: string };
 }
 
 export interface QueueNavigation {
@@ -105,8 +108,30 @@ export interface QueueNavigation {
   onWithdrawn?: () => void;
 }
 
+function eyebrowOf(entry: EvidenceEntry, withType: boolean): ReactNode {
+  if (!entry.id) return undefined;
+  if (!withType) return entry.id;
+  return (
+    <span className={styles.idType}>
+      {entry.id}
+      <Badge tone="neutral">{entry.kindLabel}</Badge>
+    </span>
+  );
+}
+
+function OriginLine({ spec, task, taskTitle }: { spec: string; task: string; taskTitle: string }) {
+  return (
+    <p className={styles.origin}>
+      <a href={`/tarefas/${encodeURIComponent(spec)}/${encodeURIComponent(task)}`} onClick={onLinkClick} title={`Abrir a página da ${task}`}>
+        {`${spec} · ${task}`}
+      </a>
+      {taskTitle ? ` · ${taskTitle}` : null}
+    </p>
+  );
+}
+
 /** Visor da conferência: a explicação da evidência à esquerda e a evidência aberta à direita. */
-export function ReviewViewer({ spec, task, taskStatus, entries, current, onNavigate, onClose, rootProps, queue, archived = false, onContinueQueue }: ReviewViewerProps) {
+export function ReviewViewer({ spec, task, taskStatus, entries, current, onNavigate, onClose, rootProps, queue, archived = false, onContinueQueue, origin }: ReviewViewerProps) {
   const rootRef = useRef<HTMLDivElement>(null);
   const [reload, setReload] = useState(0);
   const [notice, setNotice] = useState<{ text: string; alert: boolean } | null>(null);
@@ -221,7 +246,7 @@ export function ReviewViewer({ spec, task, taskStatus, entries, current, onNavig
   return (
     <ReviewFrame
       title={current.title}
-      eyebrow={current.id || undefined}
+      eyebrow={eyebrowOf(current, Boolean(origin))}
       status={<Badge tone={badge.tone}>{badge.label}</Badge>}
       onClose={onClose}
       pane={pane}
@@ -229,7 +254,12 @@ export function ReviewViewer({ spec, task, taskStatus, entries, current, onNavig
       onKeyDown={onKeys}
       rootRef={rootRef}
       rootProps={rootProps}
-      side={<ReviewExplanation key={current.name} exitCode={exitCodeOf(text.value)} onSeek={seek} entry={current} checks={checks} logNote={logNote} active={active} onSelect={select} copied={message} />}
+      side={
+        <>
+          {origin ? <OriginLine spec={spec} task={task} taskTitle={origin.taskTitle} /> : null}
+          <ReviewExplanation key={current.name} exitCode={exitCodeOf(text.value)} onSeek={seek} entry={current} checks={checks} logNote={logNote} active={active} onSelect={select} copied={message} />
+        </>
+      }
       main={<EvidenceViewer entry={current} text={text} hits={hits} marks={marks} version={reload} />}
       footer={
         <>

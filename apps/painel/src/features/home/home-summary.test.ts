@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { WaitingItem } from './pending-queues';
-import { evidenceTotal, homeSummary } from './home-summary';
+import { countOf, evidenceTotal, homeSummary } from './home-summary';
 
 let sequence = 0;
 const item = (verb: WaitingItem['verb'], evidences?: number): WaitingItem => {
@@ -29,5 +29,11 @@ describe('homeSummary', () => {
   it('omite o tipo sem itens', () => {
     expect(homeSummary([], [item('approve'), item('approve')])).toEqual({ total: 2, text: 'pendências: 2 aprovações.' });
     expect(homeSummary([], [])).toEqual({ total: 0, text: '' });
+  });
+
+  it('countOf conta as tarefas de cada linha, e a linha sem quantidade vale 1', () => {
+    const grouped = { ...item('approve'), quantity: '3 tarefas' };
+    expect(countOf([grouped, item('approve'), { ...item('approve'), quantity: '1 tarefa' }])).toBe(5);
+    expect(countOf([])).toBe(0);
   });
 });

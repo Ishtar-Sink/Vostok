@@ -50,7 +50,7 @@ const MUITAS = Array.from({ length: 7 }, (_, index) => spec(`SPEC-00${String(ind
 const tasksOf = (prefix: number, status: string, count: number, over: Partial<TaskSummary> = {}) =>
   Array.from({ length: count }, (_, index) => task(`TASK-${String(prefix + index).padStart(2, '0')}`, status, over));
 
-// 1 bloqueio, 3 tarefas a conferir (10 evidências), 12 aprovações de todos os tipos e 2 specs em execução.
+// 1 bloqueio, 3 tarefas a conferir (10 evidências), 12 linhas de aprovação de todos os tipos, que somam 14 aprovações, e 2 specs em execução.
 const DOZE = [
   spec('SPEC-001', 'refined'),
   spec('SPEC-002', 'refined'),
@@ -67,7 +67,7 @@ const DOZE = [
   spec('SPEC-006', 'planned', { tasks: [task('TASK-01', 'in_progress')] }),
   spec('SPEC-007', 'planned', { tasks: [task('TASK-01', 'in_progress')] }),
   ...[10, 11, 12].map((number) => spec(`SPEC-0${String(number)}`, 'planned', { tasks: [task('TASK-01', 'executed')] })),
-  spec('SPEC-020', 'planned', { tasks: tasksOf(1, 'pending', 2) }),
+  spec('SPEC-020', 'planned', { tasks: tasksOf(1, 'pending', 3) }),
   ...[21, 22, 23, 24].map((number) => spec(`SPEC-0${String(number)}`, 'planned', { tasks: [task('TASK-01', 'pending')] })),
 ];
 
@@ -148,30 +148,30 @@ describe('HomePage', () => {
     expect(screen.queryByRole('button', { name: /Ver tudo/ })).toBeNull();
   });
 
-  it('com 12 aprovações mostra as 10 primeiras na ordem e Ver todas (12)', async () => {
+  it('com 12 linhas de 14 aprovações mostra as 10 primeiras na ordem e Ver todas (14)', async () => {
     stubOverview(DOZE);
     render(<HomePage version={0} />);
     await screen.findByRole('heading', { level: 1 });
     const region = screen.getByRole('region', { name: /^Aprovações/ });
-    const more = within(region).getByRole('link', { name: 'Ver todas (12)' });
+    const more = within(region).getByRole('link', { name: 'Ver todas (14)' });
     expect(more.getAttribute('href')).toBe('/trabalho?pendencia=1');
     const rows = within(region).getAllByRole('link').filter((link) => link !== more);
     expect(rows.map((link) => link.querySelector('b')?.textContent)).toEqual([
       'Finalizar spec',
-      'Finalizar tarefa',
-      'Finalizar tarefa',
-      'Finalizar tarefa',
+      'Finalizar tarefas',
+      'Finalizar tarefas',
+      'Finalizar tarefas',
       'Aprovar plano',
       'Aprovar spec',
       'Aprovar spec',
       'Aprovar tarefas',
-      'Aprovar tarefa',
-      'Aprovar tarefa',
+      'Aprovar tarefas',
+      'Aprovar tarefas',
     ]);
-    expect(rows[7].textContent).toContain('2 tarefas');
+    expect(rows[7].textContent).toContain('3 tarefas');
     expect(follows(rows[9], more)).toBe(true);
-    expect(within(region).getByRole('heading', { level: 2 }).textContent).toBe('Aprovações12');
-    expect(summary()?.textContent).toBe('17 pendências: 1 bloqueio, 3 conferências (10 evidências), 13 aprovações.');
+    expect(within(region).getByRole('heading', { level: 2 }).textContent).toBe('Aprovações14');
+    expect(summary()?.textContent).toBe('18 pendências: 1 bloqueio, 3 conferências (10 evidências), 14 aprovações.');
     expect(linksOf(/^Em execução/)).toHaveLength(2);
   });
 
@@ -233,13 +233,13 @@ describe('HomePage', () => {
     expect(links[0].textContent).not.toContain('TASK-01');
   });
 
-  it('o grupo de pendência sem itens não aparece', async () => {
+  it('o grupo sem itens não aparece, nem o Em execução', async () => {
     stubOverview([spec('SPEC-001', 'refined')]);
     render(<HomePage version={0} />);
     await screen.findByRole('heading', { level: 1 });
     expect(screen.queryByRole('heading', { name: /^Bloqueios e conferências/ })).toBeNull();
     expect(screen.getByRole('heading', { level: 2, name: /^Aprovações/ })).toBeTruthy();
-    expect(screen.getByRole('heading', { level: 2, name: /^Em execução/ })).toBeTruthy();
+    expect(screen.queryByRole('heading', { name: /^Em execução/ })).toBeNull();
   });
 
   it('sem pendências mostra Sem pendências e o grupo Em execução logo abaixo', async () => {
@@ -255,8 +255,8 @@ describe('HomePage', () => {
     stubOverview([]);
     render(<HomePage version={0} />);
     expect(await screen.findByText('Sem pendências')).toBeTruthy();
-    expect(screen.getByRole('heading', { level: 2, name: /^Em execução/ })).toBeTruthy();
-    expect(screen.getByText('Nenhuma tarefa em execução.')).toBeTruthy();
+    expect(screen.queryByRole('heading', { name: /^Em execução/ })).toBeNull();
+    expect(screen.queryByText('Nenhuma tarefa em execução.')).toBeNull();
   });
 
   it('mostra o erro quando a API falha', async () => {
@@ -280,7 +280,6 @@ describe('HomePage', () => {
         </main>,
       );
       await screen.findByRole('heading', { level: 1 });
-      await screen.findByRole('heading', { level: 2, name: /^Em execução/ });
       const result = await axe.run(container, { rules: { 'color-contrast': { enabled: false } } });
       expect(result.violations).toEqual([]);
       cleanup();
@@ -292,11 +291,12 @@ describe('HomePage', () => {
     render(<HomePage version={0} />);
     await screen.findByRole('heading', { level: 1 });
     const [row] = linksOf(/^Bloqueios e conferências/);
-    expect(Array.from(row.children).map((child) => child.tagName.toLowerCase())).toEqual(['span', 'b', 'span', 'span', 'svg']);
+    expect(Array.from(row.children).map((child) => child.tagName.toLowerCase())).toEqual(['span', 'span', 'span', 'span', 'span']);
     expect(row.children[1].textContent).toBe('Destravar');
     expect(row.children[2].textContent).toContain('SPEC-003 · TASK-02');
     expect(row.children[2].textContent).toContain('aguarda a TASK-01');
     expect(row.children[3].textContent).toBe('há 5 dias');
+    expect(row.children[4].textContent).toBe('Abrir');
   });
 
   it('a conferência traz as evidências na coluna da quantidade', async () => {
@@ -329,9 +329,9 @@ describe('linha do Início (CSS)', () => {
     }
   });
 
-  it('o item não apara o texto, para o corte do overflow não comer as descendentes', () => {
-    expect(blockOf(css, '.item')['overflow']).toBe('hidden');
-    expect(blockOf(css, '.item')['text-box']).toBeUndefined();
+  it('o título não apara o texto, para o corte do overflow não comer as descendentes', () => {
+    expect(blockOf(css, '.title')['overflow']).toBe('hidden');
+    expect(blockOf(css, '.title')['text-box']).toBeUndefined();
   });
 
   it('a quantidade e a idade ficam numa coluna à direita', () => {
@@ -339,8 +339,9 @@ describe('linha do Início (CSS)', () => {
     expect(blockOf(css, '.amount')['text-align']).toBe('end');
   });
 
-  it('o item e o motivo do bloqueio são cortados com reticências numa linha', () => {
-    expect(blockOf(css, '.item')['text-overflow']).toBe('ellipsis');
-    expect(blockOf(css, '.item')['white-space']).toBe('nowrap');
+  it('o título e o motivo do bloqueio são cortados com reticências numa linha', () => {
+    expect(blockOf(css, '.title')['text-overflow']).toBe('ellipsis');
+    expect(blockOf(css, '.title')['white-space']).toBe('nowrap');
+    expect(blockOf(css, '.why')['text-overflow']).toBe('ellipsis');
   });
 });

@@ -28,6 +28,12 @@
   flex: none;
 }
 
+.root .dismiss {
+  flex: none;
+  margin: calc(var(--space) * -2) calc(var(--space) * -2) calc(var(--space) * -2) auto;
+  color: inherit;
+}
+
 .srOnly {
   position: absolute;
   width: calc(var(--space) / 4);

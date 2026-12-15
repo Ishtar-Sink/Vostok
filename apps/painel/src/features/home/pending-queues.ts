@@ -99,12 +99,11 @@ function specRow(spec: OpenSpec, action: string, count: number, verb: Verb): Wai
   return { key: `${id}:${action}`, verb, action, level: 'spec', itemId: id, title: spec.meta.title, href: `/specs/${id}`, quantity: tasksLabel(count) };
 }
 
-/** Tarefas da mesma spec com o mesmo status viram uma linha da spec; a tarefa sozinha segue como linha da tarefa. */
-function groupedTasks(specs: OpenSpec[], status: string, single: string, many: string): WaitingItem[] {
+/** Tarefas da mesma spec com o mesmo status viram uma linha da spec, mesmo quando é uma só. */
+function groupedTasks(specs: OpenSpec[], status: string, action: string): WaitingItem[] {
   return specs.flatMap((spec) => {
-    const tasks = spec.tasks.filter((task) => task.status === status);
-    if (tasks.length < 2) return tasks.map((task) => taskItem(spec, task, 'approve', single));
-    return [specRow(spec, many, tasks.length, 'approve')];
+    const count = spec.tasks.filter((task) => task.status === status).length;
+    return count === 0 ? [] : [specRow(spec, action, count, 'approve')];
   });
 }
 
@@ -134,8 +133,8 @@ export function homeGroups(specs: OpenSpec[]): HomeGroup[] {
   const reviews = items.filter((item) => item.verb === 'review');
   const approvals = [
     ...items.filter((item) => item.verb === 'approve' && item.level === 'spec'),
-    ...groupedTasks(specs, 'executed', 'Finalizar tarefa', 'Finalizar tarefas'),
-    ...groupedTasks(specs, 'pending', 'Aprovar tarefa', 'Aprovar tarefas'),
+    ...groupedTasks(specs, 'executed', 'Finalizar tarefas'),
+    ...groupedTasks(specs, 'pending', 'Aprovar tarefas'),
   ].sort((a, b) => approvalRank(a) - approvalRank(b));
   return [
     { id: 'attention', label: 'Bloqueios e conferências', items: [...blocked, ...reviews] },

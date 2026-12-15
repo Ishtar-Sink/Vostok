@@ -1,4 +1,6 @@
 import type { ComponentPropsWithRef } from 'react';
+import { IconButton } from '../icon-button/icon-button';
+import { CloseIcon } from '../icons/interface-icons';
 import styles from './toast.module.css';
 
 export type ToastTone = 'info' | 'success' | 'warning' | 'danger';
@@ -56,11 +58,14 @@ export interface ToastProps extends ComponentPropsWithRef<'div'> {
   tone?: ToastTone;
   /** Nome do tom lido por leitor de tela. Padrão em pt-br por tom. */
   toneLabel?: string;
+  /** Mostra o botão de fechar e é chamado no clique dele. */
+  onDismiss?: () => void;
 }
 
 export function Toast({
   tone = 'info',
   toneLabel = DEFAULT_TONE_LABELS[tone],
+  onDismiss,
   className,
   children,
   ...rest
@@ -70,6 +75,7 @@ export function Toast({
       <ToneIcon tone={tone} />
       <span className={styles.srOnly}>{`${toneLabel}: `}</span>
       <span>{children}</span>
+      {onDismiss ? <IconButton aria-label="Fechar aviso" title="Fechar aviso" icon={<CloseIcon />} className={styles.dismiss} onClick={onDismiss} /> : null}
     </div>
   );
 }

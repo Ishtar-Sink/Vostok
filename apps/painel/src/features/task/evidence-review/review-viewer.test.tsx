@@ -2,8 +2,10 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-li
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { acceptEvidence, withdrawReview, type EvidenceReview as Review } from '../../../shared/api';
 import type { EvidenceEntry } from '../evidence-list/evidence-items';
+import { blockOf } from '../../../theme/css-blocks';
 import { zIndex } from '../../../theme/tokens';
 import bottomNavCss from '../../../ui/app-shell/bottom-nav.module.css?raw';
+import actionsCss from './evidence-review.module.css?raw';
 import frameCss from './review-frame.module.css?raw';
 import { ReviewViewer } from './review-viewer';
 
@@ -152,6 +154,10 @@ describe('altura da tela cheia', () => {
     expect(root).toMatch(/min-height:\s*0/);
     expect(root).toMatch(/height:\s*100%/);
   });
+
+  it('limita a largura do quadro à janela para o selo do tipo não empurrar o X', () => {
+    expect(ruleOf(frameCss, '.frame')).toMatch(/grid-template-columns:\s*minmax\(0,\s*1fr\)/);
+  });
 });
 
 
@@ -166,10 +172,11 @@ describe('Navegação da fila', () => {
       onWithdrawn?: () => void;
     },
     current = entry({ review: { sha256: 'h1' } }),
+    origin?: { taskTitle: string },
   ) {
     const onNavigate = vi.fn();
     const view = render(
-      <ReviewViewer spec="SPEC-001" task="TASK-02" taskStatus="executed" entries={[current]} current={current} onNavigate={onNavigate} onClose={vi.fn()} queue={queue} />,
+      <ReviewViewer spec="SPEC-001" task="TASK-02" taskStatus="executed" entries={[current]} current={current} onNavigate={onNavigate} onClose={vi.fn()} queue={queue} origin={origin} />,
     );
     return { ...view, onNavigate };
   }
@@ -178,6 +185,32 @@ describe('Navegação da fila', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Aceitar' }));
     fireEvent.click(within(screen.getByRole('dialog', { name: 'Aceitar a evidência' })).getByRole('button', { name: 'Aceitar' }));
   }
+
+  it('mostra as teclas S, R e A nos botões da fila sem mudar o nome deles', () => {
+    mockFiles();
+    const queued = openInQueue({ position: '1 de 2', onDecided: vi.fn(), onSkip: vi.fn() });
+    for (const [name, key] of [['Pular', 'S'], ['Recusar', 'R'], ['Aceitar', 'A']]) {
+      const hint = within(screen.getByRole('button', { name })).getByText(key);
+      expect(hint.tagName).toBe('KBD');
+      expect(hint.getAttribute('aria-hidden')).toBe('true');
+    }
+    queued.unmount();
+    const alone = open(entry({ review: { sha256: 'h1' } }));
+    expect(alone.container.querySelector('kbd')).toBeNull();
+  });
+
+  it('mostra a spec e a tarefa com link e o tipo ao lado do ID', () => {
+    mockFiles();
+    const queued = openInQueue({ position: '1 de 2', onDecided: vi.fn() }, entry({ review: { sha256: 'h1' } }), { taskTitle: 'Casca nova' });
+    const link = screen.getByRole('link', { name: 'SPEC-001 · TASK-02' });
+    expect(link.getAttribute('href')).toBe('/tarefas/SPEC-001/TASK-02');
+    expect(link.parentElement?.textContent).toBe('SPEC-001 · TASK-02 · Casca nova');
+    expect(within(screen.getByText('EV-01')).getByText('Log')).toBeTruthy();
+    queued.unmount();
+    openInQueue({ position: '1 de 2', onDecided: vi.fn() });
+    expect(screen.queryByRole('link')).toBeNull();
+    expect(screen.queryByText('Log')).toBeNull();
+  });
 
   it('mostra a posição da fila e navega pelas funções dela', () => {
     mockFiles();
@@ -254,5 +287,12 @@ describe('Navegação da fila', () => {
     fireEvent.input(screen.getByRole('textbox', { name: 'Motivo da retirada' }), { target: { value: 'engano' } });
     fireEvent.click(within(screen.getByRole('dialog', { name: 'Retirar a decisão' })).getByRole('button', { name: 'Retirar' }));
     await waitFor(() => expect(onWithdrawn).toHaveBeenCalledTimes(1));
+  });
+});
+
+describe('teclas nos botões', () => {
+  it('as teclas somem em 400 px', () => {
+    expect(blockOf(actionsCss, '.actions .key', '(max-width: 760px)').display).toBe('none');
+    expect(blockOf(actionsCss, '.actions .key').display).toBeUndefined();
   });
 });

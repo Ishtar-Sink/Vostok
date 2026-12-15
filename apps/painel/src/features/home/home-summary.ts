@@ -8,7 +8,7 @@ export function evidenceTotal(items: WaitingItem[]): number {
 
 /** Tarefas que a linha representa: a linha agrupada traz `3 tarefas`, as demais valem 1. */
 const itemCount = (item: WaitingItem) => Number.parseInt(item.quantity ?? '', 10) || 1;
-const countOf = (items: WaitingItem[]) => items.reduce((sum, item) => sum + itemCount(item), 0);
+export const countOf = (items: WaitingItem[]) => items.reduce((sum, item) => sum + itemCount(item), 0);
 
 /** A frase de resumo do Início, com um trecho por tipo de pendência. */
 export function homeSummary(attention: WaitingItem[], approvals: WaitingItem[]): { total: number; text: string } {

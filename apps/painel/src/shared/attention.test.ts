@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { OpenSpec, TaskSummary } from './api';
-import { pendencyText, remainingTasks, reviewsOf, specPendency, taskPendency } from './attention';
+import { pendencyText, pendencyTone, remainingTasks, reviewsOf, specPendency, taskAction, taskPendency } from './attention';
 
 const task = (id: string, status: string, wave = ''): TaskSummary => ({
   id,
@@ -141,5 +141,42 @@ describe('pendência da spec', () => {
     expect(specPendency(pendSpec('planned', [pendTask('TASK-01', 'in_progress'), pendTask('TASK-02', 'in_progress')]))?.text).toBe('2 em execução');
     expect(specPendency(pendSpec('planned', [pendTask('TASK-01', 'awaiting_review', { evidence_counts: counts(0) })]))?.text).toBe('aguarda o agente');
     expect(specPendency(pendSpec('planned', [pendTask('TASK-01', 'done')]))).toBeNull();
+  });
+});
+
+describe('ação da tarefa', () => {
+  const act = (status: string, extra: Partial<TaskSummary> = {}) => taskAction(pendTask('TASK-01', status, extra));
+
+  it('escreve o texto e a cor de cada situação da tabela "Ação da tarefa"', () => {
+    expect(act('blocked')).toEqual({ kind: 'unblock', count: 0, text: 'Destravar', cardText: 'Destravar', tone: 'danger' });
+    expect(act('awaiting_review', { evidence_counts: counts(3) })).toEqual({
+      kind: 'review',
+      count: 3,
+      text: 'Conferir 3 evidências',
+      cardText: 'Conferir 3 evidências',
+      tone: 'primary',
+    });
+    expect(act('pending')).toEqual({ kind: 'approve', count: 0, text: 'Aprovar tarefa', cardText: 'Aprovar tarefa', tone: 'primary' });
+    expect(act('executed')).toEqual({ kind: 'finalize', count: 0, text: 'Finalizar tarefa', cardText: 'Finalizar tarefa', tone: 'primary' });
+  });
+
+  it('a conferência com uma evidência usa o singular e a antiga contagem ainda vale', () => {
+    expect(act('awaiting_review', { evidence_counts: counts(1) }).text).toBe('Conferir 1 evidência');
+    expect(act('awaiting_review', { pending_reviews: 2 }).text).toBe('Conferir 2 evidências');
+  });
+
+  it('aguardando conferência sem evidência a conferir só aparece na tabela, apagado', () => {
+    expect(act('awaiting_review', { evidence_counts: counts(0) })).toEqual({ kind: 'agent', count: 0, text: 'aguarda o agente', cardText: null, tone: 'muted' });
+  });
+
+  it('as demais situações são um traço na tabela e nada no cartão', () => {
+    for (const status of ['approved', 'in_progress', 'validating', 'queued', 'done', 'cancelled']) {
+      expect(act(status)).toEqual({ kind: 'none', count: 0, text: '—', cardText: null, tone: 'muted' });
+    }
+  });
+
+  it('a cor da pendência da spec é vermelha no bloqueio, roxa no que espera o usuário e apagada no resto', () => {
+    expect([pendencyTone('blocked'), pendencyTone('review'), pendencyTone('approval')]).toEqual(['danger', 'primary', 'primary']);
+    expect([pendencyTone('running'), pendencyTone('agent'), pendencyTone(null)]).toEqual(['muted', 'muted', 'muted']);
   });
 });

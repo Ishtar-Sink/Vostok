@@ -76,4 +76,40 @@ describe('specState', () => {
     expect(specNotices({ plan: false, plan_outdated: true })).toEqual([]);
     expect(specNotices({ plan: false, plan_outdated: false })).toEqual([]);
   });
+
+  const LONG_REASON = 'aguarda a revisão do contrato de pagamentos, que o time ainda não respondeu ao pedido feito na semana passada';
+
+  it('com tarefa bloqueada a pendência traz o motivo inteiro e o botão Abrir da tarefa', () => {
+    const state = specState(spec('planned', [task('TASK-01', 'blocked', { waiting_reason: LONG_REASON })]));
+    expect(state.open).toEqual({ label: 'Abrir TASK-01', href: '/tarefas/SPEC-001/TASK-01' });
+    expect(state.pendencyNotes).toEqual([LONG_REASON]);
+    expect(state.pendency).toBe('1 bloqueada');
+  });
+
+  it('com duas tarefas bloqueadas usa a primeira na ordem das ondas, e a pendência conta as duas', () => {
+    const state = specState(spec('planned', [
+      task('TASK-01', 'blocked', { wave: '2', waiting_reason: 'motivo da onda 2' }),
+      task('TASK-02', 'blocked', { wave: '1', waiting_reason: 'motivo da onda 1' }),
+    ]));
+    expect(state.open).toEqual({ label: 'Abrir TASK-02', href: '/tarefas/SPEC-001/TASK-02' });
+    expect(state.pendencyNotes).toEqual(['motivo da onda 1']);
+    expect(state.next).toBe('TASK-02 bloqueada');
+    expect(state.pendency).toBe('2 bloqueadas');
+  });
+
+  it('com bloqueio e evidências a conferir o Conferir continua em wait, ao lado do Abrir', () => {
+    const state = specState(spec('planned', [
+      task('TASK-01', 'blocked'),
+      task('TASK-02', 'awaiting_review', { pending_reviews: 2 }),
+    ]));
+    expect(state.open?.label).toBe('Abrir TASK-01');
+    expect(state.wait).toEqual({ label: 'Conferir 2 evidências', href: '/conferir?spec=SPEC-001' });
+  });
+
+  it('bloqueada sem motivo não traz frase, e sem bloqueada não traz o botão Abrir', () => {
+    expect(specState(spec('planned', [task('TASK-01', 'blocked')])).pendencyNotes).toBeUndefined();
+    const free = specState(spec('planned', [task('TASK-01', 'pending')]));
+    expect(free.open).toBeUndefined();
+    expect(free.pendencyNotes).toBeUndefined();
+  });
 });

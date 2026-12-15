@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { Overview } from '../../shared/api';
 import { DEFAULT_WORK_PARAMS, type WorkParams } from '../../shared/work-address';
 import { overview, projects, task } from './work-fixture';
-import { MAX_ROWS, buildWork, sortRows, stateCounts } from './work-rows';
+import { MAX_ROWS, buildWork, progressText, sortRows, stateCounts, type WorkRow } from './work-rows';
 
 const ids = (rows: { id: string }[]) => rows.map((row) => row.id);
 const params = (over: Partial<WorkParams> = {}): WorkParams => ({ ...DEFAULT_WORK_PARAMS, ...over });
@@ -21,14 +21,16 @@ describe('buildWork', () => {
   it('Rascunhos traz só as specs em rascunho', () => {
     const rascunhos = work({ state: 'rascunhos' });
     expect(ids(rascunhos.list)).toEqual(['SPEC-004']);
-    expect(ids(rascunhos.roots)).toEqual(['SPEC-004']);
+    expect(ids(rascunhos.roots)).toEqual(['sem-projeto']);
+    expect(ids(rascunhos.childrenOf('sem-projeto'))).toEqual(['SPEC-004']);
     expect(rascunhos.tasks).toBe(0);
   });
 
   it('Arquivadas traz as specs arquivadas e as canceladas', () => {
     const arquivadas = work({ state: 'arquivadas' });
     expect(ids(arquivadas.list)).toEqual(['SPEC-009', 'SPEC-010']);
-    expect(ids(arquivadas.roots)).toEqual(['PRJ-001', 'SPEC-010']);
+    expect(ids(arquivadas.roots)).toEqual(['PRJ-001', 'sem-projeto']);
+    expect(ids(arquivadas.childrenOf('sem-projeto'))).toEqual(['SPEC-010']);
   });
 
   it('Todas traz as quatro specs', () => {
@@ -83,7 +85,7 @@ describe('buildWork', () => {
 
   it('aceita a resposta de um recurso só', () => {
     expect(ids(buildWork(projects, { project: 'x' } as Overview, params()).roots)).toEqual([]);
-    expect(ids(buildWork(undefined, overview, params()).roots)).toEqual(['SPEC-001']);
+    expect(ids(buildWork(undefined, overview, params()).roots)).toEqual(['sem-projeto']);
     expect(buildWork(undefined, {} as Overview, params({ state: 'todas' })).list).toEqual([]);
   });
 
@@ -121,6 +123,61 @@ describe('buildWork', () => {
 
   it('o limite da tabela é de 300 linhas', () => {
     expect(MAX_ROWS).toBe(300);
+  });
+});
+
+describe('grupo Specs sem projeto', () => {
+  const todas = work({ state: 'todas' });
+
+  it('vem depois dos projetos, com as specs sem projeto dentro e o número delas no total', () => {
+    expect(ids(todas.roots)).toEqual(['PRJ-001', 'sem-projeto']);
+    const group = todas.roots[1];
+    expect([group.title, group.group, group.total, group.depth, group.hasChildren]).toEqual(['Specs sem projeto', true, 2, 0, true]);
+    expect([group.status, group.pendency, group.href]).toEqual(['', '', '']);
+    expect(ids(todas.childrenOf('sem-projeto'))).toEqual(['SPEC-004', 'SPEC-010']);
+    expect(todas.childrenOf('sem-projeto').map((row) => row.depth)).toEqual([1, 1]);
+  });
+
+  it('some quando nenhuma spec sem projeto passa pelos filtros', () => {
+    expect(ids(work().roots)).toEqual(['PRJ-001']);
+    expect(ids(work({ search: 'SPEC-001' }).roots)).toEqual(['PRJ-001']);
+  });
+
+  it('não entra na Lista nem na contagem', () => {
+    expect(ids(todas.list)).toEqual(['SPEC-001', 'SPEC-004', 'SPEC-009', 'SPEC-010']);
+    expect(todas.specs).toBe(4);
+  });
+});
+
+describe('progressText', () => {
+  const rowOf = (over: Partial<WorkRow>) => ({ ...work().roots[0], ...over });
+
+  it('escreve "N de M tarefas" no projeto e na spec, no singular com uma tarefa', () => {
+    expect(progressText(rowOf({ level: 'spec', done: 0, total: 7 }))).toBe('0 de 7 tarefas');
+    expect(progressText(rowOf({ level: 'project', done: 1, total: 2 }))).toBe('1 de 2 tarefas');
+    expect(progressText(rowOf({ level: 'spec', done: 0, total: 1 }))).toBe('0 de 1 tarefa');
+  });
+
+  it('escreve "sem tarefas" quando o total é zero e "N specs" no grupo', () => {
+    expect(progressText(rowOf({ level: 'spec', done: 0, total: 0 }))).toBe('sem tarefas');
+    expect(progressText(rowOf({ group: true, total: 12 }))).toBe('12 specs');
+    expect(progressText(rowOf({ group: true, total: 1 }))).toBe('1 spec');
+  });
+
+  it('não escreve nada na tarefa, que nunca mostra "1 de 1 tarefas"', () => {
+    expect(progressText(rowOf({ level: 'task', done: 1, total: 1 }))).toBe('');
+    expect(progressText(rowOf({ level: 'task', done: 0, total: 1 }))).toBe('');
+  });
+});
+
+describe('ação e cor da linha', () => {
+  it('a linha de tarefa traz a ação e a de spec traz a cor da pendência', () => {
+    const rows = work({ level: 'tarefas' }).list;
+    expect(rows.map((row) => row.action?.text)).toEqual(['—', '—', 'Destravar']);
+    expect(rows[2].action).toEqual({ kind: 'unblock', count: 0, text: 'Destravar', cardText: 'Destravar', tone: 'danger' });
+    expect(work().list[0].pendencyTone).toBe('danger');
+    expect(work().list[0].action).toBeUndefined();
+    expect(rows[0].pendencyTone).toBeUndefined();
   });
 });
 

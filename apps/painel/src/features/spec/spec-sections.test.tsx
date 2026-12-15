@@ -89,6 +89,28 @@ describe('SpecPage em abas', () => {
     for (const text of ['1 de 2', 'tarefas', 'TASK-02 · pendente (onda 1)', 'aval até implemented', '1 aprovação']) expect(band.textContent).toContain(text);
   });
 
+  it('a spec com tarefa bloqueada mostra o motivo inteiro e Abrir TASK-NN, com Conferir ao lado quando há evidências', async () => {
+    const reason = 'aguarda a revisão do contrato de pagamentos, que o time ainda não respondeu ao pedido feito na semana passada';
+    open(detail('planned', { tasks: [{ ...task('TASK-01', 'blocked'), waiting_reason: reason }, { ...task('TASK-02', 'awaiting_review'), pending_reviews: 2 }] }));
+    await ready();
+    const band = within(screen.getByRole('region', { name: 'O essencial' }));
+    expect(band.getByText(reason)).toBeTruthy();
+    expect(band.getAllByRole('button').map((button) => button.textContent)).toEqual(['Abrir TASK-01', 'Conferir 2 evidências']);
+    expect(band.getByRole('button', { name: 'Abrir TASK-01' }).className).toMatch(/danger/);
+    expect(band.getByRole('button', { name: 'Conferir 2 evidências' }).className).toMatch(/primary/);
+    fireEvent.click(band.getByRole('button', { name: 'Abrir TASK-01' }));
+    expect(window.location.pathname).toBe('/tarefas/SPEC-001/TASK-01');
+  });
+
+  it('a spec bloqueada sem evidências a conferir tem só o Abrir, em vermelho', async () => {
+    open(detail('planned', { tasks: [{ ...task('TASK-01', 'blocked'), waiting_reason: 'aguarda o contrato' }, task('TASK-02', 'pending')] }));
+    await ready();
+    const band = within(screen.getByRole('region', { name: 'O essencial' }));
+    expect(band.getAllByRole('button').map((button) => button.textContent)).toEqual(['Abrir TASK-01']);
+    expect(band.getByRole('button', { name: 'Abrir TASK-01' }).className).toMatch(/danger/);
+    expect(band.getByText('aguarda o contrato')).toBeTruthy();
+  });
+
   it('o aviso de plano desatualizado fica entre o cabeçalho e a faixa', async () => {
     const { container } = open(detail('planned', { plan_outdated: true }));
     await ready();

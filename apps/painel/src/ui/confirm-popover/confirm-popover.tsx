@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import type { ComponentPropsWithoutRef } from 'react';
 import { Button } from '../button/button';
+import { Kbd } from '../kbd/kbd';
 import { Popover } from '../popover/popover';
 import styles from './confirm-popover.module.css';
 
@@ -21,8 +22,8 @@ export interface ConfirmPopoverProps extends Omit<
   placeholder?: string;
   /** Exige texto para confirmar. Padrão: texto opcional. */
   required?: boolean;
-  /** O Enter sem Shift confirma, como o botão de confirmar. Padrão: desligado. */
-  confirmOnEnter?: boolean;
+  /** Ctrl+Enter (ou ⌘+Enter) confirma, o Enter sozinho quebra a linha, e os botões mostram as teclas. Padrão: desligado. */
+  keyHints?: boolean;
   /** Aviso quando falta o texto obrigatório. Padrão: `Obrigatório`. */
   requiredMessage?: string;
   confirmLabel: string;
@@ -48,7 +49,7 @@ export function ConfirmPopover({
   fieldLabel,
   placeholder,
   required = false,
-  confirmOnEnter = false,
+  keyHints = false,
   requiredMessage = 'Obrigatório',
   confirmLabel,
   cancelLabel = 'Cancelar',
@@ -116,7 +117,8 @@ export function ConfirmPopover({
         }}
         aria-required={required || undefined}
         onKeyDown={(event) => {
-          if (!confirmOnEnter || event.key !== 'Enter' || event.shiftKey || event.nativeEvent.isComposing) return;
+          if (!keyHints || event.key !== 'Enter' || event.nativeEvent.isComposing) return;
+          if (!event.ctrlKey && !event.metaKey) return;
           event.preventDefault();
           if (!loading) confirm();
         }}
@@ -131,6 +133,7 @@ export function ConfirmPopover({
       <div className={styles.actions}>
         <Button variant="ghost" onClick={onCancel}>
           {cancelLabel}
+          {keyHints ? <Kbd aria-hidden="true" className={styles.key}>Esc</Kbd> : null}
         </Button>
         <Button
           variant={tone === 'primary' ? 'primary' : 'secondary'}
@@ -139,6 +142,7 @@ export function ConfirmPopover({
           onClick={confirm}
         >
           {confirmLabel}
+          {keyHints ? <Kbd aria-hidden="true" className={styles.key}>Ctrl+Enter</Kbd> : null}
         </Button>
       </div>
     </Popover>

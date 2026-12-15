@@ -1,6 +1,8 @@
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { blockOf } from '../../theme/css-blocks';
 import styles from './confirm-popover.module.css';
+import popoverCss from './confirm-popover.module.css?raw';
 import { ConfirmPopover, type ConfirmPopoverProps } from './confirm-popover';
 
 afterEach(cleanup);
@@ -111,20 +113,37 @@ describe('ConfirmPopover', () => {
     expect(root.getAttribute('role')).toBe('dialog');
   });
 
-  it('Enter confirma com o texto e Shift+Enter quebra a linha', () => {
-    render(<Harness confirmOnEnter />);
+  it('Ctrl+Enter e ⌘+Enter confirmam com as dicas ligadas e o Enter sozinho não', () => {
+    render(<Harness keyHints />);
     fireEvent.input(field(), { target: { value: 'x' } });
-    fireEvent.keyDown(field(), { key: 'Enter', shiftKey: true });
-    expect(onConfirm).not.toHaveBeenCalled();
     fireEvent.keyDown(field(), { key: 'Enter' });
-    expect(onConfirm).toHaveBeenCalledTimes(1);
-    expect(onConfirm).toHaveBeenCalledWith('x');
+    expect(onConfirm).not.toHaveBeenCalled();
+    fireEvent.keyDown(field(), { key: 'Enter', ctrlKey: true });
+    fireEvent.keyDown(field(), { key: 'Enter', metaKey: true });
+    expect(onConfirm.mock.calls).toEqual([['x'], ['x']]);
   });
 
-  it('sem confirmOnEnter o Enter não confirma', () => {
-    render(<Harness />);
-    fireEvent.input(field(), { target: { value: 'x' } });
-    fireEvent.keyDown(field(), { key: 'Enter' });
+  it('Ctrl+Enter sem o texto obrigatório avisa e não confirma', () => {
+    render(<Harness keyHints required />);
+    fireEvent.keyDown(field(), { key: 'Enter', ctrlKey: true });
+    expect(onConfirm).not.toHaveBeenCalled();
+    expect(screen.getByRole('alert').textContent).toBe('Obrigatório');
+  });
+
+  it('as dicas mostram Esc e Ctrl+Enter sem mudar o nome dos botões', () => {
+    render(<Harness keyHints />);
+    for (const [name, key] of [['Cancelar', 'Esc'], ['Recusar', 'Ctrl+Enter']]) {
+      const hint = within(screen.getByRole('button', { name })).getByText(key);
+      expect(hint.tagName).toBe('KBD');
+      expect(hint.getAttribute('aria-hidden')).toBe('true');
+    }
+    expect(blockOf(popoverCss, '.actions .key', '(max-width: 760px)').display).toBe('none');
+  });
+
+  it('sem keyHints não há dica nem Ctrl+Enter', () => {
+    const { container } = render(<Harness />);
+    expect(container.querySelector('kbd')).toBeNull();
+    fireEvent.keyDown(field(), { key: 'Enter', ctrlKey: true });
     expect(onConfirm).not.toHaveBeenCalled();
   });
 });

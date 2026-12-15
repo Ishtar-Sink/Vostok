@@ -1,0 +1,53 @@
+.progress {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s2);
+  padding: var(--s3) var(--s6);
+  border-bottom: 1px solid var(--border);
+  background: var(--bg-elevated);
+}
+
+.line {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s3);
+  min-width: 0;
+}
+
+.where {
+  display: flex;
+  align-items: baseline;
+  gap: var(--s1);
+  min-width: 0;
+  margin: 0;
+  white-space: nowrap;
+}
+
+.name {
+  font-family: var(--font-display);
+  font-size: var(--font-size-base);
+}
+
+.dot,
+.position {
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.position {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* sem a palavra, a posição cabe inteira ao lado do selo */
+@media (max-width: 760px) {
+  .progress {
+    padding: var(--s2) var(--s4);
+  }
+
+  .name,
+  .dot {
+    display: none;
+  }
+}

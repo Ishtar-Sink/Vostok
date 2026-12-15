@@ -1,1 +1,3 @@
 .limit { margin: var(--s3) 0 0; color: var(--text-muted); font-size: var(--font-size-sm); }
+.progress { display: inline-flex; align-items: center; gap: var(--s2); }
+.progressText { color: var(--text-muted); font-size: var(--font-size-sm); }

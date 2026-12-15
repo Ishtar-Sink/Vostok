@@ -1,10 +1,12 @@
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Overview } from '../../shared/api';
+import { taskAction } from '../../shared/attention';
 import { DEFAULT_WORK_PARAMS, type WorkParams } from '../../shared/work-address';
 import css from './work-frame.module.css?raw';
 import { overview, projects, task } from './work-fixture';
 import { WorkBoard } from './work-board';
+import { ActionText } from './work-frame';
 import { buildWork, type Work, type WorkRow } from './work-rows';
 import { WorkList, WorkTree } from './work-views';
 
@@ -196,5 +198,85 @@ describe('linhas do Trabalho', () => {
     expect(css).toMatch(/\.open:hover \{ background: linear-gradient\(to right, transparent, var\(--primary-soft\)\); \}/);
     expect(css).toMatch(/td:has\(> \.open\) \{[^}]*min-width: 140px;/);
     expect(css).toMatch(/@media \(max-width: 720px\) \{[\s\S]*td:has\(> \.open\) \{[^}]*width: 44px; min-width: 0;/);
+  });
+});
+
+describe('progresso escrito e grupo Specs sem projeto', () => {
+  const todas = (over: Partial<WorkParams> = {}) => build({ state: 'todas', ...over });
+  const groupRow = () => screen.getByText('Specs sem projeto').closest('tr') as HTMLElement;
+  const row = (text: string) => screen.getByText(text).closest('tr') as HTMLElement;
+
+  it('a Árvore põe "Specs sem projeto" depois dos projetos, com "N specs" e sem status, pendência nem Abrir', () => {
+    render(<WorkTree work={todas()} expandSpecs={false} />);
+    const project = row('Projeto PRJ-001');
+    expect(project.compareDocumentPosition(groupRow()) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(within(groupRow()).getByText('2 specs')).toBeTruthy();
+    expect(within(groupRow()).queryByRole('link')).toBeNull();
+    for (const label of ['Rascunho', 'Cancelada', 'Arquivada']) expect(within(groupRow()).queryByText(label)).toBeNull();
+    expect(groupRow().textContent).toBe('Specs sem projeto2 specs');
+    expect(screen.getByText('SPEC-004')).toBeTruthy();
+  });
+
+  it('o grupo abre e fecha pela seta e pela linha, e as specs dele ficam recuadas', () => {
+    render(<WorkTree work={todas()} expandSpecs={false} />);
+    expect(groupRow().getAttribute('aria-expanded')).toBe('true');
+    fireEvent.click(screen.getByRole('button', { name: 'Fechar os filhos de sem-projeto' }));
+    expect(screen.queryByText('SPEC-004')).toBeNull();
+    fireEvent.click(groupRow());
+    expect(screen.getByText('SPEC-004')).toBeTruthy();
+    fireEvent.keyDown(groupRow(), { key: 'Enter' });
+    expect(screen.queryByText('SPEC-010')).toBeNull();
+  });
+
+  it('o grupo some quando nenhuma spec sem projeto passa pelos filtros', () => {
+    render(<WorkTree work={build()} expandSpecs={false} />);
+    expect(screen.queryByText('Specs sem projeto')).toBeNull();
+  });
+
+  it('projeto e spec escrevem o progresso ao lado do anel e a spec sem tarefas escreve "sem tarefas"', () => {
+    render(<WorkTree work={todas()} expandSpecs={false} />);
+    expect(within(row('Projeto PRJ-001')).getByText('1 de 2 tarefas')).toBeTruthy();
+    expect(within(row('Título SPEC-001')).getByText('1 de 3 tarefas')).toBeTruthy();
+    expect(row('Título SPEC-001').querySelector('[title="1 de 3 concluídas"]')).not.toBeNull();
+    expect(within(row('Título SPEC-004')).getByText('sem tarefas')).toBeTruthy();
+    expect(row('Título SPEC-004').querySelector('[title$="concluídas"]')).toBeNull();
+    cleanup();
+    render(<WorkList work={todas()} />);
+    expect(screen.getByText('1 de 3 tarefas')).toBeTruthy();
+    expect(screen.getAllByText('sem tarefas').length).toBeGreaterThan(0);
+  });
+
+  it('a linha de tarefa não escreve o progresso, nem na Árvore nem na Lista', () => {
+    render(<WorkTree work={build({ level: 'tarefas' })} expandSpecs />);
+    expect(row('Tarefa TASK-01').textContent).not.toMatch(/\d+ de \d+ tarefas?/);
+    expect(screen.queryByText('1 de 1 tarefas')).toBeNull();
+    expect(screen.queryByText('1 de 1 tarefa')).toBeNull();
+    cleanup();
+    const { container } = render(<WorkList work={build({ level: 'tarefas' })} />);
+    expect(container.textContent).not.toMatch(/\d+ de \d+ tarefas?/);
+  });
+
+  it('a ação da tarefa escreve o texto da tabela e o do cartão, com a cor do tom', () => {
+    render(<ActionText action={taskAction({ status: 'blocked' })} place="table" />);
+    expect(screen.getByText('Destravar').className).toMatch(/danger/);
+    cleanup();
+    render(<ActionText action={taskAction({ status: 'awaiting_review', pending_reviews: 3 })} place="card" />);
+    expect(screen.getByText('Conferir 3 evidências').className).toMatch(/primary/);
+    cleanup();
+    const waiting = taskAction({ status: 'awaiting_review', pending_reviews: 0 });
+    render(<ActionText action={waiting} place="table" />);
+    expect(screen.getByText('aguarda o agente').className).toMatch(/muted/);
+    cleanup();
+    const { container } = render(<ActionText action={waiting} place="card" />);
+    expect(container.textContent).toBe('');
+  });
+
+  it('o estilo quebra a data da linha no celular e esconde as células vazias do grupo', () => {
+    expect(css).toMatch(/\.detail \{[^}]*white-space: normal; overflow-wrap: anywhere;/);
+    expect(css).toMatch(/\.titleCell \{[^}]*min-width: 0;/);
+    expect(css).toMatch(/@media \(max-width: 720px\) \{[\s\S]*td:empty \{ display: none; \}/);
+    expect(css).toMatch(/\.danger \{ color: var\(--danger\); \}/);
+    expect(css).toMatch(/\.primary \{ color: var\(--primary\); \}/);
+    expect(css).toMatch(/\.muted \{ color: var\(--text-faint\); \}/);
   });
 });

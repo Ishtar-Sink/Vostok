@@ -63,7 +63,17 @@
   background: var(--danger-soft);
 }
 
+.actions .key {
+  border-color: currentColor;
+  background: transparent;
+  color: inherit;
+}
+
 @media (max-width: 760px) {
+  .actions .key {
+    display: none;
+  }
+
   .root {
     right: var(--s4);
   }

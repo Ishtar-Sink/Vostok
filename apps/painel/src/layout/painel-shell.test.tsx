@@ -84,6 +84,7 @@ describe('PainelShell em 1280 px', () => {
     shell({ page: 'dashboard' });
     const nav = within(screen.getByRole('navigation', { name: 'Principal' }));
     expect(nav.getAllByRole('link')).toHaveLength(2);
+    expect(nav.queryByRole('link', { name: 'Configurações' })).toBeNull();
     const work = nav.getByRole('link', { name: /^Trabalho/ });
     expect(work.textContent).toBe('Trabalho');
     expect(work.getAttribute('href')).toBe('/trabalho');
@@ -193,7 +194,29 @@ describe('PainelShell em 400 px', () => {
     const nav = screen.getByRole('navigation', { name: 'Principal' });
     expect(nav.closest('aside')).toBeNull();
     expect(screen.queryByRole('complementary')).toBeNull();
-    expect(within(nav).getAllByRole('link').map((link) => link.textContent?.replace(/\s*\d+$/, ''))).toEqual(['Início', 'Trabalho']);
+    expect(within(nav).getAllByRole('link').map((link) => link.textContent?.replace(/\s*\d+$/, ''))).toEqual(['Início', 'Trabalho', 'Configurações']);
+  });
+
+  it('Configurações é o terceiro destino da barra inferior, leva a /configuracoes e fica marcada na tela dela', () => {
+    shell({ page: 'settings' });
+    const nav = within(screen.getByRole('navigation', { name: 'Principal' }));
+    const settings = nav.getByRole('link', { name: 'Configurações' });
+    expect(nav.getAllByRole('link')[2]).toBe(settings);
+    expect(settings.getAttribute('href')).toBe('/configuracoes');
+    expect(settings.getAttribute('aria-current')).toBe('page');
+    expect(nav.getAllByRole('link').filter((link) => link.getAttribute('aria-current') === 'page')).toEqual([settings]);
+    cleanup();
+    shell(TASK_ROUTE);
+    expect(within(screen.getByRole('navigation', { name: 'Principal' })).getByRole('link', { name: 'Configurações' }).getAttribute('aria-current')).toBeNull();
+  });
+
+  it('a entrada Configurações da gaveta continua, marcada na tela de Configurações', async () => {
+    const user = userEvent.setup();
+    shell({ page: 'settings' });
+    await user.click(screen.getByRole('button', { name: 'Abrir Em andamento' }));
+    const link = within(await screen.findByRole('dialog')).getByRole('link', { name: 'Configurações' });
+    expect(link.getAttribute('href')).toBe('/configuracoes');
+    expect(link.getAttribute('aria-current')).toBe('page');
   });
 
   it('a lista Em andamento abre numa gaveta', async () => {

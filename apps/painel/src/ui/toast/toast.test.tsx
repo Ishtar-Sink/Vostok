@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import axe from 'axe-core';
 import css from './toast.module.css?raw';
-import { cleanup, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { Toast, ToastRegion } from './toast';
 
 afterEach(cleanup);
@@ -80,5 +80,14 @@ describe('Toast', () => {
     const toast = screen.getByTestId('aviso');
     expect(toast.className).toContain('t');
     expect(toast.style.marginTop).toBe('8px');
+  });
+
+  it('o botão de fechar só existe com onDismiss', () => {
+    const onDismiss = vi.fn();
+    const { rerender } = render(<Toast>Salvo</Toast>);
+    expect(screen.queryByRole('button')).toBeNull();
+    rerender(<Toast onDismiss={onDismiss}>Salvo</Toast>);
+    fireEvent.click(screen.getByRole('button', { name: 'Fechar aviso' }));
+    expect(onDismiss).toHaveBeenCalledTimes(1);
   });
 });

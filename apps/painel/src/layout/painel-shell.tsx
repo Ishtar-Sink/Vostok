@@ -81,7 +81,7 @@ export function PainelShell({ name, icon, route, specs, pending, theme, onThemeC
         mobileNav="bottom"
         sidebar={{
           brand: <Brand name={name} icon={icon} />,
-          items: navItems(route, pending),
+          items: navItems(route, pending, compact),
           renderLink: compact ? renderLink : renderRichNavLink,
           footer: <SettingsLink current={settingsCurrent} />,
           children: list,

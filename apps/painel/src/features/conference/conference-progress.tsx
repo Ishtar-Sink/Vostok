@@ -1,6 +1,6 @@
-import { SegmentedProgress } from '../../ui';
+import { Badge, SegmentedProgress } from '../../ui';
 import { decidedText, positionText, taskSegments, type Decision, type Session } from './conference-queue';
-import styles from './conference-page.module.css';
+import styles from './conference-progress.module.css';
 
 export interface ConferenceProgressProps {
   session: Session;
@@ -12,11 +12,17 @@ export interface ConferenceProgressProps {
 export function ConferenceProgress({ session, index, decisions }: ConferenceProgressProps) {
   return (
     <div role="group" aria-label="Posição na fila" className={styles.progress}>
-      <p className={styles.position}>{positionText(session.items, index)}</p>
-      <p className={styles.decided}>{decidedText(decisions, session.items.length)}</p>
-      <div className={styles.bar}>
-        <SegmentedProgress label="Fila por tarefa" legend="none" segments={taskSegments(session, decisions, session.items[index])} />
+      <div className={styles.line}>
+        <p className={styles.where}>
+          <b className={styles.name}>Conferência</b>
+          <span className={styles.dot} aria-hidden="true">·</span>
+          <span className={styles.position}>{positionText(session.items, index)}</span>
+        </p>
+        <Badge tone={decisions.size === session.items.length ? 'success' : 'neutral'} aria-live="polite">
+          {decidedText(decisions, session.items.length)}
+        </Badge>
       </div>
+      <SegmentedProgress label="Fila por tarefa" legend="none" segments={taskSegments(session, decisions, session.items[index])} />
     </div>
   );
 }

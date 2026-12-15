@@ -3,12 +3,13 @@ import { createPortal } from 'react-dom';
 import { useConferenceQueue } from '../../shared/review-queue-api';
 import { navigate } from '../../shared/router';
 import type { ConferenceEntry } from '../../shared/work-address';
-import { ErrorState, LoadingState, Toast, ToastRegion } from '../../ui';
+import { ErrorState, LoadingState } from '../../ui';
 import frameStyles from '../task/evidence-review/review-frame.module.css';
 import { ConferenceEnd } from './conference-end';
 import { ConferenceEvidence } from './conference-evidence';
 import { ConferenceProgress } from './conference-progress';
 import { handoffText, itemKey, nextUndecided, sameTask, sessionOf, settledKeys, skipToEnd, type Decision, type QueueItem, type Session } from './conference-queue';
+import { HandoffToast } from './handoff-toast';
 import styles from './conference-page.module.css';
 
 export interface ConferencePageProps {
@@ -31,6 +32,7 @@ function ConferenceJourney({ session, version, onClose }: ConferenceJourneyProps
   const [ended, setEnded] = useState(session.items.length === 0);
   const live: Session = { ...session, items };
   const current = items[index];
+  const taskTitle = (current && session.tasks.find((task) => sameTask(current, task))?.task_title) || '';
 
   function go(target: number) {
     setHandoff(null);
@@ -90,12 +92,8 @@ function ConferenceJourney({ session, version, onClose }: ConferenceJourneyProps
   return (
     <>
       <ConferenceProgress session={live} index={index} decisions={decisions} />
-      <ConferenceEvidence key={itemKey(current)} item={current} version={version} onClose={onClose} queue={queue} />
-      {handoff ? (
-        <ToastRegion className={styles.handoff}>
-          <Toast tone="info">{handoff}</Toast>
-        </ToastRegion>
-      ) : null}
+      <ConferenceEvidence key={itemKey(current)} item={current} version={version} onClose={onClose} queue={queue} taskTitle={taskTitle} />
+      {handoff ? <HandoffToast key={handoff} text={handoff} onClose={() => setHandoff(null)} /> : null}
     </>
   );
 }

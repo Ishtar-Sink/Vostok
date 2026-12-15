@@ -5,17 +5,22 @@ import { navigate, onLinkClick } from '../../shared/router';
 import { SeeAllLink } from '../../shared/see-all-link';
 import { conferenceHref, workHref } from '../../shared/work-address';
 import { LevelChip } from '../../shared/work-item/level-chip';
-import { Badge, Button, CardLink, ChevronRightIcon, EmptyState, ErrorState, LoadingState, PageHeader } from '../../ui';
+import { Badge, Button, Card, ChevronRightIcon, EmptyState, ErrorState, EyeIcon, LoadingState, PageHeader } from '../../ui';
+import { ActionIcon } from './home-icons';
 import styles from './home-page.module.css';
-import { evidenceTotal, homeSummary } from './home-summary';
+import { countOf, evidenceTotal, homeSummary } from './home-summary';
 import { homeGroups } from './pending-queues';
-import type { HomeGroup, WaitingItem } from './pending-queues';
+import type { GroupId, HomeGroup, Verb, WaitingItem } from './pending-queues';
 import { waitingAge } from './waiting-age';
 
 /** Máximo de linhas do grupo "Aprovações"; o resto fica atrás de "Ver todas (N)". */
 const APPROVALS_LIMIT = 10;
 /** Tela Trabalho com o filtro de pendência. */
 const APPROVALS_MORE = workHref({ pending: true });
+/** Botão de destino da linha: só o bloqueio e a conferência têm; as demais usam a seta. */
+const GO_LABEL: Partial<Record<Verb, string>> = { unblock: 'Abrir', review: 'Conferir' };
+/** Texto ao lado do nome do grupo. */
+const GROUP_HINT: Partial<Record<GroupId, string>> = { attention: 'Agente em espera', running: 'Sem ação pendente' };
 
 const DATE_FORMAT = new Intl.DateTimeFormat('pt-BR', { weekday: 'long', day: 'numeric', month: 'long' });
 
@@ -29,18 +34,25 @@ const evidenceLabel = (count: number) => `${String(count)} ${count === 1 ? 'evid
 function WaitingRow({ item }: { item: WaitingItem }) {
   const age = item.since ? waitingAge(item.since, Date.now()) : undefined;
   const amount = item.quantity ?? (item.evidences ? evidenceLabel(item.evidences) : undefined);
+  const goLabel = GO_LABEL[item.verb];
   return (
     <li className={styles.line}>
-      <CardLink href={item.href} onClick={onLinkClick} className={styles.row}>
+      <a href={item.href} onClick={onLinkClick} className={styles.row}>
         <LevelChip level={item.level} />
-        <b className={styles.action}>{item.action}</b>
+        <span className={styles.act} data-tone={item.verb === 'unblock' ? 'danger' : undefined}>
+          <ActionIcon action={item.action} />
+          <b className={styles.action}>{item.action}</b>
+        </span>
         <span className={styles.item}>
-          <span className={styles.rowId}>{item.itemId}</span> {item.title}
-          {item.note ? <span className={styles.note}> · {item.note}</span> : null}
+          <span className={styles.rowId}>{item.itemId}</span>
+          <span className={styles.text}>
+            <span className={styles.title}>{item.title}</span>
+            {item.note ? <span className={styles.why}>{item.note}</span> : null}
+          </span>
         </span>
         <span className={styles.amount}>{[amount, age].filter(Boolean).join(' · ')}</span>
-        <ChevronRightIcon size={16} />
-      </CardLink>
+        {goLabel ? <span className={styles.go}>{goLabel}</span> : <ChevronRightIcon size={16} />}
+      </a>
     </li>
   );
 }
@@ -55,31 +67,28 @@ interface GroupSectionProps {
 function GroupSection({ group, limit, moreHref, action }: GroupSectionProps) {
   const headingId = `grupo-${group.id}`;
   const shown = limit === undefined ? group.items : group.items.slice(0, limit);
+  const total = countOf(group.items);
+  const hint = GROUP_HINT[group.id];
   const hasMore = moreHref !== undefined && shown.length < group.items.length;
   return (
-    <section aria-labelledby={headingId} className={styles.group}>
+    <Card as="section" aria-labelledby={headingId} className={styles.group} data-urgent={group.id === 'attention' ? 'true' : undefined}>
       <div className={styles.groupHeader}>
         <h2 id={headingId} className={styles.groupHeading}>
           {group.label}
           <Badge tone="primary" className={styles.count}>
-            {group.items.length}
+            {total}
           </Badge>
         </h2>
+        {hint ? <span className={styles.hint}>{hint}</span> : null}
         {action}
       </div>
-      {group.items.length > 0 ? (
-        <ul className={styles.rows}>
-          {shown.map((item) => (
-            <WaitingRow key={item.key} item={item} />
-          ))}
-        </ul>
-      ) : (
-        <p className={styles.groupEmpty}>Nenhuma tarefa em execução.</p>
-      )}
-      {hasMore ? (
-        <SeeAllLink href={moreHref} count={group.items.length} className={styles.more} />
-      ) : null}
-    </section>
+      <ul className={styles.rows}>
+        {shown.map((item) => (
+          <WaitingRow key={item.key} item={item} />
+        ))}
+      </ul>
+      {hasMore ? <SeeAllLink href={moreHref} count={total} className={styles.more} /> : null}
+    </Card>
   );
 }
 
@@ -97,6 +106,8 @@ function reviewAll(group: HomeGroup): ReactNode {
   return (
     <Button
       variant="primary"
+      icon={<EyeIcon size={16} />}
+      className={styles.reviewAll}
       onClick={() => {
         navigate(conferenceHref());
       }}
@@ -138,7 +149,7 @@ export function HomePage({ version }: { version: number }) {
     <div className={styles.page}>
       <PageHeader eyebrow={todayLabel()} title="Início" />
       <Pending groups={[attention, approvals]} />
-      <GroupSection group={running} />
+      {running.items.length > 0 ? <GroupSection group={running} /> : null}
     </div>
   );
 }

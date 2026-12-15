@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ChildRows } from './child-rows';
 import { ItemHeader } from './item-header';
@@ -46,6 +46,20 @@ describe('ItemStateBand', () => {
     }
   });
 
+  it('a faixa mostra a porcentagem concluída, sem chegar a 100% antes do fim', () => {
+    const percentOf = (done: number, total: number) => {
+      cleanup();
+      render(<ItemStateBand state={state({ progress: { done, total, unit: 'tarefas' } })} onReveal={() => undefined} />);
+      return screen.getByRole('region', { name: 'O essencial' }).textContent?.match(/\d+%/)?.[0];
+    };
+    expect(percentOf(44, 55)).toBe('80%');
+    expect(screen.getByRole('region', { name: 'O essencial' }).textContent).toContain('80% · Planejada');
+    expect(percentOf(199, 200)).toBe('99%');
+    expect(percentOf(3, 3)).toBe('100%');
+    expect(percentOf(0, 2)).toBe('0%');
+    expect(percentOf(0, 0)).toBeUndefined();
+  });
+
   it('sem pendência a faixa diz Nenhuma', () => {
     render(<ItemStateBand state={state()} onReveal={() => undefined} />);
     expect(screen.getByText('Nenhuma')).toBeTruthy();
@@ -81,6 +95,36 @@ describe('ItemStateBand', () => {
     render(<ItemStateBand state={state({ wait: { label: 'Conferir', href: '/tarefas/SPEC-001/TASK-02#evidencias' } })} onReveal={() => undefined} />);
     fireEvent.click(screen.getByRole('button', { name: 'Conferir' }));
     expect(window.location.pathname).toBe('/tarefas/SPEC-001/TASK-02');
+  });
+
+  it('com Abrir e Conferir, o Abrir é vermelho, o Conferir é roxo e os dois têm ícone e a mesma largura', () => {
+    render(<ItemStateBand state={state({ pendency: '1 bloqueada', open: { label: 'Abrir TASK-02', href: '/tarefas/SPEC-001/TASK-02' }, wait: { label: 'Conferir 3 evidências', href: '/conferir?spec=SPEC-001' } })} onReveal={() => undefined} />);
+    const buttons = within(screen.getByText('Pendência').closest('div') as HTMLElement).getAllByRole('button');
+    expect(buttons.map((button) => button.textContent)).toEqual(['Abrir TASK-02', 'Conferir 3 evidências']);
+    expect(buttons[0].className).toMatch(/danger/);
+    expect(buttons[1].className).toMatch(/primary/);
+    expect(buttons.map((button) => button.querySelectorAll('[data-button-icon] svg').length)).toEqual([1, 1]);
+    expect(buttons[0].parentElement?.className).toMatch(/pair/);
+    expect(buttons[0].parentElement).toBe(buttons[1].parentElement);
+  });
+
+  it('o Abrir navega para a tarefa e o Conferir para a conferência', () => {
+    render(<ItemStateBand state={state({ open: { label: 'Abrir TASK-02', href: '/tarefas/SPEC-001/TASK-02' }, wait: { label: 'Conferir 3 evidências', href: '/conferir?spec=SPEC-001' } })} onReveal={() => undefined} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Abrir TASK-02' }));
+    expect(window.location.pathname).toBe('/tarefas/SPEC-001/TASK-02');
+    fireEvent.click(screen.getByRole('button', { name: 'Conferir 3 evidências' }));
+    expect(window.location.pathname).toBe('/conferir');
+  });
+
+  it('sem Abrir, o Conferir continua sendo o botão principal', () => {
+    render(<ItemStateBand state={state({ wait: { label: 'Conferir 2 evidências', section: 'evidencias' } })} onReveal={() => undefined} />);
+    expect(screen.getByRole('button', { name: 'Conferir 2 evidências' }).className).toMatch(/primary/);
+  });
+
+  it('só o Abrir, sem evidências a conferir, é o único botão e não mostra "Nenhuma"', () => {
+    render(<ItemStateBand state={state({ pendency: '1 bloqueada', open: { label: 'Abrir TASK-02', href: '/tarefas/SPEC-001/TASK-02' } })} onReveal={() => undefined} />);
+    expect(screen.getAllByRole('button').map((button) => button.textContent)).toEqual(['Abrir TASK-02']);
+    expect(screen.queryByText('Nenhuma')).toBeNull();
   });
 });
 

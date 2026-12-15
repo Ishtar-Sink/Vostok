@@ -14,7 +14,12 @@
 .cellLabel { color: var(--text-faint); font-size: var(--font-size-xs); font-weight: var(--font-weight-bold); letter-spacing: 0.03em; text-transform: uppercase; }
 .cellValue { display: flex; align-items: center; gap: var(--s2); font-weight: var(--font-weight-semibold); overflow-wrap: anywhere; }
 .cellNote { display: flex; align-items: center; gap: var(--s1); color: var(--text-muted); font-size: var(--font-size-xs); }
+.percent { color: var(--text); font-variant-numeric: tabular-nums; }
 .cellMuted { color: var(--text-muted); font-weight: var(--font-weight-semibold); }
+.actions { display: flex; flex-wrap: wrap; gap: var(--s2); }
+.pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(0, 15rem)); gap: var(--s2); width: 100%; }
+.actions .openBlocked, .pair .openBlocked { background: var(--danger-soft); }
+.actions .openBlocked:hover, .pair .openBlocked:hover { background: color-mix(in srgb, var(--danger) 14%, var(--danger-soft)); }
 .avalMark { display: inline-block; flex: none; width: 8px; height: 8px; border-radius: 50%; border: 2px solid var(--primary); background: var(--primary); box-shadow: 0 0 0 3px var(--primary-soft); }
 
 .tabs { min-width: 0; }

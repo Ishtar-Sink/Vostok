@@ -97,6 +97,38 @@ function heading(): string {
 }
 
 describe('ConferencePage', () => {
+
+  it('a explicação abre com a spec e a tarefa em link e o tipo ao lado do ID', async () => {
+    mockApi();
+    render(<ConferencePage entry={NO_ENTRY} version={0} />);
+    await screen.findByRole('heading', { name: 'Log da casca' });
+    const link = screen.getByRole('link', { name: 'SPEC-001 · TASK-01' });
+    expect(link.getAttribute('href')).toBe('/tarefas/SPEC-001/TASK-01');
+    expect(link.parentElement?.textContent).toBe('SPEC-001 · TASK-01 · Casca');
+    expect(within(screen.getByText('EV-01')).getByText('Log')).toBeTruthy();
+    fireEvent.keyDown(keys(), { key: 'ArrowRight' });
+    await screen.findByRole('heading', { name: 'Tela da casca' });
+    fireEvent.keyDown(keys(), { key: 'ArrowRight' });
+    await screen.findByRole('heading', { name: 'Log do Início' });
+    expect(screen.getByRole('link', { name: 'SPEC-001 · TASK-02' }).parentElement?.textContent).toBe('SPEC-001 · TASK-02 · Início');
+  });
+
+  it('o link da tarefa leva à página dela', async () => {
+    mockApi();
+    render(<ConferencePage entry={NO_ENTRY} version={0} />);
+    await screen.findByRole('heading', { name: 'Log da casca' });
+    fireEvent.click(screen.getByRole('link', { name: 'SPEC-001 · TASK-01' }));
+    expect(window.location.pathname).toBe('/tarefas/SPEC-001/TASK-01');
+  });
+
+  it('os botões da tela cheia mostram as teclas S, R e A', async () => {
+    mockApi();
+    render(<ConferencePage entry={NO_ENTRY} version={0} />);
+    await screen.findByRole('heading', { name: 'Log da casca' });
+    for (const [name, key] of [['Pular', 'S'], ['Recusar', 'R'], ['Aceitar', 'A']]) {
+      expect(within(screen.getByRole('button', { name })).getByText(key).tagName).toBe('KBD');
+    }
+  });
   it('abre em tela cheia na primeira da fila com a posição e a barra por tarefa', async () => {
     mockApi();
     render(<ConferencePage entry={NO_ENTRY} version={0} />);
@@ -261,7 +293,7 @@ describe('ConferencePage', () => {
     fireEvent.keyDown(keys(), { key: 's' });
     await screen.findByRole('heading', { name: 'Tela da casca' });
     fireEvent.keyDown(keys(), { key: 'a' });
-    fireEvent.keyDown(within(popover('Aceitar a evidência')).getByRole('textbox'), { key: 'Enter' });
+    fireEvent.keyDown(within(popover('Aceitar a evidência')).getByRole('textbox'), { key: 'Enter', ctrlKey: true });
     expect(acceptEvidence).toHaveBeenCalledWith('SPEC-001', 'TASK-01', 'EV-02', 'h1', '');
     await screen.findByRole('heading', { name: 'Log do Início' });
   });
@@ -273,12 +305,23 @@ describe('ConferencePage', () => {
     await screen.findByRole('heading', { name: 'Log da casca' });
     fireEvent.keyDown(keys(), { key: 'r' });
     const field = within(popover('Recusar a evidência')).getByRole('textbox');
-    fireEvent.keyDown(field, { key: 'Enter' });
+    fireEvent.keyDown(field, { key: 'Enter', ctrlKey: true });
     expect(rejectEvidence).not.toHaveBeenCalled();
     expect(screen.getByRole('alert').textContent).toBe('Obrigatório');
     fireEvent.input(field, { target: { value: 'falta o título' } });
-    fireEvent.keyDown(field, { key: 'Enter' });
+    fireEvent.keyDown(field, { key: 'Enter', ctrlKey: true });
     await waitFor(() => expect(rejectEvidence).toHaveBeenCalledWith('SPEC-001', 'TASK-01', 'EV-01', 'h1', 'falta o título'));
+  });
+
+  it('na tela cheia o Enter sozinho quebra a linha e não grava', async () => {
+    mockApi();
+    render(<ConferencePage entry={NO_ENTRY} version={0} />);
+    await screen.findByRole('heading', { name: 'Log da casca' });
+    fireEvent.keyDown(keys(), { key: 'a' });
+    const prevented = !fireEvent.keyDown(within(popover('Aceitar a evidência')).getByRole('textbox'), { key: 'Enter' });
+    expect(prevented).toBe(false);
+    expect(acceptEvidence).not.toHaveBeenCalled();
+    expect(popover('Aceitar a evidência')).toBeTruthy();
   });
 
   it('Esc com a caixa aberta só cancela a caixa', async () => {

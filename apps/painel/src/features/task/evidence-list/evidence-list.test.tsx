@@ -1,7 +1,11 @@
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { EvidenceReview, FileRef, ManualEvidence, TaskDetail } from '../../../shared/api';
+import { contrastRatio } from '../../../theme/contrast';
+import { blockOf } from '../../../theme/css-blocks';
+import tokensCss from '../../../theme/tokens.css?raw';
 import { EvidenceList } from './evidence-list';
+import listCss from './evidence-list.module.css?raw';
 
 const STORAGE_KEY = 'vostok.evidencias.visualizacao';
 
@@ -220,5 +224,26 @@ describe('EvidenceList', () => {
     render(<EvidenceList detail={detail([])} headingId="evidencias" />);
     expect(screen.getByText('Sem evidências. Geradas na execução da tarefa.')).toBeTruthy();
     expect(screen.queryByRole('group', { name: 'Filtrar por estado' })).toBeNull();
+  });
+});
+
+const OTHER_PILLS: [string, Record<string, string>][] = [
+  ['a-conferir', { background: 'var(--warning-soft)', color: 'var(--warning)' }],
+  ['recusadas', { background: 'var(--danger-soft)', color: 'var(--danger)' }],
+  ['conferidas', { background: 'var(--success-soft)', color: 'var(--success)' }],
+];
+
+describe('Selo de contagem zero', () => {
+  it('o selo de contagem zero usa os tokens do tema e passa de 4,5:1 nos dois temas', () => {
+    render(<EvidenceList detail={detail(MIXED)} headingId="evidencias" />);
+    expect(pill('0 não geradas').getAttribute('data-category')).toBe('nao-geradas');
+    const rule = blockOf(listCss, ".pill[data-category='nao-geradas']");
+    expect(rule.background).toBe('var(--surface-muted)');
+    expect(rule.color).toBe('var(--text-muted)');
+    for (const theme of ["[data-theme='light']", "[data-theme='dark']"]) {
+      const tokens = blockOf(tokensCss, theme);
+      expect(contrastRatio(tokens['--text-muted'], tokens['--surface-muted']), theme).toBeGreaterThanOrEqual(4.5);
+    }
+    for (const [category, pair] of OTHER_PILLS) expect(blockOf(listCss, `.pill[data-category='${category}']`)).toEqual(pair);
   });
 });

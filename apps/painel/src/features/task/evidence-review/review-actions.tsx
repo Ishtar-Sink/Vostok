@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { acceptEvidence, rejectEvidence, withdrawReview, type ReviewResult } from '../../../shared/api';
 import { Button } from '../../../ui/button/button';
+import { Kbd } from '../../../ui/kbd/kbd';
 import { ConfirmPopover, type ConfirmPopoverTone } from '../../../ui/confirm-popover/confirm-popover';
 import type { EvidenceEntry } from '../evidence-list/evidence-items';
 import styles from './evidence-review.module.css';
@@ -61,8 +62,16 @@ export interface ReviewActionsProps {
   shortcut?: { action: 'aceitar' | 'recusar'; n: number };
   /** Manda a evidência para o fim da fila, pelo botão Pular. */
   onSkip?: () => void;
-  /** Mostra as dicas de tecla e deixa o Enter confirmar a caixa (conferência em tela cheia). */
+  /** Mostra as dicas de tecla nos botões do rodapé (conferência em tela cheia). */
   keys?: boolean;
+}
+
+function Key({ children }: { children: string }) {
+  return (
+    <Kbd aria-hidden="true" className={styles.key}>
+      {children}
+    </Kbd>
+  );
 }
 
 /** Botões do rodapé do modal: Recusar e Aceitar na evidência a conferir, Retirar na já decidida. */
@@ -108,13 +117,16 @@ export function ReviewActions({ spec, task, entry, onDone, onChanged, shortcut, 
           {onSkip ? (
             <Button variant="ghost" title="Pular (S)" onClick={onSkip}>
               Pular
+              {keys ? <Key>S</Key> : null}
             </Button>
           ) : null}
           <Button variant="secondary" className={styles.reject} title={keys ? 'Recusar (R)' : undefined} onClick={() => ask('recusar')}>
             Recusar
+            {keys ? <Key>R</Key> : null}
           </Button>
           <Button variant="primary" title={keys ? 'Aceitar (A)' : undefined} onClick={() => ask('aceitar')}>
             Aceitar
+            {keys ? <Key>A</Key> : null}
           </Button>
         </>
       ) : (
@@ -123,7 +135,7 @@ export function ReviewActions({ spec, task, entry, onDone, onChanged, shortcut, 
         </Button>
       )}
       {asking ? (
-        <ConfirmPopover open {...ASK[asking]} confirmOnEnter={keys} loading={sending} error={error} onCancel={() => setAsking(null)} onConfirm={send} />
+        <ConfirmPopover open {...ASK[asking]} keyHints loading={sending} error={error} onCancel={() => setAsking(null)} onConfirm={send} />
       ) : null}
     </div>
   );

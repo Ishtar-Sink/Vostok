@@ -9,10 +9,29 @@
   color: var(--text-muted);
 }
 
-.group {
+.page .group {
   display: flex;
   flex-direction: column;
-  gap: var(--s2);
+  gap: 0;
+  padding: 0;
+  overflow: hidden;
+}
+
+.page .group[data-urgent] {
+  border-color: var(--primary);
+}
+
+.groupHeader {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s2) var(--s3);
+  padding: var(--s3) var(--s4);
+  border-bottom: 1px solid var(--border);
+}
+
+.page .group[data-urgent] .groupHeader {
+  background: var(--primary-soft);
 }
 
 .groupHeading {
@@ -31,19 +50,20 @@
   color: var(--primary-on);
 }
 
-.groupHeader {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--s2) var(--s3);
+.hint {
+  color: var(--text-muted);
+  font-size: var(--font-size-sm);
+}
+
+.reviewAll {
+  margin-left: auto;
 }
 
 .rows {
   display: grid;
   grid-template-columns: auto auto minmax(0, 1fr) auto auto;
   column-gap: var(--s3);
-  row-gap: var(--s2);
+  row-gap: 0;
   margin: 0;
   padding: 0;
   list-style: none;
@@ -60,11 +80,35 @@
   grid-template-columns: subgrid;
   grid-column: 1 / -1;
   align-items: center;
-  min-height: 44px;
-  padding: var(--s1) var(--s4);
-  border-radius: var(--radius-md);
-  box-shadow: none;
-  background: var(--surface);
+  min-height: 48px;
+  padding: var(--s2) var(--s4);
+  border-top: 1px solid var(--border);
+  color: var(--text);
+  text-decoration: none;
+}
+
+.line:first-child .row {
+  border-top: 0;
+}
+
+.rows .row:hover {
+  background: var(--surface-hover);
+}
+
+.rows .row:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: -2px;
+}
+
+.act {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s2);
+  min-width: 0;
+}
+
+.act[data-tone="danger"] {
+  color: var(--danger);
 }
 
 .action {
@@ -74,20 +118,34 @@
 }
 
 .item {
+  display: flex;
+  align-items: center;
+  gap: var(--s2);
   min-width: 0;
+}
+
+.text {
+  flex: 1;
+  min-width: 0;
+}
+
+.title,
+.why {
+  display: block;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.why {
+  color: var(--text-muted);
+  font-size: var(--font-size-sm);
 }
 
 .rowId {
   color: var(--text-muted);
   font-family: var(--font-mono);
   font-size: var(--font-size-xs);
-}
-
-.note {
-  color: var(--text-muted);
 }
 
 .amount {
@@ -99,22 +157,34 @@
   text-box: trim-both cap alphabetic;
 }
 
-.row svg {
+.go {
+  display: inline-flex;
+  align-items: center;
   justify-self: end;
-  width: 14px;
-  height: 14px;
+  min-height: 32px;
+  padding: 0 var(--s3);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+  color: var(--text);
+  font-size: var(--font-size-sm);
+  font-weight: var(--font-weight-semibold);
+}
+
+.rows .row:hover .go {
+  background: var(--surface-hover);
+}
+
+.row > svg {
+  justify-self: end;
+  width: 16px;
+  height: 16px;
   color: var(--text-muted);
 }
 
 .more {
   align-self: flex-start;
-  margin-left: var(--s1);
-}
-
-.groupEmpty {
-  margin: 0;
-  color: var(--text-muted);
-  font-size: var(--font-size-sm);
+  margin: var(--s1) var(--s3);
 }
 
 @media (max-width: 719px) {
@@ -128,15 +198,61 @@
   }
 
   .rows .row {
-    grid-template-columns: auto minmax(0, 1fr) auto auto;
+    grid-template-columns: auto minmax(0, 1fr) auto;
     grid-column: 1 / -1;
     column-gap: var(--s2);
     row-gap: var(--s1);
-    padding: var(--s2) var(--s3);
+    padding: var(--s3);
+  }
+
+  .act {
+    grid-column: 1 / 3;
+    grid-row: 1;
+  }
+
+  .row > :first-child {
+    grid-column: 1;
+    grid-row: 2;
   }
 
   .item {
-    grid-column: 1 / -1;
+    display: contents;
+  }
+
+  .rowId {
+    grid-column: 2;
     grid-row: 2;
+  }
+
+  .text {
+    grid-column: 1 / 3;
+    grid-row: 3;
+  }
+
+  .amount {
+    grid-column: 1 / 3;
+    grid-row: 4;
+    justify-self: start;
+    text-align: start;
+  }
+
+  .amount:empty {
+    display: none;
+  }
+
+  .go,
+  .row > svg {
+    grid-column: 3;
+    grid-row: 1 / span 4;
+    align-self: center;
+  }
+
+  .go {
+    min-height: 44px;
+  }
+
+  .reviewAll {
+    width: 100%;
+    margin-left: 0;
   }
 }

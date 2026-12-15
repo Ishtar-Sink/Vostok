@@ -22,10 +22,15 @@ function byWave(a: TaskSummary, b: TaskSummary): number {
   return wave === 0 || Number.isNaN(wave) ? taskNumber(a.id) - taskNumber(b.id) : wave;
 }
 
+/** A primeira tarefa bloqueada pela ordem das ondas: a da célula Parado e a do botão Abrir. */
+function firstBlocked(counted: TaskSummary[]): TaskSummary | undefined {
+  return counted.filter((task) => task.status === 'blocked').sort(byWave)[0];
+}
+
 function nextOf(data: SpecDetail, counted: TaskSummary[]): Pick<ItemState, 'nextLabel' | 'next'> {
   const { status } = data.meta;
   if (CLOSED.includes(status)) return { nextLabel: 'Fim', next: `Spec ${statusLabel(status)}` };
-  const blocked = counted.find((task) => task.status === 'blocked');
+  const blocked = firstBlocked(counted);
   if (blocked) return { nextLabel: 'Parado', next: `${blocked.id} bloqueada` };
   const open = counted.filter((task) => task.status !== 'done').sort(byWave)[0];
   if (open) return { nextLabel: 'Próximo passo', next: `${open.id} · ${statusLabel(open.status)}${open.wave ? ` (onda ${open.wave})` : ''}` };
@@ -59,6 +64,7 @@ export function specState(data: SpecDetail): ItemState {
   const counted = countedTasks(data.tasks);
   const done = counted.filter((task) => task.status === 'done').length;
   const { aval, on } = avalOf(data);
+  const blocked = firstBlocked(counted);
   const label = statusLabel(data.meta.status);
   const running = data.autonomy && autonomyState(data.meta.status, data.autonomy) === 'ativa';
   return {
@@ -67,8 +73,10 @@ export function specState(data: SpecDetail): ItemState {
     ...nextOf(data, counted),
     aval,
     avalOn: on,
-    blocked: counted.some((task) => task.status === 'blocked'),
+    blocked: blocked !== undefined,
     pendency: specPendency(data)?.text ?? '',
+    pendencyNotes: blocked?.waiting_reason ? [blocked.waiting_reason] : undefined,
+    open: blocked ? { label: `Abrir ${blocked.id}`, href: `/tarefas/${data.meta.id}/${blocked.id}` } : undefined,
     wait: waitOf(data),
   };
 }

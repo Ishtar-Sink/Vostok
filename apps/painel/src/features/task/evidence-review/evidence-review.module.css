@@ -295,6 +295,10 @@
     width: 100%;
     justify-content: flex-end;
   }
+
+  .actions .key {
+    display: none;
+  }
 }
 
 .fold {
@@ -346,4 +350,38 @@
 .time:focus-visible {
   outline: 2px solid var(--primary);
   outline-offset: 2px;
+}
+
+.idType {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s2);
+}
+
+.origin {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: var(--font-size-sm);
+  overflow-wrap: anywhere;
+}
+
+.origin a {
+  color: var(--primary);
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.origin a:hover {
+  text-decoration: underline;
+}
+
+.origin a:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}
+
+.actions .key {
+  border-color: currentColor;
+  background: transparent;
+  color: inherit;
 }

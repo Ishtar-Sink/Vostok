@@ -3,9 +3,9 @@ import { ProgressRing } from '../../shared/work-item/progress-ring';
 import { StatusBadge } from '../../shared/work-item/status-badge';
 import { navigate } from '../../shared/router';
 import { DataTable, type Column } from '../../ui/data-table/data-table';
-import { ItemCell, OpenLink, WorkTable } from './work-frame';
+import { ActionText, ItemCell, OpenLink, WorkTable } from './work-frame';
 import styles from './work-views.module.css';
-import { MAX_ROWS, sortRows, type SortKey, type SortState, type Work, type WorkRow } from './work-rows';
+import { MAX_ROWS, progressText, sortRows, type SortKey, type SortState, type Work, type WorkRow } from './work-rows';
 
 const startsOpen = (row: WorkRow, expandSpecs: boolean) => row.level === 'project' || (row.level === 'spec' && expandSpecs);
 
@@ -13,16 +13,35 @@ export const STATUS_COLUMN: Column<WorkRow> = {
   id: 'status',
   header: 'Status',
   width: '160px',
-  cell: (row) => <StatusBadge status={row.status} label={row.statusLabel} tone={row.tone} archived={row.archived} />,
+  cell: (row) => (row.group ? null : <StatusBadge status={row.status} label={row.statusLabel} tone={row.tone} archived={row.archived} />),
 };
-export const PROGRESS_COLUMN: Column<WorkRow> = {
-  id: 'progress',
-  header: 'Progresso',
-  width: '100px',
-  cell: (row) => <ProgressRing done={row.done} total={row.total} blocked={row.status === 'blocked'} />,
+
+/** Progresso: o anel e, em projeto e spec, o texto ao lado ("0 de 7 tarefas"); sem tarefas, só o texto; no grupo, "N specs"; na tarefa, só o anel. */
+function ProgressCell({ row }: { row: WorkRow }) {
+  const text = progressText(row);
+  if (row.group || (text !== '' && row.total === 0)) return <span className={styles.progressText}>{text}</span>;
+  const ring = <ProgressRing done={row.done} total={row.total} blocked={row.status === 'blocked'} />;
+  if (text === '') return ring;
+  return (
+    <span className={styles.progress}>
+      {ring}
+      <span className={styles.progressText}>{text}</span>
+    </span>
+  );
+}
+
+export const PROGRESS_COLUMN: Column<WorkRow> = { id: 'progress', header: 'Progresso', width: '100px', cell: (row) => <ProgressCell row={row} /> };
+/** Progresso com o texto ao lado do anel, para as tabelas que listam projetos e specs. */
+const WIDE_PROGRESS_COLUMN: Column<WorkRow> = { ...PROGRESS_COLUMN, width: '150px' };
+export const PENDENCY_COLUMN: Column<WorkRow> = { id: 'pendency', header: 'Pendência', width: '150px', cell: (row) => (row.group ? null : row.pendency || '—') };
+/** Pendência de tarefa como ação (verbo e cor da tabela "Ação da tarefa"), para a aba Tarefas da spec. */
+export const ACTION_COLUMN: Column<WorkRow> = {
+  id: 'pendency',
+  header: 'Pendência',
+  width: '150px',
+  cell: (row) => (row.action ? <ActionText action={row.action} place="table" /> : '—'),
 };
-export const PENDENCY_COLUMN: Column<WorkRow> = { id: 'pendency', header: 'Pendência', width: '150px', cell: (row) => row.pendency || '—' };
-const OPEN_COLUMN: Column<WorkRow> = { id: 'open', header: 'Abrir', hideHeader: true, width: '140px', cell: (row) => <OpenLink row={row} /> };
+const OPEN_COLUMN: Column<WorkRow> = { id: 'open', header: 'Abrir', hideHeader: true, width: '140px', cell: (row) => (row.group ? null : <OpenLink row={row} />) };
 /** Larguras da Lista do nível Tarefas: com Onda e Persona são sete colunas, que cabem em 966 px. */
 const TASK_LIST_COLUMNS: Column<WorkRow>[] = [
   { ...STATUS_COLUMN, width: '138px' },
@@ -60,9 +79,9 @@ export function WorkTree({ work, expandSpecs }: { work: Work; expandSpecs: boole
         }}
         rowExpanded={(row) => (row.hasChildren ? isOpen(row) : undefined)}
         columns={[
-          { id: 'item', header: 'Item', primary: true, width: '420px', cell: (row) => <ItemCell row={row} open={isOpen(row)} onToggle={toggle} /> },
+          { id: 'item', header: 'Item', primary: true, width: '370px', cell: (row) => <ItemCell row={row} open={isOpen(row)} onToggle={toggle} /> },
           STATUS_COLUMN,
-          PROGRESS_COLUMN,
+          WIDE_PROGRESS_COLUMN,
           PENDENCY_COLUMN,
           OPEN_COLUMN,
         ]}
@@ -96,8 +115,8 @@ export function WorkList({ work }: { work: Work }) {
         rowKey={(row) => row.key}
         rowHref={(row) => row.href}
         columns={[
-          { id: 'item', header: 'Item', primary: true, width: tasks ? '332px' : '420px', cell: (row) => <ItemCell row={row} withParent /> },
-          ...(tasks ? [...TASK_LIST_COLUMNS, ...taskColumns] : [STATUS_COLUMN, PROGRESS_COLUMN, PENDENCY_COLUMN]),
+          { id: 'item', header: 'Item', primary: true, width: tasks ? '332px' : '370px', cell: (row) => <ItemCell row={row} withParent /> },
+          ...(tasks ? [...TASK_LIST_COLUMNS, ...taskColumns] : [STATUS_COLUMN, WIDE_PROGRESS_COLUMN, PENDENCY_COLUMN]),
           OPEN_COLUMN,
         ]}
       />

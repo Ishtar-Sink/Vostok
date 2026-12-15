@@ -117,7 +117,7 @@ describe('homeGroups', () => {
 
   it('Aprovações traz o que espera aprovação ou finalização', () => {
     const specs = [spec('SPEC-001', 'refined'), spec('SPEC-003', 'planned', { tasks: [task('TASK-01', 'pending'), task('TASK-02', 'executed')] })];
-    expect(actions(specs, 'approvals')).toEqual(['Finalizar tarefa', 'Aprovar spec', 'Aprovar tarefa']);
+    expect(actions(specs, 'approvals')).toEqual(['Finalizar tarefas', 'Aprovar spec', 'Aprovar tarefas']);
     expect(actions(specs, 'attention')).toEqual([]);
     expect(actions(specs, 'running')).toEqual([]);
   });
@@ -129,7 +129,7 @@ describe('homeGroups', () => {
       spec('SPEC-003', 'planned', { tasks: [task('TASK-01', 'pending'), task('TASK-02', 'executed'), task('TASK-03', 'pending')] }),
       spec('SPEC-004', 'implemented'),
     ];
-    expect(actions(specs, 'approvals')).toEqual(['Finalizar spec', 'Finalizar tarefa', 'Aprovar plano', 'Aprovar spec', 'Aprovar tarefas']);
+    expect(actions(specs, 'approvals')).toEqual(['Finalizar spec', 'Finalizar tarefas', 'Aprovar plano', 'Aprovar spec', 'Aprovar tarefas']);
   });
 
   it('a tarefa aguardando conferência sem evidência a conferir vai para Em execução como Aguarda o agente', () => {
@@ -167,11 +167,11 @@ describe('homeGroups', () => {
     expect(approvals('executed')[0].action).toBe('Finalizar tarefas');
   });
 
-  it('a tarefa sozinha na spec continua sendo a linha da tarefa', () => {
+  it('a tarefa sozinha na spec também vira linha da spec, com 1 tarefa', () => {
     const items = homeGroups([spec('SPEC-060', 'planned', { tasks: [task('TASK-01', 'pending'), task('TASK-02', 'executed')] })])[1].items;
-    expect(items.map((item) => [item.action, item.quantity])).toEqual([
-      ['Finalizar tarefa', undefined],
-      ['Aprovar tarefa', undefined],
+    expect(items).toMatchObject([
+      { action: 'Finalizar tarefas', level: 'spec', itemId: 'SPEC-060', quantity: '1 tarefa', href: '/specs/SPEC-060' },
+      { action: 'Aprovar tarefas', level: 'spec', itemId: 'SPEC-060', quantity: '1 tarefa', href: '/specs/SPEC-060' },
     ]);
   });
 

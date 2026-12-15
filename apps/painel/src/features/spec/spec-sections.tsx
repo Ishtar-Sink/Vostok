@@ -6,19 +6,19 @@ import page from '../../shared/page.module.css';
 import { FactGrid, ItemCardSection } from '../../shared/item-page/item-card';
 import card from '../../shared/item-page/item-page.module.css';
 import styles from './spec-page.module.css';
+import { SpecTasks } from './spec-tasks';
 
 export const TYPE_LABELS: Record<string, string> = { feature: 'Recurso', improvement: 'Melhoria', fix: 'Correção', study: 'Estudo', analysis: 'Análise' };
 
-export function SpecChildren({ meta, tasks }: { meta: SpecMeta; tasks: TaskSummary[] }) {
+export function SpecChildren({ meta, tasks, archived }: { meta: SpecMeta; tasks: TaskSummary[]; archived?: boolean }) {
   return (
     <>
-      <div className={styles.childrenHead}>
-        <a href={`/tarefas?spec=${meta.id}`} onClick={onLinkClick} className={page.link}>Ver no quadro</a>
-      </div>
-      <ChildRows
-        label="Tarefas da spec"
-        rows={tasks.map((task) => ({ level: 'task', id: task.id, title: task.title, href: `/tarefas/${meta.id}/${task.id}`, detail: task.wave ? `onda ${task.wave}` : 'sem onda', status: task.status }))}
-      />
+      {tasks.length > 0 && (
+        <div className={styles.childrenHead}>
+          <a href={`/tarefas?spec=${meta.id}`} onClick={onLinkClick} className={page.link}>Ver no quadro</a>
+        </div>
+      )}
+      <SpecTasks spec={meta.id} tasks={tasks} archived={archived} />
     </>
   );
 }

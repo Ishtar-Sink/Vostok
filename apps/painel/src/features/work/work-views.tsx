@@ -9,19 +9,19 @@ import { MAX_ROWS, sortRows, type SortKey, type SortState, type Work, type WorkR
 
 const startsOpen = (row: WorkRow, expandSpecs: boolean) => row.level === 'project' || (row.level === 'spec' && expandSpecs);
 
-const STATUS_COLUMN: Column<WorkRow> = {
+export const STATUS_COLUMN: Column<WorkRow> = {
   id: 'status',
   header: 'Status',
   width: '160px',
   cell: (row) => <StatusBadge status={row.status} label={row.statusLabel} tone={row.tone} archived={row.archived} />,
 };
-const PROGRESS_COLUMN: Column<WorkRow> = {
+export const PROGRESS_COLUMN: Column<WorkRow> = {
   id: 'progress',
   header: 'Progresso',
   width: '100px',
   cell: (row) => <ProgressRing done={row.done} total={row.total} blocked={row.status === 'blocked'} />,
 };
-const PENDENCY_COLUMN: Column<WorkRow> = { id: 'pendency', header: 'Pendência', width: '150px', cell: (row) => row.pendency || '—' };
+export const PENDENCY_COLUMN: Column<WorkRow> = { id: 'pendency', header: 'Pendência', width: '150px', cell: (row) => row.pendency || '—' };
 const OPEN_COLUMN: Column<WorkRow> = { id: 'open', header: 'Abrir', hideHeader: true, width: '140px', cell: (row) => <OpenLink row={row} /> };
 /** Larguras da Lista do nível Tarefas: com Onda e Persona são sete colunas, que cabem em 966 px. */
 const TASK_LIST_COLUMNS: Column<WorkRow>[] = [

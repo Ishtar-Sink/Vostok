@@ -53,8 +53,10 @@ describe('SpecPage em abas', () => {
   it('spec sem tarefas abre em Documento', async () => {
     open(detail('planned', { tasks: [] }));
     await ready();
-    expect(tabs().map((tab) => tab.textContent)).toEqual(['Documento', 'Plano', 'Condução e aval', 'Dados']);
+    expect(tabs().map((tab) => tab.textContent)).toEqual(['Tarefas', 'Documento', 'Plano', 'Condução e aval', 'Dados']);
     expect(selected()).toBe('Documento');
+    pick('Tarefas');
+    expect(screen.getByText('Sem tarefas. Criadas na aprovação do plano.')).toBeTruthy();
   });
 
   it('com evidência a conferir aparece a aba Evidências', async () => {
@@ -110,9 +112,8 @@ describe('SpecPage em abas', () => {
     open(detail());
     await ready();
     expect(selected()).toBe('Tarefas2');
-    const list = screen.getByRole('list', { name: 'Tarefas da spec' });
-    const second = within(list).getAllByRole('link')[1];
-    for (const text of ['Tarefa', 'Título TASK-02', 'TASK-02 · onda 1', 'pendente']) expect(second.textContent).toContain(text);
+    const table = screen.getByRole('table', { name: 'Tarefas: Onda 1' });
+    for (const text of ['Tarefa', 'Título TASK-02', 'TASK-02', 'pendente']) expect(table.textContent).toContain(text);
     expect(screen.getByRole('link', { name: 'Ver no quadro' }).getAttribute('href')).toBe('/tarefas?spec=SPEC-001');
   });
 
@@ -134,17 +135,17 @@ describe('SpecPage em abas', () => {
   });
 
   it('spec filha sem onda mostra só o projeto', async () => {
-    open(detail('planned', {}, { parent: 'PRJ-001' }));
+    const { container } = open(detail('planned', {}, { parent: 'PRJ-001' }));
     const link = await screen.findByRole('link', { name: 'PRJ-001' });
     expect(link.parentElement?.textContent).toBe('Projeto PRJ-001');
-    expect(screen.queryByText(/Onda/)).toBeNull();
+    expect(container.querySelector('header')?.textContent).not.toMatch(/Onda/);
   });
 
   it('spec avulsa não mostra projeto nem onda', async () => {
     const { container } = open(detail());
     await ready();
     expect(container.querySelector('a[href^="/projetos/"]')).toBeNull();
-    expect(screen.queryByText(/Onda [0-9]/)).toBeNull();
+    expect(container.querySelector('header')?.textContent).not.toMatch(/Onda/);
   });
 
   it('a âncora #requisitos abre a aba Documento e a parte Requisitos', async () => {

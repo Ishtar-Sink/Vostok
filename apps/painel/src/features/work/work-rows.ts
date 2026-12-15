@@ -120,7 +120,8 @@ function specRow(entry: SpecEntry, depth: number): WorkRow {
   };
 }
 
-function taskRow(spec: string, task: TaskSummary, depth: number, archived = false): WorkRow {
+/** Linha de uma tarefa, a mesma no Trabalho e na aba Tarefas. */
+export function taskRow(spec: string, task: TaskSummary, depth: number, archived = false): WorkRow {
   return {
     key: `${spec}/${task.id}`,
     level: 'task',

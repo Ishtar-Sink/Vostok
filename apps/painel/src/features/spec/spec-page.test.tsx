@@ -33,7 +33,7 @@ describe('SpecPage', () => {
   it('mostra as abas, os metadados e as tarefas', async () => {
     mockFetch(route('/api/specs/', detail('vostok/work/specs/approved/SPEC-001.md')));
     render(<SpecPage id="SPEC-001" view="documento" version={0} />);
-    expect((await screen.findByRole('link', { name: /TASK-02/ })).getAttribute('href')).toBe('/tarefas/SPEC-001/TASK-02');
+    expect((await screen.findByText('TASK-02')).closest('tr')?.hasAttribute('data-link')).toBe(true);
     await pick('Documento');
     expect(screen.getByRole('tablist', { name: 'Partes da spec' })).toBeTruthy();
   });

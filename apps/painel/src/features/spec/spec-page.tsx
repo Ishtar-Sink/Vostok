@@ -172,7 +172,7 @@ function SpecDocument({ spec, itemTabs, references, plan, outdated, startOnPlan,
         facts={{ hasTasks: tasks.length > 0 }}
         label="Abas da spec"
         tabs={[
-          tasks.length > 0 ? { id: 'tarefas', label: 'Tarefas', count: countOf(tasks.length), panel: <SpecChildren meta={meta} tasks={tasks} /> } : null,
+          { id: 'tarefas', label: 'Tarefas', count: countOf(tasks.length), panel: <SpecChildren meta={meta} tasks={tasks} archived={spec.archived} /> },
           { id: 'documento', label: 'Documento', panel: document },
           plan ? { id: 'plano', label: 'Plano', panel: <PlanView id={meta.id} version={version} references={references} outdated={outdated} status={meta.status} /> } : null,
           tasks.length > 0 ? { id: 'evidencias', label: 'Evidências', count: countOf(reviews), panel: <SpecReviews meta={meta} tasks={tasks} /> } : null,

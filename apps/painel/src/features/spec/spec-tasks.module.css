@@ -1,0 +1,7 @@
+.waves { display: grid; gap: var(--s4); }
+.wave { display: grid; gap: var(--s2); }
+.waveTitle { margin: 0; font-size: var(--font-size-md); }
+.waveToggle { all: unset; box-sizing: border-box; display: flex; align-items: center; gap: var(--s2); width: 100%; min-height: var(--tap-min); cursor: pointer; color: var(--text); font-weight: var(--font-weight-semibold); }
+.waveToggle:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; border-radius: var(--radius-sm); }
+.waveToggle svg { width: 16px; height: 16px; flex: none; color: var(--text-muted); }
+.waveCount { color: var(--text-muted); font-size: var(--font-size-sm); font-weight: normal; }

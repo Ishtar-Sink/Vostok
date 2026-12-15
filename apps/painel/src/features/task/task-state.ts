@@ -4,6 +4,7 @@ import type { ItemNotice } from '../../shared/item-page/item-notices';
 import type { ItemState } from '../../shared/item-page/item-state-band';
 import type { EvidenceCounts } from '../../shared/task-summary';
 import { statusLabel } from '../../shared/status';
+import { conferenceHref } from '../../shared/work-address';
 import { autonomyState } from '../spec/autonomy-panel';
 
 const AGENT_NEXT = 'O agente continua a tarefa';
@@ -65,6 +66,13 @@ function noReviewNotes(status: string, counts: EvidenceCounts): { notes: string[
   return { notes: ['Evidências conferidas. A finalização começa com “conferi” no chat.'], copy: CONFERI_COPY };
 }
 
+/** A conferência abre na fila; fora de "aguardando conferência" a tarefa não está nela, e o botão mostra a aba Evidências. */
+function waitOf({ spec, state }: TaskDetail, toReview: number): ItemState['wait'] {
+  if (toReview === 0) return null;
+  const label = `Conferir ${toReview} evidência${toReview === 1 ? '' : 's'}`;
+  return state.status === 'awaiting_review' ? { label, href: conferenceHref({ spec, task: state.id }) } : { label, section: 'evidencias' };
+}
+
 /** A faixa "O essencial" da tarefa, derivada do que a API já entrega. */
 export function taskState(detail: TaskDetail, spec: SpecDetail | null): ItemState {
   const { state } = detail;
@@ -84,6 +92,6 @@ export function taskState(detail: TaskDetail, spec: SpecDetail | null): ItemStat
     pendency: taskPendency({ status: state.status, evidence_counts: counts })?.text ?? '',
     pendencyNotes: notes,
     copy,
-    wait: toReview > 0 ? { label: `Conferir ${toReview} evidência${toReview === 1 ? '' : 's'}`, section: 'evidencias' } : null,
+    wait: waitOf(detail, toReview),
   };
 }

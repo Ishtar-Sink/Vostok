@@ -52,7 +52,7 @@ describe('waitingItems', () => {
 
   it('tarefa aguardando conferência vai para Conferir com o número de evidências', () => {
     const action = (over: Partial<TaskSummary>) => one([spec('SPEC-003', 'planned', { tasks: [task('TASK-01', 'awaiting_review', over)] })]);
-    expect(action({ pending_reviews: 2 })).toMatchObject({ verb: 'review', action: 'Conferir', evidences: 2 });
+    expect(action({ pending_reviews: 2 })).toMatchObject({ verb: 'review', action: 'Conferir', evidences: 2, href: '/conferir?spec=SPEC-003&tarefa=TASK-01' });
     expect(action({ pending_reviews: 1 })).toMatchObject({ action: 'Conferir', evidences: 1 });
   });
 

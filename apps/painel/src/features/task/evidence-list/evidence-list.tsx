@@ -1,5 +1,7 @@
 import { useMemo, useState } from 'react';
 import { fileUrl, formatDateTime, type TaskDetail } from '../../../shared/api';
+import { navigate } from '../../../shared/router';
+import { conferenceHref } from '../../../shared/work-address';
 import { Badge, type BadgeTone } from '../../../ui/badge/badge';
 import { ListIcon } from '../../../ui/view-switcher/view-icons';
 import { ViewSwitcher } from '../../../ui/view-switcher/view-switcher';
@@ -62,13 +64,13 @@ function fileLine(entry: EvidenceEntry): string {
 
 interface ItemProps {
   entry: EvidenceEntry;
-  onOpen: (name: string) => void;
+  onOpen: (entry: EvidenceEntry) => void;
 }
 
 function Row({ entry, onOpen }: ItemProps) {
   const file = fileLine(entry);
   return (
-    <button type="button" className={styles.row} aria-haspopup="dialog" onClick={() => onOpen(entry.name)}>
+    <button type="button" className={styles.row} aria-haspopup="dialog" onClick={() => onOpen(entry)}>
       <span className={styles.id}>{entry.id}</span>
       <span className={styles.rowTitle}>
         <span className={styles.titleText}>{entry.title}</span>
@@ -89,7 +91,7 @@ function Row({ entry, onOpen }: ItemProps) {
 function Card({ entry, onOpen }: ItemProps) {
   const file = fileLine(entry);
   return (
-    <button type="button" className={styles.card} aria-haspopup="dialog" onClick={() => onOpen(entry.name)}>
+    <button type="button" className={styles.card} aria-haspopup="dialog" onClick={() => onOpen(entry)}>
       <span className={styles.meta}>
         <span className={styles.id}>{entry.id}</span>
         <Badge tone="neutral">{entry.kindLabel}</Badge>
@@ -109,6 +111,9 @@ export interface EvidenceListProps {
   detail: TaskDetail;
   headingId: string;
 }
+
+/** A fila da conferência só traz as tarefas neste status. */
+const REVIEWING_STATUS = 'awaiting_review';
 
 /** Aba Evidências: resumo por estado, filtro em pills, as categorias em lista ou cards e o modal de conferência. */
 export function EvidenceList({ detail, headingId }: EvidenceListProps) {
@@ -142,6 +147,14 @@ export function EvidenceList({ detail, headingId }: EvidenceListProps) {
   const navigable = visible.flatMap((category) => byCategory(category.id));
   const current = entries.find((entry) => entry.name === openName);
 
+  const open = (entry: EvidenceEntry) => {
+    if (entry.review?.status === 'a conferir' && detail.state.status === REVIEWING_STATUS) {
+      navigate(conferenceHref({ spec: detail.spec, task: detail.state.id, evidence: entry.id }));
+      return;
+    }
+    setOpenName(entry.name);
+  };
+
   return (
     <>
       <div className={styles.head}>
@@ -172,14 +185,14 @@ export function EvidenceList({ detail, headingId }: EvidenceListProps) {
       {visible.length === 0 && <p className={styles.muted}>Nenhuma evidência nos estados escolhidos.</p>}
       {visible.map((category) => {
         const items = byCategory(category.id);
-        const open = !collapsed.includes(category.id);
+        const expanded = !collapsed.includes(category.id);
         const groupId = `${headingId}-${category.id}`;
         return (
           <section key={category.id} className={styles.group} aria-labelledby={groupId}>
             <h3 id={groupId} className={styles.groupTitle}>
               <button
                 type="button"
-                aria-expanded={open}
+                aria-expanded={expanded}
                 aria-controls={`${groupId}-itens`}
                 onClick={() => setCollapsed((current) => toggleIn(current, category.id))}
               >
@@ -191,12 +204,12 @@ export function EvidenceList({ detail, headingId }: EvidenceListProps) {
                 {category.hint && <span className={styles.hint}>{category.hint}</span>}
               </button>
             </h3>
-            <div id={`${groupId}-itens`} hidden={!open} className={view === 'cards' ? styles.cards : styles.list}>
+            <div id={`${groupId}-itens`} hidden={!expanded} className={view === 'cards' ? styles.cards : styles.list}>
               {items.map((entry) =>
                 view === 'cards' ? (
-                  <Card key={entry.name} entry={entry} onOpen={setOpenName} />
+                  <Card key={entry.name} entry={entry} onOpen={open} />
                 ) : (
-                  <Row key={entry.name} entry={entry} onOpen={setOpenName} />
+                  <Row key={entry.name} entry={entry} onOpen={open} />
                 ),
               )}
             </div>

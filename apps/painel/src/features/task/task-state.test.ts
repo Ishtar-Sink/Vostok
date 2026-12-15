@@ -43,6 +43,12 @@ describe('taskState', () => {
     expect(state.wait).toEqual({ label: 'Conferir 1 evidência', section: 'evidencias' });
   });
 
+  it('aguardando conferência abre a conferência da tarefa', () => {
+    const state = taskState(detail({ status: 'awaiting_review' }, [review('a conferir')]), null);
+    expect(state.wait).toEqual({ label: 'Conferir 1 evidência', href: '/conferir?spec=SPEC-001&tarefa=TASK-02' });
+    expect(taskState(detail({ status: 'awaiting_review' }, [review('conferida')]), null).wait).toBeNull();
+  });
+
   it('o aval vem da spec', () => {
     const active = taskState(detail(), spec(aval));
     expect(active).toMatchObject({ aval: 'aval da spec até implemented', avalOn: true });

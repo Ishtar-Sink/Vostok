@@ -1,5 +1,5 @@
 import axe from 'axe-core';
-import { cleanup, render, screen, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { OpenSpec, TaskSummary } from '../../shared/api';
@@ -84,6 +84,7 @@ afterEach(() => {
   cleanup();
   vi.useRealTimers();
   vi.unstubAllGlobals();
+  history.replaceState(null, '', '/');
 });
 
 const groupHeadings = () => screen.getAllByRole('heading', { level: 2 }).map((item) => item.textContent);
@@ -134,7 +135,9 @@ describe('HomePage', () => {
     expect(links).toHaveLength(2);
     expect(links[0].textContent).toMatch(/Destravar.*aguarda a TASK-01/);
     expect(links[1].textContent).toMatch(/Conferir.*2 evidências/);
-    expect(links[1].getAttribute('href')).toBe('/tarefas/SPEC-003/TASK-01');
+    expect(links[1].getAttribute('href')).toBe('/conferir?spec=SPEC-003&tarefa=TASK-01');
+    fireEvent.click(links[1]);
+    expect(window.location.pathname + window.location.search).toBe('/conferir?spec=SPEC-003&tarefa=TASK-01');
   });
 
   it('Aprovações lista todas as aprovações, sem Ver tudo', async () => {

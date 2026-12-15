@@ -89,7 +89,7 @@ describe('TaskPage em abas', () => {
     expect(band.textContent).toContain('evidências conferidas');
     expect(within(band).getByText('1 a conferir')).toBeTruthy();
     fireEvent.click(within(band).getByRole('button', { name: 'Conferir 1 evidência' }));
-    expect(selected()).toBe('Evidências1');
+    expect(window.location.pathname + window.location.search).toBe('/conferir?spec=SPEC-001&tarefa=TASK-02');
   });
 
   it('o cabeçalho mostra o ID da tarefa e a spec pai', async () => {

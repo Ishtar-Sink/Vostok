@@ -3,6 +3,7 @@ import { reviewsOf, specPendency } from '../../shared/attention';
 import type { ItemNotice } from '../../shared/item-page/item-notices';
 import type { ItemState } from '../../shared/item-page/item-state-band';
 import { countedTasks, statusLabel } from '../../shared/status';
+import { conferenceHref } from '../../shared/work-address';
 import { autonomyState } from './autonomy-panel';
 
 const CLOSED = ['implemented', 'archived', 'cancelled'];
@@ -43,7 +44,9 @@ function waitOf(data: SpecDetail): ItemState['wait'] {
   const reviewing = data.tasks.filter((task) => reviewsOf(task) > 0);
   const reviews = reviewing.reduce((sum, task) => sum + reviewsOf(task), 0);
   if (reviews === 0) return null;
-  return { label: `Conferir ${reviews} evidência${reviews === 1 ? '' : 's'}`, href: `/tarefas/${data.meta.id}/${reviewing[0].id}#evidencias` };
+  const queued = reviewing.some((task) => task.status === 'awaiting_review');
+  const href = queued ? conferenceHref({ spec: data.meta.id }) : `/tarefas/${data.meta.id}/${reviewing[0].id}#evidencias`;
+  return { label: `Conferir ${reviews} evidência${reviews === 1 ? '' : 's'}`, href };
 }
 
 /** O aviso acima da faixa: o plano ficou para trás da spec. */

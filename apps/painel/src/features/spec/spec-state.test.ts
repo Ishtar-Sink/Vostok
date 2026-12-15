@@ -38,9 +38,14 @@ describe('specState', () => {
     expect(specState(spec('implemented'))).toMatchObject({ nextLabel: 'Fim', next: 'Spec implementada' });
   });
 
-  it('com evidências a conferir leva à primeira tarefa', () => {
+  it('com evidências a conferir abre a conferência da spec', () => {
     const state = specState(spec('planned', [task('TASK-01', 'done'), task('TASK-02', 'awaiting_review', { pending_reviews: 2 })]));
-    expect(state.wait).toEqual({ label: 'Conferir 2 evidências', href: '/tarefas/SPEC-001/TASK-02#evidencias' });
+    expect(state.wait).toEqual({ label: 'Conferir 2 evidências', href: '/conferir?spec=SPEC-001' });
+  });
+
+  it('com evidências a conferir fora da fila leva à tarefa', () => {
+    const state = specState(spec('planned', [task('TASK-01', 'in_progress', { pending_reviews: 1 })]));
+    expect(state.wait).toEqual({ label: 'Conferir 1 evidência', href: '/tarefas/SPEC-001/TASK-01#evidencias' });
   });
 
   it('o aval segue o estado da condução', () => {

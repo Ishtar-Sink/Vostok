@@ -1,5 +1,6 @@
 import type { OpenSpec, TaskSummary } from '../../shared/api';
 import { reviewsOf } from '../../shared/attention';
+import { conferenceHref } from '../../shared/work-address';
 import { taskLevel, type LevelId } from '../../shared/work-item/level-chip';
 
 export type Verb = 'approve' | 'review' | 'unblock' | 'run';
@@ -43,7 +44,7 @@ function taskItem(spec: OpenSpec, task: TaskSummary, verb: Verb, action: string)
     level: taskLevel(task.type),
     itemId: `${spec.meta.id} · ${task.id}`,
     title: task.title,
-    href: `/tarefas/${spec.meta.id}/${task.id}`,
+    href: verb === 'review' ? conferenceHref({ spec: spec.meta.id, task: task.id }) : `/tarefas/${spec.meta.id}/${task.id}`,
     evidences: verb === 'review' ? reviewsOf(task) : undefined,
     since: task.status_since || undefined,
     note: verb === 'unblock' ? task.waiting_reason || undefined : undefined,

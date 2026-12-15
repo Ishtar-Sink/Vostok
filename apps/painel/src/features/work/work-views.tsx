@@ -1,8 +1,9 @@
 import { useState } from 'react';
 import { ProgressRing } from '../../shared/work-item/progress-ring';
 import { StatusBadge } from '../../shared/work-item/status-badge';
+import { navigate } from '../../shared/router';
 import { DataTable, type Column } from '../../ui/data-table/data-table';
-import { ItemCell, WorkTable } from './work-frame';
+import { ItemCell, OpenLink, WorkTable } from './work-frame';
 import styles from './work-views.module.css';
 import { MAX_ROWS, sortRows, type SortKey, type SortState, type Work, type WorkRow } from './work-rows';
 
@@ -11,16 +12,23 @@ const startsOpen = (row: WorkRow, expandSpecs: boolean) => row.level === 'projec
 const STATUS_COLUMN: Column<WorkRow> = {
   id: 'status',
   header: 'Status',
-  width: '190px',
+  width: '160px',
   cell: (row) => <StatusBadge status={row.status} label={row.statusLabel} tone={row.tone} archived={row.archived} />,
 };
 const PROGRESS_COLUMN: Column<WorkRow> = {
   id: 'progress',
   header: 'Progresso',
-  width: '120px',
+  width: '100px',
   cell: (row) => <ProgressRing done={row.done} total={row.total} blocked={row.status === 'blocked'} />,
 };
-const PENDENCY_COLUMN: Column<WorkRow> = { id: 'pendency', header: 'Pendência', width: '170px', cell: (row) => row.pendency || '—' };
+const PENDENCY_COLUMN: Column<WorkRow> = { id: 'pendency', header: 'Pendência', width: '150px', cell: (row) => row.pendency || '—' };
+const OPEN_COLUMN: Column<WorkRow> = { id: 'open', header: 'Abrir', hideHeader: true, width: '140px', cell: (row) => <OpenLink row={row} /> };
+/** Larguras da Lista do nível Tarefas: com Onda e Persona são sete colunas, que cabem em 966 px. */
+const TASK_LIST_COLUMNS: Column<WorkRow>[] = [
+  { ...STATUS_COLUMN, width: '138px' },
+  { ...PROGRESS_COLUMN, width: '84px' },
+  { ...PENDENCY_COLUMN, width: '92px' },
+];
 
 /** Aviso do corte: a tabela mostra até MAX_ROWS linhas e diz como ver o resto. */
 function LimitNote({ shown, total }: { shown: number; total: number }) {
@@ -46,12 +54,17 @@ export function WorkTree({ work, expandSpecs }: { work: Work; expandSpecs: boole
         caption="Árvore do trabalho"
         rows={rows}
         rowKey={(row) => row.key}
-        rowHref={(row) => row.href}
+        onRowActivate={(row) => {
+          if (row.hasChildren) toggle(row.key);
+          else navigate(row.href);
+        }}
+        rowExpanded={(row) => (row.hasChildren ? isOpen(row) : undefined)}
         columns={[
           { id: 'item', header: 'Item', primary: true, width: '420px', cell: (row) => <ItemCell row={row} open={isOpen(row)} onToggle={toggle} /> },
           STATUS_COLUMN,
           PROGRESS_COLUMN,
           PENDENCY_COLUMN,
+          OPEN_COLUMN,
         ]}
       />
       <LimitNote shown={rows.length} total={all.length} />
@@ -72,22 +85,20 @@ export function WorkList({ work }: { work: Work }) {
   };
   const direction = (key: SortKey) => (sort?.key === key ? sort.direction : 'none');
   const taskColumns: Column<WorkRow>[] = [
-    { id: 'wave', header: 'Onda', width: '90px', sort: { direction: direction('wave'), onToggle: () => toggleSort('wave') }, cell: (row) => row.wave || '—' },
-    { id: 'persona', header: 'Persona', width: '150px', sort: { direction: direction('persona'), onToggle: () => toggleSort('persona') }, cell: (row) => row.persona || '—' },
+    { id: 'wave', header: 'Onda', width: '60px', sort: { direction: direction('wave'), onToggle: () => toggleSort('wave') }, cell: (row) => row.wave || '—' },
+    { id: 'persona', header: 'Persona', width: '119px', sort: { direction: direction('persona'), onToggle: () => toggleSort('persona') }, cell: (row) => row.persona || '—' },
   ];
   return (
-    <WorkTable>
+    <WorkTable tight={tasks}>
       <DataTable
         caption="Lista do trabalho"
         rows={rows}
         rowKey={(row) => row.key}
         rowHref={(row) => row.href}
         columns={[
-          { id: 'item', header: 'Item', primary: true, width: '420px', cell: (row) => <ItemCell row={row} withParent /> },
-          STATUS_COLUMN,
-          PROGRESS_COLUMN,
-          PENDENCY_COLUMN,
-          ...(tasks ? taskColumns : []),
+          { id: 'item', header: 'Item', primary: true, width: tasks ? '332px' : '420px', cell: (row) => <ItemCell row={row} withParent /> },
+          ...(tasks ? [...TASK_LIST_COLUMNS, ...taskColumns] : [STATUS_COLUMN, PROGRESS_COLUMN, PENDENCY_COLUMN]),
+          OPEN_COLUMN,
         ]}
       />
       <LimitNote shown={rows.length} total={work.list.length} />

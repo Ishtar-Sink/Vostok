@@ -17,12 +17,12 @@ interface ItemCellProps {
   withParent?: boolean;
 }
 
-/** Célula Item: seta de abrir, chip do nível, ID e título juntos, recuados pela profundidade; o pai e os detalhes vão na linha de apoio. */
+/** Célula Item: seta só no projeto, chip do nível, ID e título juntos (sem link), recuados pela profundidade; o pai e os detalhes vão na linha de apoio. */
 export function ItemCell({ row, open = false, onToggle, withParent = false }: ItemCellProps) {
   return (
     <span className={styles.item} style={{ '--depth': row.depth } as CSSProperties}>
       {onToggle ? (
-        row.hasChildren ? (
+        row.level === 'project' && row.hasChildren ? (
           <IconButton aria-label={`${open ? 'Fechar' : 'Abrir'} os filhos de ${row.id}`} aria-expanded={open} icon={open ? <ChevronDownIcon /> : <ChevronRightIcon />} onClick={() => onToggle(row.key)} />
         ) : (
           <span className={styles.twistSpace} />
@@ -32,7 +32,7 @@ export function ItemCell({ row, open = false, onToggle, withParent = false }: It
       <span className={styles.titleCell}>
         <span className={styles.itemTop}>
           <WorkId>{row.id}</WorkId>
-          <a href={row.href} onClick={onLinkClick} className={styles.title}>{row.title}</a>
+          <span className={styles.title}>{row.title}</span>
         </span>
         {withParent || row.detail.length > 0 ? (
           <span className={styles.detail}>
@@ -45,9 +45,19 @@ export function ItemCell({ row, open = false, onToggle, withParent = false }: It
   );
 }
 
-/** Envolve a tabela do Trabalho: cabeçalho em caixa normal e linhas compactas, como no protótipo. */
-export function WorkTable({ children }: { children: ReactNode }) {
-  return <div className={styles.tableWrap}>{children}</div>;
+/** Envolve a tabela do Trabalho: cabeçalho em caixa normal e linhas compactas, como no protótipo. Com `tight`, as células têm menos espaço dos lados, para a tabela de sete colunas. */
+export function WorkTable({ children, tight = false }: { children: ReactNode; tight?: boolean }) {
+  return <div className={tight ? `${styles.tableWrap} ${styles.tight}` : styles.tableWrap}>{children}</div>;
+}
+
+/** Última coluna das tabelas do Trabalho: o "Abrir" com a altura da linha, que vira faixa no celular. */
+export function OpenLink({ row }: { row: WorkRow }) {
+  return (
+    <a href={row.href} onClick={onLinkClick} className={styles.open} aria-label={`Abrir ${row.id}`}>
+      <span className={styles.openText}>Abrir</span>
+      <ChevronRightIcon />
+    </a>
+  );
 }
 
 /** Pai do item: a spec, para a tarefa, ou o projeto; sem pai, um traço. */

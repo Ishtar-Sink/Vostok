@@ -12,7 +12,7 @@
 .twistSpace { width: var(--s6); flex: none; }
 .id { font-family: var(--font-mono); font-size: var(--font-size-xs); white-space: nowrap; }
 .titleCell { display: grid; gap: calc(var(--space) / 2); }
-.title { color: var(--text); font-weight: var(--font-weight-semibold); text-decoration: none; }
+.title { color: var(--text); font-weight: var(--font-weight-semibold); white-space: normal; }
 .detail { color: var(--text-muted); font-size: var(--font-size-xs); }
 .detail > * + *::before { content: ' · '; }
 .itemTop { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--s2); }
@@ -23,3 +23,24 @@
 .find { min-width: 220px; flex: 1 1 220px; max-width: 360px; }
 .summary { margin: 0 0 var(--s3); color: var(--text-muted); font-size: var(--font-size-sm); }
 .hint { margin: 0; color: var(--text-muted); font-size: var(--font-size-xs); }
+.tableWrap td:has(> .open) { position: relative; min-width: 140px; padding: 0; }
+.tableWrap td:not([data-primary]) > span { white-space: normal; }
+.open { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; gap: var(--s2); border-radius: 0; color: var(--primary); font-weight: var(--font-weight-semibold); text-decoration: none; }
+.open:hover { background: linear-gradient(to right, transparent, var(--primary-soft)); }
+.tableWrap tr:focus-visible .open:hover { background: none; }
+.open:focus-visible { outline: 2px solid var(--primary); outline-offset: -2px; }
+.open svg { width: 16px; height: 16px; flex: none; }
+
+@media (min-width: 721px) {
+  .tight th, .tight td { padding-inline: var(--s2); }
+  .tight :is(th, td):first-child { padding-left: var(--s4); }
+}
+
+@media (max-width: 720px) {
+  .tableWrap td { height: auto; }
+  .tableWrap tr:has(.open) { position: relative; overflow: hidden; padding-right: calc(44px + var(--s4)); }
+  .tableWrap td:has(> .open) { position: absolute; top: 0; right: 0; bottom: 0; width: 44px; min-width: 0; }
+  .tableWrap td:has(> .open)::before { content: none; }
+  .open { border-left: 1px solid var(--border); }
+  .openText { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+}

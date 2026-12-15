@@ -94,4 +94,65 @@ describe('DataTable', () => {
     const resultado = await axe.run(container, { rules: { 'color-contrast': { enabled: false } } });
     expect(resultado.violations).toEqual([]);
   });
+
+  describe('DataTable, ação da linha', () => {
+    afterEach(() => {
+      vi.restoreAllMocks();
+      window.history.replaceState(null, '', '/');
+    });
+
+    it('a linha com destino recebe foco e abre com Enter e com espaço', () => {
+      render(tabela({ rowHref: (r) => '/specs/' + r.id }));
+      const row = screen.getAllByRole('row')[2];
+      expect(row.getAttribute('tabindex')).toBe('0');
+      fireEvent.keyDown(row, { key: 'Enter' });
+      expect(window.location.pathname).toBe('/specs/SPEC-2');
+      window.history.replaceState(null, '', '/');
+      fireEvent.keyDown(row, { key: ' ' });
+      expect(window.location.pathname).toBe('/specs/SPEC-2');
+    });
+
+    it('a tecla dentro de um botão da linha não aciona a linha', () => {
+      const colunasComBotao: Column<Row>[] = [
+        { id: 'id', header: 'ID', cell: (r: Row) => <button type="button">{r.id}</button> },
+      ];
+      render(<DataTable caption="Specs" columns={colunasComBotao} rows={linhas} rowKey={(r) => r.id} rowHref={(r) => '/specs/' + r.id} />);
+      fireEvent.keyDown(screen.getByRole('button', { name: 'SPEC-2' }), { key: 'Enter' });
+      expect(window.location.pathname).toBe('/');
+    });
+
+    it('com texto selecionado o clique não navega', () => {
+      vi.spyOn(window, 'getSelection').mockReturnValue({ toString: () => 'SPEC' } as unknown as Selection);
+      render(tabela({ rowHref: (r) => '/specs/' + r.id }));
+      fireEvent.click(screen.getByText('5'));
+      expect(window.location.pathname).toBe('/');
+    });
+
+    it('onRowActivate troca o destino da linha', () => {
+      const onRowActivate = vi.fn();
+      render(tabela({ rowHref: (r) => '/specs/' + r.id, onRowActivate }));
+      fireEvent.click(screen.getByText('5'));
+      expect(onRowActivate).toHaveBeenCalledWith(linhas[1]);
+      expect(window.location.pathname).toBe('/');
+      fireEvent.keyDown(screen.getAllByRole('row')[1], { key: 'Enter' });
+      expect(onRowActivate).toHaveBeenCalledWith(linhas[0]);
+    });
+
+    it('rowExpanded vira aria-expanded na linha', () => {
+      render(tabela({ onRowActivate: () => {}, rowExpanded: (r) => (r.id === 'SPEC-1' ? true : undefined) }));
+      expect(screen.getAllByRole('row')[1].getAttribute('aria-expanded')).toBe('true');
+      expect(screen.getAllByRole('row')[2].hasAttribute('aria-expanded')).toBe(false);
+      expect(screen.getByRole('treegrid', { name: 'Specs' })).toBeTruthy();
+    });
+
+    it('hideHeader esconde o rótulo só da vista', () => {
+      const colunasComAcao: Column<Row>[] = [...colunas, { id: 'abrir', header: 'Abrir', hideHeader: true, cell: () => 'x' }];
+      render(<DataTable caption="Specs" columns={colunasComAcao} rows={linhas} rowKey={(r) => r.id} />);
+      expect(screen.getByRole('columnheader', { name: 'Abrir' }).querySelector('span')?.className).toContain('caption');
+    });
+
+    it('o contorno de foco da linha fica nas células', () => {
+      expect(css).toMatch(/tr\[data-link\]:focus-visible td \{ box-shadow: inset 0 2px 0 var\(--primary\), inset 0 -2px 0 var\(--primary\); \}/);
+    });
+  });
 });

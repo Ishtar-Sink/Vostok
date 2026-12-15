@@ -36,7 +36,7 @@ describe('WorkPage', () => {
     serve();
     show();
     const summary = await screen.findByText(SPEC_COUNT);
-    const table = screen.getByRole('table');
+    const table = screen.getByRole('treegrid');
     expect(summary.compareDocumentPosition(table) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 

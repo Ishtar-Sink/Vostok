@@ -83,6 +83,8 @@ export interface ArchivedSpec {
   meta: SpecMeta;
   tasks_total: number;
   tasks_done?: number;
+  /** Resumos das tarefas da spec arquivada; ausente numa CLI anterior à SPEC-117. */
+  tasks?: TaskSummary[];
 }
 
 export interface Overview {
@@ -183,6 +185,7 @@ export interface TaskDetail {
   loops?: LoopItem[];
   evidence_counts?: EvidenceCounts;
   status_since?: string;
+  archived?: boolean;
 }
 
 export interface DiffFinding { number: string; severity: string; location: string; problem: string; suggestion: string; decision: string; }

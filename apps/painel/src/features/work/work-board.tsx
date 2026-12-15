@@ -1,6 +1,7 @@
 import { onLinkClick } from '../../shared/router';
 import { workHref, type WorkParams } from '../../shared/work-address';
 import { LevelChip } from '../../shared/work-item/level-chip';
+import { Badge } from '../../ui/badge/badge';
 import { CardLink } from '../../ui/card-link/card-link';
 import { WorkId } from './work-frame';
 import type { Work, WorkRow } from './work-rows';
@@ -44,6 +45,7 @@ function BoardCard({ row }: { row: WorkRow }) {
         <span className={styles.cardTop}>
           <LevelChip level={row.level} />
           <WorkId>{row.id}</WorkId>
+          {row.archived ? <Badge tone="neutral">Arquivada</Badge> : null}
         </span>
         <span className={styles.cardTitle}>{row.title}</span>
         {row.pendency ? <span className={styles.cardNote}>{row.pendency}</span> : null}

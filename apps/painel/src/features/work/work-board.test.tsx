@@ -21,6 +21,7 @@ const row = (id: string, status: string, level: 'spec' | 'task' = 'task'): WorkR
   href: `/x/${id}`,
   depth: 0,
   hasChildren: false,
+  archived: false,
   pendency: '',
   wave: '',
   persona: '',

@@ -12,16 +12,17 @@ interface ItemHeaderProps {
   statusTone?: BadgeTone;
   title: string;
   lead?: string;
+  archived?: boolean;
   children?: ReactNode;
 }
 
-export function ItemHeader({ level, id, status, statusLabel, statusTone, title, lead, children }: ItemHeaderProps) {
+export function ItemHeader({ level, id, status, statusLabel, statusTone, title, lead, archived = false, children }: ItemHeaderProps) {
   return (
     <header className={styles.header}>
       <div className={styles.headerRow}>
         <LevelChip level={level} />
         <span className={styles.id}>{id}</span>
-        <StatusBadge status={status} label={statusLabel} tone={statusTone} />
+        <StatusBadge status={status} label={statusLabel} tone={statusTone} archived={archived} />
       </div>
       <h1 tabIndex={-1} className={styles.title}>{title}</h1>
       {lead ? <p className={styles.lead}>{lead}</p> : null}

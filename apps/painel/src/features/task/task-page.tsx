@@ -164,7 +164,7 @@ export function TaskPage({ spec, task, version }: { spec: string; task: string; 
   );
   return (
     <div className={page.stack}>
-      <ItemHeader level={taskLevel(state.type ?? '')} id={state.id} status={state.status} title={state.title} lead={state.description?.replace(/`/g, '')}>
+      <ItemHeader level={taskLevel(state.type ?? '')} id={state.id} status={state.status} title={state.title} lead={state.description?.replace(/`/g, '')} archived={detail.data.archived}>
         <SpecLine spec={spec} title={specReady?.meta.title} />
       </ItemHeader>
       <ItemNotices notices={taskNotices(state)} />

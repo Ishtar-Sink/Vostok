@@ -27,12 +27,15 @@ const STATUS_ICONS: Record<string, typeof InfoIcon> = {
 };
 
 /** Selo de status com ícone; a primeira letra do rótulo sai maiúscula só no CSS. */
-export function StatusBadge({ status, label, tone }: { status: string; label?: string; tone?: BadgeTone }) {
+export function StatusBadge({ status, label, tone, archived = false }: { status: string; label?: string; tone?: BadgeTone; archived?: boolean }) {
   const Icon = STATUS_ICONS[status] ?? InfoIcon;
   return (
-    <Badge tone={tone ?? statusTone(status)} className={styles.root}>
-      <Icon size={16} />
-      <span className={styles.label}>{label ?? statusLabel(status)}</span>
-    </Badge>
+    <>
+      <Badge tone={tone ?? statusTone(status)} className={styles.root}>
+        <Icon size={16} />
+        <span className={styles.label}>{label ?? statusLabel(status)}</span>
+      </Badge>
+      {archived ? <Badge tone="neutral">Arquivada</Badge> : null}
+    </>
   );
 }

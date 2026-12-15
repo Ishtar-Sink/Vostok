@@ -23,6 +23,7 @@ export interface WorkRow {
   href: string;
   depth: number;
   hasChildren: boolean;
+  archived: boolean;
   pendency: string;
   wave: string;
   persona: string;
@@ -90,7 +91,7 @@ const openEntry = (spec: OpenSpec): SpecEntry => {
 const closedEntry = (spec: ArchivedSpec): SpecEntry => ({
   kind: 'archived',
   meta: spec.meta,
-  tasks: [],
+  tasks: spec.tasks ?? [],
   done: spec.tasks_done ?? spec.tasks_total,
   total: spec.tasks_total,
 });
@@ -112,13 +113,14 @@ function specRow(entry: SpecEntry, depth: number): WorkRow {
     href: `/specs/${meta.id}`,
     depth,
     hasChildren: entry.tasks.length > 0,
+    archived: entry.kind === 'archived',
     pendency: entry.open ? (specPendency(entry.open)?.text ?? '') : '',
     wave: '',
     persona: '',
   };
 }
 
-function taskRow(spec: string, task: TaskSummary, depth: number): WorkRow {
+function taskRow(spec: string, task: TaskSummary, depth: number, archived = false): WorkRow {
   return {
     key: `${spec}/${task.id}`,
     level: 'task',
@@ -134,6 +136,7 @@ function taskRow(spec: string, task: TaskSummary, depth: number): WorkRow {
     href: `/tarefas/${spec}/${task.id}`,
     depth,
     hasChildren: false,
+    archived,
     pendency: taskPendency(task)?.text ?? '',
     wave: task.wave,
     persona: task.persona,
@@ -184,6 +187,7 @@ export function buildWork(projects: ProjectSummary[] | undefined, overview: Part
     href: `/projetos/${project.id}`,
     depth: 0,
     hasChildren: true,
+    archived: false,
     pendency: '',
     wave: '',
     persona: '',
@@ -195,13 +199,13 @@ export function buildWork(projects: ProjectSummary[] | undefined, overview: Part
   const childrenOf = (key: string): WorkRow[] => {
     if (projectIds.has(key)) return specsOf(key).map((entry) => specRow(entry, 1));
     const spec = selected.find((entry) => entry.meta.id === key);
-    return spec ? spec.tasks.map((task) => taskRow(key, task, 2)) : [];
+    return spec ? spec.tasks.map((task) => taskRow(key, task, 2, spec.kind === 'archived')) : [];
   };
 
   const list =
     params.level === 'specs'
       ? selected.map((entry) => specRow(entry, 0))
-      : selected.flatMap((entry) => entry.tasks.map((task) => taskRow(entry.meta.id, task, 0)));
+      : selected.flatMap((entry) => entry.tasks.map((task) => taskRow(entry.meta.id, task, 0, entry.kind === 'archived')));
   const tasks = selected.reduce((sum, entry) => sum + entry.tasks.length, 0);
   return { roots, childrenOf, list, specs: selected.length, tasks };
 }

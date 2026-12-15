@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Overview } from '../../shared/api';
 import { DEFAULT_WORK_PARAMS, type WorkParams } from '../../shared/work-address';
-import { overview, projects } from './work-fixture';
+import { overview, projects, task } from './work-fixture';
 import { MAX_ROWS, buildWork, sortRows, stateCounts } from './work-rows';
 
 const ids = (rows: { id: string }[]) => rows.map((row) => row.id);
@@ -9,6 +9,9 @@ const params = (over: Partial<WorkParams> = {}): WorkParams => ({ ...DEFAULT_WOR
 const work = (over?: Partial<WorkParams>) => buildWork(projects, overview, params(over));
 
 describe('buildWork', () => {
+  const archivedOverview: Overview = { ...overview, archived: [{ ...overview.archived[0], tasks: [task('TASK-01', 'done'), task('TASK-02', 'done'), task('TASK-03', 'done')] }, overview.archived[1]] };
+  const archivedWork = (over?: Partial<WorkParams>) => buildWork(projects, archivedOverview, params(over));
+
   it('Em andamento é o padrão e deixa de fora rascunhos e arquivadas', () => {
     expect(ids(work().list)).toEqual(['SPEC-001']);
     expect(ids(work().roots)).toEqual(['PRJ-001']);
@@ -90,6 +93,30 @@ describe('buildWork', () => {
     expect(rows.map((row) => row.persona)).toEqual(['dev', 'qa', 'arq']);
     expect(rows[2].pendency).toBe('1 bloqueada');
     expect(rows[0].pendency).toBe('');
+  });
+
+  it('Arquivadas traz as tarefas da spec arquivada e marca as linhas', () => {
+    const rows = archivedWork({ state: 'arquivadas', level: 'tarefas' }).list;
+    expect(ids(rows)).toEqual(['TASK-01', 'TASK-02', 'TASK-03']);
+    expect(rows.every((row) => row.archived === true)).toBe(true);
+    expect(rows.map((row) => row.parent)).toEqual(['SPEC-009', 'SPEC-009', 'SPEC-009']);
+    expect(archivedWork({ state: 'arquivadas' }).list.map((row) => row.archived)).toEqual([true, true]);
+    expect(archivedWork({ state: 'arquivadas' }).tasks).toBe(3);
+  });
+
+  it('a spec arquivada com tarefas abre na árvore', () => {
+    expect(ids(archivedWork({ state: 'arquivadas' }).childrenOf('SPEC-009'))).toEqual(['TASK-01', 'TASK-02', 'TASK-03']);
+  });
+
+  it('a busca acha a tarefa arquivada a partir de qualquer estado', () => {
+    const rows = archivedWork({ level: 'tarefas', search: 'TASK-02' }).list;
+    expect(ids(rows)).toEqual(['TASK-02', 'TASK-02']);
+    expect(rows.map((row) => row.parent)).toEqual(['SPEC-001', 'SPEC-009']);
+    expect(rows.map((row) => row.archived)).toEqual([false, true]);
+  });
+
+  it('Em andamento não traz arquivadas com tarefas', () => {
+    expect(ids(archivedWork().list)).toEqual(['SPEC-001']);
   });
 
   it('o limite da tabela é de 300 linhas', () => {

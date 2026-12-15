@@ -83,7 +83,7 @@ export function SpecPage({ id, view, version }: { id: string; view: View; versio
 
   return (
     <div className={page.stack}>
-      <ItemHeader level="spec" id={meta.id} status={meta.status} title={meta.title} lead={leadOf(spec.data.markdown, 'Objetivo')}>
+      <ItemHeader level="spec" id={meta.id} status={meta.status} title={meta.title} lead={leadOf(spec.data.markdown, 'Objetivo')} archived={spec.data.archived}>
         <ProjectLine project={meta.parent} wave={meta.project_wave} />
       </ItemHeader>
       <SpecDocument spec={spec.data} itemTabs={itemTabs} references={references} plan={plan} outdated={outdated} startOnPlan={view === 'plano'} version={version} onCancelled={spec.retry} />

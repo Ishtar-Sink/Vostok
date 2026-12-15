@@ -104,6 +104,15 @@ describe('TaskPage', () => {
       cleanup();
     }
   });
+
+  it('a tarefa de uma spec arquivada abre com o selo e a evidência sem ações', async () => {
+    mockFetch({ ...taskDetail({ status: 'done' }, [{ name: 'a.txt', path: 'x/a.txt', size: 1 }]), archived: true, reviews: [{ id: 'EV-01', name: 'a.txt', kind: 'automática', status: 'conferida', reason: '', reviewed_at: '2020-01-02' }] });
+    render(<TaskPage spec="SPEC-001" task="TASK-02" version={0} />);
+    expect(await screen.findByText('Arquivada')).toBeTruthy();
+    await openSection('Evidências (1)');
+    fireEvent.click(await screen.findByRole('button', { name: /a\.txt/ }));
+    expect(screen.queryByRole('button', { name: /Aceitar|Recusar/ })).toBeNull();
+  });
 });
 
 describe('resposta real da API', () => {

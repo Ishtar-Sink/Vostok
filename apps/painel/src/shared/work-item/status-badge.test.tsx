@@ -16,6 +16,16 @@ describe('StatusBadge', () => {
     expect(container.textContent).toBe('clareado');
   });
 
+  it('com archived acrescenta o selo Arquivada', () => {
+    const { container } = render(<StatusBadge status="implemented" archived />);
+    expect(container.textContent).toBe('implementadaArquivada');
+  });
+
+  it('sem archived não mostra o selo Arquivada', () => {
+    const { container } = render(<StatusBadge status="implemented" />);
+    expect(container.textContent).toBe('implementada');
+  });
+
   it('status desconhecido usa o ícone de informação e o rótulo do mapa', () => {
     const { container } = render(<StatusBadge status="outro_status" />);
     expect(container.textContent).toBe('outro status');

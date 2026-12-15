@@ -1,7 +1,9 @@
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
+import type { Overview } from '../../shared/api';
 import { DEFAULT_WORK_PARAMS, type WorkParams } from '../../shared/work-address';
-import { overview, projects } from './work-fixture';
+import { overview, projects, task } from './work-fixture';
+import { WorkBoard } from './work-board';
 import { buildWork, type Work, type WorkRow } from './work-rows';
 import { WorkList, WorkTree } from './work-views';
 
@@ -11,7 +13,7 @@ const build = (over: Partial<WorkParams> = {}) => buildWork(projects, overview, 
 const TASKS = ['TASK-01', 'TASK-02', 'TASK-03'];
 const headers = () => screen.getAllByRole('columnheader').map((header) => header.textContent);
 const rowsOf = (count: number): WorkRow[] =>
-  Array.from({ length: count }, (_, index) => ({ key: `k${String(index)}`, level: 'task', id: `TASK-${String(index)}`, title: 't', detail: [], status: 'approved', statusLabel: 'aprovada', tone: 'neutral', parent: 'SPEC-001', done: 0, total: 1, href: '/', depth: 0, hasChildren: false, pendency: '', wave: '1', persona: 'dev' }));
+  Array.from({ length: count }, (_, index) => ({ key: `k${String(index)}`, level: 'task', id: `TASK-${String(index)}`, title: 't', detail: [], status: 'approved', statusLabel: 'aprovada', tone: 'neutral', parent: 'SPEC-001', done: 0, total: 1, href: '/', depth: 0, hasChildren: false, archived: false, pendency: '', wave: '1', persona: 'dev' }));
 const bigWork = (count: number): Work => ({ roots: rowsOf(count), childrenOf: () => [], list: rowsOf(count), specs: 1, tasks: count });
 
 describe('vistas do Trabalho', () => {
@@ -91,6 +93,19 @@ describe('vistas do Trabalho', () => {
     cleanup();
     render(<WorkList work={bigWork(300)} />);
     expect(screen.queryByText(/Mostrando/)).toBeNull();
+  });
+
+  it('as três vistas mostram o selo Arquivada na spec e na tarefa arquivadas', () => {
+    const archivedOverview: Overview = { ...overview, archived: [{ ...overview.archived[0], tasks: [task('TASK-01', 'done')] }, overview.archived[1]] };
+    const archivedBuild = (over: Partial<WorkParams>) => buildWork(projects, archivedOverview, { ...DEFAULT_WORK_PARAMS, state: 'arquivadas', ...over });
+    render(<WorkList work={archivedBuild({})} />);
+    expect(screen.getAllByText('Arquivada')).toHaveLength(2);
+    cleanup();
+    render(<WorkTree work={archivedBuild({ level: 'tarefas' })} expandSpecs />);
+    expect(screen.getAllByText('Arquivada').length).toBeGreaterThanOrEqual(3);
+    cleanup();
+    render(<WorkBoard work={archivedBuild({})} params={{ ...DEFAULT_WORK_PARAMS, state: 'arquivadas' }} />);
+    expect(screen.getAllByText('Arquivada')).toHaveLength(2);
   });
 
   it('a Árvore também limita a 300 linhas', () => {

@@ -12,7 +12,7 @@ const STATUS_COLUMN: Column<WorkRow> = {
   id: 'status',
   header: 'Status',
   width: '190px',
-  cell: (row) => <StatusBadge status={row.status} label={row.statusLabel} tone={row.tone} />,
+  cell: (row) => <StatusBadge status={row.status} label={row.statusLabel} tone={row.tone} archived={row.archived} />,
 };
 const PROGRESS_COLUMN: Column<WorkRow> = {
   id: 'progress',

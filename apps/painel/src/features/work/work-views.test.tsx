@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { DEFAULT_WORK_PARAMS, type WorkParams } from '../../shared/work-address';
 import { overview, projects } from './work-fixture';
 import { buildWork, type Work, type WorkRow } from './work-rows';
-import { WorkCards, WorkList, WorkTree } from './work-views';
+import { WorkList, WorkTree } from './work-views';
 
 afterEach(cleanup);
 
@@ -42,16 +42,9 @@ describe('vistas do Trabalho', () => {
     expect(screen.getAllByRole('link', { name: 'SPEC-001' })).toHaveLength(3);
   });
 
-  it('o Quadro tem um cartão por item, com o link do item', () => {
-    const work = build();
-    render(<WorkCards work={work} />);
-    expect(screen.getAllByRole('listitem')).toHaveLength(work.list.length);
-    expect(screen.getByRole('link', { name: /SPEC-001/ }).getAttribute('href')).toBe('/specs/SPEC-001');
-  });
-
-  it('as três vistas mostram os mesmos itens', () => {
+  it('a Árvore e a Lista mostram os mesmos itens', () => {
     const work = build({ level: 'tarefas' });
-    for (const view of [<WorkTree key="a" work={work} expandSpecs />, <WorkList key="b" work={work} />, <WorkCards key="c" work={work} />]) {
+    for (const view of [<WorkTree key="a" work={work} expandSpecs />, <WorkList key="b" work={work} />]) {
       render(view);
       for (const id of TASKS) expect(screen.getAllByText(id).length).toBeGreaterThan(0);
       cleanup();

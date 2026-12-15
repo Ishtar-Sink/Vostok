@@ -10,7 +10,8 @@ import { PageHeader } from '../../ui/page-header/page-header';
 import { WorkControls } from './work-controls';
 import styles from './work-frame.module.css';
 import { buildWork, stateCounts } from './work-rows';
-import { WorkCards, WorkList, WorkTree } from './work-views';
+import { WorkBoard } from './work-board';
+import { WorkList, WorkTree } from './work-views';
 
 const plural = (count: number, one: string, many: string) => `${String(count)} ${count === 1 ? one : many}`;
 
@@ -47,7 +48,7 @@ export function WorkPage({ params, version }: { params: WorkParams; version: num
       ) : null}
       {work.list.length > 0 && params.view === 'arvore' ? <WorkTree key={params.level} work={work} expandSpecs={params.level === 'tarefas'} /> : null}
       {work.list.length > 0 && params.view === 'lista' ? <WorkList work={work} /> : null}
-      {work.list.length > 0 && params.view === 'quadro' ? <WorkCards work={work} /> : null}
+      {work.list.length > 0 && params.view === 'quadro' ? <WorkBoard work={work} params={current} /> : null}
     </>
   );
 }

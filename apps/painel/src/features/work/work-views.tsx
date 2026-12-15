@@ -1,11 +1,8 @@
 import { useState } from 'react';
-import { onLinkClick } from '../../shared/router';
-import { LevelChip } from '../../shared/work-item/level-chip';
 import { ProgressRing } from '../../shared/work-item/progress-ring';
 import { StatusBadge } from '../../shared/work-item/status-badge';
-import { CardLink } from '../../ui/card-link/card-link';
 import { DataTable, type Column } from '../../ui/data-table/data-table';
-import { ItemCell, WorkId, WorkTable } from './work-frame';
+import { ItemCell, WorkTable } from './work-frame';
 import styles from './work-views.module.css';
 import { MAX_ROWS, sortRows, type SortKey, type SortState, type Work, type WorkRow } from './work-rows';
 
@@ -95,24 +92,5 @@ export function WorkList({ work }: { work: Work }) {
       />
       <LimitNote shown={rows.length} total={work.list.length} />
     </WorkTable>
-  );
-}
-
-export function WorkCards({ work }: { work: Work }) {
-  return (
-    <ul className={styles.cards} aria-label="Quadro do trabalho">
-      {work.list.map((row) => (
-        <li key={row.key}>
-          <CardLink href={row.href} onClick={onLinkClick} className={styles.card}>
-            <span className={styles.cardTop}>
-              <LevelChip level={row.level} />
-              <WorkId>{row.id}</WorkId>
-              <StatusBadge status={row.status} label={row.statusLabel} tone={row.tone} />
-            </span>
-            <span className={styles.cardTitle}>{row.title}</span>
-          </CardLink>
-        </li>
-      ))}
-    </ul>
   );
 }

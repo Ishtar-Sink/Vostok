@@ -21,7 +21,7 @@ export function itemKey(item: QueueItem): string {
   return `${item.spec}/${item.task}/${item.id}`;
 }
 
-function sameTask(a: QueueItem, b: { spec: string; task: string }): boolean {
+export function sameTask(a: QueueItem, b: { spec: string; task: string }): boolean {
   return a.spec === b.spec && a.task === b.task;
 }
 
@@ -46,10 +46,17 @@ export function decidedText(decisions: ReadonlyMap<string, Decision>, total: num
   return `${decisions.size} de ${total} decididas`;
 }
 
-export function nextUndecided(items: QueueItem[], index: number, decisions: ReadonlyMap<string, Decision>): number | null {
+type KeySet = Pick<ReadonlySet<string>, 'has'>;
+
+/** As chaves que a fila não oferece mais: as decididas e as puladas. */
+export function settledKeys(decisions: ReadonlyMap<string, Decision>, skipped: ReadonlySet<string>): ReadonlySet<string> {
+  return new Set([...decisions.keys(), ...skipped]);
+}
+
+export function nextUndecided(items: QueueItem[], index: number, settled: KeySet): number | null {
   for (let step = 1; step < items.length; step += 1) {
     const candidate = (index + step) % items.length;
-    if (!decisions.has(itemKey(items[candidate]))) return candidate;
+    if (!settled.has(itemKey(items[candidate]))) return candidate;
   }
   return null;
 }
@@ -57,18 +64,42 @@ export function nextUndecided(items: QueueItem[], index: number, decisions: Read
 export function skipToEnd(
   items: QueueItem[],
   index: number,
-  decisions: ReadonlyMap<string, Decision>,
+  settled: KeySet,
 ): { items: QueueItem[]; index: number } | null {
   const moved = [...items.slice(0, index), ...items.slice(index + 1), items[index]];
   for (let step = 0; step < items.length - 1; step += 1) {
     const candidate = (index + step) % (items.length - 1);
-    if (!decisions.has(itemKey(moved[candidate]))) return { items: moved, index: candidate };
+    if (!settled.has(itemKey(moved[candidate]))) return { items: moved, index: candidate };
   }
   return null;
 }
 
-function plural(count: number, one: string, many: string): string {
+export function plural(count: number, one: string, many: string): string {
   return `${count} ${count === 1 ? one : many}`;
+}
+
+export interface ResultCounts {
+  accepted: number;
+  rejected: number;
+  skipped: number;
+}
+
+/** A pulada que depois foi decidida conta só como decidida. */
+export function resultCounts(items: QueueItem[], decisions: ReadonlyMap<string, Decision>, skipped: ReadonlySet<string>): ResultCounts {
+  const results = items.map((item) => decisions.get(itemKey(item)));
+  return {
+    accepted: results.filter((result) => result === 'aceita').length,
+    rejected: results.filter((result) => result === 'recusada').length,
+    skipped: items.filter((item) => skipped.has(itemKey(item)) && !decisions.has(itemKey(item))).length,
+  };
+}
+
+export function resultParts({ accepted, rejected, skipped }: ResultCounts): string[] {
+  return [
+    accepted > 0 ? plural(accepted, 'aceita', 'aceitas') : '',
+    rejected > 0 ? plural(rejected, 'recusada', 'recusadas') : '',
+    skipped > 0 ? plural(skipped, 'pulada', 'puladas') : '',
+  ].filter(Boolean);
 }
 
 export function handoffText(
@@ -79,15 +110,7 @@ export function handoffText(
   skipped: ReadonlySet<string> = new Set(),
 ): string {
   const ofTask = session.items.filter((item) => sameTask(item, from));
-  const results = ofTask.map((item) => decisions.get(itemKey(item)));
-  const skippedCount = ofTask.filter((item) => skipped.has(itemKey(item)) && !decisions.has(itemKey(item))).length;
-  const accepted = results.filter((result) => result === 'aceita').length;
-  const rejected = results.filter((result) => result === 'recusada').length;
-  const parts = [
-    accepted > 0 ? plural(accepted, 'aceita', 'aceitas') : '',
-    rejected > 0 ? plural(rejected, 'recusada', 'recusadas') : '',
-    skippedCount > 0 ? plural(skippedCount, 'pulada', 'puladas') : '',
-  ].filter(Boolean);
+  const parts = resultParts(resultCounts(ofTask, decisions, skipped));
   const title = session.tasks.find((task) => task.spec === to.spec && task.task === to.task)?.task_title ?? '';
   return `${from.task}: ${parts.join(', ')}. Próxima: ${to.task} · ${title}`;
 }

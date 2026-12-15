@@ -62,6 +62,7 @@ let DETAILS = buildDetails();
 function mockApi(queue: ConferenceQueue = QUEUE) {
   const fetchMock = vi.fn((url: string) => {
     if (url === '/api/conferencia') return Promise.resolve(Response.json(queue));
+    if (url === '/api/visao') return Promise.resolve(Response.json({ project: 'Exemplo', specs: [], archived: [] }));
     if (DETAILS[url]) return Promise.resolve(Response.json(DETAILS[url]));
     return Promise.resolve(new Response('test a ... ok'));
   });
@@ -174,14 +175,14 @@ describe('ConferencePage', () => {
     expect(screen.queryByText(/Próxima: TASK-02 · Início/)).toBeNull();
   });
 
-  it('sem outra a conferir avisa e fica na evidência', async () => {
+  it('decidir a última da fila leva ao encerramento', async () => {
     mockApi(ONLY_TASK_02);
     vi.mocked(acceptEvidence).mockResolvedValue({ ok: true });
     render(<ConferencePage entry={NO_ENTRY} version={0} />);
     await screen.findByRole('heading', { name: 'Log do Início' });
     accept();
-    expect((await screen.findByText('Não há outra evidência a conferir na fila.')).getAttribute('role')).toBe('status');
-    expect(heading()).toContain('Log do Início');
+    expect(await screen.findByRole('heading', { name: 'Conferência concluída' })).toBeTruthy();
+    expect(heading()).toBe('Conferência concluída');
   });
 
   it('as setas percorrem a fila de uma tarefa para a outra', async () => {
@@ -214,7 +215,7 @@ describe('ConferencePage', () => {
     mockApi({ total: 0, tasks: [] });
     render(<ConferencePage entry={NO_ENTRY} version={0} />);
     expect(await screen.findByText('Sem evidências a conferir')).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: 'Voltar ao Início' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Início' }));
     expect(window.location.pathname).toBe('/');
   });
 

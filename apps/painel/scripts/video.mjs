@@ -1,8 +1,8 @@
 // Grava em .webm, com o recordVideo do Playwright, as ações de PAINEL_ACOES numa URL do painel.
 // Uso: node scripts/video.mjs <url> <arquivo.webm> <largura,altura>
 // PAINEL_ACOES: ações separadas por ";;", executadas em ordem com uma pausa curta entre elas:
-//   clicar <seletor> | arrastar <seletor> <dx> <dy> | tecla <tecla> | esperar <ms>
-// Ação desconhecida ou seletor ausente falha com código 1. O vídeo não desenha o cursor; um ponto injetado o mostra.
+//   clicar <seletor> | arrastar <seletor> <dx> <dy> | tecla <tecla> | esperar <ms> | aguardar <seletor>
+// `aguardar` espera o seletor ficar visível, até WAIT_MS; `clicar` e `arrastar` falham na hora. Ação desconhecida ou seletor ausente falha com código 1. O vídeo não desenha o cursor; um ponto injetado o mostra.
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -10,6 +10,7 @@ import { chromium } from 'playwright';
 
 const PAUSE_MS = 500;
 const DRAG_STEPS = 20;
+const WAIT_MS = 30000;
 
 const [url, output, size = '1280,720'] = process.argv.slice(2);
 if (!url || !output) {
@@ -40,6 +41,15 @@ async function locate(page, selector) {
   return target;
 }
 
+async function waitVisible(page, selector) {
+  try {
+    await page.locator(selector).first().waitFor({ state: 'visible', timeout: WAIT_MS });
+  } catch {
+    console.error(`seletor não apareceu em ${WAIT_MS / 1000} s: ${selector}`);
+    process.exit(1);
+  }
+}
+
 async function drag(page, selector, dx, dy) {
   const target = await locate(page, selector);
   await target.scrollIntoViewIfNeeded();
@@ -65,6 +75,8 @@ async function run(page, action) {
     await page.keyboard.press(rest);
   } else if (command === 'esperar') {
     await page.waitForTimeout(Number(rest));
+  } else if (command === 'aguardar') {
+    await waitVisible(page, rest);
   } else {
     console.error(`ação inválida: ${action}`);
     process.exit(1);

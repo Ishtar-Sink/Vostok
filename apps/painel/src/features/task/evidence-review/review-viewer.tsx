@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type HTMLAttributes, type KeyboardEvent } from 'react';
 import { readTextPreview } from '../../../shared/api';
 import { Badge, type BadgeTone } from '../../../ui/badge/badge';
+import { Button } from '../../../ui/button/button';
 import { CATEGORIES, type EvidenceEntry } from '../evidence-list/evidence-items';
 import { EvidenceViewer, TEXT, type TextState } from './evidence-viewer';
 import { nextToReview } from './next-to-review';
@@ -83,6 +84,10 @@ export interface ReviewViewerProps {
   rootProps?: HTMLAttributes<HTMLDivElement>;
   /** Navegação da fila da tela `/conferir`: troca a da tarefa no rodapé, nas setas e depois da decisão. */
   queue?: QueueNavigation;
+  /** Tarefa arquivada: só leitura, sem as ações. */
+  archived?: boolean;
+  /** Mostra "Continuar na fila" no rodapé. */
+  onContinueQueue?: () => void;
 }
 
 export interface QueueNavigation {
@@ -92,16 +97,16 @@ export interface QueueNavigation {
   onPrevious?: () => void;
   /** Sem a função, o botão Próxima fica desligado. */
   onNext?: () => void;
-  /** Devolve `false` quando a fila não tem outra a conferir. */
-  onDecided: (action: 'aceitar' | 'recusar') => boolean;
-  /** Manda a evidência para o fim da fila; devolve `false` quando a fila não tem outra a conferir. */
-  onSkip?: () => boolean;
+  /** Chamado depois de gravar a decisão: a fila segue para a próxima ou para o encerramento. */
+  onDecided: (action: 'aceitar' | 'recusar') => void;
+  /** Manda a evidência para o fim da fila, sem decidir. */
+  onSkip?: () => void;
   /** Chamado depois de retirar uma decisão. */
   onWithdrawn?: () => void;
 }
 
 /** Visor da conferência: a explicação da evidência à esquerda e a evidência aberta à direita. */
-export function ReviewViewer({ spec, task, taskStatus, entries, current, onNavigate, onClose, rootProps, queue }: ReviewViewerProps) {
+export function ReviewViewer({ spec, task, taskStatus, entries, current, onNavigate, onClose, rootProps, queue, archived = false, onContinueQueue }: ReviewViewerProps) {
   const rootRef = useRef<HTMLDivElement>(null);
   const [reload, setReload] = useState(0);
   const [notice, setNotice] = useState<{ text: string; alert: boolean } | null>(null);
@@ -171,10 +176,6 @@ export function ReviewViewer({ spec, task, taskStatus, entries, current, onNavig
   const goNext = queue ? queue.onNext : next && (() => onNavigate(next.name));
   const position = queue ? queue.position : index >= 0 ? `${index + 1} de ${entries.length}` : '';
 
-  function skip() {
-    if (queue?.onSkip && !queue.onSkip()) setNotice({ text: 'Não há outra evidência a conferir na fila.', alert: false });
-  }
-
   function onKeys(event: KeyboardEvent<HTMLDivElement>) {
     if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
     if ((event.target as Element).closest?.('input, textarea')) return;
@@ -191,7 +192,7 @@ export function ReviewViewer({ spec, task, taskStatus, entries, current, onNavig
       setShortcut((previous) => ({ action: key === 'a' ? 'aceitar' : 'recusar', n: (previous?.n ?? 0) + 1 }));
     } else if (key === 's') {
       event.preventDefault();
-      skip();
+      queue.onSkip?.();
     }
   }
 
@@ -202,7 +203,7 @@ export function ReviewViewer({ spec, task, taskStatus, entries, current, onNavig
       return;
     }
     if (queue) {
-      if (!queue.onDecided(action)) setNotice({ text: 'Não há outra evidência a conferir na fila.', alert: false });
+      queue.onDecided(action);
       return;
     }
     const following = nextToReview(entries, current.name);
@@ -246,7 +247,12 @@ export function ReviewViewer({ spec, task, taskStatus, entries, current, onNavig
               {notice.text}
             </p>
           ) : null}
-          {taskStatus !== 'done' ? (
+          {onContinueQueue ? (
+            <Button variant="secondary" onClick={onContinueQueue}>
+              Continuar na fila
+            </Button>
+          ) : null}
+          {taskStatus !== 'done' && !archived ? (
             <ReviewActions
               spec={spec}
               task={task}
@@ -254,7 +260,7 @@ export function ReviewViewer({ spec, task, taskStatus, entries, current, onNavig
               onDone={done}
               onChanged={changed}
               shortcut={shortcut}
-              onSkip={queue?.onSkip ? skip : undefined}
+              onSkip={queue?.onSkip}
               keys={Boolean(queue)}
             />
           ) : null}

@@ -3,11 +3,12 @@ import { createPortal } from 'react-dom';
 import { useConferenceQueue } from '../../shared/review-queue-api';
 import { navigate } from '../../shared/router';
 import type { ConferenceEntry } from '../../shared/work-address';
-import { Button, EmptyState, ErrorState, LoadingState, Toast, ToastRegion } from '../../ui';
+import { ErrorState, LoadingState, Toast, ToastRegion } from '../../ui';
 import frameStyles from '../task/evidence-review/review-frame.module.css';
+import { ConferenceEnd } from './conference-end';
 import { ConferenceEvidence } from './conference-evidence';
 import { ConferenceProgress } from './conference-progress';
-import { handoffText, itemKey, nextUndecided, sessionOf, skipToEnd, type Decision, type Session } from './conference-queue';
+import { handoffText, itemKey, nextUndecided, sameTask, sessionOf, settledKeys, skipToEnd, type Decision, type QueueItem, type Session } from './conference-queue';
 import styles from './conference-page.module.css';
 
 export interface ConferencePageProps {
@@ -27,6 +28,7 @@ function ConferenceJourney({ session, version, onClose }: ConferenceJourneyProps
   const [handoff, setHandoff] = useState<string | null>(null);
   const [items, setItems] = useState(session.items);
   const [skipped, setSkipped] = useState<ReadonlySet<string>>(new Set());
+  const [ended, setEnded] = useState(session.items.length === 0);
   const live: Session = { ...session, items };
   const current = items[index];
 
@@ -35,35 +37,45 @@ function ConferenceJourney({ session, version, onClose }: ConferenceJourneyProps
     setIndex(target);
   }
 
-  function decided(action: 'aceitar' | 'recusar'): boolean {
-    const updated = new Map(decisions).set(itemKey(current), action === 'aceitar' ? 'aceita' : 'recusada');
-    setDecisions(updated);
-    const target = nextUndecided(items, index, updated);
-    if (target === null) return false;
-    const following = items[target];
-    const changesTask = following.spec !== current.spec || following.task !== current.task;
-    setHandoff(changesTask ? handoffText(live, updated, current, following, skipped) : null);
+  function follow(target: number, order: QueueItem[], results: ReadonlyMap<string, Decision>, marked: ReadonlySet<string>) {
+    const following = order[target];
+    setHandoff(sameTask(following, current) ? null : handoffText({ ...session, items: order }, results, current, following, marked));
+    setItems(order);
     setIndex(target);
-    return true;
   }
 
-  function skip(): boolean {
-    const moved = skipToEnd(items, index, decisions);
-    if (!moved) return false;
+  function decided(action: 'aceitar' | 'recusar') {
+    const updated = new Map(decisions).set(itemKey(current), action === 'aceitar' ? 'aceita' : 'recusada');
+    setDecisions(updated);
+    const target = nextUndecided(items, index, settledKeys(updated, skipped));
+    if (target === null) setEnded(true);
+    else follow(target, items, updated, skipped);
+  }
+
+  function skip() {
     const marked = new Set(skipped).add(itemKey(current));
-    const following = moved.items[moved.index];
-    const changesTask = following.spec !== current.spec || following.task !== current.task;
     setSkipped(marked);
-    setItems(moved.items);
-    setIndex(moved.index);
-    setHandoff(changesTask ? handoffText({ ...session, items: moved.items }, decisions, current, following, marked) : null);
-    return true;
+    const moved = skipToEnd(items, index, settledKeys(decisions, marked));
+    if (moved) follow(moved.index, moved.items, decisions, marked);
+    else setEnded(true);
+  }
+
+  function reviewSkipped() {
+    setHandoff(null);
+    setItems(session.items);
+    setIndex(session.items.findIndex((item) => !decisions.has(itemKey(item))));
+    setSkipped(new Set());
+    setEnded(false);
   }
 
   function withdrawn() {
     const rest = new Map(decisions);
     rest.delete(itemKey(current));
     setDecisions(rest);
+  }
+
+  if (ended) {
+    return <ConferenceEnd session={session} decisions={decisions} skipped={skipped} version={version} onReviewSkipped={reviewSkipped} onClose={onClose} />;
   }
 
   const queue = {
@@ -103,16 +115,6 @@ export function ConferencePage({ entry, version }: ConferencePageProps) {
   function body() {
     if (!session && queue.kind === 'error') return <ErrorState className={styles.state} description={queue.message} onRetry={queue.retry} />;
     if (!session) return <LoadingState className={styles.state} label="Carregando a fila" />;
-    if (session.items.length === 0) {
-      return (
-        <EmptyState
-          className={styles.state}
-          title="Sem evidências a conferir"
-          description="Nada espera o seu aval agora."
-          action={<Button onClick={close}>Voltar ao Início</Button>}
-        />
-      );
-    }
     return <ConferenceJourney session={session} version={version} onClose={close} />;
   }
 

@@ -6,7 +6,7 @@ import { Badge, type BadgeTone } from '../../../ui/badge/badge';
 import { ListIcon } from '../../../ui/view-switcher/view-icons';
 import { ViewSwitcher } from '../../../ui/view-switcher/view-switcher';
 import { CATEGORIES, type EvidenceCategory, type EvidenceEntry, evidenceEntries } from './evidence-items';
-import { EvidenceReview } from '../evidence-review/evidence-review';
+import { TaskReview } from '../evidence-review/task-review';
 import { GridIcon } from './grid-icon';
 import styles from './evidence-list.module.css';
 
@@ -148,7 +148,7 @@ export function EvidenceList({ detail, headingId }: EvidenceListProps) {
   const current = entries.find((entry) => entry.name === openName);
 
   const open = (entry: EvidenceEntry) => {
-    if (entry.review?.status === 'a conferir' && detail.state.status === REVIEWING_STATUS) {
+    if (entry.review?.status === 'a conferir' && detail.state.status === REVIEWING_STATUS && !detail.archived) {
       navigate(conferenceHref({ spec: detail.spec, task: detail.state.id, evidence: entry.id }));
       return;
     }
@@ -216,7 +216,7 @@ export function EvidenceList({ detail, headingId }: EvidenceListProps) {
           </section>
         );
       })}
-      {current ? <EvidenceReview spec={detail.spec} task={detail.state.id} taskStatus={detail.state.status} entries={navigable} current={current} onNavigate={setOpenName} onClose={() => setOpenName(null)} /> : null}
+      {current ? <TaskReview spec={detail.spec} task={detail.state.id} taskStatus={detail.state.status} archived={detail.archived} entries={navigable} current={current} onNavigate={setOpenName} onClose={() => setOpenName(null)} /> : null}
     </>
   );
 }

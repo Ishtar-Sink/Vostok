@@ -183,7 +183,7 @@ describe('Navegação da fila', () => {
     mockFiles();
     const onPrevious = vi.fn();
     const onNext = vi.fn();
-    const { container, onNavigate } = openInQueue({ position: '2 de 5', onPrevious, onNext, onDecided: vi.fn(() => true) });
+    const { container, onNavigate } = openInQueue({ position: '2 de 5', onPrevious, onNext, onDecided: vi.fn() });
     expect(screen.getByText('2 de 5')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Próxima (→)' }));
     expect(onNext).toHaveBeenCalledTimes(1);
@@ -194,7 +194,7 @@ describe('Navegação da fila', () => {
 
   it('desliga o botão sem a função da fila', () => {
     mockFiles();
-    openInQueue({ position: '1 de 5', onNext: vi.fn(), onDecided: vi.fn(() => true) });
+    openInQueue({ position: '1 de 5', onNext: vi.fn(), onDecided: vi.fn() });
     expect((screen.getByRole('button', { name: 'Anterior (←)' }) as HTMLButtonElement).disabled).toBe(true);
     expect((screen.getByRole('button', { name: 'Próxima (→)' }) as HTMLButtonElement).disabled).toBe(false);
   });
@@ -202,20 +202,11 @@ describe('Navegação da fila', () => {
   it('entrega a decisão à fila depois de aceitar', async () => {
     mockFiles();
     vi.mocked(acceptEvidence).mockResolvedValue({ ok: true });
-    const onDecided = vi.fn(() => true);
+    const onDecided = vi.fn();
     const { onNavigate } = openInQueue({ position: '1 de 2', onDecided });
     await acceptCurrent();
     await waitFor(() => expect(onDecided).toHaveBeenCalledWith('aceitar'));
     expect(onNavigate).not.toHaveBeenCalled();
-    expect(screen.queryByText('Não há outra evidência a conferir na fila.')).toBeNull();
-  });
-
-  it('avisa quando a fila não tem outra a conferir', async () => {
-    mockFiles();
-    vi.mocked(acceptEvidence).mockResolvedValue({ ok: true });
-    openInQueue({ position: '1 de 1', onDecided: vi.fn(() => false) });
-    await acceptCurrent();
-    expect((await screen.findByText('Não há outra evidência a conferir na fila.')).getAttribute('role')).toBe('status');
   });
 
   it('A abre o aceite e R a recusa só com a fila', () => {
@@ -225,7 +216,7 @@ describe('Navegação da fila', () => {
     expect(screen.queryByRole('dialog')).toBeNull();
     alone.unmount();
 
-    const { container } = openInQueue({ position: '1 de 2', onDecided: vi.fn(() => true) });
+    const { container } = openInQueue({ position: '1 de 2', onDecided: vi.fn() });
     fireEvent.keyDown(container.firstElementChild!, { key: 'a' });
     expect(screen.getByRole('dialog', { name: 'Aceitar a evidência' })).toBeTruthy();
     fireEvent.click(within(screen.getByRole('dialog', { name: 'Aceitar a evidência' })).getByRole('button', { name: 'Cancelar' }));
@@ -233,20 +224,19 @@ describe('Navegação da fila', () => {
     expect(screen.getByRole('dialog', { name: 'Recusar a evidência' })).toBeTruthy();
   });
 
-  it('S entrega o pulo à fila e avisa quando não há outra', () => {
+  it('S e o botão Pular entregam o pulo à fila', () => {
     mockFiles();
-    const onSkip = vi.fn(() => false);
-    const { container } = openInQueue({ position: '1 de 1', onDecided: vi.fn(() => true), onSkip });
+    const onSkip = vi.fn();
+    const { container } = openInQueue({ position: '1 de 1', onDecided: vi.fn(), onSkip });
     fireEvent.keyDown(container.firstElementChild!, { key: 's' });
     fireEvent.click(screen.getByRole('button', { name: 'Pular' }));
     expect(onSkip).toHaveBeenCalledTimes(2);
-    expect(screen.getByText('Não há outra evidência a conferir na fila.').getAttribute('role')).toBe('status');
   });
 
   it('os atalhos não valem com o foco num campo de texto', () => {
     mockFiles();
-    const onSkip = vi.fn(() => true);
-    const { container } = openInQueue({ position: '1 de 2', onDecided: vi.fn(() => true), onSkip });
+    const onSkip = vi.fn();
+    const { container } = openInQueue({ position: '1 de 2', onDecided: vi.fn(), onSkip });
     fireEvent.keyDown(container.firstElementChild!, { key: 'r' });
     const field = screen.getByRole('textbox', { name: 'Motivo da recusa' });
     fireEvent.keyDown(field, { key: 's' });
@@ -259,7 +249,7 @@ describe('Navegação da fila', () => {
     mockFiles();
     vi.mocked(withdrawReview).mockResolvedValue({ ok: true });
     const onWithdrawn = vi.fn();
-    openInQueue({ position: '1 de 2', onDecided: vi.fn(() => true), onWithdrawn }, entry({ review: { status: 'conferida', sha256: 'h1' } }));
+    openInQueue({ position: '1 de 2', onDecided: vi.fn(), onWithdrawn }, entry({ review: { status: 'conferida', sha256: 'h1' } }));
     fireEvent.click(screen.getByRole('button', { name: 'Retirar conferência' }));
     fireEvent.input(screen.getByRole('textbox', { name: 'Motivo da retirada' }), { target: { value: 'engano' } });
     fireEvent.click(within(screen.getByRole('dialog', { name: 'Retirar a decisão' })).getByRole('button', { name: 'Retirar' }));

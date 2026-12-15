@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { ConferenceQueue } from '../../shared/review-queue-api';
-import { decidedText, handoffText, itemKey, nextUndecided, positionText, sessionOf, skipToEnd, taskSegments, type Decision } from './conference-queue';
+import { decidedText, handoffText, itemKey, nextUndecided, positionText, sessionOf, settledKeys, skipToEnd, taskSegments, type Decision } from './conference-queue';
 
 const ev = (id: string, title: string) => ({ id, title, type: 'log' as const, notes: {}, hash: 'h' });
 
@@ -89,6 +89,12 @@ describe('fila da conferência', () => {
   it('pular sem outra a conferir devolve null', () => {
     const others = decided([itemKey(items[0]), 'aceita'], [itemKey(items[2]), 'aceita'], [itemKey(items[3]), 'recusada']);
     expect(skipToEnd(items, 1, others)).toBeNull();
+  });
+
+  it('a fila não oferece de novo as puladas', () => {
+    const settled = settledKeys(decided([itemKey(items[1]), 'aceita']), new Set([itemKey(items[0]), itemKey(items[2])]));
+    expect(nextUndecided(items, 1, settled)).toBe(3);
+    expect(skipToEnd(items, 3, settled)).toBeNull();
   });
 
   it('o aviso da troca conta as puladas', () => {

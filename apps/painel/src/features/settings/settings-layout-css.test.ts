@@ -40,7 +40,7 @@ describe('CSS da grade das configurações', () => {
   });
 
   it('abaixo de 720 px a grade vira uma coluna e a lista deixa de ser fixa', () => {
-    const small = mediaBlock(css, 'max-width: 719px');
+    const small = mediaBlock(css, 'max-width: 719.98px');
     expect(small).toContain('grid-template-columns: minmax(0, 1fr)');
     expect(small).toContain('position: static');
   });

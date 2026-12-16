@@ -1,7 +1,7 @@
 // Grava em .webm, com o recordVideo do Playwright, as ações de PAINEL_ACOES numa URL do painel.
 // Uso: node scripts/video.mjs <url> <arquivo.webm> <largura,altura>
 // PAINEL_ACOES: ações separadas por ";;", executadas em ordem com uma pausa curta entre elas:
-//   clicar <seletor> | arrastar <seletor> <dx> <dy> | tecla <tecla> | esperar <ms> | aguardar <seletor>
+//   clicar <seletor> | digitar <seletor>::<texto> | arrastar <seletor> <dx> <dy> | tecla <tecla> | esperar <ms> | aguardar <seletor>
 // `aguardar` espera o seletor ficar visível, até WAIT_MS; `clicar` e `arrastar` falham na hora. Ação desconhecida ou seletor ausente falha com código 1. O vídeo não desenha o cursor; um ponto injetado o mostra.
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -67,6 +67,10 @@ async function run(page, action) {
   const rest = words.join(' ');
   if (command === 'clicar') {
     await (await locate(page, rest)).click();
+  } else if (command === 'digitar') {
+    const split = rest.lastIndexOf('::');
+    const target = await locate(page, rest.slice(0, split));
+    await target.pressSequentially(rest.slice(split + 2), { delay: 120 });
   } else if (command === 'arrastar') {
     const dy = Number(words.pop());
     const dx = Number(words.pop());

@@ -6,6 +6,10 @@
 # PAINEL_CLICAR (seletores do Playwright separados por ;;) clica em cada um antes do print, e falha se algum não existir;
 # PAINEL_ACOES grava, no lugar do print, um vídeo quando o arquivo termina em .webm (scripts/video.mjs): ações separadas
 # por ;; entre `clicar <seletor>`, `arrastar <seletor> <dx> <dy>`, `tecla <tecla>` e `esperar <ms>`, com uma pausa curta entre elas;
+# PAINEL_DIGITAR (pares <seletor>::<texto> separados por ;;, divisão no último ::) digita antes de PAINEL_CLICAR; um arquivo .txt grava no lugar do print a medida dos
+# alvos de toque (scripts/alvos.mjs);
+# PAINEL_DIRETO=1 abre a página no próprio `vostok painel` (interface embutida, com o código de sessão que a gravação exige), sem o vite;
+# use só com PAINEL_PASTA temporária, porque grava de verdade; sem PAINEL_PASTA o script recusa e sai com 2.
 # PAINEL_STORAGE (JSON) grava o localStorage antes de abrir a página.
 
 set -euo pipefail
@@ -41,20 +45,33 @@ wait_for() {
   done
 }
 
+if [ "${PAINEL_DIRETO:-}" = "1" ] && [ -z "${PAINEL_PASTA:-}" ]; then
+  echo "PAINEL_DIRETO=1 grava de verdade: defina PAINEL_PASTA com uma pasta temporária" >&2
+  exit 2
+fi
+
 API_PORT="$(free_port)"
 (cd "$ROOT" && exec "$BIN" painel --sem-navegador --porta "$API_PORT" --pasta "${PAINEL_PASTA:-$ROOT}") >"$WORK/api.log" 2>&1 &
 PIDS+=("$!")
 wait_for "http://127.0.0.1:$API_PORT/api/marca"
 
-WEB_PORT="$(free_port)"
-(cd "$PAINEL_DIR" && PAINEL_API="http://127.0.0.1:$API_PORT" exec pnpm exec vite --port "$WEB_PORT" --strictPort) >"$WORK/vite.log" 2>&1 &
-PIDS+=("$!")
-wait_for "http://127.0.0.1:$WEB_PORT/"
+if [ "${PAINEL_DIRETO:-}" = "1" ]; then
+  BASE_URL="http://127.0.0.1:$API_PORT"
+else
+  WEB_PORT="$(free_port)"
+  (cd "$PAINEL_DIR" && PAINEL_API="http://127.0.0.1:$API_PORT" exec pnpm exec vite --port "$WEB_PORT" --strictPort) >"$WORK/vite.log" 2>&1 &
+  PIDS+=("$!")
+  wait_for "http://127.0.0.1:$WEB_PORT/"
+  BASE_URL="http://127.0.0.1:$WEB_PORT"
+fi
 
 mkdir -p "$(dirname "$OUTPUT")"
 CAPTURE=print.mjs
-case "$OUTPUT" in *.webm) CAPTURE=video.mjs ;; esac
-(cd "$PAINEL_DIR" && node "scripts/$CAPTURE" "http://127.0.0.1:$WEB_PORT$ROUTE" "$OUTPUT" "$SIZE") >"$WORK/print.log" 2>&1 \
+case "$OUTPUT" in
+  *.webm) CAPTURE=video.mjs ;;
+  *.txt) CAPTURE=alvos.mjs ;;
+esac
+(cd "$PAINEL_DIR" && node "scripts/$CAPTURE" "$BASE_URL$ROUTE" "$OUTPUT" "$SIZE") >"$WORK/print.log" 2>&1 \
   || { cat "$WORK/print.log" >&2; exit 1; }
 
 [ -s "$OUTPUT" ] || { cat "$WORK/print.log" >&2; exit 1; }

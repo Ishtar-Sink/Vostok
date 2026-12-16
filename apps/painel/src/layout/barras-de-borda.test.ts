@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import settingsCss from '../features/settings/settings-page.module.css?raw';
+import saveBarCss from '../features/settings/settings-savebar.module.css?raw';
 import { blockOf, ruleBlocks } from '../theme/css-blocks';
 import layoutCss from './layout.module.css?raw';
 
@@ -28,10 +28,9 @@ describe('trilha e barras da página', () => {
   });
 
   it('a barra de salvar das configurações vai da barra lateral à borda direita', () => {
-    const actions = blockOf(settingsCss, '.actions');
-    expect(actions['--bleed']).toBe('calc(var(--page-pad, var(--s6)) + max(0px, (100cqi - 1440px) / 2))');
-    expect(actions['margin-inline']).toBe('calc(var(--bleed) * -1)');
-    expect(actions.padding).toBe('var(--s3) var(--bleed)');
-    expect(blockOf(settingsCss, '.actions', '(max-width: 760px)')['padding-right']).toBe('var(--bleed)');
+    const bar = blockOf(saveBarCss, '.bar');
+    expect(bar['--bleed']).toBe('calc(var(--page-pad, var(--s6)) + max(0px, (100cqi - 1440px) / 2))');
+    expect(bar.margin).toBe('0 calc(var(--bleed) * -1) calc(var(--page-pad, var(--s6)) * -1)');
+    expect(bar.padding).toBe('var(--s3) var(--bleed)');
   });
 });

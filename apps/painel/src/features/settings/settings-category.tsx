@@ -9,7 +9,11 @@ import type { SettingsGroupView } from './settings-fields';
 import { SettingField } from './setting-field';
 import styles from './settings-category.module.css';
 
-const PANEL_PORT_KEY = 'main.panel_port';
+export const PANEL_PORT_KEY = 'main.panel_port';
+export function panelNote(address: string): string {
+  return `Vale na próxima vez que o painel abrir. Agora ele está em ${address}.`;
+}
+
 const NOTHING_DAILY = 'Nada aqui é do dia a dia. São os nomes que o harness lê nos arquivos: trocar um valor não converte o que já existe. Tudo fica no Avançado.';
 
 /** O painel da categoria: as essenciais à vista e o Avançado recolhido no pé, em subgrupos quando aberto. */
@@ -34,7 +38,7 @@ export function SettingsCategory({ group, values, errors, changed, highlighted, 
       error={errors[key.chave]}
       changed={changed.has(key.chave)}
       highlighted={highlighted === key.chave}
-      note={key.chave === PANEL_PORT_KEY ? `Vale na próxima vez que o painel abrir. Agora ele está em ${panelAddress}.` : undefined}
+      note={key.chave === PANEL_PORT_KEY ? panelNote(panelAddress) : undefined}
       onChange={(valor) => onChange(key.chave, valor)}
       onUndo={onUndo}
     />

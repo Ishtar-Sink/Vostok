@@ -4,6 +4,7 @@ import { saveAllSettings } from '../../shared/api';
 import { navigate } from '../../shared/router';
 import { SETTINGS_FIXTURE } from './settings-fixture';
 import { SettingsPage } from './settings-page';
+import { stubMatchMedia } from './match-media-stub';
 
 vi.mock('../../shared/api', async (original) => ({
   ...(await original<typeof import('../../shared/api')>()),
@@ -38,6 +39,7 @@ const openGroup = (name: string) => fireEvent.click(within(nav()).getByRole('but
 const field = (label: string) => screen.getByLabelText(label) as HTMLInputElement;
 
 beforeEach(() => {
+  stubMatchMedia(false);
   save.mockReset();
   vi.mocked(navigate).mockReset();
   window.location.hash = '';
@@ -99,16 +101,15 @@ describe('SettingsPage', () => {
     fireEvent.input(field('Limite de decisões'), { target: { value: '5' } });
     openGroup('Memória e contexto');
     fireEvent.input(field('Máximo de resultados da busca'), { target: { value: '9' } });
-    expect(screen.getByText('2 mudanças', { selector: 'strong' }).closest('p')?.textContent).toBe('2 mudanças em Condução, Memória e contexto');
+    expect(screen.getByText('2 mudanças', { selector: 'strong' }).closest('[role="status"]')?.textContent).toBe('2 mudanças em Condução, Memória e contexto');
     fireEvent.click(button('Salvar'));
     await waitFor(() => expect(save).toHaveBeenCalledTimes(1));
     expect(save).toHaveBeenCalledWith(
       { 'autonomy.yml': SETTINGS_FIXTURE.arquivos['autonomy.yml'], 'memory.yml': SETTINGS_FIXTURE.arquivos['memory.yml'] },
       { 'autonomy.max_decisions': 5, 'memory.search_max_results': 9 },
     );
-    expect((await screen.findByRole('status')).tagName).toBe('ASIDE');
-    expect((await screen.findByRole('status')).textContent).toBe('Configurações salvas.');
-    expect(screen.getByText('Nenhuma mudança.')).toBeTruthy();
+    expect((await screen.findByRole('status')).textContent).toBe('Salvo em vostok/config/autonomy.yml e memory.yml.');
+    expect(screen.queryByText('Nenhuma mudança.')).toBeNull();
   });
 
   it('chave estrutural pede confirmação com o aviso antes de gravar', async () => {
@@ -157,6 +158,7 @@ describe('SettingsPage', () => {
   });
 
   it('mostra os erros por chave do 422 no grupo da chave', async () => {
+    Element.prototype.scrollIntoView = vi.fn();
     mockRead(SETTINGS_FIXTURE);
     save.mockResolvedValue({ ok: false, status: 422, erros: { 'autonomy.max_decisions': 'o valor deve ser um número inteiro de 0 em diante' } });
     render(<SettingsPage />);
@@ -164,6 +166,7 @@ describe('SettingsPage', () => {
     fireEvent.input(field('Limite de decisões'), { target: { value: '3' } });
     openGroup('Execução');
     fireEvent.click(button('Salvar'));
+    fireEvent.click(await screen.findByRole('button', { name: 'Ir ao campo' }));
     await screen.findByRole('heading', { name: 'Condução' });
     expect(await screen.findByText('o valor deve ser um número inteiro de 0 em diante')).toBeTruthy();
     expect(field('Limite de decisões').getAttribute('aria-invalid')).toBe('true');
@@ -178,7 +181,6 @@ describe('SettingsPage', () => {
     fireEvent.input(field('Limite de decisões'), { target: { value: '3' } });
     fireEvent.click(button('Salvar'));
     const alert = await screen.findByRole('alert');
-    expect(alert.tagName).toBe('ASIDE');
     expect(alert.textContent).toContain('O arquivo autonomy.yml mudou fora do painel.');
     fireEvent.click(within(alert).getByRole('button', { name: 'Recarregar' }));
     await waitFor(() => expect(fake).toHaveBeenCalledTimes(2));
@@ -191,6 +193,7 @@ describe('SettingsPage', () => {
     fireEvent.input(field('Limite de decisões'), { target: { value: '' } });
     fireEvent.click(button('Salvar'));
     expect(await screen.findByText('Informe um número inteiro.')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Ir ao campo' })).toBeTruthy();
     expect(save).not.toHaveBeenCalled();
   });
 
@@ -200,7 +203,7 @@ describe('SettingsPage', () => {
     await ready();
     expect(button('Salvar').disabled).toBe(true);
     fireEvent.input(field('Limite de decisões'), { target: { value: '8' } });
-    expect(screen.getByText('1 mudança', { selector: 'strong' }).closest('p')?.textContent).toBe('1 mudança em Condução');
+    expect(screen.getByText('1 mudança', { selector: 'strong' }).closest('[role="status"]')?.textContent).toBe('1 mudança em Condução');
     fireEvent.click(button('Descartar'));
     expect(field('Limite de decisões').value).toBe('0');
     expect(screen.getByText('Nenhuma mudança.')).toBeTruthy();

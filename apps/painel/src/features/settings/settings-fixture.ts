@@ -43,6 +43,10 @@ export const SETTINGS_FIXTURE: AllSettings = {
     key({ chave: 'loops.brake_multiplier', arquivo: 'loops.yml', tipo: 'numero', rotulo: 'Multiplicador do freio', categoria: 'Condução', nivel: 'avancado', subgrupo: 'Voltas', valor: 2 }),
     key({ chave: 'autonomy.checks', arquivo: 'autonomy.yml', tipo: 'yaml', rotulo: 'Checagens das decisões', categoria: 'Condução', nivel: 'avancado', subgrupo: 'Aval', valor: 'a: 1' }),
     key({ chave: 'tasks.copy_evidence', arquivo: 'tasks.yml', tipo: 'booleano', rotulo: 'Cópia das evidências', categoria: 'Evidências', nivel: 'essencial', subgrupo: null, valor: true }),
+    key({ chave: 'main.review_rounds.spec', arquivo: 'main.yml', tipo: 'numero', rotulo: 'Rodadas da revisão da spec', categoria: 'Revisões', nivel: 'essencial', subgrupo: null, valor: 1, ajuda: 'Rodadas da revisão sem contexto da spec, de 1 a 5.' }),
+    key({ chave: 'main.review_rounds.plan', arquivo: 'main.yml', tipo: 'numero', rotulo: 'Rodadas da revisão do plano', categoria: 'Revisões', nivel: 'essencial', subgrupo: null, valor: 1, ajuda: 'Rodadas da revisão sem contexto do plano, de 1 a 5.' }),
+    key({ chave: 'main.project_rounds.decompose', arquivo: 'main.yml', tipo: 'numero', rotulo: 'Rodadas da decomposição', categoria: 'Revisões', nivel: 'avancado', subgrupo: 'Rodadas das etapas do projeto', valor: 2, ajuda: 'Teto de rodadas da etapa no projeto.' }),
+    key({ chave: 'documents.cutoff_hour', arquivo: 'documents.yml', tipo: 'texto', rotulo: 'Horário de corte', categoria: 'Documentos finais', nivel: 'essencial', subgrupo: null, valor: '18:00', ajuda: 'Hora em que o documento fecha o dia.' }),
   ],
   categorias: [
     { nome: 'Painel e projeto', ancora: 'painel', resumo: 'Porta, ferramenta de IA' },

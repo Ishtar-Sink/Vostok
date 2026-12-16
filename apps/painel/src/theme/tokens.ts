@@ -37,6 +37,7 @@ export const light = {
   dangerSoft: '#FDE2E9',
   info: '#0369A1',
   infoSoft: '#DAEEFB',
+  mark: '#FDE68A',
 
   shadowSm: '0 1px 2px rgba(42, 24, 96, 0.08)',
   shadowMd: '0 4px 12px rgba(42, 24, 96, 0.10), 0 1px 3px rgba(42, 24, 96, 0.06)',
@@ -79,6 +80,7 @@ export const dark = {
   dangerSoft: '#4A1526',
   info: '#4CC2FF',
   infoSoft: '#0E3450',
+  mark: '#6B4F0A',
 
   shadowSm: '0 1px 2px rgba(0, 0, 0, 0.45)',
   shadowMd: '0 6px 16px rgba(0, 0, 0, 0.50), 0 0 0 1px rgba(167, 139, 250, 0.08)',

@@ -88,3 +88,17 @@ section.panel {
 .advanced .subgroup + div {
   border-top: 0;
 }
+
+@media (max-width: 719.98px) {
+  .header {
+    padding-inline: var(--s4);
+  }
+
+  .note {
+    margin-inline: var(--s4);
+  }
+
+  .advanced .advancedToggle {
+    padding-inline: var(--s4);
+  }
+}

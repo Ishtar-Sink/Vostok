@@ -4,6 +4,7 @@ import { saveAllSettings } from '../../shared/api';
 import { navigate } from '../../shared/router';
 import { SETTINGS_FIXTURE } from './settings-fixture';
 import { SettingsPage } from './settings-page';
+import { stubMatchMedia } from './match-media-stub';
 
 vi.mock('../../shared/api', async (original) => ({
   ...(await original<typeof import('../../shared/api')>()),
@@ -32,7 +33,7 @@ const nav = () => screen.getByRole('navigation', { name: 'Categorias' });
 const categoryButton = (name: string) => within(nav()).getByRole('button', { name: new RegExp(name) });
 const advancedToggle = () => screen.getByRole('button', { name: /Avançado/ });
 const field = (label: string) => screen.getByLabelText(label) as HTMLInputElement;
-const barText = () => document.querySelector('[class*="pending"]')?.textContent;
+const barText = () => document.querySelector('[data-state] [role="status"]')?.textContent;
 
 async function open(name: string) {
   mockRead(SETTINGS_FIXTURE);
@@ -45,6 +46,7 @@ beforeAll(() => {
 });
 
 beforeEach(() => {
+  stubMatchMedia(false);
   save.mockReset();
   vi.mocked(navigate).mockReset();
   window.location.hash = '';

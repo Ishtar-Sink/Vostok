@@ -1,0 +1,6 @@
+.mark {
+  background: var(--mark);
+  color: var(--text);
+  border-radius: 3px;
+  padding: 0 1px;
+}

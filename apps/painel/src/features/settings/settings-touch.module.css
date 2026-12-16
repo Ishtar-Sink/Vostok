@@ -1,0 +1,6 @@
+@media (max-width: 719.98px) {
+  .touch :is(input, select, textarea, button, [role='switch'], [role='radio']) {
+    min-height: var(--tap-min);
+    min-width: var(--tap-min);
+  }
+}

@@ -12,7 +12,7 @@ const base = blockOf(tokensCss, ':root');
 const ESTADOS = ['primary', 'accent', 'success', 'warning', 'danger', 'info'] as const;
 const TEXTOS = ['text', 'textMuted', 'textFaint'] as const;
 const FUNDOS = ['bg', 'surface', 'surfaceMuted'] as const;
-const TOKENS_POR_TEMA = 30;
+const TOKENS_POR_TEMA = 31;
 
 describe('tokens da identidade A2', () => {
   it('o tema claro segue os valores do A2', () => {
@@ -49,6 +49,13 @@ describe('tokens da identidade A2', () => {
     expect(radii.md).toBe(10);
     expect(radii.lg).toBe(14);
     expect(radii.xl).toBe(20);
+  });
+
+  it('--mark existe nos dois temas e o texto sobre ele tem contraste AA', () => {
+    expect(claro['--mark']).toBe('#fde68a');
+    expect(escuro['--mark']).toBe('#6b4f0a');
+    expect(contrastRatio(light.text, light.mark)).toBeGreaterThanOrEqual(4.5);
+    expect(contrastRatio(dark.text, dark.mark)).toBeGreaterThanOrEqual(4.5);
   });
 
   it('texto e cores de estado têm contraste AA nos dois temas', () => {

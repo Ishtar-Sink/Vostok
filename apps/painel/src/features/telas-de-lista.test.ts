@@ -13,7 +13,11 @@ import textInput from './settings/fields/text-input.tsx?raw';
 import settingFieldCss from './settings/setting-field.module.css?raw';
 import settingField from './settings/setting-field.tsx?raw';
 import settingsCategoryCss from './settings/settings-category.module.css?raw';
+import searchMark from './settings/search-mark.tsx?raw';
 import settingsCategory from './settings/settings-category.tsx?raw';
+import settingsResults from './settings/settings-results.tsx?raw';
+import settingsSaveBar from './settings/settings-savebar.tsx?raw';
+import settingsSearchField from './settings/settings-search-field.tsx?raw';
 import settingsLayout from './settings/settings-layout.tsx?raw';
 import settingsNavCss from './settings/settings-nav.module.css?raw';
 import settingsNav from './settings/settings-nav.tsx?raw';
@@ -37,6 +41,10 @@ const screens = {
   'settings-layout': settingsLayout,
   'settings-nav': settingsNav,
   'settings-category': settingsCategory,
+  'settings-search-field': settingsSearchField,
+  'settings-results': settingsResults,
+  'settings-savebar': settingsSaveBar,
+  'search-mark': searchMark,
   'work-frame': workFrame,
   'work-page': workPage,
   'work-controls': workControls,

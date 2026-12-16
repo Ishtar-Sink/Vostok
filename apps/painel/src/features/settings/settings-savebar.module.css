@@ -1,0 +1,118 @@
+.bar {
+  --bleed: calc(var(--page-pad, var(--s6)) + max(0px, (100cqi - 1440px) / 2));
+  position: sticky;
+  bottom: 0;
+  z-index: 30;
+  display: flex;
+  align-items: center;
+  gap: var(--s3);
+  min-height: 64px;
+  margin: 0 calc(var(--bleed) * -1) calc(var(--page-pad, var(--s6)) * -1);
+  padding: var(--s3) var(--bleed);
+  border-top: 1px solid var(--border);
+  background: var(--surface);
+  box-shadow: 0 -6px 10px -6px var(--border-strong);
+}
+
+.text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s2);
+  color: var(--text-muted);
+  font-size: var(--font-size-sm);
+}
+
+.text strong {
+  color: var(--text);
+}
+
+.bar[data-state='invalid'] .text,
+.bar[data-state='refused'] .text {
+  color: var(--danger);
+}
+
+.bar[data-state='saved'] .text {
+  color: var(--success);
+  font-weight: 600;
+}
+
+.structural {
+  color: var(--warning);
+  font-weight: 600;
+}
+
+.jump {
+  color: inherit;
+  text-decoration: underline;
+  font-weight: 700;
+  padding: 0;
+  min-height: 0;
+}
+
+.spinner {
+  width: 16px;
+  height: 16px;
+  border: 2px solid currentColor;
+  border-right-color: transparent;
+  border-radius: 50%;
+  animation: giro 0.8s linear infinite;
+}
+
+@keyframes giro {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.bar > aside {
+  flex-basis: 100%;
+}
+
+.leave textarea {
+  display: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .spinner {
+    animation: none;
+  }
+}
+
+@media (max-width: 719.98px) {
+  .bar {
+    --bleed: var(--page-pad, var(--s4));
+    bottom: calc(var(--space) * 14 + env(safe-area-inset-bottom));
+    min-height: 60px;
+    padding: var(--s2) var(--s4);
+    gap: var(--s2);
+    margin-inline: calc(var(--page-pad, var(--s4)) * -1);
+  }
+
+  .jump {
+    min-height: var(--tap-min);
+    padding: 0 var(--s2);
+  }
+}
+
+.bar .discard {
+  color: var(--text);
+}
+
+.bar .discard:disabled {
+  color: var(--text-faint);
+}
+
+.bar .save:disabled {
+  border-color: var(--primary);
+  background: var(--primary);
+  color: var(--primary-on);
+  opacity: 0.5;
+}
+
+.bar[data-state='invalid'] .text strong,
+.bar[data-state='refused'] .text strong {
+  color: inherit;
+}

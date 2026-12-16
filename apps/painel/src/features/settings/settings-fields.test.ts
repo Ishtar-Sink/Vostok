@@ -15,6 +15,7 @@ describe('settingsFields', () => {
       'Nome da marca',
       'Cor principal da marca',
       'Fonte dos títulos',
+      'Horário de corte',
     ]);
     expect(groups.find((group) => group.name === 'Pastas e formato')?.keys.map((key) => key.chave)).toEqual([
       'tasks.change_subsection',

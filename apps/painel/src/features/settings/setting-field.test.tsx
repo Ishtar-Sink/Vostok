@@ -109,4 +109,13 @@ describe('SettingField', () => {
     expect(screen.getByText('customize a marca')).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Copiar o pedido' })).toBeTruthy();
   });
+
+  it('marca os trechos achados no nome, na descrição e na chave quando recebe terms', () => {
+    const setting = key({ chave: 'documents.cutoff_hour', tipo: 'texto', rotulo: 'Horário de corte', ajuda: 'Hora do corte', valor: '18:00' });
+    const { container, unmount } = render(<SettingField setting={setting} value="18:00" terms={['horario']} onChange={() => {}} onUndo={() => {}} />);
+    expect([...container.querySelectorAll('mark')].map((item) => item.textContent)).toEqual(['Horário']);
+    unmount();
+    const plain = render(<SettingField setting={setting} value="18:00" onChange={() => {}} onUndo={() => {}} />);
+    expect(plain.container.querySelector('mark')).toBeNull();
+  });
 });

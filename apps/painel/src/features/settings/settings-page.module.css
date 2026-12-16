@@ -5,6 +5,7 @@
   gap: var(--s6);
   align-items: start;
   min-width: 0;
+  margin-bottom: var(--s6);
 }
 
 .layout > * {
@@ -16,47 +17,14 @@
   top: var(--settings-sticky-top);
 }
 
-/* A barra vai de borda a borda da área de conteúdo (da barra lateral à borda direita): a margem negativa
-   cobre o respiro da página e a sobra do `.pageInner` em telas largas, e o mesmo valor no padding alinha o
-   conteúdo à coluna do formulário. `--page-pad` e `100cqi` vêm do `.page` da casca. */
-.actions {
-  --bleed: calc(var(--page-pad, var(--s6)) + max(0px, (100cqi - 1440px) / 2));
-  position: sticky;
-  bottom: 0;
-  z-index: 2;
+.screen {
   display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: flex-end;
-  gap: var(--s3);
-  margin-inline: calc(var(--bleed) * -1);
-  padding: var(--s3) var(--bleed);
-  /* Espaço do botão flutuante Voltar ao topo, que fica no mesmo canto da barra. */
-  padding-right: calc(var(--bleed) + 168px);
-  border-top: 1px solid var(--border);
-  background: var(--bg-elevated);
-  box-shadow: var(--shadow-sm);
+  flex-direction: column;
+  min-height: calc(100dvh - var(--space) * 14 - var(--space) / 4 - 2 * var(--page-pad, var(--s6)));
 }
 
-.pending {
-  margin: 0 auto 0 0;
-  color: var(--text-muted);
-  font-size: var(--font-size-sm);
-}
-
-.pending strong {
-  color: var(--text);
-}
-
-.structural {
-  color: var(--warning);
-  font-weight: var(--font-weight-semibold, 600);
-}
-
-.actions > aside { flex-basis: 100%; }
-
-.leave textarea {
-  display: none;
+.screen > .layout {
+  flex: 1;
 }
 
 @media (max-width: 1099px) {
@@ -65,24 +33,17 @@
   }
 }
 
-@media (max-width: 719px) {
+@media (max-width: 719.98px) {
+  .screen {
+    min-height: calc(100dvh - var(--space) * 14 - var(--space) / 4 - var(--space) * 14 - env(safe-area-inset-bottom) - 2 * var(--page-pad, var(--s4)));
+  }
+
   .layout {
     grid-template-columns: minmax(0, 1fr);
+    gap: 0;
   }
 
   .layout > nav {
     position: static;
-  }
-}
-
-@media (max-width: 760px) {
-  .actions {
-    justify-content: stretch;
-    padding-right: var(--bleed);
-    padding-bottom: 64px;
-  }
-
-  .actions > button {
-    flex: 1;
   }
 }

@@ -1,44 +1,27 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { ALL_SETTINGS_URL, saveAllSettings, useResource, type AllSettings, type CatalogValue } from '../../shared/api';
-import { Button } from '../../ui/button/button';
-import { Callout } from '../../ui/callout/callout';
 import { ConfirmPopover } from '../../ui/confirm-popover/confirm-popover';
 import { ErrorState } from '../../ui/error-state/error-state';
+import { COMPACT_QUERY } from '../../ui/app-shell/app-shell.constants';
+import { useMediaQuery } from '../../ui/app-shell/use-media-query';
 import { LoadingState } from '../../ui/loading-state/loading-state';
 import { PageHeader } from '../../ui/page-header/page-header';
 import { changedValues, filesFor, localErrors, structuralChanges, type Draft } from './settings-draft';
 import { anchorOf, groupsOf } from './settings-fields';
-import { changeSummary } from './settings-summary';
+import { barState, type BarNotice } from './settings-bar-state';
 import { SettingsLayout } from './settings-layout';
+import { SettingsSaveBar } from './settings-savebar';
+import saveBarStyles from './settings-savebar.module.css';
+import { SettingsSearchField } from './settings-search-field';
+import { searchSettings } from './settings-search';
 import styles from './settings-page.module.css';
 import { useLeaveGuard } from './use-leave-guard';
 
-interface Notice {
-  tone: 'success' | 'danger';
-  text: string;
-  conflict?: boolean;
-}
-
 const HIGHLIGHT_MS = 3000;
-
-function PendingText({ data, draft }: { data: AllSettings; draft: Draft }) {
-  const { count, categories, structural } = changeSummary(data, draft);
-  if (count === 0) return <p className={styles.pending}>Nenhuma mudança.</p>;
-  return (
-    <p className={styles.pending}>
-      <strong>{count === 1 ? '1 mudança' : `${count} mudanças`}</strong> em {categories.join(', ')}
-      {structural > 0 ? <span className={styles.structural}> · {structural} estrutural</span> : null}
-    </p>
-  );
-}
+const SAVED_MS = 6000;
 
 function groupOfKey(data: AllSettings, chave: string): string | null {
   return data.chaves.find((key) => key.chave === chave)?.categoria ?? null;
-}
-
-function firstGroupWithError(data: AllSettings, errors: Record<string, string>): string | null {
-  const key = data.chaves.find((item) => item.chave in errors);
-  return key ? key.categoria : null;
 }
 
 function structuralDescription(data: AllSettings, draft: Draft): string {
@@ -53,19 +36,24 @@ export function SettingsPage() {
   const [saved, setSaved] = useState<AllSettings | null>(null);
   const [draft, setDraft] = useState<Draft>({});
   const [errors, setErrors] = useState<Record<string, string>>({});
-  const [notice, setNotice] = useState<Notice | null>(null);
+  const [notice, setNotice] = useState<BarNotice | null>(null);
   const [saving, setSaving] = useState(false);
   const [confirming, setConfirming] = useState(false);
   const [group, setGroup] = useState<string | null>(null);
   const [highlighted, setHighlighted] = useState<string | null>(null);
   const [advancedOpen, setAdvancedOpen] = useState<Set<string>>(new Set());
+  const [query, setQuery] = useState('');
+  const compact = useMediaQuery(COMPACT_QUERY);
   const leaveRef = useRef<HTMLDivElement>(null);
   const scrollTarget = useRef<string | null>(null);
+  const focusTarget = useRef(false);
 
   const data = saved ?? (resource.kind === 'ready' ? resource.data : null);
   const changes = data ? changedValues(data, draft) : {};
   const changeCount = Object.keys(changes).length;
   const guard = useLeaveGuard(changeCount > 0);
+  const search = useMemo(() => (data ? searchSettings(data, query) : null), [data, query]);
+  const searching = search !== null && search.terms.length > 0;
 
   useEffect(() => {
     if (guard.target !== null) leaveRef.current?.querySelector('button')?.focus();
@@ -94,7 +82,17 @@ export function SettingsPage() {
     if (!target) return;
     target.scrollIntoView({ block: 'center' });
     scrollTarget.current = null;
+    if (focusTarget.current) {
+      target.querySelector<HTMLElement>('input, select, textarea, [role="switch"], button')?.focus({ preventScroll: true });
+      focusTarget.current = false;
+    }
   });
+
+  useEffect(() => {
+    if (notice?.kind !== 'saved') return;
+    const timer = setTimeout(() => setNotice(null), SAVED_MS);
+    return () => clearTimeout(timer);
+  }, [notice]);
 
   useEffect(() => {
     if (!highlighted) return;
@@ -124,7 +122,7 @@ export function SettingsPage() {
       const { [chave]: _removed, ...rest } = previous;
       return rest;
     });
-    if (notice?.tone === 'success') setNotice(null);
+    if (notice?.kind === 'saved') setNotice(null);
   }
 
   function toggleAdvanced(categoria: string) {
@@ -152,38 +150,35 @@ export function SettingsPage() {
     setNotice(null);
   }
 
-  function showErrors(found: Record<string, string>) {
-    setErrors(found);
-    const target = firstGroupWithError(data!, found);
-    if (target) setGroup(target);
-  }
 
   async function send() {
     setConfirming(false);
     setSaving(true);
+    const files = Object.keys(filesFor(data!, Object.keys(changes)));
     const result = await saveAllSettings(filesFor(data!, Object.keys(changes)), changes);
     setSaving(false);
     if (result.ok) {
       setSaved(result.data);
       setDraft({});
       setErrors({});
-      setNotice({ tone: 'success', text: 'Configurações salvas.' });
+      setNotice({ kind: 'saved', files });
     } else if (result.status === 409 && 'arquivo' in result) {
-      setNotice({ tone: 'danger', text: `O arquivo ${result.arquivo} mudou fora do painel.`, conflict: true });
+      setNotice({ kind: 'refused', text: `O arquivo ${result.arquivo} mudou fora do painel.`, conflict: true, fields: false });
     } else if (result.status === 422 && 'erros' in result) {
       const known = Object.fromEntries(Object.entries(result.erros).filter(([chave]) => groupOfKey(data!, chave)));
       const loose = Object.entries(result.erros).filter(([chave]) => !groupOfKey(data!, chave)).map(([, text]) => text);
-      showErrors(known);
-      setNotice(loose.length > 0 ? { tone: 'danger', text: loose.join(' ') } : null);
+      setErrors(known);
+      setNotice({ kind: 'refused', text: loose.join(' '), conflict: false, fields: true });
     } else if ('message' in result) {
-      setNotice({ tone: 'danger', text: result.message });
+      setNotice({ kind: 'refused', text: result.message, conflict: false, fields: false });
     }
   }
 
   function save() {
     const local = localErrors(data!, draft);
     if (Object.keys(local).length > 0) {
-      showErrors(local);
+      setNotice(null);
+      setErrors(local);
       return;
     }
     if (structuralChanges(data!, draft).length > 0) {
@@ -198,6 +193,39 @@ export function SettingsPage() {
     window.scrollTo(0, 0);
   }
 
+  function openAdvanced(categoria: string) {
+    setAdvancedOpen((open) => new Set(open).add(categoria));
+  }
+
+  function openResult(categoria: string, chave: string | null) {
+    setQuery('');
+    setGroup(categoria);
+    if (!chave) {
+      window.scrollTo(0, 0);
+      return;
+    }
+    openAdvanced(categoria);
+    setHighlighted(chave);
+    scrollTarget.current = chave;
+  }
+
+  function jumpToError() {
+    const key = data!.chaves.find((item) => item.chave in errors);
+    if (!key) return;
+    const inResults = searching && search.groups.some((item) => item.keys.some((found) => found.chave === key.chave));
+    if (!inResults) {
+      const anchor = anchorOf(data!, `#${key.chave}`);
+      setQuery('');
+      if (anchor) {
+        setGroup(anchor.categoria);
+        if (anchor.advanced) openAdvanced(anchor.categoria);
+      }
+    }
+    setHighlighted(key.chave);
+    scrollTarget.current = key.chave;
+    focusTarget.current = true;
+  }
+
   function reloadFromDisk() {
     setSaved(null);
     setNotice(null);
@@ -205,11 +233,12 @@ export function SettingsPage() {
   }
 
   return (
-    <>
+    <div className={styles.screen}>
       <PageHeader
         title="Configurações"
         subtitle="Os valores ficam em vostok/config. O que muda pouco fica em Avançado, no pé de cada categoria."
       />
+      <SettingsSearchField value={query} onChange={setQuery} compact={compact} />
       <SettingsLayout
         data={data}
         values={draft}
@@ -219,24 +248,19 @@ export function SettingsPage() {
         highlighted={highlighted}
         advancedOpen={advancedOpen}
         panelAddress={`127.0.0.1:${window.location.port}`}
+        search={searching ? search : null}
+        query={query}
         onGroupChange={openCategory}
         onToggleAdvanced={toggleAdvanced}
         onChange={change}
         onUndo={undo}
+        onOpenResult={openResult}
+        onClearSearch={() => setQuery('')}
       />
-      <div className={styles.actions}>
-        <PendingText data={data} draft={draft} />
-        {notice?.tone === 'success' ? <Callout tone="success" live="polite">{notice.text}</Callout> : null}
-        {notice?.tone === 'danger' ? <Callout tone="danger" role="alert" action={notice.conflict ? <Button onClick={reloadFromDisk}>Recarregar</Button> : undefined}>{notice.text}</Callout> : null}
-        <Button variant="ghost" disabled={changeCount === 0 || saving} onClick={discard}>
-          Descartar
-        </Button>
-        <Button variant="primary" disabled={changeCount === 0} loading={saving} onClick={save}>
-          Salvar
-        </Button>
+      <SettingsSaveBar state={barState({ data, draft, errors, saving, notice })} onDiscard={discard} onSave={save} onJump={jumpToError} onReload={reloadFromDisk}>
         <ConfirmPopover
           open={confirming}
-          className={styles.leave}
+          className={saveBarStyles.leave}
           title="Confirmar mudança estrutural"
           description={structuralDescription(data, draft)}
           fieldLabel="Observação"
@@ -249,7 +273,7 @@ export function SettingsPage() {
         <div ref={leaveRef}>
           <ConfirmPopover
             open={guard.target !== null}
-            className={styles.leave}
+            className={saveBarStyles.leave}
             title="Sair sem salvar?"
             description="As mudanças das configurações ainda não foram salvas e vão se perder."
             fieldLabel="Observação"
@@ -260,7 +284,7 @@ export function SettingsPage() {
             onCancel={guard.stay}
           />
         </div>
-      </div>
-    </>
+      </SettingsSaveBar>
+    </div>
   );
 }

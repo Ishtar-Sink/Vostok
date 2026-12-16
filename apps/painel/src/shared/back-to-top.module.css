@@ -1,7 +1,7 @@
 .button {
   position: fixed;
   right: 24px;
-  bottom: 24px;
+  bottom: calc(24px + var(--page-bar-height, 0px));
   z-index: 22;
   display: inline-flex;
   align-items: center;
@@ -34,6 +34,13 @@
 @media (max-width: 480px) {
   .button {
     right: 16px;
-    bottom: 16px;
+    bottom: calc(16px + var(--page-bar-height, 0px));
+  }
+}
+
+@media (max-width: 719.98px) {
+  .button {
+    bottom: calc(16px + var(--space) * 14 + env(safe-area-inset-bottom) + var(--page-bar-height, 0px));
+    min-height: var(--tap-min);
   }
 }

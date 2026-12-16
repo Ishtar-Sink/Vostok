@@ -76,6 +76,26 @@ describe('WorkControls', () => {
     expect(input.parentElement?.parentElement?.className).toMatch(/find/);
   });
 
+  it('a busca fica na linha da Vista e do Nível, depois deles', () => {
+    show();
+    const row = screen.getByRole('navigation', { name: 'Vista' }).parentElement?.parentElement as HTMLElement;
+    const inRow = within(row);
+    const level = inRow.getByRole('radiogroup', { name: 'Nível' });
+    const search = inRow.getByRole('searchbox', { name: 'Buscar por ID ou título' });
+    expect(level.compareDocumentPosition(search) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(inRow.queryByRole('group', { name: 'Estado' })).toBeNull();
+    expect(inRow.queryByRole('switch')).toBeNull();
+    const find = /\.find \{([^}]*)\}/.exec(frameCss)?.[1] ?? '';
+    expect(find).toMatch(/flex: 1 1 160px/);
+    expect(find).not.toMatch(/max-width/);
+  });
+
+  it('a busca tem rótulo curto e o texto completo dentro do campo', () => {
+    show();
+    expect(screen.getByText('Buscar')).toBeTruthy();
+    expect(screen.getByRole('searchbox', { name: 'Buscar por ID ou título' }).getAttribute('placeholder')).toBe('Buscar por ID ou título');
+  });
+
   it('trocar um controle guarda os outros filtros', () => {
     show({ view: 'lista', level: 'tarefas', state: 'todas', pending: true, search: 'x' });
     fireEvent.click(screen.getByRole('button', { name: 'Rascunhos (2)' }));

@@ -71,12 +71,14 @@
 
 .side {
   display: grid;
+  grid-auto-rows: max-content;
   gap: var(--s5);
   align-content: start;
   min-width: 0;
   padding: var(--s5) var(--s6);
   overflow: auto;
   border-right: 1px solid var(--border);
+  background: var(--surface);
 }
 
 .side h3 {
@@ -92,7 +94,7 @@
 .main {
   display: grid;
   min-height: 0;
-  background: var(--bg-elevated);
+  background: var(--bg);
 }
 
 .footer {

@@ -268,7 +268,7 @@ describe('HomePage', () => {
   it('mostra a carga primeiro', () => {
     vi.stubGlobal('fetch', vi.fn(() => new Promise(() => {})));
     render(<HomePage version={0} />);
-    expect(screen.getByText('Carregando o que espera por você')).toBeTruthy();
+    expect(screen.getByText('Carregando as pendências')).toBeTruthy();
   });
 
   it('sem violação de axe', async () => {

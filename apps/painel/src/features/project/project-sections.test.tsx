@@ -70,11 +70,11 @@ describe('ProjectPage em abas', () => {
     expect(header.getByText('Vender pela internet.')).toBeTruthy();
   });
 
-  it('a faixa mostra estado, próximo passo e o que espera você', async () => {
+  it('a faixa mostra estado, próximo passo e as pendências', async () => {
     open();
     await ready();
     const band = screen.getByRole('region', { name: 'O essencial' });
-    for (const text of ['Estado', '1 de 2', 'filhos', 'Parado', '1 pendência espera você']) expect(band.textContent).toContain(text);
+    for (const text of ['Estado', '1 de 2', 'specs concluídas', 'Parado', '1 pendência aberta']) expect(band.textContent).toContain(text);
     fireEvent.click(within(band).getByRole('button', { name: 'Ver 1 pendência' }));
     expect(selected()).toBe('Pendências1');
     expect(screen.getByText('PRJ-001: Definir o meio de pagamento')).toBeTruthy();

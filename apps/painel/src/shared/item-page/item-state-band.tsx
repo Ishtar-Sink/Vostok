@@ -75,7 +75,7 @@ export function ItemStateBand({ state, onReveal }: { state: ItemState; onReveal:
             ) : null}
           </div>
         ) : null}
-        {!state.pendency && !wait && !open ? <span className={styles.cellMuted}>Nenhuma</span> : null}
+        {!state.pendency && !wait && !open ? <span className={styles.cellMuted}>Sem pendência</span> : null}
       </div>
     </section>
   );

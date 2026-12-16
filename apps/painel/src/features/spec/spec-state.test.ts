@@ -51,10 +51,21 @@ describe('specState', () => {
   it('o aval segue o estado da condução', () => {
     const active = specState(spec('planned', [], { autonomy: aval }));
     expect(active).toMatchObject({ aval: 'aval até implemented', avalOn: true });
-    expect(active.status.endsWith(' · andando sozinho')).toBe(true);
+    expect(active.status.endsWith(' · condução autônoma')).toBe(true);
     expect(specState(spec('implemented', [], { autonomy: aval })).aval).toBe('aval encerrado');
     expect(specState(spec('planned', [], { autonomy: { ...aval, revogado: '2026-12-02' } })).aval).toBe('aval revogado');
-    expect(specState(spec('planned')).aval).toBe('sem aval: o agente espera você a cada portão');
+    expect(specState(spec('planned')).aval).toBe('sem aval: confirmação a cada portão');
+  });
+
+  it('a spec a aprovar diz que a ação é feita no chat', () => {
+    expect(specState(spec('refined'))).toMatchObject({ pendency: '1 aprovação', pendencyNotes: ['Ação feita no chat do agente.'], wait: null });
+    expect(specState(spec('planned', [task('TASK-01', 'pending')])).pendencyNotes).toEqual(['Ação feita no chat do agente.']);
+    expect(specState(spec('planned', [task('TASK-01', 'in_progress')])).pendencyNotes).toBeUndefined();
+  });
+
+  it('o rascunho diz que falta o refinamento', () => {
+    expect(specState(spec('draft'))).toMatchObject({ status: 'Rascunho, sem refinamento', next: 'Refinar a spec' });
+    expect(specState(spec('refined')).status).toBe('Refinada');
   });
 
   it('a pendência da spec usa as palavras de todo lugar', () => {
@@ -108,7 +119,7 @@ describe('specState', () => {
 
   it('bloqueada sem motivo não traz frase, e sem bloqueada não traz o botão Abrir', () => {
     expect(specState(spec('planned', [task('TASK-01', 'blocked')])).pendencyNotes).toBeUndefined();
-    const free = specState(spec('planned', [task('TASK-01', 'pending')]));
+    const free = specState(spec('planned', [task('TASK-01', 'in_progress')]));
     expect(free.open).toBeUndefined();
     expect(free.pendencyNotes).toBeUndefined();
   });

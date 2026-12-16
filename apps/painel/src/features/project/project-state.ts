@@ -4,7 +4,7 @@ import { statusLabel } from '../../shared/status';
 import { projectStatusLabel } from '../projects/project-status';
 
 const CLOSED = ['implemented', 'archived', 'cancelled'];
-const NO_AVAL = 'sem aval: o agente espera você a cada portão';
+const NO_AVAL = 'sem aval: confirmação a cada portão';
 
 const plural = (count: number, one: string, many: string) => (count === 1 ? one : many);
 
@@ -15,7 +15,7 @@ function avalOf(autonomy: ProjectDetail['autonomy']): string {
 
 function nextOf(data: ProjectDetail): Pick<ItemState, 'nextLabel' | 'next'> {
   const pendencies = data.pendencies.length;
-  if (pendencies > 0) return { nextLabel: 'Parado', next: `${pendencies} ${plural(pendencies, 'pendência espera', 'pendências esperam')} você` };
+  if (pendencies > 0) return { nextLabel: 'Parado', next: `${pendencies} ${plural(pendencies, 'pendência aberta', 'pendências abertas')}` };
   const open = data.children.find((child) => !CLOSED.includes(child.status));
   if (open) return { nextLabel: 'Próximo passo', next: `${open.id} · ${statusLabel(open.status)}` };
   if (data.children.length > 0) return { nextLabel: 'Fim', next: 'Todas as specs filhas implementadas' };
@@ -28,8 +28,8 @@ export function projectState(data: ProjectDetail): ItemState {
   const active = Boolean(data.autonomy && !data.autonomy.revogado);
   const pendencies = data.pendencies.length;
   return {
-    progress: data.children.length ? { done, total: data.children.length, unit: 'filhos' } : null,
-    status: `${projectStatusLabel(data.meta.status)}${active ? ' · andando sozinho' : ''}`,
+    progress: data.children.length ? { done, total: data.children.length, unit: 'specs concluídas' } : null,
+    status: `${projectStatusLabel(data.meta.status)}${active ? ' · condução autônoma' : ''}`,
     ...nextOf(data),
     aval: avalOf(data.autonomy),
     avalOn: Boolean(data.autonomy),

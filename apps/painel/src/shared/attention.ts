@@ -34,6 +34,9 @@ const APPROVAL_STATUSES = ['pending', 'executed'];
 const SPEC_APPROVAL_STATUSES = ['refined', 'implemented'];
 const WAITING_AGENT_TEXT = 'aguarda o agente';
 
+/** A aprovação e a finalização são pedidas no chat: a página do item não tem botão para elas. */
+export const CHAT_ACTION_NOTE = 'Ação feita no chat do agente.';
+
 const plural = (count: number, one: string, many: string) => (count === 1 ? one : many);
 
 /** As palavras da pendência, as mesmas no Início, na barra lateral, no Trabalho e na página do item (RF-33). */

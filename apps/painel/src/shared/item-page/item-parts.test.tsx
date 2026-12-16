@@ -60,9 +60,9 @@ describe('ItemStateBand', () => {
     expect(percentOf(0, 0)).toBeUndefined();
   });
 
-  it('sem pendência a faixa diz Nenhuma', () => {
+  it('sem pendência a faixa diz Sem pendência', () => {
     render(<ItemStateBand state={state()} onReveal={() => undefined} />);
-    expect(screen.getByText('Nenhuma')).toBeTruthy();
+    expect(screen.getByText('Sem pendência')).toBeTruthy();
   });
 
   it('a Pendência traz o texto, as frases e o botão de copiar a frase', () => {
@@ -121,10 +121,10 @@ describe('ItemStateBand', () => {
     expect(screen.getByRole('button', { name: 'Conferir 2 evidências' }).className).toMatch(/primary/);
   });
 
-  it('só o Abrir, sem evidências a conferir, é o único botão e não mostra "Nenhuma"', () => {
+  it('só o Abrir, sem evidências a conferir, é o único botão e não mostra "Sem pendência"', () => {
     render(<ItemStateBand state={state({ pendency: '1 bloqueada', open: { label: 'Abrir TASK-02', href: '/tarefas/SPEC-001/TASK-02' } })} onReveal={() => undefined} />);
     expect(screen.getAllByRole('button').map((button) => button.textContent)).toEqual(['Abrir TASK-02']);
-    expect(screen.queryByText('Nenhuma')).toBeNull();
+    expect(screen.queryByText('Sem pendência')).toBeNull();
   });
 });
 

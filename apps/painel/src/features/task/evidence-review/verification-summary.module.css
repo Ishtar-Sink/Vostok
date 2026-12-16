@@ -1,26 +1,58 @@
-.summary {
-  display: grid;
-  gap: var(--s2);
-}
-
-.rows {
-  display: grid;
-  grid-template-columns: max-content 1fr;
-  gap: var(--s1) var(--s3);
-  margin: 0;
+.table {
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
   font-size: var(--font-size-sm);
 }
 
-.rows dt {
-  color: var(--text-faint);
+.head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s2);
+  padding: var(--s2) var(--s3);
+  background: var(--surface-muted);
+  font-weight: 700;
 }
 
-.rows dd {
+.table .head h3 {
+  margin: 0;
+  color: var(--text);
+  font-size: inherit;
+  font-weight: inherit;
+  letter-spacing: normal;
+  text-transform: none;
+}
+
+.rows {
   margin: 0;
 }
 
-.verdict {
-  justify-self: start;
+.row {
+  display: flex;
+  align-items: center;
+  gap: var(--s2);
+  margin: 0;
+  padding: var(--s2) var(--s3);
+  border-top: 1px solid var(--border);
+}
+
+.row dd {
+  margin: 0 0 0 auto;
+  font-weight: 700;
+  text-align: right;
+}
+
+.table .good {
+  color: var(--success);
+}
+
+.table .bad {
+  color: var(--danger);
+}
+
+.table .neutral {
+  color: var(--text-muted);
 }
 
 .notApplicable {

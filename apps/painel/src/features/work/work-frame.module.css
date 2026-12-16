@@ -1,4 +1,5 @@
-.bar { display: flex; flex-wrap: wrap; align-items: end; gap: var(--s3) var(--s4); margin: var(--s5) 0; }
+.bar { display: flex; flex-wrap: wrap; align-items: end; gap: var(--s3) var(--s4); margin: var(--s5) 0 var(--s4); }
+.states { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s3) var(--s4); margin-bottom: var(--s5); }
 .viewField { display: flex; flex-direction: column; }
 .viewLegend { margin-bottom: var(--space); font-family: var(--font-display); font-size: var(--font-size-xs); font-weight: var(--font-weight-semibold, 600); letter-spacing: calc(var(--space) / 4); text-transform: uppercase; color: var(--text-muted); }
 .seg { box-sizing: border-box; display: inline-flex; align-self: flex-start; gap: var(--space); padding: var(--space); border: calc(var(--space) / 4) solid var(--border); border-radius: var(--radius-md); background: var(--surface-muted); }
@@ -24,7 +25,7 @@
 .muted { color: var(--text-faint); }
 .parentLink { color: var(--primary); font-family: var(--font-mono); font-size: var(--font-size-xs); text-decoration: none; }
 .parentLink:hover { text-decoration: underline; }
-.find { min-width: 220px; flex: 1 1 220px; max-width: 360px; }
+.find { min-width: 0; flex: 1 1 160px; }
 .summary { margin: 0 0 var(--s3); color: var(--text-muted); font-size: var(--font-size-sm); }
 .hint { margin: 0; color: var(--text-muted); font-size: var(--font-size-xs); }
 .tableWrap td:has(> .open) { position: relative; min-width: 140px; padding: 0; }

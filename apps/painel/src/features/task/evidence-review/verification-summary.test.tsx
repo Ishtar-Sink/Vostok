@@ -1,6 +1,7 @@
 import { cleanup, render, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { EvidenceEntry } from '../evidence-list/evidence-items';
+import frameCss from './review-frame.module.css?raw';
 import { ReviewExplanation } from './review-explanation';
 import { checksOf, failureChecksOf, snippetsOf } from './snippet-checks';
 
@@ -64,10 +65,33 @@ describe('VerificationSummary', () => {
     expect(box.getByText('divergência')).toBeTruthy();
   });
 
+  it('o resumo é uma tabela com o veredito no cabeçalho', () => {
+    explain(entry({ notes: { proof: 'p', excerpt: '`test a ... ok` e `sumiu`', failure: '`panicked`' } }), LOG, '0');
+    const head = screen.getByRole('heading', { name: 'Verificação automática' }).parentElement as HTMLElement;
+    expect(head.textContent).toBe('Verificação automáticadivergência');
+    const rows = [...summary().querySelectorAll('dl > div')].map((row) => [row.querySelector('dt')?.textContent, row.querySelector('dd')?.textContent, row.querySelector('dd')?.className]);
+    expect(rows).toEqual([
+      ['Código de saída', '0', expect.stringMatching(/good/)],
+      ['Trecho esperado', '1 de 2 encontrados', expect.stringMatching(/bad/)],
+      ['Sinais de falha', 'nenhum encontrado', expect.stringMatching(/good/)],
+    ]);
+  });
+
+  it('a explicação usa o fundo da superfície e a evidência, o da página', () => {
+    const rule = (name: string) => new RegExp(`\\n\\.${name} \\{([^}]*)\\}`).exec(frameCss)?.[1] ?? '';
+    expect(rule('side')).toMatch(/background: var\(--surface\);/);
+    expect(rule('main')).toMatch(/background: var\(--bg\);/);
+  });
+
+  it('a explicação mais alta que a tela rola, sem encolher o resumo', () => {
+    expect(/\n\.side \{([^}]*)\}/.exec(frameCss)?.[1]).toMatch(/grid-auto-rows: max-content;/);
+  });
+
   it('diz que a conferência é visual no print e no vídeo', () => {
     for (const [name, kindLabel] of [['tela.png', 'Print'], ['a.webm', 'Vídeo']] as const) {
       explain(entry({ name, kind: 'print', kindLabel, notes: { proof: 'p' } }), '', null);
-      expect(within(summary()).getByText('A verificação automática não se aplica a print e vídeo: a conferência é visual.')).toBeTruthy();
+      expect(within(summary()).getByText(`Conferência visual: compare a ${kindLabel === 'Vídeo' ? 'gravação' : 'imagem'} com “Onde olhar”.`)).toBeTruthy();
+      expect(within(summary()).getByText('não se aplica')).toBeTruthy();
       expect(within(summary()).queryByText('sem divergência')).toBeNull();
       expect(within(summary()).queryByText('divergência')).toBeNull();
       cleanup();
@@ -77,7 +101,7 @@ describe('VerificationSummary', () => {
   it('conta os textos não buscados no resumo', () => {
     explain(entry({ notes: { proof: 'p', excerpt: '`+`' } }), LOG, '0');
     const box = within(summary());
-    expect(box.getByText('Não buscados').nextElementSibling?.textContent).toBe('1');
+    expect(box.getByText('Textos não buscados').nextElementSibling?.textContent).toBe('1');
   });
 });
 

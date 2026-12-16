@@ -123,7 +123,7 @@ export function ReviewExplanation({ entry, checks, exitCode, logNote, active, on
 
   return (
     <>
-      <VerificationSummary visual={visual} note={logNote} verification={verificationOf(checks, exitCode)} />
+      <VerificationSummary visual={visual} video={video} note={logNote} verification={verificationOf(checks, exitCode)} />
       <Block title="O que mostra">
         {shows ? <Markdown source={shows} /> : <p className={styles.note}>O planejamento não descreveu o que esta evidência mostra.</p>}
       </Block>

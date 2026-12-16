@@ -1,13 +1,14 @@
 import type { SpecDetail, TaskSummary } from '../../shared/api';
-import { reviewsOf, specPendency } from '../../shared/attention';
+import { CHAT_ACTION_NOTE, reviewsOf, specPendency } from '../../shared/attention';
 import type { ItemNotice } from '../../shared/item-page/item-notices';
 import type { ItemState } from '../../shared/item-page/item-state-band';
 import { countedTasks, statusLabel } from '../../shared/status';
 import { conferenceHref } from '../../shared/work-address';
 import { autonomyState } from './autonomy-panel';
 
+const DRAFT_STATUS = 'Rascunho, sem refinamento';
 const CLOSED = ['implemented', 'archived', 'cancelled'];
-const NO_AVAL = 'sem aval: o agente espera você a cada portão';
+const NO_AVAL = 'sem aval: confirmação a cada portão';
 const NEXT_BY_STATUS: Record<string, string> = {
   draft: 'Refinar a spec',
   refined: 'Aprovar a spec',
@@ -65,17 +66,18 @@ export function specState(data: SpecDetail): ItemState {
   const done = counted.filter((task) => task.status === 'done').length;
   const { aval, on } = avalOf(data);
   const blocked = firstBlocked(counted);
-  const label = statusLabel(data.meta.status);
+  const label = data.meta.status === 'draft' ? DRAFT_STATUS : statusLabel(data.meta.status);
+  const pendency = specPendency(data);
   const running = data.autonomy && autonomyState(data.meta.status, data.autonomy) === 'ativa';
   return {
     progress: counted.length ? { done, total: counted.length, unit: 'tarefas' } : null,
-    status: `${label.charAt(0).toUpperCase()}${label.slice(1)}${running ? ' · andando sozinho' : ''}`,
+    status: `${label.charAt(0).toUpperCase()}${label.slice(1)}${running ? ' · condução autônoma' : ''}`,
     ...nextOf(data, counted),
     aval,
     avalOn: on,
     blocked: blocked !== undefined,
-    pendency: specPendency(data)?.text ?? '',
-    pendencyNotes: blocked?.waiting_reason ? [blocked.waiting_reason] : undefined,
+    pendency: pendency?.text ?? '',
+    pendencyNotes: blocked?.waiting_reason ? [blocked.waiting_reason] : pendency?.kind === 'approval' ? [CHAT_ACTION_NOTE] : undefined,
     open: blocked ? { label: `Abrir ${blocked.id}`, href: `/tarefas/${data.meta.id}/${blocked.id}` } : undefined,
     wait: waitOf(data),
   };

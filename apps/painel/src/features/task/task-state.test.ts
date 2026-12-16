@@ -52,9 +52,9 @@ describe('taskState', () => {
   it('o aval vem da spec', () => {
     const active = taskState(detail(), spec(aval));
     expect(active).toMatchObject({ aval: 'aval da spec até implemented', avalOn: true });
-    expect(active.status.endsWith(' · andando sozinho')).toBe(true);
-    expect(taskState(detail(), spec()).aval).toBe('sem aval: o agente espera você a cada portão');
-    expect(taskState(detail(), null).aval).toBe('sem aval: o agente espera você a cada portão');
+    expect(active.status.endsWith(' · condução autônoma')).toBe(true);
+    expect(taskState(detail(), spec()).aval).toBe('sem aval: confirmação a cada portão');
+    expect(taskState(detail(), null).aval).toBe('sem aval: confirmação a cada portão');
   });
 
   it('a pendência da tarefa usa as palavras de todo lugar', () => {
@@ -89,6 +89,22 @@ describe('taskState', () => {
     expect(one.copy).toBe('conferi');
     const two = taskState(detail({ status: 'awaiting_review' }, [review('recusada'), review('recusada')]), null);
     expect(two.pendencyNotes).toEqual(['2 evidências recusadas. A correção começa com “conferi” no chat.']);
+  });
+
+  it('aguardando sem evidência a conferir diz isso no estado', () => {
+    const status = (reviews: EvidenceReview[]) => taskState(detail({ status: 'awaiting_review' }, reviews), null).status;
+    expect(status([review('conferida')])).toBe('Aguardando conferência, sem evidência a conferir');
+    expect(status([review('não gerada')])).toBe('Aguardando conferência, sem evidência a conferir');
+    expect(status([review('recusada')])).toBe('Aguardando conferência, sem evidência a conferir');
+    expect(status([review('a conferir')])).toBe('Aguardando conferência');
+  });
+
+  it('a conferir diz que a finalização depende da conferência, e a aprovação, que a ação é no chat', () => {
+    const notes = (status: string, reviews?: EvidenceReview[]) => taskState(detail({ status }, reviews), null).pendencyNotes;
+    expect(notes('awaiting_review', [review('a conferir')])).toEqual(['A finalização depende da conferência.']);
+    expect(notes('pending')).toEqual(['Ação feita no chat do agente.']);
+    expect(notes('executed')).toEqual(['Ação feita no chat do agente.']);
+    expect(notes('in_progress')).toEqual([]);
   });
 
   it('os avisos da tarefa bloqueada e da em espera', () => {

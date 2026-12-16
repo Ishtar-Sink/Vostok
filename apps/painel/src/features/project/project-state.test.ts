@@ -13,7 +13,7 @@ const project = (over: Partial<ProjectDetail> = {}): ProjectDetail => ({
 describe('projectState', () => {
   it('conta as specs implementadas ou arquivadas como filhos concluídos', () => {
     const state = projectState(project({ children: [child('SPEC-101', 'implemented'), child('SPEC-102', 'archived'), child('SPEC-103', 'draft')] }));
-    expect(state.progress).toEqual({ done: 2, total: 3, unit: 'filhos' });
+    expect(state.progress).toEqual({ done: 2, total: 3, unit: 'specs concluídas' });
   });
 
   it('sem filhas não mostra progresso', () => {
@@ -22,9 +22,9 @@ describe('projectState', () => {
 
   it('com pendências fica parado e oferece ver as pendências', () => {
     const two = projectState(project({ pendencies: ['a', 'b'] }));
-    expect(two).toMatchObject({ nextLabel: 'Parado', next: '2 pendências esperam você', wait: { label: 'Ver 2 pendências', section: 'pendencias' } });
+    expect(two).toMatchObject({ nextLabel: 'Parado', next: '2 pendências abertas', wait: { label: 'Ver 2 pendências', section: 'pendencias' } });
     const one = projectState(project({ pendencies: ['a'] }));
-    expect(one).toMatchObject({ next: '1 pendência espera você', wait: { label: 'Ver 1 pendência' } });
+    expect(one).toMatchObject({ next: '1 pendência aberta', wait: { label: 'Ver 1 pendência' } });
   });
 
   it('sem pendências aponta a primeira filha aberta', () => {
@@ -40,12 +40,12 @@ describe('projectState', () => {
   it('com aval ativo diz até onde e anda sozinho', () => {
     const state = projectState(project({ autonomy: aval }));
     expect(state).toMatchObject({ aval: 'aval até implemented', avalOn: true });
-    expect(state.status.endsWith(' · andando sozinho')).toBe(true);
+    expect(state.status.endsWith(' · condução autônoma')).toBe(true);
   });
 
   it('com aval revogado ou sem aval avisa', () => {
     expect(projectState(project({ autonomy: { ...aval, revogado: '2026-12-02' } })).aval).toBe('aval revogado');
-    expect(projectState(project()).aval).toBe('sem aval: o agente espera você a cada portão');
+    expect(projectState(project()).aval).toBe('sem aval: confirmação a cada portão');
   });
 
   it('a célula Pendência do projeto fica só com o botão', () => {

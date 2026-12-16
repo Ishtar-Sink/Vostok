@@ -156,7 +156,7 @@ export function TaskPage({ spec, task, version }: { spec: string; task: string; 
   const conduction = (
     <ItemCard>
       <ItemCardSection title="Condução e aval" hint={conducted ? `aval da spec até ${statusLabel(conducted.ate)}` : 'sem aval'}>
-        <p className={card.muted}>{conducted ? `Tarefa conduzida pelo aval da ${spec}, até ${statusLabel(conducted.ate)}.` : 'Sem aval: o agente espera você a cada portão.'}</p>
+        <p className={card.muted}>{conducted ? `Tarefa conduzida pelo aval da ${spec}, até ${statusLabel(conducted.ate)}.` : 'Sem aval: o agente pede confirmação a cada portão.'}</p>
         {loops.length === 0 ? <p className={card.muted}>Nenhuma volta registrada.</p> : null}
       </ItemCardSection>
       <LoopsPanel loops={loops} spec={spec} linkTasks={false} />

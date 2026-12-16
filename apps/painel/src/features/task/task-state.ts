@@ -1,5 +1,5 @@
 import { listOf, type SpecDetail, type TaskDetail } from '../../shared/api';
-import { taskPendency } from '../../shared/attention';
+import { CHAT_ACTION_NOTE, taskPendency } from '../../shared/attention';
 import type { ItemNotice } from '../../shared/item-page/item-notices';
 import type { ItemState } from '../../shared/item-page/item-state-band';
 import type { EvidenceCounts } from '../../shared/task-summary';
@@ -9,7 +9,9 @@ import { autonomyState } from '../spec/autonomy-panel';
 
 const AGENT_NEXT = 'O agente continua a tarefa';
 const CONFERI_COPY = 'conferi';
-const NO_AVAL = 'sem aval: o agente espera você a cada portão';
+const REVIEW_NOTE = 'A finalização depende da conferência.';
+const NO_REVIEW_STATUS = 'Aguardando conferência, sem evidência a conferir';
+const NO_AVAL = 'sem aval: confirmação a cada portão';
 const NEXT_BY_STATUS: Record<string, string> = {
   pending: 'Aprovar a tarefa',
   approved: 'Executar a tarefa',
@@ -58,9 +60,11 @@ export function taskNotices(state: Record<string, string>): ItemNotice[] {
 
 const noun = (count: number, one: string, many: string) => `${count} ${count === 1 ? one : many}`;
 
-/** As frases da faixa quando a tarefa aguarda conferência mas nenhuma evidência está a conferir. */
-function noReviewNotes(status: string, counts: EvidenceCounts): { notes: string[]; copy?: string } {
-  if (status !== 'awaiting_review' || counts.a_conferir > 0) return { notes: [] };
+/** As frases sob a pendência: onde agir na aprovação e, aguardando conferência, o que falta para finalizar. */
+function notesOf(status: string, counts: EvidenceCounts): { notes: string[]; copy?: string } {
+  if (status === 'pending' || status === 'executed') return { notes: [CHAT_ACTION_NOTE] };
+  if (status !== 'awaiting_review') return { notes: [] };
+  if (counts.a_conferir > 0) return { notes: [REVIEW_NOTE] };
   if (counts.nao_geradas > 0) return { notes: [`Sem evidência a conferir: ${noun(counts.nao_geradas, 'evidência não gerada', 'evidências não geradas')}.`] };
   if (counts.recusadas > 0) return { notes: [`${noun(counts.recusadas, 'evidência recusada', 'evidências recusadas')}. A correção começa com “conferi” no chat.`], copy: CONFERI_COPY };
   return { notes: ['Evidências conferidas. A finalização começa com “conferi” no chat.'], copy: CONFERI_COPY };
@@ -79,12 +83,12 @@ export function taskState(detail: TaskDetail, spec: SpecDetail | null): ItemStat
   const reviews = detail.reviews ?? [];
   const counts = evidenceCounts(detail);
   const toReview = counts.a_conferir;
-  const { notes, copy } = noReviewNotes(state.status, counts);
+  const { notes, copy } = notesOf(state.status, counts);
   const active = Boolean(spec?.autonomy && autonomyState(spec.meta.status, spec.autonomy) === 'ativa');
-  const label = statusLabel(state.status);
+  const label = state.status === 'awaiting_review' && toReview === 0 ? NO_REVIEW_STATUS : statusLabel(state.status);
   return {
     progress: reviews.length ? { done: reviews.filter((review) => review.status === 'conferida').length, total: reviews.length, unit: 'evidências conferidas' } : null,
-    status: `${label.charAt(0).toUpperCase()}${label.slice(1)}${active ? ' · andando sozinho' : ''}`,
+    status: `${label.charAt(0).toUpperCase()}${label.slice(1)}${active ? ' · condução autônoma' : ''}`,
     ...nextOf(state, toReview),
     aval: active && spec?.autonomy ? `aval da spec até ${spec.autonomy.ate}` : NO_AVAL,
     avalOn: active,

@@ -14,7 +14,7 @@ const ASK: Record<
 > = {
   aceitar: {
     title: 'Aceitar a evidência',
-    description: 'Observação opcional: fica registrada como o seu aval.',
+    description: 'Observação opcional: fica registrada como aval.',
     fieldLabel: 'Observação',
     placeholder: 'Ex.: a tela bate com o layout aprovado',
     confirmLabel: 'Aceitar',
@@ -23,7 +23,7 @@ const ASK: Record<
   },
   recusar: {
     title: 'Recusar a evidência',
-    description: 'O motivo é obrigatório: é o que o agente vai corrigir.',
+    description: 'Motivo obrigatório: é o que o agente corrige.',
     fieldLabel: 'Motivo da recusa',
     placeholder: 'O que está errado ou falta',
     confirmLabel: 'Recusar',
@@ -32,7 +32,7 @@ const ASK: Record<
   },
   retirar: {
     title: 'Retirar a decisão',
-    description: 'O motivo é obrigatório e fica no registro; a evidência volta para A conferir.',
+    description: 'Motivo obrigatório, fica no registro. A evidência volta para A conferir.',
     fieldLabel: 'Motivo da retirada',
     placeholder: 'Por que retirar',
     confirmLabel: 'Retirar',

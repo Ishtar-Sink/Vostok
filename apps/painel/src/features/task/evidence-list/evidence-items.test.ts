@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { TaskDetail } from '../../../shared/api';
-import { categoryOf, evidenceEntries, evidenceNotes, kindLabel } from './evidence-items';
+import { CATEGORIES, categoryOf, evidenceEntries, evidenceNotes, kindLabel } from './evidence-items';
 
 const verification = (lines: string[]) => ['### Evidências', '', ...lines, '', '### Outra', ''].join('\n');
 
@@ -149,5 +149,16 @@ describe('evidenceEntries', () => {
     expect(entries).toHaveLength(1);
     expect(entries[0].file).toBeUndefined();
     expect(entries[0].manual?.attached).toBe(false);
+  });
+});
+
+describe('CATEGORIES', () => {
+  it('diz de quem depende cada grupo, sem se dirigir ao usuário', () => {
+    expect(CATEGORIES.map(({ label, hint }) => [label, hint])).toEqual([
+      ['A conferir', 'aguardam decisão'],
+      ['Não geradas', 'aguardam o agente'],
+      ['Recusadas', 'em correção'],
+      ['Conferidas', ''],
+    ]);
   });
 });

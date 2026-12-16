@@ -147,7 +147,7 @@ function SpecDocument({ spec, itemTabs, references, plan, outdated, startOnPlan,
         </>
       ) : (
         <ItemCardSection title="Aval da spec" hint="sem aval">
-          <p className={card.muted}>Sem aval: o agente espera você a cada portão.</p>
+          <p className={card.muted}>Sem aval: o agente pede confirmação a cada portão.</p>
         </ItemCardSection>
       )}
     </ItemCard>

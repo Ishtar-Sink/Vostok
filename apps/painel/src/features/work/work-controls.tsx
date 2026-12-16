@@ -32,7 +32,7 @@ interface WorkControlsProps {
   onSearch: (text: string) => void;
 }
 
-/** Vista, nível, estado, pendência e busca do Trabalho; cada um troca o endereço e guarda os outros filtros. */
+/** Vista, nível e busca numa linha, estado e pendência na outra do Trabalho; cada um troca o endereço e guarda os outros filtros. */
 export function WorkControls({ params, counts, onSearch }: WorkControlsProps) {
   const go = (over: Partial<WorkParams>) => {
     navigate(workHref({ ...params, ...over }));
@@ -59,6 +59,20 @@ export function WorkControls({ params, counts, onSearch }: WorkControlsProps) {
             go({ level: value === 'tarefas' ? 'tarefas' : 'specs' });
           }}
         />
+        <div className={styles.find}>
+          <TextField
+            label="Buscar"
+            aria-label="Buscar por ID ou título"
+            placeholder="Buscar por ID ou título"
+            type="search"
+            value={params.search}
+            onChange={(event) => {
+              onSearch(event.target.value);
+            }}
+          />
+        </div>
+      </div>
+      <div className={styles.states}>
         <div role="group" aria-label="Estado" className={styles.chips}>
           {STATES.map(({ id, label }) => (
             <Button
@@ -81,16 +95,6 @@ export function WorkControls({ params, counts, onSearch }: WorkControlsProps) {
             go({ pending: checked });
           }}
         />
-        <div className={styles.find}>
-          <TextField
-            label="Buscar por ID ou título"
-            type="search"
-            value={params.search}
-            onChange={(event) => {
-              onSearch(event.target.value);
-            }}
-          />
-        </div>
       </div>
       {params.search.trim() !== '' ? <p className={styles.hint}>Busca em todos os estados</p> : null}
     </>

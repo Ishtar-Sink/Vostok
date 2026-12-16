@@ -47,9 +47,9 @@ export function evidenceNotes(verification: string): Map<string, EvidenceNotes> 
 export type EvidenceCategory = 'a-conferir' | 'nao-geradas' | 'recusadas' | 'conferidas';
 
 export const CATEGORIES: { id: EvidenceCategory; label: string; hint: string; tone: BadgeTone; one: string; many: string }[] = [
-  { id: 'a-conferir', label: 'A conferir', hint: 'precisam do seu aval', tone: 'warning', one: 'a conferir', many: 'a conferir' },
-  { id: 'nao-geradas', label: 'Não geradas', hint: 'ainda não foram geradas', tone: 'neutral', one: 'não gerada', many: 'não geradas' },
-  { id: 'recusadas', label: 'Recusadas', hint: 'voltaram para correção', tone: 'danger', one: 'recusada', many: 'recusadas' },
+  { id: 'a-conferir', label: 'A conferir', hint: 'aguardam decisão', tone: 'warning', one: 'a conferir', many: 'a conferir' },
+  { id: 'nao-geradas', label: 'Não geradas', hint: 'aguardam o agente', tone: 'neutral', one: 'não gerada', many: 'não geradas' },
+  { id: 'recusadas', label: 'Recusadas', hint: 'em correção', tone: 'danger', one: 'recusada', many: 'recusadas' },
   { id: 'conferidas', label: 'Conferidas', hint: '', tone: 'success', one: 'conferida', many: 'conferidas' },
 ];
 

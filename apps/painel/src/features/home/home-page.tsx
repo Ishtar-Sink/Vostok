@@ -140,7 +140,7 @@ function Pending({ groups }: { groups: [HomeGroup, HomeGroup] }) {
 
 export function HomePage({ version }: { version: number }) {
   const overview = useResource<Overview>('/api/visao', version);
-  if (overview.kind === 'loading') return <LoadingState label="Carregando o que espera por você" rows={4} />;
+  if (overview.kind === 'loading') return <LoadingState label="Carregando as pendências" rows={4} />;
   if (overview.kind === 'error') {
     return <ErrorState title="Não foi possível ler o harness" description={overview.message} retryLabel="Tentar de novo" onRetry={overview.retry} />;
   }

@@ -2,6 +2,7 @@ import type { ReactNode } from 'react';
 import { formatDateTime } from '../../../shared/api';
 import { Markdown } from '../../../shared/markdown';
 import { Badge } from '../../../ui/badge/badge';
+import { Button } from '../../../ui/button/button';
 import { CheckList } from '../../../ui/check-list/check-list';
 import { CopyButton } from '../../../ui/copy-button/copy-button';
 import type { EvidenceEntry } from '../evidence-list/evidence-items';
@@ -135,9 +136,9 @@ export function ReviewExplanation({ entry, checks, exitCode, logNote, active, on
                 typeof part === 'string' ? (
                   part
                 ) : (
-                  <button key={index} type="button" className={styles.time} onClick={() => onSeek(part.seconds)}>
+                  <Button key={index} variant="ghost" className={styles.time} onClick={() => onSeek(part.seconds)}>
                     {part.label}
-                  </button>
+                  </Button>
                 ),
               )}
             </p>

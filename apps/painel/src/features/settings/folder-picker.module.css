@@ -1,4 +1,4 @@
-.dialog {
+.picker {
   box-sizing: border-box;
   width: min(100%, calc(var(--space) * 140));
   max-width: calc(100vw - var(--s4) * 2);
@@ -10,7 +10,7 @@
   box-shadow: var(--shadow-lg);
 }
 
-.dialog::backdrop {
+.picker::backdrop {
   background: var(--bg);
   opacity: 0.7;
 }
@@ -87,7 +87,7 @@
 }
 
 @media (max-width: 560px) {
-  .dialog {
+  .picker {
     width: calc(100vw - var(--s4) * 2);
   }
 

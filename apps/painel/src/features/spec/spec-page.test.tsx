@@ -153,7 +153,7 @@ describe('SpecPage em abas', () => {
     const { container } = render(<SpecPage id="SPEC-001" view="documento" version={0} />);
     await pick('Documento');
     expect(screen.queryByRole('navigation', { name: 'Nesta página' })).toBeNull();
-    expect(container.querySelector('.' + cardStyles.root)).toBeNull();
+    expect(container.querySelectorAll('.' + cardStyles.root)).toHaveLength(1);
     await pick('Dados');
     const details = within(panel());
     for (const label of ['Status', 'Tipo', 'Autor', 'Criada', 'Aprovada', 'Ajustes']) expect(details.getByText(label)).toBeTruthy();

@@ -3,6 +3,7 @@ import { fileUrl, formatDateTime, type TaskDetail } from '../../../shared/api';
 import { navigate } from '../../../shared/router';
 import { conferenceHref } from '../../../shared/work-address';
 import { Badge, type BadgeTone } from '../../../ui/badge/badge';
+import { Button } from '../../../ui/button/button';
 import { ListIcon } from '../../../ui/view-switcher/view-icons';
 import { ViewSwitcher } from '../../../ui/view-switcher/view-switcher';
 import { CATEGORIES, type EvidenceCategory, type EvidenceEntry, evidenceEntries } from './evidence-items';
@@ -70,7 +71,7 @@ interface ItemProps {
 function Row({ entry, onOpen }: ItemProps) {
   const file = fileLine(entry);
   return (
-    <button type="button" className={styles.row} aria-haspopup="dialog" onClick={() => onOpen(entry)}>
+    <Button variant="ghost" className={styles.row} aria-haspopup="dialog" onClick={() => onOpen(entry)}>
       <span className={styles.id}>{entry.id}</span>
       <span className={styles.rowTitle}>
         <span className={styles.titleText}>{entry.title}</span>
@@ -84,14 +85,14 @@ function Row({ entry, onOpen }: ItemProps) {
       <span className={styles.arrow} aria-hidden="true">
         ›
       </span>
-    </button>
+    </Button>
   );
 }
 
 function Card({ entry, onOpen }: ItemProps) {
   const file = fileLine(entry);
   return (
-    <button type="button" className={styles.card} aria-haspopup="dialog" onClick={() => onOpen(entry)}>
+    <Button variant="ghost" className={styles.entryCard} aria-haspopup="dialog" onClick={() => onOpen(entry)}>
       <span className={styles.meta}>
         <span className={styles.id}>{entry.id}</span>
         <Badge tone="neutral">{entry.kindLabel}</Badge>
@@ -103,7 +104,7 @@ function Card({ entry, onOpen }: ItemProps) {
         <StateBadge entry={entry} />
         <span className={styles.date}>{reviewedAt(entry)}</span>
       </span>
-    </button>
+    </Button>
   );
 }
 
@@ -166,16 +167,16 @@ export function EvidenceList({ detail, headingId }: EvidenceListProps) {
             {CATEGORIES.map((category) => {
               const count = byCategory(category.id).length;
               return (
-                <button
+                <Button
                   key={category.id}
-                  type="button"
-                  className={styles.pill}
+                  variant="ghost"
+                  className={styles.stateFilter}
                   data-category={category.id}
                   aria-pressed={filters.includes(category.id)}
                   onClick={() => setFilters((current) => toggleIn(current, category.id))}
                 >
                   {`${count} ${count === 1 ? category.one : category.many}`}
-                </button>
+                </Button>
               );
             })}
           </div>
@@ -190,8 +191,8 @@ export function EvidenceList({ detail, headingId }: EvidenceListProps) {
         return (
           <section key={category.id} className={styles.group} aria-labelledby={groupId}>
             <h3 id={groupId} className={styles.groupTitle}>
-              <button
-                type="button"
+              <Button
+                variant="ghost"
                 aria-expanded={expanded}
                 aria-controls={`${groupId}-itens`}
                 onClick={() => setCollapsed((current) => toggleIn(current, category.id))}
@@ -202,7 +203,7 @@ export function EvidenceList({ detail, headingId }: EvidenceListProps) {
                 {category.label}
                 <span className={styles.count}>{items.length}</span>
                 {category.hint && <span className={styles.hint}>{category.hint}</span>}
-              </button>
+              </Button>
             </h3>
             <div id={`${groupId}-itens`} hidden={!expanded} className={view === 'cards' ? styles.cards : styles.list}>
               {items.map((entry) =>

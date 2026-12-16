@@ -70,7 +70,7 @@ export function ItemTabs({ state, level, facts, label, tabs }: ItemTabsProps) {
     <Tabs
       variant="pill"
       label={label}
-      className={styles.tabs}
+      className={styles.itemTabs}
       value={selected}
       onChange={state.select}
       tabs={list.map((tab) => ({ id: tab.id, label: tab.label, count: tab.count, panel: <div className={styles.tabPanel}>{tab.panel}</div> }))}

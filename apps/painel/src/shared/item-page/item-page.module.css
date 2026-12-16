@@ -22,11 +22,11 @@
 .actions .openBlocked:hover, .pair .openBlocked:hover { background: color-mix(in srgb, var(--danger) 14%, var(--danger-soft)); }
 .avalMark { display: inline-block; flex: none; width: 8px; height: 8px; border-radius: 50%; border: 2px solid var(--primary); background: var(--primary); box-shadow: 0 0 0 3px var(--primary-soft); }
 
-.tabs { min-width: 0; }
+.itemTabs { min-width: 0; }
 .tabPanel { display: flex; flex-direction: column; gap: var(--s4); min-width: 0; }
 
 /* Conteúdo da aba: cartão com seções (título numa faixa, corpo com espaço interno), como no protótipo. */
-.card { display: flex; flex-direction: column; min-width: 0; border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--surface); box-shadow: var(--shadow-sm); overflow: hidden; }
+div.itemCard { display: flex; flex-direction: column; min-width: 0; border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--surface); box-shadow: var(--shadow-sm); overflow: hidden; padding: 0; }
 .section { min-width: 0; scroll-margin-top: calc(var(--s10) * 2); }
 .section + .section { border-top: 1px solid var(--border); }
 .sectionHead { display: flex; align-items: center; gap: var(--s3); min-height: calc(var(--s6) * 2); padding: var(--s2) var(--s4); border-bottom: 1px solid var(--border); background: var(--bg-elevated); min-width: 0; }

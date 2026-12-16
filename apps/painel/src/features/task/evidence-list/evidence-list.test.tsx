@@ -237,13 +237,13 @@ describe('Selo de contagem zero', () => {
   it('o selo de contagem zero usa os tokens do tema e passa de 4,5:1 nos dois temas', () => {
     render(<EvidenceList detail={detail(MIXED)} headingId="evidencias" />);
     expect(pill('0 não geradas').getAttribute('data-category')).toBe('nao-geradas');
-    const rule = blockOf(listCss, ".pill[data-category='nao-geradas']");
+    const rule = blockOf(listCss, ".stateFilter[data-category='nao-geradas']");
     expect(rule.background).toBe('var(--surface-muted)');
     expect(rule.color).toBe('var(--text-muted)');
     for (const theme of ["[data-theme='light']", "[data-theme='dark']"]) {
       const tokens = blockOf(tokensCss, theme);
       expect(contrastRatio(tokens['--text-muted'], tokens['--surface-muted']), theme).toBeGreaterThanOrEqual(4.5);
     }
-    for (const [category, pair] of OTHER_PILLS) expect(blockOf(listCss, `.pill[data-category='${category}']`)).toEqual(pair);
+    for (const [category, pair] of OTHER_PILLS) expect(blockOf(listCss, `.stateFilter[data-category='${category}']`)).toEqual(pair);
   });
 });

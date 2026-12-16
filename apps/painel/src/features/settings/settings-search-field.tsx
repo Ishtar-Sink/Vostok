@@ -37,7 +37,7 @@ export function SettingsSearchField({ value, onChange, compact }: { value: strin
         hideLabel
         type="search"
         autoComplete="off"
-        className={styles.input}
+        className={styles.searchInput}
         placeholder={compact ? 'Buscar: nome, chave ou descrição' : 'Buscar configuração: nome, chave ou descrição'}
         value={value}
         ref={inputRef}

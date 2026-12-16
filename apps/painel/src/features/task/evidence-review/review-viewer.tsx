@@ -3,6 +3,7 @@ import { readTextPreview } from '../../../shared/api';
 import { onLinkClick } from '../../../shared/router';
 import { Badge, type BadgeTone } from '../../../ui/badge/badge';
 import { Button } from '../../../ui/button/button';
+import { IconButton } from '../../../ui/icon-button/icon-button';
 import { CATEGORIES, type EvidenceEntry } from '../evidence-list/evidence-items';
 import { EvidenceViewer, TEXT, type TextState } from './evidence-viewer';
 import { nextToReview } from './next-to-review';
@@ -264,16 +265,12 @@ export function ReviewViewer({ spec, task, taskStatus, entries, current, onNavig
       footer={
         <>
           <nav aria-label="Navegar entre as evidências" className={styles.nav}>
-            <button type="button" className={styles.navButton} aria-label="Anterior (←)" title="Anterior (←)" disabled={!goPrevious} onClick={() => goPrevious?.()}>
-              ‹
-            </button>
+            <IconButton variant="secondary" icon="‹" className={styles.navButton} aria-label="Anterior (←)" title="Anterior (←)" disabled={!goPrevious} onClick={() => goPrevious?.()} />
             <span className={styles.position}>{position}</span>
-            <button type="button" className={styles.navButton} aria-label="Próxima (→)" title="Próxima (→)" disabled={!goNext} onClick={() => goNext?.()}>
-              ›
-            </button>
+            <IconButton variant="secondary" icon="›" className={styles.navButton} aria-label="Próxima (→)" title="Próxima (→)" disabled={!goNext} onClick={() => goNext?.()} />
           </nav>
           {notice ? (
-            <p role={notice.alert ? 'alert' : 'status'} className={styles.notice}>
+            <p role={notice.alert ? 'alert' : 'status'} className={styles.statusNote}>
               {notice.text}
             </p>
           ) : null}

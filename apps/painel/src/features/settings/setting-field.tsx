@@ -26,7 +26,7 @@ export function SettingField({ setting, value, error, changed, highlighted, note
       <div data-column="label" className={styles.labelColumn}>
         <p className={styles.name}>
           <Marked text={setting.rotulo} terms={terms} />
-          {setting.estrutural ? <Badge tone="warning" title={setting.aviso} className={styles.badge}>Estrutural</Badge> : null}
+          {setting.estrutural ? <Badge tone="warning" title={setting.aviso} className={styles.structuralBadge}>Estrutural</Badge> : null}
         </p>
         {setting.ajuda ? <p className={styles.help}><Marked text={setting.ajuda} terms={terms} /></p> : null}
         <code className={styles.key}><Marked text={setting.chave} terms={terms} /></code>

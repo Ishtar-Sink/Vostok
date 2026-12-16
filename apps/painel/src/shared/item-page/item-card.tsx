@@ -1,9 +1,10 @@
 import { useId, type ReactNode } from 'react';
+import { Card } from '../../ui/card/card';
 import styles from './item-page.module.css';
 
 /** Superfície do conteúdo da aba: um cartão com as seções empilhadas, como no protótipo. */
 export function ItemCard({ children }: { children: ReactNode }) {
-  return <div className={styles.card}>{children}</div>;
+  return <Card className={styles.itemCard}>{children}</Card>;
 }
 
 interface ItemCardSectionProps {

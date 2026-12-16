@@ -28,7 +28,7 @@
   gap: calc(var(--space) * 2);
 }
 
-.pill {
+button.stateFilter {
   display: inline-flex;
   align-items: center;
   padding: calc(var(--space) * 0.5) calc(var(--space) * 2.5);
@@ -39,39 +39,72 @@
   font-weight: 600;
   cursor: pointer;
   transition: border-color var(--motion-fast) var(--motion-ease-standard), box-shadow var(--motion-fast) var(--motion-ease-standard);
+  justify-content: normal;
+  min-height: auto;
+  gap: normal;
 }
 
-.pill[data-category='a-conferir'] {
+.stateFilter[data-category='a-conferir'] {
   background: var(--warning-soft);
   color: var(--warning);
 }
 
-.pill[data-category='nao-geradas'] {
+.stateFilter[data-category='nao-geradas'] {
   background: var(--surface-muted);
   color: var(--text-muted);
 }
 
-.pill[data-category='recusadas'] {
+.stateFilter[data-category='recusadas'] {
   background: var(--danger-soft);
   color: var(--danger);
 }
 
-.pill[data-category='conferidas'] {
+.stateFilter[data-category='conferidas'] {
   background: var(--success-soft);
   color: var(--success);
 }
 
-.pill[aria-pressed='true'] {
+.stateFilter[aria-pressed='true'] {
   border-color: currentColor;
   box-shadow: var(--shadow-sm);
 }
 
-.pill:focus-visible,
+button.stateFilter[data-category='a-conferir']:hover:not(:disabled) {
+  background: var(--warning-soft);
+}
+
+button.stateFilter[data-category='nao-geradas']:hover:not(:disabled) {
+  background: var(--surface-muted);
+}
+
+button.stateFilter[data-category='recusadas']:hover:not(:disabled) {
+  background: var(--danger-soft);
+}
+
+button.stateFilter[data-category='conferidas']:hover:not(:disabled) {
+  background: var(--success-soft);
+}
+
+.stateFilter:focus-visible,
 .groupTitle button:focus-visible,
 .row:focus-visible,
-.card:focus-visible {
+.entryCard:focus-visible {
   outline: 2px solid var(--primary);
   outline-offset: 2px;
+}
+
+button.stateFilter:focus-visible {
+  box-shadow: var(--focus-ring);
+}
+
+.groupTitle button:focus-visible,
+button.row:focus-visible {
+  box-shadow: var(--focus-ring);
+  border-radius: 4px;
+}
+
+button.entryCard:focus-visible {
+  box-shadow: var(--focus-ring);
 }
 
 .group + .group {
@@ -95,12 +128,20 @@
   color: var(--text);
   font: inherit;
   cursor: pointer;
+  justify-content: normal;
+  min-height: auto;
+  border-radius: 0;
+  transition: none;
 }
 
 .chevron {
   display: inline-block;
   color: var(--text-muted);
   transition: transform var(--motion-base) var(--motion-ease-standard);
+}
+
+.groupTitle button:hover:not(:disabled) {
+  background: none;
 }
 
 .groupTitle button[aria-expanded='true'] .chevron {
@@ -134,7 +175,7 @@
   display: none;
 }
 
-.row {
+button.row {
   display: grid;
   grid-template-columns: 64px minmax(0, 1fr) auto auto 92px 20px;
   align-items: center;
@@ -148,13 +189,17 @@
   font: inherit;
   text-align: left;
   cursor: pointer;
+  justify-content: normal;
+  min-height: auto;
+  border-radius: 0;
+  transition: none;
 }
 
 .row:first-child {
   border-top: 0;
 }
 
-.row:hover {
+button.row:hover:not(:disabled) {
   background: var(--surface-hover);
 }
 
@@ -207,7 +252,7 @@
   gap: calc(var(--space) * 3);
 }
 
-.card {
+button.entryCard {
   display: flex;
   flex-direction: column;
   gap: calc(var(--space) * 2);
@@ -221,9 +266,13 @@
   text-align: left;
   cursor: pointer;
   transition: border-color var(--motion-fast) var(--motion-ease-standard), box-shadow var(--motion-fast) var(--motion-ease-standard);
+  align-items: normal;
+  justify-content: normal;
+  min-height: auto;
 }
 
-.card:hover {
+button.entryCard:hover:not(:disabled) {
+  background: var(--surface);
   border-color: var(--border-strong);
   box-shadow: var(--shadow-sm);
 }
@@ -269,7 +318,7 @@
     justify-content: space-between;
   }
 
-  .row {
+  button.row {
     grid-template-columns: minmax(0, 1fr) auto;
     grid-template-areas: 'id arrow' 'title arrow';
     gap: calc(var(--space) * 1) calc(var(--space) * 3);

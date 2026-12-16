@@ -12,14 +12,14 @@
   pointer-events: none;
 }
 
-.search .input {
+.search .searchInput {
   padding-left: 42px;
   padding-right: 84px;
   min-height: 44px;
   font-size: 15px;
 }
 
-.input::-webkit-search-cancel-button {
+.searchInput::-webkit-search-cancel-button {
   display: none;
 }
 
@@ -42,7 +42,7 @@
     margin: calc(var(--s1) * -1) 0 var(--s3);
   }
 
-  .search .input {
+  .search .searchInput {
     padding-right: 52px;
   }
 }

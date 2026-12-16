@@ -79,7 +79,7 @@ export function FolderPicker({ open, target, title, onChoose, onClose }: {
   }
 
   return (
-    <dialog ref={dialogRef} className={styles.dialog} aria-labelledby={titleId} onKeyDown={onKeyDown} onCancel={(event) => { event.preventDefault(); onClose(); }}>
+    <dialog ref={dialogRef} className={styles.picker} aria-labelledby={titleId} onKeyDown={onKeyDown} onCancel={(event) => { event.preventDefault(); onClose(); }}>
       <header className={styles.head}>
         <h2 id={titleId} className={styles.title}>{title}</h2>
         {listing ? <p className={styles.path}>Em <code>{current === '' ? 'raiz do projeto' : current}</code></p> : null}

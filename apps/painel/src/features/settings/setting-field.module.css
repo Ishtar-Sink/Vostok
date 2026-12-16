@@ -40,7 +40,7 @@
   overflow-wrap: anywhere;
 }
 
-.badge {
+.structuralBadge {
   margin-left: var(--s2);
   vertical-align: 2px;
 }

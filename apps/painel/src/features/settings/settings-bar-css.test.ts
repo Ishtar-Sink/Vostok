@@ -68,7 +68,7 @@ describe('CSS da busca e da barra de salvar', () => {
   });
 
   it('em 400 px o botão Voltar ao topo tem alvo de 44 px', () => {
-    expect(blockOf(backToTopCss, '.button', SMALL_QUERY)['min-height']).toBe('var(--tap-min)');
+    expect(blockOf(backToTopCss, '.toTop', SMALL_QUERY)['min-height']).toBe('var(--tap-min)');
   });
 
   it('a lista tem três colunas na busca, com o ponto e a contagem cada um na sua', () => {
@@ -82,8 +82,8 @@ describe('CSS da busca e da barra de salvar', () => {
   });
 
   it('o botão Voltar ao topo sobe pela altura da barra', () => {
-    expect(blockOf(backToTopCss, '.button').bottom).toContain('var(--page-bar-height, 0px)');
-    expect(blockOf(backToTopCss, '.button', SMALL_QUERY).bottom).toBe('calc(16px + var(--space) * 14 + env(safe-area-inset-bottom) + var(--page-bar-height, 0px))');
+    expect(blockOf(backToTopCss, '.toTop').bottom).toContain('var(--page-bar-height, 0px)');
+    expect(blockOf(backToTopCss, '.toTop', SMALL_QUERY).bottom).toBe('calc(16px + var(--space) * 14 + env(safe-area-inset-bottom) + var(--page-bar-height, 0px))');
   });
 
   it('em 400 px campo, botão e interruptor do campo, da barra e dos resultados têm pelo menos 44 px', () => {
@@ -94,7 +94,7 @@ describe('CSS da busca e da barra de salvar', () => {
   });
 
   it('a busca tem 44 px também em 1280 px e encosta 20 px na descrição', () => {
-    expect(blockOf(searchCss, '.search .input')['min-height']).toBe('44px');
+    expect(blockOf(searchCss, '.search .searchInput')['min-height']).toBe('44px');
     expect(blockOf(searchCss, '.search')['margin']).toBe('0 0 var(--s5)');
   });
 

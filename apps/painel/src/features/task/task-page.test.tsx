@@ -194,7 +194,7 @@ describe('TaskPage em seções', () => {
     const { container } = render(<TaskPage spec="SPEC-001" task="TASK-02" version={0} />);
     await summaryOf('Resumo (1)');
     expect(screen.queryByRole('navigation', { name: 'Nesta tarefa' })).toBeNull();
-    expect(container.querySelector('.' + cardStyles.root)).toBeNull();
+    expect(container.querySelectorAll('.' + cardStyles.root)).toHaveLength(1);
     await openSection('Dados');
     for (const label of ['Onda', 'Depende de', 'Cobre', 'Perfil', 'Persona', 'Modelo', 'Aprovada', 'Tentativas', 'Validação']) expect(screen.getByText(label)).toBeTruthy();
   });

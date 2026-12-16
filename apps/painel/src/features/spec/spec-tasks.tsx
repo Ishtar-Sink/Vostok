@@ -8,6 +8,7 @@ import { ActionText, ItemCell, WorkTable } from '../work/work-frame';
 import { taskRow, type WorkRow } from '../work/work-rows';
 import { ACTION_COLUMN, STATUS_COLUMN } from '../work/work-views';
 import { closedText, NO_WAVE_KEY, taskWaves } from './spec-waves';
+import { Button } from '../../ui/button/button';
 import styles from './spec-tasks.module.css';
 
 export const NO_TASKS = 'Sem tarefas. Criadas na aprovação do plano.';
@@ -66,17 +67,17 @@ export function SpecTasks({ spec, tasks, archived = false }: { spec: string; tas
       const wave = byKey.get(key);
       if (wave === undefined) return null;
       return (
-        <button type="button" className={styles.waveToggle} aria-expanded={isOpen(key)} aria-label={`${wave.label} · ${closedText(wave)}`} onClick={() => toggle(key)}>
+        <Button variant="ghost" className={styles.waveToggle} aria-expanded={isOpen(key)} aria-label={`${wave.label} · ${closedText(wave)}`} onClick={() => toggle(key)}>
           {isOpen(key) ? <ChevronDownIcon /> : <ChevronRightIcon />}
           <span>{wave.label}</span>
           <span className={styles.waveCount}>{closedText(wave)}</span>
-        </button>
+        </Button>
       );
     },
   };
   const rows = waves.flatMap((wave) => wave.tasks.map((task) => ({ ...taskRow(spec, task, 0, archived), detail: task.persona ? [task.persona] : [] })));
   return (
-    <div className={styles.tab}>
+    <div className={styles.tasksTab}>
       <WorkTable tight>
         <DataTable caption="Tarefas da spec" rows={rows} rowKey={(row) => row.key} rowHref={(row) => row.href} columns={COLUMNS} groups={groups} />
       </WorkTable>

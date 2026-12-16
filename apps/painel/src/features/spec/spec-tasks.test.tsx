@@ -141,9 +141,9 @@ describe('SpecTasks', () => {
   });
 
   it('o cabeçalho da onda tem o texto em caixa alta, a contagem à direita e o foco com contorno', () => {
-    expect(css).toMatch(/\.waveToggle \{[^}]*text-transform: uppercase;/);
-    expect(css).toMatch(/\.waveToggle:hover \{ background: var\(--surface-hover\); \}/);
-    expect(css).toMatch(/\.waveToggle:focus-visible \{ outline: 2px solid var\(--accent\); outline-offset: -2px; \}/);
+    expect(css).toMatch(/button\.waveToggle \{[^}]*text-transform: uppercase;/);
+    expect(css).toMatch(/button\.waveToggle:hover:not\(:disabled\) \{ background: var\(--surface-hover\); \}/);
+    expect(css).toMatch(/button\.waveToggle:focus-visible \{ outline: 2px solid var\(--accent\); outline-offset: -2px; \}/);
     expect(css).toMatch(/\.waveCount \{[^}]*margin-left: auto;[^}]*text-transform: none;/);
   });
 
@@ -159,12 +159,12 @@ describe('SpecTasks', () => {
     const widths = [...document.querySelectorAll('col')].map((col) => col.style.width);
     expect(widths.slice(1)).toEqual(['216px', '92px', '172px', '110px']);
     const mobile = css.slice(css.indexOf('@media (max-width: 720px)'));
-    expect(mobile).toMatch(/\.tab tbody tr:not\(\[data-group\]\) \{[^}]*grid-template-columns: max-content minmax\(0, 1fr\);/);
-    expect(mobile).toMatch(/\.tab tbody td:nth-child\(2\) > span \{ white-space: nowrap; \}/);
-    expect(mobile).toMatch(/\.tab tbody td:nth-child\(4\) \{[^}]*grid-row: 2;[^}]*text-align: right !important;/);
-    expect(mobile).toMatch(/\.tab tbody td:has\(> \.noAction\) \{ display: none; \}/);
+    expect(mobile).toMatch(/\.tasksTab tbody tr:not\(\[data-group\]\) \{[^}]*grid-template-columns: max-content minmax\(0, 1fr\);/);
+    expect(mobile).toMatch(/\.tasksTab tbody td:nth-child\(2\) > span \{ white-space: nowrap; \}/);
+    expect(mobile).toMatch(/\.tasksTab tbody td:nth-child\(4\) \{[^}]*grid-row: 2;[^}]*text-align: right !important;/);
+    expect(mobile).toMatch(/\.tasksTab tbody td:has\(> \.noAction\) \{ display: none; \}/);
     expect(cellOf('TASK-12', 'Pendência').firstElementChild?.className).toContain('noAction');
     expect(cellOf('TASK-07', 'Pendência').firstElementChild?.className).not.toContain('noAction');
-    expect(mobile).toMatch(/\.tab tbody td:nth-child\(n\)::before \{ content: none; \}/);
+    expect(mobile).toMatch(/\.tasksTab tbody td:nth-child\(n\)::before \{ content: none; \}/);
   });
 });

@@ -1,46 +1,55 @@
-.button {
+.toTop {
   position: fixed;
   right: 24px;
   bottom: calc(24px + var(--page-bar-height, 0px));
   z-index: 22;
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  padding: 8px 14px;
-  border: 1px solid var(--border);
-  border-radius: 999px;
-  background: var(--surface);
-  color: var(--text);
-  font: inherit;
-  font-size: var(--font-size-sm);
-  box-shadow: var(--shadow-md);
-  cursor: pointer;
 }
 
-.button:hover {
-  border-color: var(--primary);
-  color: var(--primary);
-}
-
-.button:focus-visible {
+.toTop:focus-visible {
   outline: 2px solid var(--primary);
   outline-offset: 2px;
 }
 
-.button[hidden] {
+.toTop[hidden] {
   display: none;
 }
 
 @media (max-width: 480px) {
-  .button {
+  .toTop {
     right: 16px;
     bottom: calc(16px + var(--page-bar-height, 0px));
   }
 }
 
 @media (max-width: 719.98px) {
-  .button {
+  .toTop {
     bottom: calc(16px + var(--space) * 14 + env(safe-area-inset-bottom) + var(--page-bar-height, 0px));
+    min-height: var(--tap-min);
+  }
+}
+
+button.toTop {
+  justify-content: normal;
+  min-height: auto;
+  padding: 8px 14px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--surface);
+  box-shadow: var(--shadow-md);
+  color: var(--text);
+  font: inherit;
+  font-size: var(--font-size-sm);
+  transition: none;
+}
+
+button.toTop:hover:not(:disabled) {
+  border-color: var(--primary);
+  background: var(--surface);
+  color: var(--primary);
+}
+
+@media (max-width: 719.98px) {
+  button.toTop {
     min-height: var(--tap-min);
   }
 }

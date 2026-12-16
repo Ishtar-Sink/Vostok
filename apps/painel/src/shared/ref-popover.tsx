@@ -3,6 +3,7 @@ import { onLinkClick } from './router';
 import type { Reference, ReferenceIndex } from './references';
 import { statusLabel, statusTone } from './status';
 import { Badge } from '../ui/badge/badge';
+import { IconButton } from '../ui/icon-button/icon-button';
 import { Popover } from '../ui/popover/popover';
 import styles from './ref-popover.module.css';
 
@@ -79,16 +80,14 @@ function ReferenceCard({ open, onClose, onKeep }: { open: Open; onClose: () => v
       anchor={open.anchor}
       label={`Referência ${ref.id}`}
       closeOnScroll
-      className={styles.popover}
+      className={styles.refPopover}
       onMouseEnter={onKeep}
     >
       <header className={styles.header}>
         <span className={styles.id}>{ref.id}</span>
         <span className={styles.section}>{ref.section}</span>
         {ref.task ? <Badge tone={statusTone(ref.task.status)}>{statusLabel(ref.task.status)}</Badge> : null}
-        <button type="button" className={styles.close} aria-label="Fechar" onClick={onClose}>
-          ×
-        </button>
+        <IconButton icon="×" className={styles.close} aria-label="Fechar" onClick={onClose} />
       </header>
       {ref.text ? <p className={styles.text}>{ref.text}</p> : null}
       {ref.fields.length > 0 ? (

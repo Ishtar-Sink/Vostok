@@ -337,6 +337,7 @@ const CATALOG: &[CatalogEntry] = &[
     harness_dir("main.paths.bugs", MAIN, "Pasta dos relatos de defeito", "Relatos de defeitos do próprio harness (report-harness-bug)."),
     harness_dir("main.paths.projects", MAIN, "Pasta dos projetos", "Onde ficam os projetos acima da spec (vostok project)."),
     text("main.harness.repository", MAIN, "Repositório do harness", "Repositório das issues do harness, no formato dono/nome."),
+    number("main.panel_port", MAIN, "Porta do painel", "Porta fixa do painel. 0: uma porta livre. O --porta prevalece."),
     options(
         "main.harness.tool",
         MAIN,
@@ -344,7 +345,6 @@ const CATALOG: &[CatalogEntry] = &[
         "Ferramenta em uso no projeto; escolhe o apelido de reserva dos modelos.",
         &["claude-code", "codex", "cursor", "gemini-cli", "copilot"],
     ),
-    number("main.panel_port", MAIN, "Porta do painel", "Porta fixa do painel. 0: uma porta livre. O --porta prevalece."),
     boolean("main.review.spec", MAIN, "Revisão da spec", "Liga a revisão sem contexto da spec refinada."),
     boolean("main.review.plan", MAIN, "Revisão do plano", "Liga a revisão sem contexto do plano de tarefas."),
     boolean("main.review.task", MAIN, "Revisão das tarefas", "Liga a revisão sem contexto das tarefas detalhadas."),

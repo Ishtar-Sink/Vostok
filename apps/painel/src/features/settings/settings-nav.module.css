@@ -1,0 +1,59 @@
+.list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* O Button ghost pinta o texto de primary e o `block` põe `display: flex` com uma classe só: dois seletores de classe vencem os dois. */
+.nav .item {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  column-gap: var(--s2);
+  align-items: center;
+  justify-content: stretch;
+  min-height: 0;
+  padding-block: 7px;
+  text-align: left;
+  color: var(--text);
+}
+
+.nav .item[aria-current='page'] {
+  background: var(--primary-soft);
+  color: var(--primary);
+}
+
+.name {
+  grid-column: 1;
+  min-width: 0;
+  font-weight: var(--font-weight-semibold, 600);
+}
+
+.summary {
+  grid-column: 1;
+  min-width: 0;
+  overflow: clip;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--text-muted);
+}
+
+.dot {
+  grid-column: 2;
+  grid-row: 1 / 3;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+}
+
+.dot[data-tone='primary'] {
+  background: var(--primary);
+}
+
+.dot[data-tone='danger'] {
+  background: var(--danger);
+}

@@ -5,6 +5,8 @@ import styles from './text-field.module.css';
 export interface TextFieldProps extends ComponentPropsWithRef<'input'> {
   /** Rótulo visível do campo. */
   label: string;
+  /** Esconde o rótulo na tela e o mantém para o leitor de tela. */
+  hideLabel?: boolean;
   /** Texto de ajuda abaixo do campo. */
   help?: string;
   /** Mensagem de erro; aparece com `role="alert"` e marca o campo como inválido. */
@@ -13,6 +15,7 @@ export interface TextFieldProps extends ComponentPropsWithRef<'input'> {
 
 export function TextField({
   label,
+  hideLabel = false,
   help,
   error,
   id,
@@ -31,7 +34,7 @@ export function TextField({
     .join(' ');
   return (
     <div className={styles.root}>
-      <label htmlFor={controlId} className={styles.label}>
+      <label htmlFor={controlId} className={[styles.label, hideLabel ? styles.labelHidden : null].filter(Boolean).join(' ')}>
         {label}
       </label>
       <input

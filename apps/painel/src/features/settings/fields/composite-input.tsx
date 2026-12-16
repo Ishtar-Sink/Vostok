@@ -201,22 +201,23 @@ function Items({ node, chave, ctx }: { node: YamlMap; chave: string; ctx: Ctx })
 }
 
 /** Valor composto (`yaml`) campo a campo; fora das formas conhecidas, cai no texto YAML. */
-export function CompositeInput({ setting, value, onChange }: {
+export function CompositeInput({ setting, hideLabel, value, onChange }: {
   setting: CatalogSetting;
+  hideLabel?: boolean;
   value: string;
   onChange: (valor: string) => void;
 }) {
   const colors = useRef(new Set<string>());
   const labelId = useId();
   const root = parseYaml(value);
-  if (!root) return <BlockInput label={setting.rotulo} value={value} notice={NOTICE} onChange={onChange} />;
+  if (!root) return <BlockInput label={setting.rotulo} hideLabel={hideLabel} value={value} notice={NOTICE} onChange={onChange} />;
   if (root.kind === 'mapa' && root.entries.length === 0 && !(setting.chave in ITEM_TEMPLATES)) {
-    return <BlockInput label={setting.rotulo} value={value} onChange={onChange} />;
+    return <BlockInput label={setting.rotulo} hideLabel={hideLabel} value={value} onChange={onChange} />;
   }
   const ctx: Ctx = { root, emit: (next) => onChange(stringifyYaml(next)), colors: colors.current };
   return (
     <div role="group" aria-labelledby={labelId} className={styles.stack}>
-      <span id={labelId} className={styles.label}>{setting.rotulo}</span>
+      <span id={labelId} className={[styles.label, hideLabel ? styles.labelHidden : null].filter(Boolean).join(' ')}>{setting.rotulo}</span>
       {root.kind === 'mapa' ? (
         isItems(root, setting.chave) ? <Items node={root} chave={setting.chave} ctx={ctx} /> : <Entries node={root} path={[]} ctx={ctx} />
       ) : (

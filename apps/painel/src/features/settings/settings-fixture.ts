@@ -1,6 +1,6 @@
 import type { AllSettings, CatalogSetting } from '../../shared/api';
 
-const FILES = ['main', 'specs', 'tasks', 'documents', 'autonomy', 'reviews', 'models', 'memory', 'context', 'skills', 'sequences'];
+const FILES = ['main', 'specs', 'tasks', 'documents', 'autonomy', 'reviews', 'models', 'memory', 'context', 'skills', 'sequences', 'loops'];
 
 function shaOf(index: number): string {
   return 'a'.repeat(63) + (index < 10 ? String(index) : 'b');
@@ -35,6 +35,14 @@ export const SETTINGS_FIXTURE: AllSettings = {
       catalogo: false,
       valor: 'a: 1',
     }),
+    key({ chave: 'main.panel_port', arquivo: 'main.yml', tipo: 'numero', rotulo: 'Porta do painel', categoria: 'Painel e projeto', nivel: 'essencial', subgrupo: null, valor: 4173 }),
+    key({ chave: 'main.harness.tool', arquivo: 'main.yml', tipo: 'opcoes', rotulo: 'Ferramenta de IA', categoria: 'Painel e projeto', nivel: 'essencial', subgrupo: null, opcoes: ['claude', 'codex'], valor: 'claude' }),
+    key({ chave: 'main.harness.repository', arquivo: 'main.yml', tipo: 'texto', rotulo: 'Repositório do harness', categoria: 'Painel e projeto', nivel: 'avancado', subgrupo: 'Harness', valor: 'x' }),
+    key({ chave: 'sequences.specs', arquivo: 'sequences.yml', tipo: 'numero', rotulo: 'Próxima spec', categoria: 'Painel e projeto', nivel: 'avancado', subgrupo: 'Numeração', valor: 118 }),
+    key({ chave: 'loops.limits.portao-repetido', arquivo: 'loops.yml', tipo: 'numero', rotulo: 'Portão repetido', categoria: 'Condução', nivel: 'avancado', subgrupo: 'Voltas', valor: 3 }),
+    key({ chave: 'loops.brake_multiplier', arquivo: 'loops.yml', tipo: 'numero', rotulo: 'Multiplicador do freio', categoria: 'Condução', nivel: 'avancado', subgrupo: 'Voltas', valor: 2 }),
+    key({ chave: 'autonomy.checks', arquivo: 'autonomy.yml', tipo: 'yaml', rotulo: 'Checagens das decisões', categoria: 'Condução', nivel: 'avancado', subgrupo: 'Aval', valor: 'a: 1' }),
+    key({ chave: 'tasks.copy_evidence', arquivo: 'tasks.yml', tipo: 'booleano', rotulo: 'Cópia das evidências', categoria: 'Evidências', nivel: 'essencial', subgrupo: null, valor: true }),
   ],
   categorias: [
     { nome: 'Painel e projeto', ancora: 'painel', resumo: 'Porta, ferramenta de IA' },

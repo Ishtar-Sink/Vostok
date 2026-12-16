@@ -115,6 +115,15 @@ fn check_fails_citing_a_key_without_category_level_or_subgroup() {
 }
 
 #[test]
+fn panel_port_is_the_first_essential_of_the_panel_category() {
+    let first = settings_catalog::catalog()
+        .iter()
+        .find(|found| found.category == "Painel e projeto" && found.level == Level::Essential)
+        .map(|found| found.key);
+    assert_eq!(first, Some("main.panel_port"));
+}
+
+#[test]
 fn file_default_is_the_category_of_the_first_key_of_the_file() {
     for file in FILES {
         let (category, subgroup) =

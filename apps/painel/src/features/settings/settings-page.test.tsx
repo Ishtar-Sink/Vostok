@@ -28,12 +28,12 @@ function mockRead(...bodies: unknown[]) {
 }
 
 async function ready() {
-  await screen.findByRole('heading', { name: 'Agentes e modelos' });
+  await screen.findByRole('heading', { name: 'Painel e projeto' });
   fireEvent.click(within(nav()).getByRole('button', { name: /Condução/ }));
 }
 
 const button = (name: string) => screen.getByRole('button', { name }) as HTMLButtonElement;
-const nav = () => screen.getByRole('navigation', { name: 'Grupos de configuração' });
+const nav = () => screen.getByRole('navigation', { name: 'Categorias' });
 const openGroup = (name: string) => fireEvent.click(within(nav()).getByRole('button', { name: new RegExp(name) }));
 const field = (label: string) => screen.getByLabelText(label) as HTMLInputElement;
 
@@ -55,17 +55,20 @@ describe('SettingsPage', () => {
     render(<SettingsPage />);
     expect(screen.getByText('Carregando as configurações')).toBeTruthy();
     await ready();
-    const names = ['Agentes e modelos', 'Revisões', 'Condução', 'Execução', 'Documentos finais', 'Memória e contexto', 'Pastas e formato'];
-    expect(within(nav()).getAllByRole('button').map((item) => item.textContent?.replace(/\d+$/, ''))).toEqual(names);
+    const names = ['Painel e projeto', 'Agentes e modelos', 'Revisões', 'Condução', 'Execução', 'Evidências', 'Documentos finais', 'Memória e contexto', 'Pastas e formato'];
+    const buttons = within(nav()).getAllByRole('button');
+    expect(buttons).toHaveLength(names.length);
+    names.forEach((name, index) => expect(buttons[index]?.textContent?.startsWith(name)).toBe(true));
     for (const name of names) {
       openGroup(name);
       expect(screen.getByRole('heading', { name })).toBeTruthy();
-      for (const key of SETTINGS_FIXTURE.chaves.filter((item) => item.categoria === name)) {
+      for (const key of SETTINGS_FIXTURE.chaves.filter((item) => item.categoria === name && item.nivel === 'essencial')) {
         expect(document.getElementById(key.chave)).not.toBeNull();
         expect(screen.getAllByText(key.rotulo).length).toBeGreaterThan(0);
       }
     }
     openGroup('Pastas e formato');
+    fireEvent.click(screen.getByRole('button', { name: /Avançado/ }));
     expect(field('extra_do_usuario').tagName).toBe('TEXTAREA');
     expect(field('extra_do_usuario').value).toBe('a: 1');
   });
@@ -75,7 +78,7 @@ describe('SettingsPage', () => {
     render(<SettingsPage />);
     await ready();
     expect(screen.getByRole('heading', { level: 1, name: 'Configurações' })).toBeTruthy();
-    expect(screen.getByText('Todas as configurações do harness deste projeto. Os valores ficam em vostok/config.')).toBeTruthy();
+    expect(screen.getByText('Os valores ficam em vostok/config. O que muda pouco fica em Avançado, no pé de cada categoria.')).toBeTruthy();
     expect(screen.queryByText('Projeto')).toBeNull();
   });
 
@@ -96,7 +99,7 @@ describe('SettingsPage', () => {
     fireEvent.input(field('Limite de decisões'), { target: { value: '5' } });
     openGroup('Memória e contexto');
     fireEvent.input(field('Máximo de resultados da busca'), { target: { value: '9' } });
-    expect(screen.getByText('Há 2 mudanças não salvas.')).toBeTruthy();
+    expect(screen.getByText('2 mudanças', { selector: 'strong' }).closest('p')?.textContent).toBe('2 mudanças em Condução, Memória e contexto');
     fireEvent.click(button('Salvar'));
     await waitFor(() => expect(save).toHaveBeenCalledTimes(1));
     expect(save).toHaveBeenCalledWith(
@@ -114,6 +117,7 @@ describe('SettingsPage', () => {
     render(<SettingsPage />);
     await ready();
     openGroup('Pastas e formato');
+    fireEvent.click(screen.getByRole('button', { name: /Avançado/ }));
     fireEvent.input(field('Subseção de mudanças'), { target: { value: 'Alterar' } });
     fireEvent.click(button('Salvar'));
     const dialog = await screen.findByRole('dialog', { name: 'Confirmar mudança estrutural' });
@@ -146,6 +150,7 @@ describe('SettingsPage', () => {
     render(<SettingsPage />);
     await ready();
     openGroup('Documentos finais');
+    fireEvent.click(screen.getByRole('button', { name: /Avançado/ }));
     for (const label of ['Tamanho máximo para embutir', 'Nome da marca', 'Cor principal da marca', 'Fonte dos títulos']) {
       expect(screen.getAllByText(label).length).toBeGreaterThan(0);
     }
@@ -195,7 +200,7 @@ describe('SettingsPage', () => {
     await ready();
     expect(button('Salvar').disabled).toBe(true);
     fireEvent.input(field('Limite de decisões'), { target: { value: '8' } });
-    expect(screen.getByText('Há 1 mudança não salva.')).toBeTruthy();
+    expect(screen.getByText('1 mudança', { selector: 'strong' }).closest('p')?.textContent).toBe('1 mudança em Condução');
     fireEvent.click(button('Descartar'));
     expect(field('Limite de decisões').value).toBe('0');
     expect(screen.getByText('Nenhuma mudança.')).toBeTruthy();
@@ -217,25 +222,31 @@ describe('SettingsPage', () => {
   it('a âncora do arquivo leva à categoria dele', async () => {
     const scroll = vi.fn();
     Element.prototype.scrollIntoView = scroll;
+    const toTop = vi.spyOn(window, 'scrollTo').mockImplementation(() => {});
     window.location.hash = '#documents';
     mockRead(SETTINGS_FIXTURE);
     render(<SettingsPage />);
     await screen.findByRole('heading', { name: 'Documentos finais' });
     const section = document.getElementById('documentos') as HTMLElement;
     expect(section.tagName).toBe('SECTION');
-    await waitFor(() => expect(scroll.mock.contexts).toContain(section));
+    expect(section.hasAttribute('data-destaque')).toBe(false);
+    expect(toTop).toHaveBeenCalledWith(0, 0);
+    expect(scroll).not.toHaveBeenCalled();
   });
 
   it('a âncora da categoria leva à categoria', async () => {
     const scroll = vi.fn();
     Element.prototype.scrollIntoView = scroll;
+    const toTop = vi.spyOn(window, 'scrollTo').mockImplementation(() => {});
     window.location.hash = '#documentos';
     mockRead(SETTINGS_FIXTURE);
     render(<SettingsPage />);
     await screen.findByRole('heading', { name: 'Documentos finais' });
     const section = document.getElementById('documentos') as HTMLElement;
     expect(section.tagName).toBe('SECTION');
-    await waitFor(() => expect(scroll.mock.contexts).toContain(section));
+    expect(section.hasAttribute('data-destaque')).toBe(false);
+    expect(toTop).toHaveBeenCalledWith(0, 0);
+    expect(scroll).not.toHaveBeenCalled();
   });
 
   it('a âncora de uma chave de Documentos finais abre a categoria', async () => {

@@ -1,11 +1,18 @@
 import { useId, useState } from 'react';
 import type { ChangeEvent } from 'react';
 import styles from './text-area-field.module.css';
-import type { TextAreaFieldProps } from './text-area-field.types';
+import type { TextAreaFieldProps as BaseProps } from './text-area-field.types';
 import { useAutoResize } from './use-auto-resize';
+
+/** Os tipos do campo ficam em `text-area-field.types.ts`; a prop `hideLabel` entra aqui. */
+export type TextAreaFieldProps = BaseProps & {
+  /** Esconde o rótulo na tela e o mantém para o leitor de tela. */
+  hideLabel?: boolean;
+};
 
 export function TextAreaField({
   label,
+  hideLabel = false,
   help,
   error,
   autoResize = false,
@@ -47,7 +54,7 @@ export function TextAreaField({
 
   return (
     <div className={styles.root}>
-      <label htmlFor={controlId} className={styles.label}>
+      <label htmlFor={controlId} className={[styles.label, hideLabel ? styles.labelHidden : null].filter(Boolean).join(' ')}>
         {label}
       </label>
       <textarea

@@ -118,4 +118,13 @@ describe('TextAreaField', () => {
     expect(controlBlock()).toMatch(/width:\s*100%/);
     expect(controlBlock()).toMatch(/box-sizing:\s*border-box/);
   });
+
+  it('esconde o rótulo na tela e mantém o nome acessível com hideLabel', () => {
+    const { container, unmount } = render(<TextAreaField label="Porta" hideLabel value="" onChange={() => {}} />);
+    expect(container.querySelector('label')?.className).toContain('labelHidden');
+    expect(screen.getByLabelText('Porta')).toBeTruthy();
+    unmount();
+    const plain = render(<TextAreaField label="Porta" value="" onChange={() => {}} />);
+    expect(plain.container.querySelector('label')?.className ?? '').not.toContain('labelHidden');
+  });
 });

@@ -142,4 +142,13 @@ describe('SegmentedField', () => {
     const results = await axe.run(container, { rules: { 'color-contrast': { enabled: false } } });
     expect(results.violations).toEqual([]);
   });
+
+  it('esconde o rótulo na tela e mantém o nome acessível com hideLabel', () => {
+    const { container, unmount } = render(<SegmentedField label="Porta" hideLabel options={[{ value: 'a', label: 'A' }]} value="a" onChange={() => {}} />);
+    expect(container.querySelector('legend')?.className).toContain('labelHidden');
+    expect(screen.getByRole('group', { name: 'Porta' })).toBeTruthy();
+    unmount();
+    const plain = render(<SegmentedField label="Porta" options={[{ value: 'a', label: 'A' }]} value="a" onChange={() => {}} />);
+    expect(plain.container.querySelector('legend')?.className ?? '').not.toContain('labelHidden');
+  });
 });

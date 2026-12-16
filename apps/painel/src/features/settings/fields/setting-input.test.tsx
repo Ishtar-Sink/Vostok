@@ -49,12 +49,58 @@ describe('SettingInput', () => {
     expect(onChange).toHaveBeenCalledWith(false);
   });
 
-  it('opções viram seleção', async () => {
+  it('opções de até três valores viram botões lado a lado e mais de três um select', () => {
     const onChange = vi.fn();
-    render(<Harness onChange={onChange} setting={key({ chave: 'autonomy.evidence_review', tipo: 'opcoes', rotulo: 'Quem confere', opcoes: ['usuario', 'coordenador'], valor: 'usuario' })} />);
-    await userEvent.click(document.getElementById((screen.getByText('Quem confere', { selector: 'label' }) as HTMLLabelElement).htmlFor) as HTMLElement);
-    await userEvent.click(screen.getByRole('option', { name: 'coordenador' }));
+    const base = { chave: 'autonomy.evidence_review', tipo: 'opcoes' as const, rotulo: 'Quem confere', valor: 'usuario' };
+    const { unmount } = render(<Harness onChange={onChange} setting={key({ ...base, opcoes: ['usuario', 'coordenador'] })} />);
+    fireEvent.click(screen.getByRole('radio', { name: 'coordenador' }));
     expect(onChange).toHaveBeenCalledWith('coordenador');
+    expect(screen.queryByRole('button', { name: /Quem confere/ })).toBeNull();
+    unmount();
+    render(<Harness setting={key({ ...base, opcoes: ['usuario', 'coordenador', 'a', 'b'] })} />);
+    expect(screen.getByRole('button', { name: /Quem confere/ }).getAttribute('aria-haspopup')).toBe('listbox');
+    expect(screen.queryAllByRole('radio')).toHaveLength(0);
+  });
+
+  it('o interruptor mostra Ligado ou Desligado ao lado e leva o nome da chave', () => {
+    render(<Harness setting={key({ chave: 'main.review.task', tipo: 'booleano', rotulo: 'Revisar a tarefa', valor: true })} />);
+    const toggle = screen.getByRole('switch', { name: 'Revisar a tarefa' });
+    expect(screen.getByText('Ligado')).toBeTruthy();
+    fireEvent.click(toggle);
+    expect(screen.getByText('Desligado')).toBeTruthy();
+    expect(screen.queryByText('Ligado')).toBeNull();
+  });
+
+  it('o bloco tem no máximo 8 linhas', () => {
+    const value = Array.from({ length: 20 }, (_, index) => `linha ${index}`).join('\n');
+    render(<Harness setting={key({ chave: 'specs.front_matter', tipo: 'bloco', rotulo: 'Cabeçalho', valor: value })} />);
+    expect((screen.getByRole('textbox', { name: 'Cabeçalho' }) as HTMLTextAreaElement).rows).toBe(8);
+  });
+
+  it.each([
+    ['numero', 'Porta', 8080],
+    ['texto', 'Nome', 'x'],
+    ['bloco', 'Cabeçalho', 'a'],
+    ['lista', 'Palavras', ['a']],
+    ['cor', 'Cor', '#0e7490'],
+  ] as Array<[CatalogSetting['tipo'], string, CatalogValue]>)('com hideLabel o campo de cada tipo mantém o nome acessível: %s', (tipo, rotulo, valor) => {
+    const { container } = render(<SettingInput hideLabel setting={key({ chave: 'x.y', tipo, rotulo, valor })} value={valor} onChange={() => {}} />);
+    expect(screen.getByLabelText(rotulo)).toBeTruthy();
+    expect(container.querySelector('label')?.className).toContain('labelHidden');
+  });
+
+  it('com hideLabel o composto de yaml esconde o rótulo e mantém o nome do grupo', () => {
+    const setting = key({ chave: 'documents.light', tipo: 'yaml', rotulo: 'Tema claro', valor: 'bg: "#f3f0fa"' });
+    render(<SettingInput hideLabel setting={setting} value={setting.valor} onChange={() => {}} />);
+    expect(screen.getByRole('group', { name: 'Tema claro' })).toBeTruthy();
+    expect(screen.getByText('Tema claro').className).toContain('labelHidden');
+  });
+
+  it('com hideLabel o yaml fora do formato conhecido esconde o rótulo do bloco', () => {
+    const setting = key({ chave: 'reviews.diff_reviewers', tipo: 'yaml', rotulo: 'Revisores da diff', valor: '- a: 1' });
+    const { container } = render(<SettingInput hideLabel setting={setting} value={setting.valor} onChange={() => {}} />);
+    expect(screen.getByRole('textbox', { name: 'Revisores da diff' })).toBeTruthy();
+    expect(container.querySelector('label')?.className).toContain('labelHidden');
   });
 
   it('lista vira tags que se incluem e removem', () => {

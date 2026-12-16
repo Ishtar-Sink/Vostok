@@ -10,45 +10,52 @@ vi.mock('./fields/setting-input', () => ({
 
 function renderLayout() {
   render(
-    <SettingsLayout data={SETTINGS_FIXTURE} values={{}} errors={{}} group="Documentos finais" highlighted={null} onGroupChange={() => {}} onChange={() => {}} />,
+    <SettingsLayout
+      data={SETTINGS_FIXTURE}
+      values={{}}
+      errors={{}}
+      changed={new Set()}
+      group="Documentos finais"
+      highlighted={null}
+      advancedOpen={new Set()}
+      panelAddress="127.0.0.1:4173"
+      onGroupChange={() => {}}
+      onToggleAdvanced={() => {}}
+      onChange={() => {}}
+      onUndo={() => {}}
+    />,
   );
 }
 
 afterEach(cleanup);
 
 describe('SettingsLayout', () => {
-  it('entrega cada chave do grupo ao campo do seu tipo', () => {
+  it('entrega cada chave essencial da categoria ao campo do seu tipo', () => {
     renderLayout();
     expect(screen.getAllByTestId('campo').map((item) => item.textContent)).toEqual([
       'documents.embed_max_mb:numero',
       'documents.brand.name:texto',
       'documents.brand.primary:cor',
-      'documents.font.display:texto',
     ]);
   });
 
-  it('a lista de grupos mostra só os nomes, sem contagem', () => {
+  it('a lista de categorias vem depois do painel no HTML', () => {
     renderLayout();
-    const nav = screen.getByRole('navigation', { name: 'Grupos de configuração' });
-    const labels = within(nav).getAllByRole('button').map((item) => item.textContent);
-    expect(labels).toEqual(['Agentes e modelos', 'Revisões', 'Condução', 'Execução', 'Documentos finais', 'Memória e contexto', 'Pastas e formato']);
-    expect(labels.some((label) => /\d/.test(label ?? ''))).toBe(false);
+    const painel = screen.getByRole('heading', { level: 2, name: 'Documentos finais' }).closest('section') as HTMLElement;
+    const nav = screen.getByRole('navigation', { name: 'Categorias' });
+    expect(painel.compareDocumentPosition(nav) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
-  it('os grupos são botões do Button, com o grupo atual marcado', () => {
+  it('a lista traz as nove categorias', () => {
     renderLayout();
-    const atual = within(screen.getByRole('navigation', { name: 'Grupos de configuração' })).getByRole('button', { name: /Documentos finais/ });
-    expect(atual.getAttribute('aria-current')).toBe('true');
-    expect(atual.className).toMatch(/root/);
+    const nav = screen.getByRole('navigation', { name: 'Categorias' });
+    expect(within(nav).getAllByRole('button').map((item) => SETTINGS_FIXTURE.categorias.some((categoria) => item.textContent?.startsWith(categoria.nome)))).toEqual(Array(9).fill(true));
   });
 
-  it('o grupo e a lista de grupos são cartões lado a lado', () => {
+  it('a categoria aberta é a pedida por group', () => {
     renderLayout();
-    const nav = screen.getByRole('navigation', { name: 'Grupos de configuração' });
-    const lista = nav.closest('section') as HTMLElement;
-    expect(within(lista).getByRole('heading', { level: 2, name: 'Grupos' })).toBeTruthy();
-    const atual = screen.getByRole('heading', { level: 2, name: 'Documentos finais' }).closest('section');
-    expect(atual).toBeTruthy();
-    expect(atual).not.toBe(lista);
+    expect(screen.getAllByRole('heading', { level: 2 }).map((item) => item.textContent)).toEqual(['Documentos finais']);
+    const atual = within(screen.getByRole('navigation', { name: 'Categorias' })).getByRole('button', { name: /Documentos finais/ });
+    expect(atual.getAttribute('aria-current')).toBe('page');
   });
 });

@@ -183,4 +183,13 @@ describe('SelectField', () => {
     const block = /\.control\s*\{([^}]*)\}/.exec(css)?.[1] ?? '';
     expect(block).toMatch(/box-sizing:\s*border-box/);
   });
+
+  it('esconde o rótulo na tela e mantém o nome acessível com hideLabel', () => {
+    const { container, unmount } = render(<SelectField label="Porta" hideLabel options={[{ value: 'a', label: 'A' }]} value="a" onChange={() => {}} />);
+    expect(container.querySelector('label')?.className).toContain('labelHidden');
+    expect(screen.getByLabelText('Porta')).toBeTruthy();
+    unmount();
+    const plain = render(<SelectField label="Porta" options={[{ value: 'a', label: 'A' }]} value="a" onChange={() => {}} />);
+    expect(plain.container.querySelector('label')?.className ?? '').not.toContain('labelHidden');
+  });
 });

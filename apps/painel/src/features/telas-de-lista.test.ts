@@ -10,8 +10,13 @@ import fieldsCss from './settings/fields/fields.module.css?raw';
 import pathInput from './settings/fields/path-input.tsx?raw';
 import selectInput from './settings/fields/select-input.tsx?raw';
 import textInput from './settings/fields/text-input.tsx?raw';
+import settingFieldCss from './settings/setting-field.module.css?raw';
 import settingField from './settings/setting-field.tsx?raw';
+import settingsCategoryCss from './settings/settings-category.module.css?raw';
+import settingsCategory from './settings/settings-category.tsx?raw';
 import settingsLayout from './settings/settings-layout.tsx?raw';
+import settingsNavCss from './settings/settings-nav.module.css?raw';
+import settingsNav from './settings/settings-nav.tsx?raw';
 import settingsCss from './settings/settings-page.module.css?raw';
 import settingsPage from './settings/settings-page.tsx?raw';
 import workCss from './work/work-frame.module.css?raw';
@@ -30,6 +35,8 @@ const screens = {
   board: boardRaw,
   'settings-page': settingsPage,
   'settings-layout': settingsLayout,
+  'settings-nav': settingsNav,
+  'settings-category': settingsCategory,
   'work-frame': workFrame,
   'work-page': workPage,
   'work-controls': workControls,
@@ -60,6 +67,9 @@ describe('telas de lista e de configurações', () => {
     ['board', boardCss],
     ['settings-page', settingsCss],
     ['fields', fieldsCss],
+    ['settings-nav', settingsNavCss],
+    ['settings-category', settingsCategoryCss],
+    ['setting-field', settingFieldCss],
     ['documents-page', documentsCss],
     ['work-frame', workCss],
     ['work-views', workViewsCss],

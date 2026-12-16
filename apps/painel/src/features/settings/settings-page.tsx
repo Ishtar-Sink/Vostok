@@ -8,6 +8,7 @@ import { LoadingState } from '../../ui/loading-state/loading-state';
 import { PageHeader } from '../../ui/page-header/page-header';
 import { changedValues, filesFor, localErrors, structuralChanges, type Draft } from './settings-draft';
 import { anchorOf, groupsOf } from './settings-fields';
+import { changeSummary } from './settings-summary';
 import { SettingsLayout } from './settings-layout';
 import styles from './settings-page.module.css';
 import { useLeaveGuard } from './use-leave-guard';
@@ -20,9 +21,15 @@ interface Notice {
 
 const HIGHLIGHT_MS = 3000;
 
-function pendingText(count: number): string {
-  if (count === 0) return 'Nenhuma mudança.';
-  return count === 1 ? 'Há 1 mudança não salva.' : `Há ${count} mudanças não salvas.`;
+function PendingText({ data, draft }: { data: AllSettings; draft: Draft }) {
+  const { count, categories, structural } = changeSummary(data, draft);
+  if (count === 0) return <p className={styles.pending}>Nenhuma mudança.</p>;
+  return (
+    <p className={styles.pending}>
+      <strong>{count === 1 ? '1 mudança' : `${count} mudanças`}</strong> em {categories.join(', ')}
+      {structural > 0 ? <span className={styles.structural}> · {structural} estrutural</span> : null}
+    </p>
+  );
 }
 
 function groupOfKey(data: AllSettings, chave: string): string | null {
@@ -51,6 +58,7 @@ export function SettingsPage() {
   const [confirming, setConfirming] = useState(false);
   const [group, setGroup] = useState<string | null>(null);
   const [highlighted, setHighlighted] = useState<string | null>(null);
+  const [advancedOpen, setAdvancedOpen] = useState<Set<string>>(new Set());
   const leaveRef = useRef<HTMLDivElement>(null);
   const scrollTarget = useRef<string | null>(null);
 
@@ -69,8 +77,10 @@ export function SettingsPage() {
       const anchor = anchorOf(data, window.location.hash);
       if (!anchor) return;
       setGroup(anchor.categoria);
-      setHighlighted(anchor.chave ?? anchor.anchor);
-      scrollTarget.current = anchor.chave ?? anchor.anchor;
+      if (anchor.advanced) setAdvancedOpen((open) => new Set(open).add(anchor.categoria));
+      setHighlighted(anchor.chave);
+      scrollTarget.current = anchor.chave;
+      if (!anchor.chave) window.scrollTo(0, 0);
     };
     follow();
     window.addEventListener('hashchange', follow);
@@ -115,6 +125,25 @@ export function SettingsPage() {
       return rest;
     });
     if (notice?.tone === 'success') setNotice(null);
+  }
+
+  function toggleAdvanced(categoria: string) {
+    setAdvancedOpen((open) => {
+      const next = new Set(open);
+      if (!next.delete(categoria)) next.add(categoria);
+      return next;
+    });
+  }
+
+  function undo(chave: string) {
+    setDraft((previous) => {
+      const { [chave]: _removed, ...rest } = previous;
+      return rest;
+    });
+    setErrors((previous) => {
+      const { [chave]: _removed, ...rest } = previous;
+      return rest;
+    });
   }
 
   function discard() {
@@ -164,6 +193,11 @@ export function SettingsPage() {
     void send();
   }
 
+  function openCategory(categoria: string) {
+    setGroup(categoria);
+    window.scrollTo(0, 0);
+  }
+
   function reloadFromDisk() {
     setSaved(null);
     setNotice(null);
@@ -174,19 +208,24 @@ export function SettingsPage() {
     <>
       <PageHeader
         title="Configurações"
-        subtitle="Todas as configurações do harness deste projeto. Os valores ficam em vostok/config."
+        subtitle="Os valores ficam em vostok/config. O que muda pouco fica em Avançado, no pé de cada categoria."
       />
       <SettingsLayout
         data={data}
         values={draft}
         errors={errors}
+        changed={new Set(Object.keys(changes))}
         group={current}
         highlighted={highlighted}
-        onGroupChange={setGroup}
+        advancedOpen={advancedOpen}
+        panelAddress={`127.0.0.1:${window.location.port}`}
+        onGroupChange={openCategory}
+        onToggleAdvanced={toggleAdvanced}
         onChange={change}
+        onUndo={undo}
       />
       <div className={styles.actions}>
-        <p className={styles.pending}>{pendingText(changeCount)}</p>
+        <PendingText data={data} draft={draft} />
         {notice?.tone === 'success' ? <Callout tone="success" live="polite">{notice.text}</Callout> : null}
         {notice?.tone === 'danger' ? <Callout tone="danger" role="alert" action={notice.conflict ? <Button onClick={reloadFromDisk}>Recarregar</Button> : undefined}>{notice.text}</Callout> : null}
         <Button variant="ghost" disabled={changeCount === 0 || saving} onClick={discard}>

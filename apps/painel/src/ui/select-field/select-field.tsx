@@ -13,6 +13,8 @@ export interface SelectFieldProps extends Omit<
 > {
   /** Rótulo visível do campo. */
   label: string;
+  /** Esconde o rótulo na tela e o mantém para o leitor de tela. */
+  hideLabel?: boolean;
   /** Texto de ajuda abaixo do campo. */
   help?: string;
   /** Mensagem de erro; aparece com `role="alert"` e marca o campo como inválido. */
@@ -54,6 +56,7 @@ const SETTLE_MS = 250;
 
 export function SelectField({
   label,
+  hideLabel = false,
   help,
   error,
   id,
@@ -205,7 +208,7 @@ export function SelectField({
 
   return (
     <div className={styles.root} ref={root}>
-      <label id={labelId} htmlFor={controlId} className={styles.label}>
+      <label id={labelId} htmlFor={controlId} className={[styles.label, hideLabel ? styles.labelHidden : null].filter(Boolean).join(' ')}>
         {label}
       </label>
       <div className={styles.wrap}>

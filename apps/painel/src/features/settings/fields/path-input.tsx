@@ -7,8 +7,9 @@ import styles from './fields.module.css';
 import { toKeyPath } from './path-value';
 
 /** Caminho com digitação e o botão que abre o navegador de pastas. */
-export function PathInput({ label, value, spec, error, onChange }: {
+export function PathInput({ label, hideLabel, value, spec, error, onChange }: {
   label: string;
+  hideLabel?: boolean;
   value: string;
   spec: PathSpec;
   error?: string;
@@ -18,7 +19,7 @@ export function PathInput({ label, value, spec, error, onChange }: {
   return (
     <div className={styles.field}>
       <div className={styles.row}>
-        <TextField label={label} value={value} error={error} spellCheck={false} className={styles.mono} onChange={(event) => onChange(event.currentTarget.value)} />
+        <TextField label={label} hideLabel={hideLabel} value={value} error={error} spellCheck={false} className={styles.mono} onChange={(event) => onChange(event.currentTarget.value)} />
         <Button aria-label={`Procurar ${label}`} onClick={() => setOpen(true)}>
           <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
             <path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7Z" />

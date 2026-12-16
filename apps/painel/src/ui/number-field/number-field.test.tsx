@@ -150,4 +150,13 @@ describe('NumberField', () => {
     const resultado = await axe.run(container, { rules: { 'color-contrast': { enabled: false } } });
     expect(resultado.violations).toEqual([]);
   });
+
+  it('esconde o rótulo na tela e mantém o nome acessível com hideLabel', () => {
+    const { container, unmount } = render(<NumberField label="Porta" hideLabel value={null} onChange={() => {}} />);
+    expect(container.querySelector('label')?.className).toContain('labelHidden');
+    expect(screen.getByLabelText('Porta')).toBeTruthy();
+    unmount();
+    const plain = render(<NumberField label="Porta" value={null} onChange={() => {}} />);
+    expect(plain.container.querySelector('label')?.className ?? '').not.toContain('labelHidden');
+  });
 });

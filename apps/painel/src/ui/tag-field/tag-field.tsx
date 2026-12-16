@@ -8,6 +8,8 @@ export interface TagFieldProps extends Omit<
 > {
   /** Rótulo visível do campo. */
   label: string;
+  /** Esconde o rótulo na tela e o mantém para o leitor de tela. */
+  hideLabel?: boolean;
   /** Etiquetas adicionadas. */
   value: readonly string[];
   /** Chamada com a lista nova ao adicionar ou remover uma etiqueta. */
@@ -28,6 +30,7 @@ const defaultRemoveLabel = (tag: string) => `Remover ${tag}`;
 
 export function TagField({
   label,
+  hideLabel = false,
   value,
   onChange,
   onBlur,
@@ -74,7 +77,7 @@ export function TagField({
 
   return (
     <div className={styles.root}>
-      <label htmlFor={controlId} className={styles.label}>
+      <label htmlFor={controlId} className={[styles.label, hideLabel ? styles.labelHidden : null].filter(Boolean).join(' ')}>
         {label}
       </label>
       <input

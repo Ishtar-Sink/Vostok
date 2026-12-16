@@ -94,4 +94,13 @@ describe('TagField', () => {
     const resultado = await axe.run(container, { rules: { 'color-contrast': { enabled: false } } });
     expect(resultado.violations).toEqual([]);
   });
+
+  it('esconde o rótulo na tela e mantém o nome acessível com hideLabel', () => {
+    const { container, unmount } = render(<TagField label="Porta" hideLabel value={[]} onChange={() => {}} />);
+    expect(container.querySelector('label')?.className).toContain('labelHidden');
+    expect(screen.getByLabelText('Porta')).toBeTruthy();
+    unmount();
+    const plain = render(<TagField label="Porta" value={[]} onChange={() => {}} />);
+    expect(plain.container.querySelector('label')?.className ?? '').not.toContain('labelHidden');
+  });
 });

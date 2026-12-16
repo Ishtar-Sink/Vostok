@@ -4,8 +4,9 @@ import styles from './fields.module.css';
 export const COLOR_PATTERN = /^#[0-9a-fA-F]{6}$/;
 
 /** Cor com seletor, texto `#rrggbb` e prévia que acompanha a digitação. */
-export function ColorInput({ label, value, error, allowEmpty, onChange }: {
+export function ColorInput({ label, hideLabel, value, error, allowEmpty, onChange }: {
   label: string;
+  hideLabel?: boolean;
   value: string;
   error?: string;
   allowEmpty?: boolean;
@@ -19,7 +20,7 @@ export function ColorInput({ label, value, error, allowEmpty, onChange }: {
   return (
     <div className={styles.field}>
       <div className={styles.row}>
-        <TextField label={label} value={value} error={shown} spellCheck={false} className={styles.mono} onChange={(event) => onChange(event.currentTarget.value)} />
+        <TextField label={label} hideLabel={hideLabel} value={value} error={shown} spellCheck={false} className={styles.mono} onChange={(event) => onChange(event.currentTarget.value)} />
         <input
           type="color"
           className={styles.picker}

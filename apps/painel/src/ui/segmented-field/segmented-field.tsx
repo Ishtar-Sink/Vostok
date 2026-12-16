@@ -1,8 +1,14 @@
 import { useId } from 'react';
 import styles from './segmented-field.module.css';
-import type { SegmentedFieldProps, SegmentedTone } from './segmented-field.types';
+import type { SegmentedFieldProps as BaseProps, SegmentedTone } from './segmented-field.types';
 
-export type { SegmentedFieldProps, SegmentedOption, SegmentedTone } from './segmented-field.types';
+export type { SegmentedOption, SegmentedTone } from './segmented-field.types';
+
+/** Os tipos do campo ficam em `segmented-field.types.ts`; a prop `hideLabel` entra aqui. */
+export type SegmentedFieldProps = BaseProps & {
+  /** Esconde o rótulo na tela e o mantém para o leitor de tela. */
+  hideLabel?: boolean;
+};
 
 const TONE_CLASS: Record<SegmentedTone, string> = {
   neutral: 'toneNeutral',
@@ -12,6 +18,7 @@ const TONE_CLASS: Record<SegmentedTone, string> = {
 
 export function SegmentedField({
   label,
+  hideLabel = false,
   options,
   value,
   onChange,
@@ -38,7 +45,7 @@ export function SegmentedField({
       style={style}
       aria-describedby={describedBy || undefined}
     >
-      <legend className={styles.legend}>{label}</legend>
+      <legend className={[styles.legend, hideLabel ? styles.labelHidden : null].filter(Boolean).join(' ')}>{label}</legend>
       <div role="radiogroup" aria-label={label} className={styles.group}>
         {options.map((option) => (
           <label key={option.value} className={styles.segment}>

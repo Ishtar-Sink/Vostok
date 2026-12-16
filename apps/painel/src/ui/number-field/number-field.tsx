@@ -9,6 +9,8 @@ export interface NumberFieldProps extends Omit<
 > {
   /** Nome do campo, lido como nome acessível. */
   label: string;
+  /** Esconde o rótulo na tela e o mantém para o leitor de tela. */
+  hideLabel?: boolean;
   /** Explicação curta, ligada por `aria-describedby`. */
   help?: string;
   /** Valor atual; `null` deixa o campo vazio. */
@@ -38,6 +40,7 @@ function clamp(value: number, min?: number, max?: number): number {
 
 export function NumberField({
   label,
+  hideLabel = false,
   help,
   value,
   unit,
@@ -60,7 +63,7 @@ export function NumberField({
 
   return (
     <div {...rest} className={[styles.root, className].filter(Boolean).join(' ')}>
-      <label htmlFor={inputId} className={styles.label}>
+      <label htmlFor={inputId} className={[styles.label, hideLabel ? styles.labelHidden : null].filter(Boolean).join(' ')}>
         {label}
       </label>
       <span className={styles.row}>

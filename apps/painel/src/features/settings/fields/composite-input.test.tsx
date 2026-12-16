@@ -28,7 +28,7 @@ const setting = (chave: string): CatalogSetting => ({
   tipo: 'yaml',
   rotulo: chave,
   ajuda: '',
-  grupo: 'Teste',
+  categoria: 'Teste', nivel: 'essencial', subgrupo: null,
   estrutural: false,
   valor: '',
 });

@@ -28,7 +28,8 @@ function mockRead(...bodies: unknown[]) {
 }
 
 async function ready() {
-  await screen.findByRole('heading', { name: 'Autonomia' });
+  await screen.findByRole('heading', { name: 'Agentes e modelos' });
+  fireEvent.click(within(nav()).getByRole('button', { name: /Condução/ }));
 }
 
 const button = (name: string) => screen.getByRole('button', { name }) as HTMLButtonElement;
@@ -54,17 +55,17 @@ describe('SettingsPage', () => {
     render(<SettingsPage />);
     expect(screen.getByText('Carregando as configurações')).toBeTruthy();
     await ready();
-    const names = ['Autonomia', 'Revisões', 'Tarefas', 'Documentos', 'Tema', 'Specs', 'Modelos', 'Memória'];
+    const names = ['Agentes e modelos', 'Revisões', 'Condução', 'Execução', 'Documentos finais', 'Memória e contexto', 'Pastas e formato'];
     expect(within(nav()).getAllByRole('button').map((item) => item.textContent?.replace(/\d+$/, ''))).toEqual(names);
     for (const name of names) {
       openGroup(name);
       expect(screen.getByRole('heading', { name })).toBeTruthy();
-      for (const key of SETTINGS_FIXTURE.chaves.filter((item) => item.grupo === name)) {
+      for (const key of SETTINGS_FIXTURE.chaves.filter((item) => item.categoria === name)) {
         expect(document.getElementById(key.chave)).not.toBeNull();
         expect(screen.getAllByText(key.rotulo).length).toBeGreaterThan(0);
       }
     }
-    openGroup('Tarefas');
+    openGroup('Pastas e formato');
     expect(field('extra_do_usuario').tagName).toBe('TEXTAREA');
     expect(field('extra_do_usuario').value).toBe('a: 1');
   });
@@ -93,7 +94,7 @@ describe('SettingsPage', () => {
     render(<SettingsPage />);
     await ready();
     fireEvent.input(field('Limite de decisões'), { target: { value: '5' } });
-    openGroup('Memória');
+    openGroup('Memória e contexto');
     fireEvent.input(field('Máximo de resultados da busca'), { target: { value: '9' } });
     expect(screen.getByText('Há 2 mudanças não salvas.')).toBeTruthy();
     fireEvent.click(button('Salvar'));
@@ -112,7 +113,7 @@ describe('SettingsPage', () => {
     save.mockResolvedValue({ ok: true, data: SETTINGS_FIXTURE });
     render(<SettingsPage />);
     await ready();
-    openGroup('Tarefas');
+    openGroup('Pastas e formato');
     fireEvent.input(field('Subseção de mudanças'), { target: { value: 'Alterar' } });
     fireEvent.click(button('Salvar'));
     const dialog = await screen.findByRole('dialog', { name: 'Confirmar mudança estrutural' });
@@ -133,23 +134,21 @@ describe('SettingsPage', () => {
     mockRead(SETTINGS_FIXTURE);
     render(<SettingsPage />);
     await ready();
-    openGroup('Tema');
+    openGroup('Documentos finais');
     const brand = document.getElementById('documents.brand.name') as HTMLElement;
     expect(within(brand).getByLabelText('Nome da marca')).toBeTruthy();
     expect(within(brand).getByText('customize a marca dos documentos')).toBeTruthy();
     expect(within(brand).getByRole('button', { name: 'Copiar o pedido' })).toBeTruthy();
   });
 
-  it('o grupo Tema tem as cores, as fontes e a marca, e Documentos não', async () => {
+  it('Documentos finais junta a marca, as fontes e o tamanho para embutir', async () => {
     mockRead(SETTINGS_FIXTURE);
     render(<SettingsPage />);
     await ready();
-    const theme = ['Nome da marca', 'Cor principal da marca', 'Fonte dos títulos'];
-    openGroup('Tema');
-    for (const label of theme) expect(screen.getAllByText(label).length).toBeGreaterThan(0);
-    openGroup('Documentos');
-    expect(screen.getAllByText('Tamanho máximo para embutir').length).toBeGreaterThan(0);
-    for (const label of theme) expect(screen.queryByText(label)).toBeNull();
+    openGroup('Documentos finais');
+    for (const label of ['Tamanho máximo para embutir', 'Nome da marca', 'Cor principal da marca', 'Fonte dos títulos']) {
+      expect(screen.getAllByText(label).length).toBeGreaterThan(0);
+    }
   });
 
   it('mostra os erros por chave do 422 no grupo da chave', async () => {
@@ -158,9 +157,9 @@ describe('SettingsPage', () => {
     render(<SettingsPage />);
     await ready();
     fireEvent.input(field('Limite de decisões'), { target: { value: '3' } });
-    openGroup('Tarefas');
+    openGroup('Execução');
     fireEvent.click(button('Salvar'));
-    await screen.findByRole('heading', { name: 'Autonomia' });
+    await screen.findByRole('heading', { name: 'Condução' });
     expect(await screen.findByText('o valor deve ser um número inteiro de 0 em diante')).toBeTruthy();
     expect(field('Limite de decisões').getAttribute('aria-invalid')).toBe('true');
     expect(field('Limite de decisões').value).toBe('3');
@@ -209,42 +208,42 @@ describe('SettingsPage', () => {
     window.location.hash = '#tasks.change_subsection';
     mockRead(SETTINGS_FIXTURE);
     render(<SettingsPage />);
-    await screen.findByRole('heading', { name: 'Tarefas' });
+    await screen.findByRole('heading', { name: 'Pastas e formato' });
     const target = document.getElementById('tasks.change_subsection') as HTMLElement;
     expect(target.getAttribute('data-destaque')).toBe('true');
     await waitFor(() => expect(scroll.mock.contexts).toContain(target));
   });
 
-  it('a âncora do grupo leva ao grupo', async () => {
+  it('a âncora do arquivo leva à categoria dele', async () => {
     const scroll = vi.fn();
     Element.prototype.scrollIntoView = scroll;
     window.location.hash = '#documents';
     mockRead(SETTINGS_FIXTURE);
     render(<SettingsPage />);
-    await screen.findByRole('heading', { name: 'Documentos' });
-    const section = document.getElementById('documents') as HTMLElement;
+    await screen.findByRole('heading', { name: 'Documentos finais' });
+    const section = document.getElementById('documentos') as HTMLElement;
     expect(section.tagName).toBe('SECTION');
     await waitFor(() => expect(scroll.mock.contexts).toContain(section));
   });
 
-  it('a âncora do Tema abre o grupo Tema', async () => {
+  it('a âncora da categoria leva à categoria', async () => {
     const scroll = vi.fn();
     Element.prototype.scrollIntoView = scroll;
-    window.location.hash = '#tema';
+    window.location.hash = '#documentos';
     mockRead(SETTINGS_FIXTURE);
     render(<SettingsPage />);
-    await screen.findByRole('heading', { name: 'Tema' });
-    const section = document.getElementById('tema') as HTMLElement;
+    await screen.findByRole('heading', { name: 'Documentos finais' });
+    const section = document.getElementById('documentos') as HTMLElement;
     expect(section.tagName).toBe('SECTION');
     await waitFor(() => expect(scroll.mock.contexts).toContain(section));
   });
 
-  it('a âncora de uma chave do Tema abre o Tema', async () => {
+  it('a âncora de uma chave de Documentos finais abre a categoria', async () => {
     Element.prototype.scrollIntoView = vi.fn();
     window.location.hash = '#documents.brand.primary';
     mockRead(SETTINGS_FIXTURE);
     render(<SettingsPage />);
-    await screen.findByRole('heading', { name: 'Tema' });
+    await screen.findByRole('heading', { name: 'Documentos finais' });
     const target = document.getElementById('documents.brand.primary') as HTMLElement;
     expect(target.getAttribute('data-destaque')).toBe('true');
   });

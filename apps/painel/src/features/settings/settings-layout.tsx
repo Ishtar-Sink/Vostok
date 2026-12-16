@@ -42,7 +42,6 @@ export function SettingsLayout({ data, values, errors, group, highlighted, onGro
         data-destaque={highlighted === current.anchor ? 'true' : undefined}
       >
         <h2 id={`grupo-${current.anchor}`} className={styles.cardTitle}>{current.name}</h2>
-        <p className={styles.help}><code>{current.file}</code></p>
         {current.keys.map((key) => (
           <SettingField
             key={key.chave}

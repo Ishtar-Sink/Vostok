@@ -2,22 +2,21 @@ import type { AllSettings, CatalogSetting } from '../../shared/api';
 
 export interface SettingsGroupView {
   name: string;
-  file: string;
   anchor: string;
   keys: CatalogSetting[];
 }
 
-/** Os grupos da API, na ordem dela, com as chaves na ordem do catálogo; grupo sem chave fica fora. */
+/** As categorias da API, na ordem dela, com as chaves na ordem do catálogo; categoria sem chave fica fora. */
 export function groupsOf(data: AllSettings): SettingsGroupView[] {
-  return (data.grupos ?? []).flatMap((grupo) => {
-    const keys = data.chaves.filter((key) => key.grupo === grupo.nome);
-    return keys.length > 0 ? [{ name: grupo.nome, file: keys[0].arquivo, anchor: grupo.ancora, keys }] : [];
+  return data.categorias.flatMap((categoria) => {
+    const keys = data.chaves.filter((key) => key.categoria === categoria.nome);
+    return keys.length > 0 ? [{ name: categoria.nome, anchor: categoria.ancora, keys }] : [];
   });
 }
 
 export interface SettingsAnchor {
   chave: string | null;
-  grupo: string;
+  categoria: string;
   anchor: string;
 }
 
@@ -30,16 +29,22 @@ function decoded(hash: string): string {
   }
 }
 
-/** Chave ou grupo apontado pelo endereço (`#autonomy.max_decisions` ou `#autonomy`); `null` sem correspondência. */
+/**
+ * Chave, categoria ou arquivo apontado pelo endereço (`#autonomy.max_decisions`, `#conducao` ou `#autonomy`); `null`
+ * sem correspondência. O arquivo abre a categoria da primeira chave dele, que é a categoria padrão do arquivo.
+ */
 export function anchorOf(data: AllSettings, hash: string): SettingsAnchor | null {
   const text = decoded(hash);
   if (!text) return null;
   const groups = groupsOf(data);
   const key = data.chaves.find((item) => item.chave === text);
   if (key) {
-    const group = groups.find((item) => item.name === key.grupo);
-    return group ? { chave: key.chave, grupo: group.name, anchor: group.anchor } : null;
+    const group = groups.find((item) => item.name === key.categoria);
+    return group ? { chave: key.chave, categoria: group.name, anchor: group.anchor } : null;
   }
   const group = groups.find((item) => item.anchor === text);
-  return group ? { chave: null, grupo: group.name, anchor: group.anchor } : null;
+  if (group) return { chave: null, categoria: group.name, anchor: group.anchor };
+  const inFile = data.chaves.find((item) => item.arquivo === `${text}.yml`);
+  const ofFile = inFile ? groups.find((item) => item.name === inFile.categoria) : undefined;
+  return ofFile ? { chave: null, categoria: ofFile.name, anchor: ofFile.anchor } : null;
 }

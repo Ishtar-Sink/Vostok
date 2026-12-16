@@ -8,7 +8,8 @@ use anyhow::{anyhow, Context, Result};
 use serde_json::{json, Map, Value};
 
 use crate::harness::Harness;
-use crate::settings_catalog::{catalog, group_of, CatalogEntry, EntryKind, FILES, GROUPS};
+use crate::settings_catalog::{catalog, CatalogEntry, EntryKind, FILES};
+use crate::settings_catalog_class as class;
 use crate::support::{sha256_hex, yaml_escape, yaml_unescape};
 
 const TASKS: &str = "tasks.yml";
@@ -903,7 +904,7 @@ fn catalog_value(entry: &CatalogEntry, lines: &[&str], node: &KeyNode) -> Option
 pub fn read_all_settings(harness: &Harness) -> Result<CatalogReading> {
     let mut files = BTreeMap::new();
     let mut keys = Vec::new();
-    for (file, _) in FILES {
+    for file in FILES {
         let project = read_config_or_default(harness, file)?;
         let default = defaults(file)?;
         let project_lines: Vec<&str> = project.content.lines().collect();
@@ -966,7 +967,7 @@ impl CatalogReading {
                     Some(entry) => {
                         object.insert("rotulo".into(), json!(entry.label));
                         object.insert("ajuda".into(), json!(entry.help));
-                        object.insert("grupo".into(), json!(entry.group));
+                        class::insert_entry(&mut object, entry);
                         object.insert("estrutural".into(), json!(entry.structural));
                         if let Some(warning) = entry.warning {
                             object.insert("aviso".into(), json!(warning));
@@ -997,10 +998,7 @@ impl CatalogReading {
                             "ajuda".into(),
                             json!("Chave fora do catálogo do harness: edite o texto YAML."),
                         );
-                        object.insert(
-                            "grupo".into(),
-                            json!(group_of(&reading.file).unwrap_or_default()),
-                        );
+                        class::insert_unknown(&mut object, &reading.file);
                         object.insert("estrutural".into(), json!(false));
                         object.insert("catalogo".into(), json!(false));
                     }
@@ -1009,11 +1007,7 @@ impl CatalogReading {
                 Value::Object(object)
             })
             .collect();
-        let groups: Vec<Value> = GROUPS
-            .iter()
-            .map(|(name, anchor)| json!({"nome": name, "ancora": anchor}))
-            .collect();
-        json!({"grupos": groups, "arquivos": self.files, "chaves": keys})
+        json!({"categorias": class::categories_json(), "arquivos": self.files, "chaves": keys})
     }
 }
 

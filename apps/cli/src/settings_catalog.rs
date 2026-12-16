@@ -1,5 +1,8 @@
 //! Catálogo de todas as chaves dos arquivos de config/ do harness, usado pelo painel e pela trava do agente (SPEC-092).
 
+use std::sync::OnceLock;
+
+use crate::settings_catalog_class::{self as class, Level};
 use crate::settings_catalog_detail as detail;
 
 const WARN_IDS: &str = "Muda o formato dos IDs: specs, tarefas e entradas já criadas mantêm o formato antigo e podem deixar de ser encontradas.";
@@ -113,7 +116,9 @@ pub struct CatalogEntry {
     pub kind: EntryKind,
     pub label: &'static str,
     pub help: &'static str,
-    pub group: &'static str,
+    pub category: &'static str,
+    pub level: Level,
+    pub subgroup: Option<&'static str>,
     pub structural: bool,
     pub warning: Option<&'static str>,
     pub skill: Option<SkillHint>,
@@ -128,74 +133,11 @@ pub struct Location {
     pub url: String,
 }
 
-/// Os 12 arquivos de `config/`, com o grupo de cada um no painel, na ordem das telas.
-pub const FILES: [(&str, &str); 12] = [
-    (MAIN, "Geral"),
-    (SPECS, "Specs"),
-    (TASKS, "Tarefas"),
-    (DOCUMENTS, "Documentos"),
-    (AUTONOMY, "Autonomia"),
-    (REVIEWS, "Revisões"),
-    (LOOPS, "Voltas"),
-    (MODELS, "Modelos"),
-    (MEMORY, "Memória"),
-    (CONTEXT, "Contexto"),
-    (SKILLS, "Skills"),
-    (SEQUENCES, "Numeração"),
+/// Os 12 arquivos de `config/`, na ordem das telas.
+pub const FILES: [&str; 12] = [
+    MAIN, SPECS, TASKS, DOCUMENTS, AUTONOMY, REVIEWS, LOOPS, MODELS, MEMORY, CONTEXT, SKILLS,
+    SEQUENCES,
 ];
-
-const THEME: &str = "Tema";
-
-/// Nome e âncora de cada grupo do painel, na ordem das telas.
-pub const GROUPS: [(&str, &str); 13] = [
-    ("Geral", "main"),
-    ("Specs", "specs"),
-    ("Tarefas", "tasks"),
-    ("Documentos", "documents"),
-    ("Tema", "tema"),
-    ("Autonomia", "autonomy"),
-    ("Revisões", "reviews"),
-    ("Voltas", "loops"),
-    ("Modelos", "models"),
-    ("Memória", "memory"),
-    ("Contexto", "context"),
-    ("Skills", "skills"),
-    ("Numeração", "sequences"),
-];
-
-/// Grupo do arquivo no painel; `None` fora dos 12 arquivos.
-pub fn group_of(file: &str) -> Option<&'static str> {
-    FILES
-        .iter()
-        .find(|(name, _)| *name == file)
-        .map(|(_, group)| *group)
-}
-
-const fn same(a: &str, b: &str) -> bool {
-    let (a, b) = (a.as_bytes(), b.as_bytes());
-    if a.len() != b.len() {
-        return false;
-    }
-    let mut index = 0;
-    while index < a.len() {
-        if a[index] != b[index] {
-            return false;
-        }
-        index += 1;
-    }
-    true
-}
-
-const fn group(file: &'static str) -> &'static str {
-    let mut index = 0;
-    while index < FILES.len() {
-        if same(FILES[index].0, file) {
-            return FILES[index].1;
-        }
-        index += 1;
-    }
-    panic!("arquivo fora do catálogo")
-}
 
 const fn entry(
     kind: EntryKind,
@@ -210,7 +152,9 @@ const fn entry(
         kind,
         label,
         help,
-        group: group(file),
+        category: "",
+        level: Level::Essential,
+        subgroup: None,
         structural: false,
         warning: None,
         skill: None,
@@ -314,13 +258,6 @@ const fn path(
     structural(text(key, file, label, help), WARN_PATHS)
 }
 
-const fn theme(entry: CatalogEntry) -> CatalogEntry {
-    CatalogEntry {
-        group: THEME,
-        ..entry
-    }
-}
-
 const fn path_kind(entry: CatalogEntry, base: PathBase, target: PathTarget) -> CatalogEntry {
     CatalogEntry {
         kind: EntryKind::Path,
@@ -377,11 +314,11 @@ const fn status(
 }
 
 const fn brand(key: &'static str, label: &'static str, help: &'static str) -> CatalogEntry {
-    theme(with_skill(
+    with_skill(
         text(key, DOCUMENTS, label, help),
         BRAND_SKILL,
         BRAND_REQUEST,
-    ))
+    )
 }
 
 const CATALOG: &[CatalogEntry] = &[
@@ -546,11 +483,11 @@ const CATALOG: &[CatalogEntry] = &[
     list("documents.text_extensions", DOCUMENTS, "Extensões de texto", "Aparecem como bloco de código. Sem o ponto; cada extensão numa só lista."),
     list("documents.image_extensions", DOCUMENTS, "Extensões de imagem", "Embutidas até o limite; acima dele, por link."),
     list("documents.video_extensions", DOCUMENTS, "Extensões de vídeo", "Embutidas até o limite; acima dele, por link."),
-    theme(yaml("documents.light", DOCUMENTS, "Cores do tema claro", "Tokens de cor do tema claro; cada chave vira uma variável CSS.")),
-    theme(yaml("documents.dark", DOCUMENTS, "Cores do tema escuro", "Tokens de cor do tema escuro; cada chave vira uma variável CSS.")),
-    theme(text("documents.font.text", DOCUMENTS, "Fonte do texto", "Pilha de fontes do texto dos documentos.")),
-    theme(text("documents.font.display", DOCUMENTS, "Fonte dos títulos", "Pilha de fontes dos títulos dos documentos.")),
-    theme(text("documents.font.mono", DOCUMENTS, "Fonte do código", "Pilha de fontes monoespaçadas dos documentos.")),
+    yaml("documents.light", DOCUMENTS, "Cores do tema claro", "Tokens de cor do tema claro; cada chave vira uma variável CSS."),
+    yaml("documents.dark", DOCUMENTS, "Cores do tema escuro", "Tokens de cor do tema escuro; cada chave vira uma variável CSS."),
+    text("documents.font.text", DOCUMENTS, "Fonte do texto", "Pilha de fontes do texto dos documentos."),
+    text("documents.font.display", DOCUMENTS, "Fonte dos títulos", "Pilha de fontes dos títulos dos documentos."),
+    text("documents.font.mono", DOCUMENTS, "Fonte do código", "Pilha de fontes monoespaçadas dos documentos."),
     brand("documents.brand.name", "Nome do repositório", "Nome nos documentos finais. Vazio usa o do harness."),
     path_kind(brand("documents.brand.icon", "Ícone do repositório", "Caminho do ícone a partir da raiz do projeto: .svg, .png ou .webp, até 256 KB."), PathBase::Project, PathTarget::File),
     color(brand("documents.brand.primary", "Cor principal", "Cor principal dos documentos finais. Vazio usa a do harness.")),
@@ -645,21 +582,22 @@ const CATALOG: &[CatalogEntry] = &[
     number("sequences.projects", SEQUENCES, "Próximo projeto", "Próximo número de projeto."),
 ];
 
-/// Todas as entradas do catálogo, na ordem dos arquivos.
+/// Todas as entradas do catálogo, na ordem dos arquivos, já com categoria, nível e subgrupo.
 pub fn catalog() -> &'static [CatalogEntry] {
-    CATALOG
+    static CLASSIFIED: OnceLock<Vec<CatalogEntry>> = OnceLock::new();
+    CLASSIFIED.get_or_init(|| class::classify(CATALOG))
 }
 
 /// Entrada de uma chave completa (`<arquivo>.<caminho>`).
 pub fn find(key: &str) -> Option<&'static CatalogEntry> {
-    CATALOG.iter().find(|entry| entry.key == key)
+    catalog().iter().find(|entry| entry.key == key)
 }
 
-/// Local no painel de uma chave de `file`: o campo da entrada mais próxima do caminho ou, sem ela, o
-/// grupo do arquivo.
+/// Local no painel de uma chave de `file`: o campo da entrada mais próxima do caminho ou, sem ela, a
+/// categoria padrão do arquivo.
 pub fn locate(file: &str, yaml_key_path: Option<&str>) -> Location {
     let stem = file.strip_suffix(".yml").unwrap_or(file);
-    let Some(group) = group_of(file) else {
+    let Some((category, _)) = class::file_default(file) else {
         return Location {
             panel_path: "Configurações".into(),
             url: "/configuracoes".into(),
@@ -669,7 +607,7 @@ pub fn locate(file: &str, yaml_key_path: Option<&str>) -> Location {
     while let Some(current) = path {
         if let Some(entry) = find(&format!("{stem}.{current}")) {
             return Location {
-                panel_path: format!("Configurações › {} › {}", entry.group, entry.label),
+                panel_path: format!("Configurações › {} › {}", entry.category, entry.label),
                 url: format!("/configuracoes#{}", entry.key),
             };
         }
@@ -678,7 +616,7 @@ pub fn locate(file: &str, yaml_key_path: Option<&str>) -> Location {
             .map(|(parent, _)| parent.to_string());
     }
     Location {
-        panel_path: format!("Configurações › {group}"),
+        panel_path: format!("Configurações › {category}"),
         url: format!("/configuracoes#{stem}"),
     }
 }

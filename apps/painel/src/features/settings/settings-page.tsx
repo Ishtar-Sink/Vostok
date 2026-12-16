@@ -26,12 +26,12 @@ function pendingText(count: number): string {
 }
 
 function groupOfKey(data: AllSettings, chave: string): string | null {
-  return data.chaves.find((key) => key.chave === chave)?.grupo ?? null;
+  return data.chaves.find((key) => key.chave === chave)?.categoria ?? null;
 }
 
 function firstGroupWithError(data: AllSettings, errors: Record<string, string>): string | null {
   const key = data.chaves.find((item) => item.chave in errors);
-  return key ? key.grupo : null;
+  return key ? key.categoria : null;
 }
 
 function structuralDescription(data: AllSettings, draft: Draft): string {
@@ -68,7 +68,7 @@ export function SettingsPage() {
     const follow = () => {
       const anchor = anchorOf(data, window.location.hash);
       if (!anchor) return;
-      setGroup(anchor.grupo);
+      setGroup(anchor.categoria);
       setHighlighted(anchor.chave ?? anchor.anchor);
       scrollTarget.current = anchor.chave ?? anchor.anchor;
     };

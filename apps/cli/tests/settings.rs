@@ -1179,7 +1179,7 @@ fn read_all(harness: &Harness) -> CatalogReading {
 fn catalog_covers_every_key_of_the_harness_config() {
     let missing: Vec<String> = settings_catalog::FILES
         .iter()
-        .flat_map(|(file, _)| unknown_keys(file, &source(file)))
+        .flat_map(|file| unknown_keys(file, &source(file)))
         .map(|key| format!("chave sem entrada no catálogo: {key}"))
         .collect();
     assert!(missing.is_empty(), "{}", missing.join("\n"));
@@ -1205,9 +1205,7 @@ fn catalog_keys_are_unique_and_belong_to_the_config_files() {
     for entry in settings_catalog::catalog() {
         assert!(seen.insert(entry.key), "chave repetida: {}", entry.key);
         assert!(
-            settings_catalog::FILES
-                .iter()
-                .any(|(file, _)| *file == entry.file),
+            settings_catalog::FILES.contains(&entry.file),
             "arquivo fora da lista: {}",
             entry.file
         );
@@ -1234,7 +1232,7 @@ fn catalog_locate_known_key_gives_the_field() {
     assert_eq!(
         settings_catalog::locate("autonomy.yml", Some("max_decisions")),
         Location {
-            panel_path: "Configurações › Autonomia › Limite de decisões".into(),
+            panel_path: "Configurações › Condução › Limite de decisões".into(),
             url: "/configuracoes#autonomy.max_decisions".into(),
         }
     );
@@ -1255,7 +1253,7 @@ fn catalog_locate_nested_path_uses_the_nearest_entry() {
 #[test]
 fn catalog_locate_unknown_key_or_whole_file_gives_the_group() {
     let group = Location {
-        panel_path: "Configurações › Autonomia".into(),
+        panel_path: "Configurações › Condução".into(),
         url: "/configuracoes#autonomy".into(),
     };
     assert_eq!(
@@ -1276,10 +1274,7 @@ fn catalog_locate_unknown_key_or_whole_file_gives_the_group() {
 fn catalog_reading_lists_every_key_with_value_and_sha() {
     let (_project, harness) = full_project();
     let reading = read_all(&harness);
-    let names: Vec<&str> = settings_catalog::FILES
-        .iter()
-        .map(|(file, _)| *file)
-        .collect();
+    let names = settings_catalog::FILES;
     assert_eq!(reading.files.len(), 12);
     for name in names {
         let bytes = fs::read(harness.config_file(name)).expect("ler o arquivo do projeto");
@@ -1447,7 +1442,7 @@ fn general_invalid(result: Result<CatalogReading, SettingsError>) -> BTreeMap<St
 fn all_files(harness: &Harness) -> BTreeMap<String, String> {
     settings_catalog::FILES
         .iter()
-        .map(|(file, _)| (file.to_string(), config(harness, file)))
+        .map(|file| (file.to_string(), config(harness, file)))
         .collect()
 }
 
@@ -1765,55 +1760,6 @@ fn general_write_missing_key_is_added_under_its_parent() {
 const COLOR_ERROR: &str = "a cor deve estar no formato #rrggbb";
 
 #[test]
-fn theme_catalog_puts_colors_fonts_and_brand_in_the_theme_group() {
-    for entry in settings_catalog::catalog() {
-        let in_theme = entry.file == DOCUMENTS
-            && (entry.key == "documents.light"
-                || entry.key == "documents.dark"
-                || entry.key.starts_with("documents.font.")
-                || entry.key.starts_with("documents.brand."));
-        let expected = if in_theme {
-            "Tema"
-        } else if entry.file == DOCUMENTS {
-            "Documentos"
-        } else {
-            assert_ne!(entry.group, "Tema", "{} fora de documents.yml", entry.key);
-            entry.group
-        };
-        assert_eq!(entry.group, expected, "grupo de {}", entry.key);
-        assert!(
-            settings_catalog::GROUPS
-                .iter()
-                .any(|(name, _)| *name == entry.group),
-            "grupo desconhecido em {}",
-            entry.key
-        );
-    }
-}
-
-#[test]
-fn theme_groups_follow_the_screens_with_theme_after_documents() {
-    assert_eq!(
-        settings_catalog::GROUPS,
-        [
-            ("Geral", "main"),
-            ("Specs", "specs"),
-            ("Tarefas", "tasks"),
-            ("Documentos", "documents"),
-            ("Tema", "tema"),
-            ("Autonomia", "autonomy"),
-            ("Revisões", "reviews"),
-            ("Voltas", "loops"),
-            ("Modelos", "models"),
-            ("Memória", "memory"),
-            ("Contexto", "context"),
-            ("Skills", "skills"),
-            ("Numeração", "sequences"),
-        ]
-    );
-}
-
-#[test]
 fn theme_catalog_marks_paths_and_colors() {
     let find = |key: &str| settings_catalog::find(key).unwrap_or_else(|| panic!("sem {key}"));
     for entry in settings_catalog::catalog() {
@@ -1868,18 +1814,24 @@ fn theme_locate_points_theme_keys_to_the_theme_group() {
     assert_eq!(
         at(Some("light.bg")),
         Location {
-            panel_path: "Configurações › Tema › Cores do tema claro".into(),
+            panel_path: "Configurações › Documentos finais › Cores do tema claro".into(),
             url: "/configuracoes#documents.light".into()
         }
     );
     let primary = at(Some("brand.primary"));
-    assert_eq!(primary.panel_path, "Configurações › Tema › Cor principal");
+    assert_eq!(
+        primary.panel_path,
+        "Configurações › Documentos finais › Cor principal"
+    );
     assert_eq!(primary.url, "/configuracoes#documents.brand.primary");
     let embed = at(Some("embed_max_mb"));
-    assert_eq!(embed.panel_path, "Configurações › Documentos › Embutir até");
+    assert_eq!(
+        embed.panel_path,
+        "Configurações › Documentos finais › Embutir até"
+    );
     assert_eq!(embed.url, "/configuracoes#documents.embed_max_mb");
     let whole = at(None);
-    assert_eq!(whole.panel_path, "Configurações › Documentos");
+    assert_eq!(whole.panel_path, "Configurações › Documentos finais");
     assert_eq!(whole.url, "/configuracoes#documents");
 }
 
@@ -1887,11 +1839,8 @@ fn theme_locate_points_theme_keys_to_the_theme_group() {
 fn theme_reading_json_has_groups_path_and_color_kinds() {
     let (_project, harness) = full_project();
     let json = read_all(&harness).to_json();
-    let groups: Vec<_> = settings_catalog::GROUPS
-        .iter()
-        .map(|(nome, ancora)| json!({"nome": nome, "ancora": ancora}))
-        .collect();
-    assert_eq!(json["grupos"], json!(groups));
+    assert_eq!(json["categorias"].as_array().expect("categorias").len(), 9);
+    assert!(json.get("grupos").is_none());
     let item = |name: &str| {
         json["chaves"]
             .as_array()
@@ -1903,23 +1852,26 @@ fn theme_reading_json_has_groups_path_and_color_kinds() {
     };
     let docs = item("main.paths.docs");
     assert_eq!(docs["tipo"], "caminho");
-    assert_eq!(docs["grupo"], "Geral");
+    assert_eq!(docs["categoria"], "Pastas e formato");
     assert_eq!(docs["caminho"], json!({"base": "harness", "alvo": "pasta"}));
     let icon = item("documents.brand.icon");
     assert_eq!(icon["tipo"], "caminho");
-    assert_eq!(icon["grupo"], "Tema");
+    assert_eq!(icon["categoria"], "Documentos finais");
     assert_eq!(
         icon["caminho"],
         json!({"base": "projeto", "alvo": "arquivo"})
     );
     let primary = item("documents.brand.primary");
     assert_eq!(primary["tipo"], "cor");
-    assert_eq!(primary["grupo"], "Tema");
+    assert_eq!(primary["categoria"], "Documentos finais");
     assert_eq!(primary["valor"], "");
     let light = item("documents.light");
     assert_eq!(light["tipo"], "yaml");
-    assert_eq!(light["grupo"], "Tema");
-    assert_eq!(item("documents.embed_max_mb")["grupo"], "Documentos");
+    assert_eq!(light["categoria"], "Documentos finais");
+    assert_eq!(
+        item("documents.embed_max_mb")["categoria"],
+        "Documentos finais"
+    );
     let file_name = item("specs.file_name");
     assert_eq!(file_name["tipo"], "texto");
     assert!(file_name.get("caminho").is_none());
@@ -2105,20 +2057,19 @@ fn loops_catalog_has_one_field_per_signal_and_the_brake() {
         let name = format!("loops.limits.{}", signal.key());
         let entry = settings_catalog::find(&name).unwrap_or_else(|| panic!("sem entrada: {name}"));
         assert_eq!(entry.kind, EntryKind::Number);
-        assert_eq!(entry.group, "Voltas");
+        assert_eq!(entry.category, "Condução");
         assert_eq!(entry.file, "loops.yml");
         assert!(!entry.structural);
     }
     let brake = settings_catalog::find("loops.brake_multiplier").expect("multiplicador");
     assert_eq!(brake.kind, EntryKind::Number);
-    assert_eq!(brake.group, "Voltas");
+    assert_eq!(brake.category, "Condução");
     assert_eq!(brake.file, "loops.yml");
     let total = settings_catalog::catalog()
         .iter()
         .filter(|entry| entry.file == "loops.yml")
         .count();
     assert_eq!(total, 9);
-    assert_eq!(settings_catalog::group_of("loops.yml"), Some("Voltas"));
 }
 
 #[test]
@@ -2126,7 +2077,7 @@ fn loops_catalog_locate_points_the_lock_to_the_signal_field() {
     assert_eq!(
         settings_catalog::locate("loops.yml", Some("limits.ajustes-tarefa")),
         Location {
-            panel_path: "Configurações › Voltas › Ajustes por tarefa".into(),
+            panel_path: "Configurações › Condução › Ajustes por tarefa".into(),
             url: "/configuracoes#loops.limits.ajustes-tarefa".into(),
         }
     );
@@ -2137,7 +2088,7 @@ fn loops_catalog_locate_points_the_lock_to_the_signal_field() {
     assert_eq!(
         settings_catalog::locate("loops.yml", None),
         Location {
-            panel_path: "Configurações › Voltas".into(),
+            panel_path: "Configurações › Condução".into(),
             url: "/configuracoes#loops".into(),
         }
     );
@@ -2158,10 +2109,12 @@ fn loops_catalog_reading_shows_the_default_limits() {
         json!(1)
     );
     assert_eq!(key(&reading, "loops.brake_multiplier").value, json!(3));
-    assert!(read_all(&harness).to_json()["grupos"]
+    assert!(read_all(&harness).to_json()["categorias"]
         .as_array()
-        .expect("grupos")
-        .contains(&json!({"nome": "Voltas", "ancora": "loops"})));
+        .expect("categorias")
+        .contains(
+            &json!({"nome": "Condução", "ancora": "conducao", "resumo": "Aval, push, release"})
+        ));
 }
 
 #[test]

@@ -15,6 +15,8 @@ pub mod painel;
 pub mod routing;
 pub mod settings;
 pub mod settings_catalog;
+pub mod settings_catalog_class;
 pub mod settings_catalog_detail;
+pub mod settings_catalog_table;
 pub mod settings_max_turns;
 pub mod support;

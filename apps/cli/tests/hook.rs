@@ -354,7 +354,7 @@ fn pre_edit_denies_an_edit_of_one_key_with_the_field() {
     assert_eq!(
         reason,
         "Recusado pelo harness: a configuração do harness só muda pelo painel. Abra o painel \
-         (vostok painel) em Configurações › Autonomia › Limite de decisões \
+         (vostok painel) em Configurações › Condução › Limite de decisões \
          (/configuracoes#autonomy.max_decisions)."
     );
 }
@@ -368,7 +368,7 @@ fn pre_edit_finds_the_key_of_a_value_or_list_item() {
         "Edit",
         serde_json::json!({"file_path": path, "old_string": "  - panicked", "new_string": "x"}),
     ));
-    assert!(reason.contains("Configurações › Tarefas › "), "{reason}");
+    assert!(reason.contains("Configurações › Execução › "), "{reason}");
     assert!(
         reason.contains("(/configuracoes#tasks.regression_alert)"),
         "{reason}"
@@ -393,7 +393,7 @@ fn pre_edit_points_to_the_group_when_it_touches_many_keys() {
         .find("evidence_review: usuario")
         .expect("evidence_review");
     let end = content.find("max_decisions: 0").expect("max_decisions") + "max_decisions: 0".len();
-    let group = "Configurações › Autonomia (/configuracoes#autonomy).";
+    let group = "Configurações › Condução (/configuracoes#autonomy).";
     let reason = denial(pre_edit(
         &project,
         "Edit",
@@ -515,7 +515,7 @@ fn pre_bash_config_denies_writes_with_the_group() {
         assert_denied(
             &project,
             &command,
-            "Configurações › Tarefas (/configuracoes#tasks).",
+            "Configurações › Pastas e formato (/configuracoes#tasks).",
         );
     }
 }
@@ -559,11 +559,11 @@ fn pre_edit_theme_key_points_to_the_theme_group() {
     for (old, expected) in [
         (
             "  bg: \"#f3f0fa\"",
-            "Configurações › Tema › Cores do tema claro (/configuracoes#documents.light).",
+            "Configurações › Documentos finais › Cores do tema claro (/configuracoes#documents.light).",
         ),
         (
             "  primary: \"\"",
-            "Configurações › Tema › Cor principal (/configuracoes#documents.brand.primary).",
+            "Configurações › Documentos finais › Cor principal (/configuracoes#documents.brand.primary).",
         ),
     ] {
         let reason = denial(pre_edit(
@@ -585,7 +585,7 @@ fn pre_edit_theme_whole_documents_file_points_to_documents() {
         serde_json::json!({"file_path": path, "content": "embed_max_mb: 5\n"}),
     ));
     assert!(
-        reason.contains("Configurações › Documentos (/configuracoes#documents)."),
+        reason.contains("Configurações › Documentos finais (/configuracoes#documents)."),
         "{reason}"
     );
     let reason = denial(pre_edit(
@@ -595,7 +595,7 @@ fn pre_edit_theme_whole_documents_file_points_to_documents() {
     ));
     assert!(
         reason.contains(
-            "Configurações › Documentos › Embutir até (/configuracoes#documents.embed_max_mb)."
+            "Configurações › Documentos finais › Embutir até (/configuracoes#documents.embed_max_mb)."
         ),
         "{reason}"
     );

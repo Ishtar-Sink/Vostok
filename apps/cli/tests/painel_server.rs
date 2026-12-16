@@ -1715,19 +1715,16 @@ fn configuracoes_gerais_post_sem_token_e_recusado() {
 }
 
 #[test]
-fn configuracoes_gerais_get_traz_os_grupos_e_o_tema() {
+fn configuracoes_gerais_get_traz_as_categorias_e_o_tema() {
     let project = common::Project::new();
     let painel = start(project.root());
     let reading = general_get(painel.address);
-    let groups = reading["grupos"].as_array().expect("grupos");
-    assert_eq!(groups.len(), 12);
+    let categories = reading["categorias"].as_array().expect("categorias");
+    assert_eq!(categories.len(), 9);
+    assert!(reading.get("grupos").is_none());
     assert_eq!(
-        groups[3],
-        serde_json::json!({"nome": "Documentos", "ancora": "documents"})
-    );
-    assert_eq!(
-        groups[4],
-        serde_json::json!({"nome": "Tema", "ancora": "tema"})
+        categories[6],
+        serde_json::json!({"nome": "Documentos finais", "ancora": "documentos", "resumo": "Marca, cores, mídia"})
     );
     let item = |name: &str| {
         reading["chaves"]
@@ -1740,7 +1737,7 @@ fn configuracoes_gerais_get_traz_os_grupos_e_o_tema() {
     };
     let primary = item("documents.brand.primary");
     assert_eq!(primary["tipo"], "cor");
-    assert_eq!(primary["grupo"], "Tema");
+    assert_eq!(primary["categoria"], "Documentos finais");
     assert_eq!(
         item("main.paths.docs")["caminho"],
         serde_json::json!({"base": "harness", "alvo": "pasta"})

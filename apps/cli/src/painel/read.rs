@@ -2642,7 +2642,7 @@ wave: 1
                 .iter()
                 .find(|item| item["chave"] == entry.key)
                 .unwrap_or_else(|| panic!("chave ausente: {}", entry.key));
-            for field in ["tipo", "rotulo", "grupo", "valor"] {
+            for field in ["tipo", "rotulo", "categoria", "nivel", "subgrupo", "valor"] {
                 assert!(item.get(field).is_some(), "{} sem {field}", entry.key);
             }
         }

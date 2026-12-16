@@ -19,7 +19,7 @@ afterEach(cleanup);
 const WEIGHTS = 'files_create: 2       # arquivos a criar\nfiles_change: 1       # arquivos a alterar';
 
 function key(partial: Partial<CatalogSetting> & Pick<CatalogSetting, 'chave' | 'tipo' | 'rotulo' | 'valor'>): CatalogSetting {
-  return { arquivo: `${partial.chave.split('.')[0]}.yml`, ajuda: '', grupo: 'Teste', estrutural: false, ...partial };
+  return { arquivo: `${partial.chave.split('.')[0]}.yml`, ajuda: '', categoria: 'Teste', nivel: 'essencial', subgrupo: null, estrutural: false, ...partial };
 }
 
 function Harness({ setting, error, onChange }: { setting: CatalogSetting; error?: string; onChange?: (valor: CatalogValue) => void }) {

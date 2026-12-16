@@ -383,7 +383,7 @@ export interface CatalogSetting {
   tipo: SettingKind;
   rotulo: string;
   ajuda: string;
-  grupo: string;
+  categoria: string; nivel: 'essencial' | 'avancado'; subgrupo: string | null;
   estrutural: boolean;
   aviso?: string;
   skill?: SettingSkill;
@@ -394,9 +394,9 @@ export interface CatalogSetting {
   valor: CatalogValue;
 }
 
-export interface SettingsGroup { nome: string; ancora: string }
+export interface SettingsCategory { nome: string; ancora: string; resumo: string }
 
-export interface AllSettings { arquivos: Record<string, string>; chaves: CatalogSetting[]; grupos?: SettingsGroup[] }
+export interface AllSettings { arquivos: Record<string, string>; chaves: CatalogSetting[]; categorias: SettingsCategory[] }
 
 export const ALL_SETTINGS_URL = '/api/configuracoes';
 

@@ -61,7 +61,7 @@ fn without_lines(content: &str, keys: &[&str]) -> Vec<String> {
 }
 
 #[test]
-fn detail_catalog_lists_the_three_keys_in_the_tasks_group() {
+fn detail_catalog_lists_the_keys_in_the_agents_category() {
     let expected = [
         (SWITCHES[0], EntryKind::Bool),
         (SINGLE_PASS, EntryKind::List),
@@ -73,7 +73,7 @@ fn detail_catalog_lists_the_three_keys_in_the_tasks_group() {
         let entry = settings_catalog::find(key).unwrap_or_else(|| panic!("sem entrada: {key}"));
         assert_eq!(entry.kind, kind, "{key}");
         assert_eq!(entry.file, TASKS, "{key}");
-        assert_eq!(entry.group, "Tarefas", "{key}");
+        assert_eq!(entry.category, "Agentes e modelos", "{key}");
         assert!(!entry.structural, "{key}");
         assert!(entry.options.is_empty(), "{key}");
     }
@@ -111,7 +111,7 @@ fn detail_reading_json_gives_switch_list_switch() {
     for (key, kind) in expected {
         let item = find(key);
         assert_eq!(item["tipo"], kind, "{key}");
-        assert_eq!(item["grupo"], "Tarefas", "{key}");
+        assert_eq!(item["categoria"], "Agentes e modelos", "{key}");
     }
     assert!(find(SWITCHES[0])["valor"].is_boolean());
     assert!(find(SINGLE_PASS)["valor"].is_array());

@@ -102,7 +102,16 @@ pub fn run(cli: Cli) -> Result<()> {
     if let Ok(harness) = crate::harness::Harness::from_current_dir() {
         autonomy::gate_command::guard(&harness, &cli.command, cli.pedido.as_deref())?;
     }
-    match cli.command {
+    let next = crate::commands::cycle::next::after(&cli.command);
+    dispatch(cli.command)?;
+    if let Some(next) = next {
+        crate::commands::cycle::announce(&next);
+    }
+    Ok(())
+}
+
+fn dispatch(command: Command) -> Result<()> {
+    match command {
         Command::Context(command) => context::run(command),
         Command::Hook(command) => hook::run(command),
         Command::Memory(command) => memory::run(command),

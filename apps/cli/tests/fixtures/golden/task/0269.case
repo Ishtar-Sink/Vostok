@@ -28,9 +28,10 @@ ajuste em in_progress
 <OUTSIDE>
 @stdin 0
 
-@stdout 202
+@stdout 354
 Ajuste 3 registrado em TASK-02: <ROOT>/packages/harness/work/tasks/SPEC-008/TASK-02.md
 Ajuste em execução: TASK-02 voltou para 'in_progress', com tentativas e resultados zerados e o baseline mantido.
+Próximo: com a tarefa pending, pedir a aprovação ao usuário (vostok task approve approve SPEC-008 TASK-02); em execução, seguir os passos mudados
 
 @stderr 0
 

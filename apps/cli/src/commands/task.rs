@@ -13,6 +13,7 @@ use anyhow::{anyhow, bail, Context, Result};
 use clap::Subcommand;
 
 use super::short_output;
+use crate::commands::cycle::arguments::{filled, given, usage};
 use crate::commands::loops::{self, Counters, Loop, Observation, Scope, Signal, Target};
 use crate::commands::rehearsal::{self, Finding, Record, Recorded};
 use crate::commands::task_cancel::{cancelled_status, spec_delivered, wave_status};
@@ -232,6 +233,8 @@ pub enum TaskCommand {
         spec_id: Option<String>,
         task_ids: Vec<String>,
     },
+    #[command(flatten)]
+    Cycle(crate::commands::cycle::CycleCommand),
 }
 
 #[derive(Debug, Subcommand)]
@@ -603,30 +606,8 @@ pub fn run(command: TaskCommand) -> Result<()> {
                 .ok_or_else(|| usage(REHEARSE_USAGE))?;
             tasks.rehearse(&spec, &task_ids)
         }
+        TaskCommand::Cycle(command) => crate::commands::cycle::run(command),
     }
-}
-
-fn usage(text: &'static str) -> anyhow::Error {
-    anyhow::Error::msg(text)
-}
-
-/// IDs presentes, mesmo vazios: os scripts contam os argumentos.
-fn given(
-    spec: Option<String>,
-    task: Option<String>,
-    text: &'static str,
-) -> Result<(String, String)> {
-    spec.zip(task).ok_or_else(|| usage(text))
-}
-
-/// IDs presentes e não vazios.
-fn filled(
-    spec: Option<String>,
-    task: Option<String>,
-    text: &'static str,
-) -> Result<(String, String)> {
-    let non_empty = |value: Option<String>| value.filter(|value| !value.is_empty());
-    given(non_empty(spec), non_empty(task), text)
 }
 
 /// Como a validação trata o nome de evidência com caminho.

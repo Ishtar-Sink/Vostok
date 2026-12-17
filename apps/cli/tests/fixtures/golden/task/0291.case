@@ -22,10 +22,11 @@ TASK-02
 <OUTSIDE>
 @stdin 0
 
-@stdout 224
+@stdout 342
 Tarefa TASK-02 em execução: status 'in_progress'. Coletando o baseline:
 - [1] true
 Baseline de TASK-02 coletado em <ROOT>/packages/harness/work/tasks/SPEC-008/evidence/TASK-02/baseline: 1 comando(s); códigos de saída: 0
+Próximo: executar os passos de vostok task brief SPEC-008 TASK-02 e, ao terminar, vostok task check SPEC-008 TASK-02
 
 @stderr 0
 

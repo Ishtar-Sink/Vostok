@@ -22,9 +22,10 @@ TASK-02
 <OUTSIDE>
 @stdin 0
 
-@stdout 117
+@stdout 186
 Tarefa TASK-02 concluída: status 'done'.
 Todas as tarefas de SPEC-008 concluídas: spec marcada como 'implemented'.
+Próximo: vostok task status SPEC-008 para a próxima tarefa da onda
 
 @stderr 0
 

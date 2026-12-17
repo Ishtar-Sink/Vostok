@@ -28,12 +28,13 @@ Passo corrigido
 <OUTSIDE>
 @stdin 0
 
-@stdout 332
+@stdout 484
 Ajuste 6 registrado em TASK-02: <ROOT>/packages/harness/work/tasks/SPEC-008/TASK-02.md
 Ajuste em execução: TASK-02 voltou para 'in_progress', com tentativas e resultados zerados e o baseline mantido.
 ## Voltas detectadas
 - ajustes-tarefa em TASK-02: 6 de 4 (por origem: agente 6)
 Proposta: dividir TASK-02 pela skill adjust-plan.
+Próximo: com a tarefa pending, pedir a aprovação ao usuário (vostok task approve approve SPEC-008 TASK-02); em execução, seguir os passos mudados
 
 @stderr 0
 

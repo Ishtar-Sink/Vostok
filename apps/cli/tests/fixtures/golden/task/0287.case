@@ -22,12 +22,13 @@ TASK-01
 <OUTSIDE>
 @stdin 0
 
-@stdout 282
+@stdout 400
 Tarefa TASK-01 em execução: status 'in_progress'. Coletando o baseline:
 - [1] ls AGENTS.md
 - [2] echo "a|b"; echo erro >&2
 - [3] false
 Baseline de TASK-01 coletado em <ROOT>/packages/harness/work/tasks/SPEC-008/evidence/TASK-01/baseline: 3 comando(s); códigos de saída: 0, 0, 1
+Próximo: executar os passos de vostok task brief SPEC-008 TASK-01 e, ao terminar, vostok task check SPEC-008 TASK-01
 
 @stderr 0
 

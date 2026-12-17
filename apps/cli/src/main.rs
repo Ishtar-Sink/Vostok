@@ -9,6 +9,9 @@ fn main() -> ExitCode {
     match cli::run(Cli::parse()) {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
+            if let Some(code) = vostok::commands::cycle::outcome::exit_status(&error) {
+                return ExitCode::from(code);
+            }
             eprintln!("Erro: {error:#}");
             ExitCode::FAILURE
         }

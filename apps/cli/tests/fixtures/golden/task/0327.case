@@ -22,9 +22,10 @@ TASK-01
 <OUTSIDE>
 @stdin 0
 
-@stdout 94
+@stdout 163
 Tarefa TASK-01 concluída: status 'done'.
 Tarefas de SPEC-008 ainda não concluídas: TASK-02
+Próximo: vostok task status SPEC-008 para a próxima tarefa da onda
 
 @stderr 0
 

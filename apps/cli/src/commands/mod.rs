@@ -6,6 +6,7 @@ pub mod build;
 pub mod child_autonomy;
 pub mod commit;
 pub mod context;
+pub mod cycle;
 pub mod decision;
 mod decision_config;
 pub mod documents;

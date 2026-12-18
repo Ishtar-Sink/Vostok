@@ -27,7 +27,8 @@ Tarefa TASK-02 concluída: status 'done'.
 Todas as tarefas de SPEC-008 concluídas: spec marcada como 'implemented'.
 Próximo: vostok task status SPEC-008 para a próxima tarefa da onda
 
-@stderr 0
+@stderr 110
+Aviso: a conferência de arquivos fora de "Mudar" não foi feita em TASK-02: a tarefa está em arquivo único
 
 @exit 1
 0

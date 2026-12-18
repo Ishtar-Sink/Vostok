@@ -390,8 +390,8 @@ const ALTER_ACTION: &str = "alterar";
 const VERIFY_TRAP: &str = "trap 'echo \"comando com falha (código $?): $BASH_COMMAND\"' ERR";
 
 /// Rótulo e tipo de evidência da verificação para projetos sem as chaves em `config/tasks.yml`.
-const DEFAULT_VERIFY_LABEL: &str = "# evidência:";
-const DEFAULT_EVIDENCE_FROM_VERIFY: &str = "automática, da verificação";
+pub(super) const DEFAULT_VERIFY_LABEL: &str = "# evidência:";
+pub(super) const DEFAULT_EVIDENCE_FROM_VERIFY: &str = "automática, da verificação";
 const DEFAULT_EVIDENCE_DIFF: &str = "diff";
 const DEFAULT_EVIDENCE_EXPECT: &str = "Espera";
 pub(super) const EVIDENCE_REQUIRES: &str = "Requer";
@@ -526,7 +526,7 @@ pub fn run(command: TaskCommand) -> Result<()> {
         }
         TaskCommand::Check { spec_id, task_id } => {
             let (spec, task) = given(spec_id, task_id, BRIEF_USAGE)?;
-            tasks.check(&spec, &task)
+            super::cycle::scope_paths::check(&tasks, &spec, &task)
         }
         TaskCommand::Tests {
             spec_id,
@@ -568,7 +568,7 @@ pub fn run(command: TaskCommand) -> Result<()> {
         }
         TaskCommand::Finish { spec_id, task_id } => {
             let (spec, task) = given(spec_id, task_id, FINISH_USAGE)?;
-            tasks.finish(&spec, &task)
+            super::cycle::scope_paths::finish(&tasks, &spec, &task)
         }
         TaskCommand::Cancel(args) => crate::commands::task_cancel::run(&tasks, args),
         TaskCommand::Detail(command) => crate::commands::task_detail::run(&tasks, command),
@@ -677,7 +677,7 @@ impl Tasks {
     }
 
     /// Subagentes ao mesmo tempo: `max_subagents` de 1 a 6; ausente vale 3, inválido vale 6 com aviso.
-    fn max_subagents(&self) -> u32 {
+    pub(crate) fn max_subagents(&self) -> u32 {
         let Ok(value) = self.cfg("max_subagents") else {
             return 3;
         };
@@ -825,7 +825,7 @@ impl Tasks {
 
     /// Tipos de evidência com aval do usuário: `evidence_review_kinds`, em bloco ou em lista na
     /// linha; ausente vale todos os tipos e `[]` vale nenhum.
-    fn review_kinds(&self) -> Vec<String> {
+    pub(crate) fn review_kinds(&self) -> Vec<String> {
         review_kinds_of(&self.harness.config_file("tasks.yml"))
     }
 
@@ -1120,7 +1120,7 @@ impl Tasks {
     }
 
     /// Estado de conferência de cada evidência da tarefa, em pasta ou em arquivo único.
-    fn evidence_review_list(&self, file: &Path) -> Result<Vec<ReviewState>> {
+    pub(crate) fn evidence_review_list(&self, file: &Path) -> Result<Vec<ReviewState>> {
         let content = self.review_content(file)?;
         let reviews = self.reviews(file, &content)?;
         let review_kinds = self.review_kinds();
@@ -1198,7 +1198,7 @@ impl Tasks {
             .collect())
     }
 
-    fn reviewing_status(&self, file: &Path) -> bool {
+    pub(crate) fn reviewing_status(&self, file: &Path) -> bool {
         let status = status_of(file);
         [
             &self.status.queued,
@@ -1337,6 +1337,9 @@ impl Tasks {
                 "\n### Revisão da diff da {spec}\n\n| Tarefa | Persona | Rodada | Bloqueia | Recomenda | Observa | Sem decisão | A corrigir |\n|---|---|---|---|---|---|---|---|\n{rows}"
             ));
         }
+        text.push_str(&crate::commands::cycle::batch_plan::section(
+            self, spec, &files,
+        )?);
         Ok(text)
     }
 
@@ -1486,6 +1489,22 @@ impl Tasks {
         numbers: &[usize],
         detalhe: bool,
     ) -> Result<()> {
+        let (checked, total) = self.write_marks(spec, task, numbers)?;
+        let listed: Vec<String> = numbers.iter().map(usize::to_string).collect();
+        println!(
+            "{}",
+            short_output::criteria(task, &listed.join(", "), checked, total, detalhe)
+        );
+        Ok(())
+    }
+
+    /// Grava as marcas de `mark_criteria` e devolve os critérios marcados e o total.
+    pub(super) fn write_marks(
+        &self,
+        spec: &str,
+        task: &str,
+        numbers: &[usize],
+    ) -> Result<(usize, usize)> {
         let file = self.existing_task(spec, task)?;
         let status = status_of(&file);
         let running = [
@@ -1522,12 +1541,7 @@ impl Tasks {
             }
             self.record_step(&file, "critérios", "marcados", &listed)?;
         }
-        let checked = short_output::checked_count(&marked, &heading);
-        println!(
-            "{}",
-            short_output::criteria(task, &listed, checked, total, detalhe)
-        );
-        Ok(())
+        Ok((short_output::checked_count(&marked, &heading), total))
     }
 
     fn check_done(&self, spec: &str, task: &str) -> Result<String> {
@@ -2348,7 +2362,7 @@ impl Tasks {
 
     /// Compara o que os testes aprovados testaram com a Verificação, o Baseline e o código de
     /// "Mudar" de agora. Sem testes aprovados ou sem as impressões (tarefa antiga), nada é mantido.
-    fn tested_code(&self, file: &Path) -> Result<TestedCode> {
+    pub(super) fn tested_code(&self, file: &Path) -> Result<TestedCode> {
         let doc = TaskDoc::at(file);
         if doc.get("tests_result").unwrap_or_default() != "passed" {
             return Ok(TestedCode::Unknown);
@@ -3913,7 +3927,7 @@ impl Tasks {
     // --- tests, regression e evidence ---
 
     /// Recusa tarefa fora de in_progress, executed e validating; a bloqueada só volta pelo resume.
-    fn require_running(&self, file: &Path, task: &str) -> Result<()> {
+    pub(crate) fn require_running(&self, file: &Path, task: &str) -> Result<()> {
         let status = status_of(file);
         if status == self.status.blocked {
             bail!("a tarefa {task} está bloqueada; mostre as falhas ao usuário e, com a decisão dele, execute: vostok task resume");
@@ -4001,7 +4015,7 @@ impl Tasks {
     }
 
     /// Executa a verificação sem mudar o front-matter nem o registro.
-    fn check(&self, spec: &str, task: &str) -> Result<()> {
+    pub(crate) fn check(&self, spec: &str, task: &str) -> Result<()> {
         let file = self.find_task(spec, task)?;
         self.require_running(&file, task)?;
         let block =
@@ -5607,6 +5621,7 @@ impl Tasks {
         }
         problems.extend(self.rejection_problems(spec, task, file)?);
         problems.extend(self.diff_review_problems(spec, task, file)?);
+        problems.extend(super::cycle::scope_paths::problem(self, spec, task, file)?);
         if let Err(error) = self.check_done(spec, task) {
             let text = error.to_string();
             let (first, rest) = text.split_once('\n').unwrap_or((&text, ""));
@@ -6095,7 +6110,7 @@ impl Tasks {
         Ok(())
     }
 
-    fn finish(&self, spec: &str, task: &str) -> Result<()> {
+    pub(crate) fn finish(&self, spec: &str, task: &str) -> Result<()> {
         let file = self.find_task(spec, task)?;
         self.require_running(&file, task)?;
         let problems = self.finish_problems(spec, task, &file)?;
@@ -6917,7 +6932,11 @@ impl Tasks {
         }
         let running = self.is_running(&status_of(file));
         errors.extend(self.change_errors(&content, upstream, running)?);
-        errors.extend(self.done_errors(&content)?);
+        errors.extend(super::cycle::proof::done_errors(
+            &self.harness,
+            &content,
+            ":",
+        )?);
         let created = if running {
             Vec::new()
         } else {
@@ -7029,44 +7048,6 @@ impl Tasks {
             errors.push(format!(
                 "'{}' sem nenhum item no formato: - `caminho` (ação): motivo",
                 self.cfg("change_subsection")?
-            ));
-        }
-        Ok(errors)
-    }
-
-    /// Critérios de conclusão: um checkbox por critério, seguido da forma de comprová-lo numa citação
-    /// recuada ("  > Como comprovar: ...").
-    fn done_errors(&self, content: &str) -> Result<Vec<String>> {
-        let sub = self.cfg("done_subsection")?;
-        let label = format!("{}:", self.cfg("done_proof_label")?);
-        let text = self.subsection(content, "done_subsection")?;
-        let mut errors = Vec::new();
-        let mut criterion = "";
-        let mut proven = true;
-        let mut count = 0;
-        for item in text.lines().filter(|line| has_text(line)) {
-            if is_checkbox(item) {
-                if !proven {
-                    errors.push(format!("'{sub}' com critério sem '{label}': {criterion}"));
-                }
-                criterion = item;
-                proven = false;
-                count += 1;
-            } else if let Some(proof) = quoted(item)
-                .and_then(|quote| quote.strip_prefix(label.as_str()))
-                .filter(|_| !criterion.is_empty())
-            {
-                proven |= has_text(proof);
-            } else {
-                errors.push(format!("'{sub}' com linha fora do formato: {item}"));
-            }
-        }
-        if !proven {
-            errors.push(format!("'{sub}' com critério sem '{label}': {criterion}"));
-        }
-        if count == 0 && !text.is_empty() {
-            errors.push(format!(
-                "'{sub}' sem nenhum critério no formato de checkbox: - [ ] critério"
             ));
         }
         Ok(errors)
@@ -8069,7 +8050,7 @@ fn refusal_message(task: &str, problems: &[(&str, String, String)]) -> String {
 
 /// O que os testes aprovados testaram, comparado com a tarefa de agora.
 #[derive(PartialEq)]
-enum TestedCode {
+pub(super) enum TestedCode {
     /// Sem testes aprovados ou sem as impressões gravadas.
     Unknown,
     ChecksChanged,
@@ -8725,7 +8706,7 @@ fn number_or_zero(text: &str) -> u64 {
     }
 }
 
-fn is_spec_id(id: &str) -> bool {
+pub(crate) fn is_spec_id(id: &str) -> bool {
     id.split_once('-').is_some_and(|(prefix, number)| {
         !prefix.is_empty() && prefix.chars().all(|c| c.is_ascii_uppercase()) && is_number(number)
     })
@@ -9226,21 +9207,6 @@ pub(crate) fn evidence_item(line: &str) -> Option<(&str, &str, &str)> {
     let kind = &rest[..end];
     let rest = rest[end + 1..].strip_prefix(": ")?;
     (!kind.is_empty() && !rest.is_empty()).then_some((name, kind, rest))
-}
-
-fn is_checkbox(line: &str) -> bool {
-    ["- [ ] ", "- [x] "].iter().any(|prefix| {
-        line.strip_prefix(prefix)
-            .is_some_and(|rest| rest.starts_with(|c: char| !c.is_whitespace()))
-    })
-}
-
-/// Texto de uma citação recuada ("  > texto").
-fn quoted(line: &str) -> Option<&str> {
-    let rest = line.trim_start();
-    (rest.len() < line.len())
-        .then_some(rest)?
-        .strip_prefix("> ")
 }
 
 /// Nome de uma evidência da verificação ("- `arquivo` (tipo)"), sem comando.
@@ -10609,7 +10575,7 @@ fn verify_labels(block: &str, label: &str) -> Vec<VerifyLabel> {
 
 /// `(arquivo, comando)` de cada rótulo com comando; um comando em várias linhas não é reaproveitado
 /// pela regressão, cujos comandos têm uma linha só, e fica com as linhas unidas por `\n`.
-fn labeled_commands(block: &str, label: &str) -> Vec<(String, String)> {
+pub(super) fn labeled_commands(block: &str, label: &str) -> Vec<(String, String)> {
     let lines: Vec<&str> = block.lines().collect();
     verify_labels(block, label)
         .into_iter()
@@ -11755,15 +11721,6 @@ mod tests {
         assert!(!is_manual_evidence("- `a.png` (manual):  print", "manual"));
         assert_eq!(evidence_item("- `a` (x): resto"), Some(("a", "x", "resto")));
         assert_eq!(evidence_item("- `a` (): resto"), None);
-    }
-
-    #[test]
-    fn checkboxes_and_quotes() {
-        assert!(is_checkbox("- [ ] critério"));
-        assert!(is_checkbox("- [x] critério"));
-        assert!(!is_checkbox("- [ ]  critério"));
-        assert_eq!(quoted("  > Como comprovar: x"), Some("Como comprovar: x"));
-        assert_eq!(quoted("> sem recuo"), None);
     }
 
     #[test]

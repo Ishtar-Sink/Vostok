@@ -62,7 +62,8 @@ pub fn run(command: CommitCommand) -> Result<()> {
             .and_then(|()| revert(&repo, code.as_deref())),
         CommitCommand::Commit { paths, options } => repo
             .require_reference()
-            .and_then(|()| commit(&repo, &paths, &options)),
+            .and_then(|()| commit(&repo, &paths, &options))
+            .map(|summary| println!("{summary}")),
     }
 }
 
@@ -139,7 +140,7 @@ fn approve(repo: &Repo, code: Option<&str>) -> Result<()> {
     Ok(())
 }
 
-fn commit(repo: &Repo, paths: &[String], options: &[String]) -> Result<()> {
+pub(crate) fn commit(repo: &Repo, paths: &[String], options: &[String]) -> Result<String> {
     if let Some(option) = refused_option(options) {
         bail!("opção do git recusada: {option}; ela conflita com o vostok commit commit (mensagem pela entrada padrão, só os caminhos citados, um commit novo) ou é um valor solto, que vai na forma --opção=valor; nada foi commitado");
     }
@@ -166,11 +167,10 @@ fn commit(repo: &Repo, paths: &[String], options: &[String]) -> Result<()> {
         bail!("o estado do repositório não corresponde a um único commit novo; nada foi liberado");
     }
     repo.store()?;
-    println!(
+    Ok(format!(
         "Commit feito e liberado: {}",
         repo.query(&["log", "-1", "--format=%h %s"])?
-    );
-    Ok(())
+    ))
 }
 
 const FORBIDDEN_LONG: [&str; 14] = [
@@ -327,7 +327,7 @@ impl Repo {
         })
     }
 
-    fn require_reference(&self) -> Result<()> {
+    pub(crate) fn require_reference(&self) -> Result<()> {
         if !self.has_git() {
             bail!("sem repositório git em {}", self.root.display());
         }

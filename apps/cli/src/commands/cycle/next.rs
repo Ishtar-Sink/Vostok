@@ -2,7 +2,8 @@ use crate::cli::Command;
 use crate::commands::review::ReviewCommand;
 use crate::commands::task::{AdjustCommand, ApproveCommand, TaskCommand};
 
-const APPROVED: &str = "vostok task status {spec} para escolher a onda; depois vostok task start {spec} <TASK> --model <modelo>";
+const APPROVED: &str =
+    "vostok task wave show {spec} para escolher a onda e ver os comandos de início";
 const STARTED: &str = "executar os passos de vostok task brief {spec} {task} e, ao terminar, vostok task check {spec} {task}";
 const QUEUED: &str = "aguardar a vez da tarefa e iniciá-la com vostok task begin {spec} {task}";
 const CHECKED: &str = "vostok task evidence {spec} {task} --antecipada";

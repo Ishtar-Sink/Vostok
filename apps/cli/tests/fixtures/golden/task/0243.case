@@ -34,11 +34,11 @@ TASK-02
 <OUTSIDE>
 @stdin 0
 
-@stdout 169
+@stdout 142
 Tarefas de SPEC-008 aprovadas:
 - TASK-02
 - TASK-03
-Próximo: vostok task status SPEC-008 para escolher a onda; depois vostok task start SPEC-008 <TASK> --model <modelo>
+Próximo: vostok task wave show SPEC-008 para escolher a onda e ver os comandos de início
 
 @stderr 0
 

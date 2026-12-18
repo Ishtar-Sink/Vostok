@@ -5,11 +5,13 @@ use anyhow::{bail, Result};
 use super::{gate, scope};
 use crate::cli::Command;
 use crate::commands::commit::CommitCommand;
+use crate::commands::cycle::{commit_run, CycleCommand, ProposalCommand};
 use crate::commands::review;
 use crate::commands::task::{ApproveCommand, TaskCommand};
 use crate::harness::Harness;
 
-const GATES_WITH_PEDIDO: &str = "task approve approve, task start, task begin e task finish";
+const GATES_WITH_PEDIDO: &str =
+    "task approve approve, task start, task begin, task finish, task accept-path, task commit propose e task commit apply";
 
 /// Confere o comando antes do despacho; só erro de escopo ou de uso do `--pedido` sai daqui.
 pub fn guard(harness: &Harness, command: &Command, pedido: Option<&str>) -> Result<()> {
@@ -44,6 +46,18 @@ pub fn guard(harness: &Harness, command: &Command, pedido: Option<&str>) -> Resu
         Command::Task(TaskCommand::Finish { spec_id, task_id }) => {
             one_task(harness, spec_id, task_id, "task finish", pedido)
         }
+        Command::Task(TaskCommand::Cycle(CycleCommand::AcceptPath { spec, task, .. })) => {
+            gate::check_items(
+                harness,
+                spec,
+                std::slice::from_ref(task),
+                "task accept-path",
+                pedido,
+            )
+        }
+        Command::Task(TaskCommand::Cycle(CycleCommand::Commit(command))) => {
+            proposal_gate(harness, command, pedido)
+        }
         Command::Commit(CommitCommand::Commit { paths, .. }) => {
             if pedido.is_some() {
                 bail!("--pedido não libera arquivos fora de \"Mudar\"");
@@ -53,6 +67,21 @@ pub fn guard(harness: &Harness, command: &Command, pedido: Option<&str>) -> Resu
         _ if pedido.is_some() => bail!("--pedido só vale em {GATES_WITH_PEDIDO}"),
         _ => Ok(()),
     }
+}
+
+/// O `propose` não muda tarefa nem repositório; o `apply` confere as tarefas do commit pedido.
+fn proposal_gate(harness: &Harness, command: &ProposalCommand, pedido: Option<&str>) -> Result<()> {
+    let ProposalCommand::Apply {
+        spec,
+        commit,
+        versao,
+        ..
+    } = command
+    else {
+        return Ok(());
+    };
+    let items = commit_run::requested_tasks(harness, spec, *commit, versao);
+    gate::check_items(harness, spec, &items, "task commit apply", pedido)
 }
 
 fn missing(id: &Option<String>) -> bool {
@@ -109,7 +138,7 @@ fn require_ids(harness: &Harness, spec_id: Option<&str>, gate_name: &str) -> Res
     )
 }
 
-fn is_inside(path: &str, listed: &[String]) -> bool {
+pub(crate) fn is_inside(path: &str, listed: &[String]) -> bool {
     let path = path.trim_start_matches("./");
     listed
         .iter()

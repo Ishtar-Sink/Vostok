@@ -54,3 +54,18 @@ pub fn failure_stderr(command: &mut Command) -> String {
     let output = command.assert().failure().get_output().stderr.clone();
     String::from_utf8(output).expect("stderr em UTF-8")
 }
+
+/// Aceita `path` fora de "Mudar" na TASK-01 da SPEC-001 e conclui a tarefa, exigindo sucesso nos dois.
+pub fn accept_and_finish(project: &Project, path: &str) {
+    project
+        .vostok()
+        .args(["task", "accept-path", "SPEC-001", "TASK-01", path])
+        .args(["--motivo", "pode levar"])
+        .assert()
+        .success();
+    project
+        .vostok()
+        .args(["task", "finish", "SPEC-001", "TASK-01"])
+        .assert()
+        .success();
+}

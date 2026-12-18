@@ -271,7 +271,7 @@ fn task_paths(folder: &Path) -> Vec<String> {
 }
 
 /// Caminhos dos itens da subseção `### Mudar`.
-fn change_paths(text: &str) -> Vec<String> {
+pub(crate) fn change_paths(text: &str) -> Vec<String> {
     text.lines()
         .skip_while(|line| line.trim_end() != "### Mudar")
         .skip(1)

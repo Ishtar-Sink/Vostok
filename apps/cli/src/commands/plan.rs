@@ -1855,7 +1855,11 @@ impl Workspace {
             errors.extend(self.description_errors(&content)?);
         }
         errors.extend(self.change_errors(&content, upstream)?);
-        errors.extend(self.done_errors(&content)?);
+        errors.extend(super::cycle::proof::done_errors(
+            &self.harness,
+            &content,
+            "",
+        )?);
         let created: Vec<String> = self
             .change_items(&content)?
             .into_iter()
@@ -1973,45 +1977,6 @@ impl Workspace {
             errors.push(format!(
                 "'{}' sem nenhum item no formato: - `caminho` (ação): motivo",
                 self.task_setting("change_subsection")?
-            ));
-        }
-        Ok(errors)
-    }
-
-    /// Critérios de conclusão: um checkbox por critério, seguido da forma de comprová-lo numa
-    /// citação recuada ("  > Como comprovar: ...").
-    fn done_errors(&self, content: &str) -> Result<Vec<String>> {
-        let sub = self.task_setting("done_subsection")?;
-        let label = self.task_setting("done_proof_label")?;
-        let text = command_output(
-            &self
-                .execution_subsection(content, "done_subsection")?
-                .unwrap_or_default(),
-        );
-        let mut errors = Vec::new();
-        let mut criterion = String::new();
-        let mut proven = true;
-        let mut count = 0;
-        for item in text.split('\n').filter(|item| !item.trim().is_empty()) {
-            if is_criterion(item) {
-                if !proven {
-                    errors.push(format!("'{sub}' com critério sem '{label}': {criterion}"));
-                }
-                criterion = item.to_string();
-                proven = false;
-                count += 1;
-            } else if let Some(proof) = proof_text(item, &label).filter(|_| !criterion.is_empty()) {
-                proven |= !proof.trim().is_empty();
-            } else {
-                errors.push(format!("'{sub}' com linha fora do formato: {item}"));
-            }
-        }
-        if !proven {
-            errors.push(format!("'{sub}' com critério sem '{label}': {criterion}"));
-        }
-        if count == 0 && !text.is_empty() {
-            errors.push(format!(
-                "'{sub}' sem nenhum critério no formato de checkbox: - [ ] critério"
             ));
         }
         Ok(errors)
@@ -3338,28 +3303,6 @@ fn backticked(text: &str) -> Option<(&str, &str)> {
     let inner = text.strip_prefix('`')?;
     let end = inner.find('`')?;
     (end > 0).then(|| (&inner[..end], &inner[end + 1..]))
-}
-
-fn is_criterion(line: &str) -> bool {
-    let Some(rest) = line
-        .strip_prefix("- [ ] ")
-        .or_else(|| line.strip_prefix("- [x] "))
-    else {
-        return false;
-    };
-    rest.chars().next().is_some_and(|c| !c.is_whitespace())
-}
-
-/// Texto depois de `<rótulo>:` numa citação recuada ("  > Como comprovar: ...").
-fn proof_text<'a>(line: &'a str, label: &str) -> Option<&'a str> {
-    let quote = line.trim_start();
-    if quote.len() == line.len() {
-        return None;
-    }
-    quote
-        .strip_prefix("> ")?
-        .strip_prefix(label)?
-        .strip_prefix(':')
 }
 
 fn is_automatic_evidence(line: &str, label: &str) -> bool {

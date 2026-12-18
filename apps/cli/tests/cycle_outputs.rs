@@ -120,7 +120,7 @@ fn exit_status_ignores_ordinary_errors() {
 #[test]
 fn next_of_each_existing_command_is_exact() {
     let cases = [
-        ("task approve approve SPEC-001 TASK-01", "vostok task status SPEC-001 para escolher a onda; depois vostok task start SPEC-001 <TASK> --model <modelo>"),
+        ("task approve approve SPEC-001 TASK-01", "vostok task wave show SPEC-001 para escolher a onda e ver os comandos de início"),
         ("task start SPEC-001 TASK-01", "executar os passos de vostok task brief SPEC-001 TASK-01 e, ao terminar, vostok task check SPEC-001 TASK-01"),
         ("task check SPEC-001 TASK-01", "vostok task evidence SPEC-001 TASK-01 --antecipada"),
         ("task finish SPEC-001 TASK-01", "vostok task status SPEC-001 para a próxima tarefa da onda"),

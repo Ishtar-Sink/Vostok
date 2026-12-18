@@ -1,13 +1,116 @@
 pub(crate) mod arguments;
+pub(crate) mod batch_plan;
+pub mod commit_plan;
+pub mod commit_run;
 pub mod next;
 pub mod outcome;
+pub mod proof;
+pub(crate) mod scope_paths;
+mod wave_plan;
+mod wave_show;
 
 /// Comandos do ciclo da tarefa: cada tarefa seguinte acrescenta uma variante aqui, sem mexer no task.rs.
 #[derive(Debug, clap::Subcommand)]
-pub enum CycleCommand {}
+pub enum CycleCommand {
+    /// Aceita um arquivo mudado fora de "Mudar", com o motivo do usuário.
+    AcceptPath {
+        #[arg(value_name = "SPEC")]
+        spec: String,
+        #[arg(value_name = "TASK")]
+        task: String,
+        #[arg(value_name = "CAMINHO")]
+        path: String,
+        #[arg(long, value_name = "PALAVRAS", allow_hyphen_values = true)]
+        motivo: String,
+    },
+    /// Plano da execução de uma onda.
+    #[command(subcommand)]
+    Wave(WaveCommand),
+    /// Proposta e aplicação dos commits calculados pelas tarefas concluídas.
+    #[command(subcommand)]
+    Commit(ProposalCommand),
+}
+
+/// Subcomandos de `vostok task commit`.
+#[derive(Debug, clap::Subcommand)]
+pub enum ProposalCommand {
+    /// Calcula os commits pelas tarefas concluídas e imprime a versão da proposta.
+    Propose {
+        spec: String,
+        tasks: Vec<String>,
+        #[arg(long, conflicts_with = "tasks")]
+        onda: Option<u32>,
+        #[arg(long)]
+        json: bool,
+    },
+    /// Faz um commit da proposta guardada, com a mensagem pela entrada padrão.
+    Apply {
+        spec: String,
+        tasks: Vec<String>,
+        #[arg(long, conflicts_with = "tasks")]
+        onda: Option<u32>,
+        #[arg(long)]
+        commit: usize,
+        #[arg(long)]
+        versao: String,
+        #[arg(long)]
+        json: bool,
+    },
+}
+
+/// Subcomandos de `vostok task wave`; as tarefas seguintes acrescentam `close` e `advance`.
+#[derive(Debug, clap::Subcommand)]
+pub enum WaveCommand {
+    /// Tarefas executáveis da onda, grupos em sequência, modelo e comandos de início.
+    Show {
+        spec_id: String,
+        wave: Option<u32>,
+        #[arg(long)]
+        json: bool,
+    },
+}
 
 pub fn run(command: CycleCommand) -> anyhow::Result<()> {
-    match command {}
+    match command {
+        CycleCommand::AcceptPath {
+            spec,
+            task,
+            path,
+            motivo,
+        } => scope_paths::accept(&spec, &task, &path, &motivo),
+        CycleCommand::Wave(WaveCommand::Show {
+            spec_id,
+            wave,
+            json,
+        }) => wave_show::run(&spec_id, wave, json),
+        CycleCommand::Commit(command) => run_commit(command),
+    }
+}
+
+fn run_commit(command: ProposalCommand) -> anyhow::Result<()> {
+    match command {
+        ProposalCommand::Propose {
+            spec,
+            tasks,
+            onda,
+            json,
+        } => commit_run::propose(&spec, &commit_plan::Selection { tasks, wave: onda }, json),
+        ProposalCommand::Apply {
+            spec,
+            tasks,
+            onda,
+            commit,
+            versao,
+            json,
+        } => {
+            let request = commit_run::Request {
+                selection: commit_plan::Selection { tasks, wave: onda },
+                commit,
+                version: versao,
+            };
+            commit_run::apply(&spec, &request, json)
+        }
+    }
 }
 
 pub fn announce(next: &str) {

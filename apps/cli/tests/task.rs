@@ -3,7 +3,7 @@
 mod common;
 
 use common::golden::assert_group;
-use common::{failure_stderr, vostok_at, Project};
+use common::{accept_and_finish, failure_stderr, vostok_at, Project};
 use std::path::Path;
 use tempfile::TempDir;
 use vostok::changes::{change_item, dirty_files, task_changes, ChangeAction};
@@ -6010,7 +6010,7 @@ fn mudancas_conclusao_grava_o_json_congelado_na_pasta() {
         &format!("{FOLDER}/mudancas.json"),
         "{\"antigo\":true}",
     );
-    task(&project, &["finish"]).assert().success();
+    accept_and_finish(&project, "outro.txt");
     let frozen = frozen_changes(&project);
     assert_eq!(frozen, expected);
     let files: Vec<(&str, &str)> = frozen["files"]
@@ -10127,7 +10127,7 @@ fn frases_conclusao_congela_as_frases_no_json() {
         &format!("{FOLDER}/frases.json"),
         r#"{"linhas.txt":{"@@ -17,4 +17,4 @@":"A última linha muda."}}"#,
     );
-    task(&project, &["finish"]).assert().success();
+    accept_and_finish(&project, "linhas.txt");
     assert_eq!(
         frozen_file(&project, "linhas.txt")["notes"],
         serde_json::json!([null, "A última linha muda."])

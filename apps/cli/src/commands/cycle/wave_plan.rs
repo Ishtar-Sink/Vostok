@@ -1,0 +1,307 @@
+use std::collections::{BTreeMap, BTreeSet};
+use std::path::Path;
+
+use anyhow::{bail, Result};
+
+use crate::changes::change_paths;
+use crate::commands::plan::waves;
+use crate::commands::task::{
+    is_spec_id, status_of, task_entries, task_id_of, waiting_of, TaskDoc, Tasks,
+};
+use crate::commands::task_detail::{dependencies_of, is_to_detail, open_dependencies};
+use crate::models;
+use crate::support::config_get;
+
+pub(super) const SESSION: &str = "sessão";
+pub(super) const SUBAGENT: &str = "subagente";
+const NO_MODEL: &str = "-";
+const REASON_DONE: &str = "concluída";
+const REASON_CANCELLED: &str = "cancelada";
+const REASON_TO_DETAIL: &str = "a detalhar";
+const REASON_TO_APPROVE: &str = "aguarda aprovação";
+const REASON_BLOCKED: &str = "bloqueada";
+const REASON_STARTED: &str = "já iniciada";
+const MIN_SUBAGENTS: usize = 2;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum OutKind {
+    ToDetail,
+    ToApprove,
+    Waiting,
+    Started,
+    Closed,
+}
+
+pub(super) struct Out {
+    pub kind: OutKind,
+    pub reason: String,
+}
+
+pub(super) struct Row {
+    pub id: String,
+    pub title: String,
+    pub status: String,
+    pub profile: String,
+    pub model: String,
+    pub paths: Vec<String>,
+    pub out: Option<Out>,
+}
+
+pub(super) struct Group {
+    pub tasks: Vec<String>,
+    pub paths: Vec<String>,
+}
+
+pub(super) struct WavePlan {
+    pub spec: String,
+    pub wave: usize,
+    pub next_wave: Option<usize>,
+    pub rows: Vec<Row>,
+    pub groups: Vec<Group>,
+    pub subagents: Vec<String>,
+    pub max_subagents: u32,
+}
+
+impl WavePlan {
+    pub(super) fn ready(&self) -> impl Iterator<Item = &Row> {
+        self.rows.iter().filter(|row| row.out.is_none())
+    }
+
+    pub(super) fn place(&self, id: &str) -> &'static str {
+        if self.subagents.iter().any(|subagent| subagent == id) {
+            SUBAGENT
+        } else {
+            SESSION
+        }
+    }
+}
+
+fn out(kind: OutKind, reason: impl Into<String>) -> Option<Out> {
+    Some(Out {
+        kind,
+        reason: reason.into(),
+    })
+}
+
+fn classify(tasks: &Tasks, dir: &Path, file: &Path) -> Option<Out> {
+    let status = status_of(file);
+    let known = &tasks.status;
+    if known.closed(&status) {
+        let reason = if status == known.done {
+            REASON_DONE
+        } else {
+            REASON_CANCELLED
+        };
+        return out(OutKind::Closed, reason);
+    }
+    if is_to_detail(file, &known.pending) {
+        return out(OutKind::ToDetail, REASON_TO_DETAIL);
+    }
+    if status == known.pending {
+        return out(OutKind::ToApprove, REASON_TO_APPROVE);
+    }
+    if status == known.blocked {
+        let waiting = waiting_of(file);
+        if waiting.is_empty() {
+            return out(OutKind::Waiting, REASON_BLOCKED);
+        }
+        return out(
+            OutKind::Waiting,
+            format!("espera dependência {}", waiting.join(", ")),
+        );
+    }
+    if status == known.approved {
+        let open = open_dependencies(dir, file, &tasks.harness);
+        if open.is_empty() {
+            return None;
+        }
+        let listed: Vec<String> = open
+            .iter()
+            .map(|(id, status)| format!("{id} ({status})"))
+            .collect();
+        return out(OutKind::Waiting, format!("espera {}", listed.join(", ")));
+    }
+    out(OutKind::Started, REASON_STARTED)
+}
+
+fn wave_of(file: &Path, computed: &BTreeMap<String, usize>) -> Option<usize> {
+    let declared = TaskDoc::at(file)
+        .get("wave")
+        .ok()
+        .and_then(|value| value.trim().parse::<usize>().ok());
+    declared.or_else(|| computed.get(&task_id_of(file)).copied())
+}
+
+fn find(parent: &mut [usize], mut node: usize) -> usize {
+    while parent[node] != node {
+        parent[node] = parent[parent[node]];
+        node = parent[node];
+    }
+    node
+}
+
+fn shared_groups(ready: &[(String, Vec<String>)]) -> Vec<Group> {
+    let mut parent: Vec<usize> = (0..ready.len()).collect();
+    let mut owners: BTreeMap<&str, Vec<usize>> = BTreeMap::new();
+    for (index, (_, paths)) in ready.iter().enumerate() {
+        for path in paths {
+            owners.entry(path.as_str()).or_default().push(index);
+        }
+    }
+    for indexes in owners.values() {
+        let root = find(&mut parent, indexes[0]);
+        for &other in &indexes[1..] {
+            let other_root = find(&mut parent, other);
+            parent[other_root] = root;
+        }
+    }
+    let mut components: BTreeMap<usize, Vec<usize>> = BTreeMap::new();
+    for index in 0..ready.len() {
+        let root = find(&mut parent, index);
+        components.entry(root).or_default().push(index);
+    }
+    let mut groups: Vec<Group> = components
+        .into_values()
+        .filter(|members| members.len() > 1)
+        .map(|members| group_of(ready, &members))
+        .collect();
+    groups.sort_by(|a, b| a.tasks[0].cmp(&b.tasks[0]));
+    groups
+}
+
+fn group_of(ready: &[(String, Vec<String>)], members: &[usize]) -> Group {
+    let mut count: BTreeMap<&str, usize> = BTreeMap::new();
+    for &member in members {
+        let unique: BTreeSet<&str> = ready[member].1.iter().map(String::as_str).collect();
+        for path in unique {
+            *count.entry(path).or_default() += 1;
+        }
+    }
+    Group {
+        tasks: members
+            .iter()
+            .map(|&member| ready[member].0.clone())
+            .collect(),
+        paths: count
+            .into_iter()
+            .filter(|(_, owners)| *owners >= 2)
+            .map(|(path, _)| path.to_string())
+            .collect(),
+    }
+}
+
+fn task_files(tasks: &Tasks, spec: &str) -> Result<Vec<std::path::PathBuf>> {
+    let dir = tasks.tasks_root.join(spec);
+    let files = if dir.is_dir() {
+        task_entries(&dir)?
+    } else {
+        Vec::new()
+    };
+    let prefix = config_get(&tasks.harness.config_file("tasks.yml"), "id.prefix")?;
+    let own = format!("{prefix}-");
+    let files: Vec<_> = files
+        .into_iter()
+        .filter(|file| task_id_of(file).starts_with(&own))
+        .collect();
+    if files.is_empty() {
+        bail!("a spec {spec} não tem tarefas em {}", dir.display());
+    }
+    Ok(files)
+}
+
+fn chosen_wave(spec: &str, requested: Option<u32>, found: &[(usize, bool)]) -> Result<usize> {
+    let all: BTreeSet<usize> = found.iter().map(|(wave, _)| *wave).collect();
+    if let Some(number) = requested {
+        let number = number as usize;
+        if !all.contains(&number) {
+            let listed: Vec<String> = all.iter().map(usize::to_string).collect();
+            bail!(
+                "a onda {number} não existe na {spec}; ondas: {}",
+                listed.join(", ")
+            );
+        }
+        return Ok(number);
+    }
+    let open = found
+        .iter()
+        .filter(|(_, closed)| !closed)
+        .map(|(wave, _)| *wave)
+        .min();
+    Ok(open.unwrap_or_else(|| all.iter().next_back().copied().unwrap_or(1)))
+}
+
+fn row_of(tasks: &Tasks, dir: &Path, file: &Path) -> Row {
+    let doc = TaskDoc::at(file);
+    let profile = models::task_profile(&tasks.harness, file);
+    let model = models::for_profile(&tasks.harness, &profile)
+        .map(|info| info.model)
+        .unwrap_or_else(|_| NO_MODEL.to_string());
+    Row {
+        id: task_id_of(file),
+        title: doc.get("title").unwrap_or_default(),
+        status: status_of(file),
+        profile,
+        model,
+        paths: doc
+            .text()
+            .map(|text| change_paths(&text))
+            .unwrap_or_default(),
+        out: classify(tasks, dir, file),
+    }
+}
+
+pub(super) fn build(tasks: &Tasks, spec: &str, wave: Option<u32>) -> Result<WavePlan> {
+    if !is_spec_id(spec) {
+        bail!("ID de spec inválido: '{spec}'");
+    }
+    let dir = tasks.tasks_root.join(spec);
+    let files = task_files(tasks, spec)?;
+    let graph: Vec<(String, Vec<String>)> = files
+        .iter()
+        .map(|file| (task_id_of(file), dependencies_of(file)))
+        .collect();
+    let computed = waves(&graph);
+    let found: Vec<(usize, bool)> = files
+        .iter()
+        .filter_map(|file| {
+            let number = wave_of(file, &computed)?;
+            Some((number, tasks.status.closed(&status_of(file))))
+        })
+        .collect();
+    let number = chosen_wave(spec, wave, &found)?;
+    let next_wave = found
+        .iter()
+        .map(|(wave, _)| *wave)
+        .filter(|wave| *wave > number)
+        .min();
+    let rows: Vec<Row> = files
+        .iter()
+        .filter(|file| wave_of(file, &computed) == Some(number))
+        .map(|file| row_of(tasks, &dir, file))
+        .collect();
+    let ready: Vec<(String, Vec<String>)> = rows
+        .iter()
+        .filter(|row| row.out.is_none())
+        .map(|row| (row.id.clone(), row.paths.clone()))
+        .collect();
+    let groups = shared_groups(&ready);
+    let solo: Vec<String> = ready
+        .iter()
+        .map(|(id, _)| id.clone())
+        .filter(|id| !groups.iter().any(|group| group.tasks.contains(id)))
+        .collect();
+    let subagents = if solo.len() >= MIN_SUBAGENTS {
+        solo
+    } else {
+        Vec::new()
+    };
+    Ok(WavePlan {
+        spec: spec.to_string(),
+        wave: number,
+        next_wave,
+        rows,
+        groups,
+        subagents,
+        max_subagents: tasks.max_subagents(),
+    })
+}

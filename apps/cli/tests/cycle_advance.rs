@@ -4,89 +4,16 @@ mod aval;
 mod common;
 
 use aval::{conduct_grant, snapshot};
-use common::detail_fixture::{run, set_config, set_status, task_file, write_file};
+use common::advancing::{
+    ok, scene, state_of, write_task_folder, Scene, BASE, FAILING, TASK_DIR, TESTS_PROOF,
+};
+use common::detail_fixture::{set_config, set_status, task_file, write_file};
 use common::Project;
 use serde_json::Value;
 
-const TASK_DIR: &str = "vostok/work/tasks/SPEC-001/TASK-01";
-const SPEC_FILE: &str = "vostok/work/specs/refined/SPEC-001-exemplo.md";
-const SPEC_TEXT: &str = "---\nid: SPEC-001\nstatus: planned\ntype: feature\n---\n\n# Exemplo\n";
-const RECORD: &str = "## Registro de execução\n\n| # | Data | Etapa | Resultado | Detalhe |\n|---|---|---|---|---|\n\n## Histórico de ajustes\n\n| # | Data | Origem | Resumo |\n|---|---|---|---|\n";
-const PASSING: &str = "echo passou";
-const FAILING: &str = "grep dois a.txt";
 const TESTS_STOP: &str = "Parar: testes: a tentativa 1 de 2 falhou; saída em validation/tests.out";
 const TESTS_NEXT: &str = "Próximo: corrigir o código de \"Mudar\" e rodar de novo vostok task advance SPEC-001 TASK-01; sem mudança no código, os testes não rodam de novo";
 const DONE_NEXT: &str = "Próximo: vostok task status SPEC-001 para a próxima tarefa da onda";
-const TESTS_PROOF: &str = "verificação:testes.txt";
-
-fn verification(command: &str, echo: &str) -> String {
-    let evidences = format!("- `saida.txt` (automática): `echo {echo}`\n  - Título: Saída do eco\n  - Prova: o eco responde.\n  - Trecho: a linha `ok`.\n  - Falha: se aparecer `erro`, o eco quebrou.\n- `testes.txt` (automática, da verificação)\n  - Título: Saída dos testes\n  - Prova: os testes passam.\n  - Trecho: a linha `passou`.\n  - Falha: se aparecer `erro`, os testes quebraram.");
-    format!("### Baseline\n\n- `true`\n\n### Verificação\n\n```bash\n# evidência: testes.txt\n{command}\n```\n\n### Evidências\n\n{evidences}\n")
-}
-
-/// Critérios da cena: um por prova, com "Como comprovar" e, se houver, a linha `Prova:`.
-fn criteria(proofs: &[&str]) -> String {
-    let items: Vec<String> = proofs
-        .iter()
-        .map(|proof| {
-            let line = if proof.is_empty() {
-                String::new()
-            } else {
-                format!("\n  > Prova: {proof}")
-            };
-            format!("- [ ] Critério (RF-01).\n\n  > Como comprovar: ver.{line}")
-        })
-        .collect();
-    format!("### Concluída quando\n\n{}\n", items.join("\n\n"))
-}
-
-struct Scene<'a> {
-    command: &'a str,
-    echo: &'a str,
-    proofs: &'a [&'a str],
-    kinds: &'a str,
-}
-
-const BASE: Scene = Scene {
-    command: PASSING,
-    echo: "ok",
-    proofs: &[TESTS_PROOF],
-    kinds: "[]",
-};
-
-fn write_task_folder(project: &Project, dir: &str, state: &str, s: &Scene) {
-    let parts = [
-        ("estado.yml", state.to_string()),
-        (
-            "execucao.md",
-            "### Mudar\n\n- `a.txt` (alterar): muda.\n".to_string(),
-        ),
-        ("verificacao.md", verification(s.command, s.echo)),
-        ("criterios.md", criteria(s.proofs)),
-        ("executivo.md", "Texto executivo.\n".to_string()),
-        ("tecnico.md", "Texto técnico.\n".to_string()),
-        ("registro.md", RECORD.to_string()),
-    ];
-    for (name, text) in parts {
-        write_file(project, &format!("{dir}/{name}"), &text);
-    }
-}
-
-fn state_of(id: &str, status: &str) -> String {
-    format!("id: {id}\nspec: SPEC-001\nstatus: {status}\ndepends_on: []\ncloses_after: []\nattempts: 0\ntests_result: null\nregression_result: null\nevidence_result: null\n")
-}
-
-/// TASK-01 em pasta, com o baseline coletado e o status `executed`.
-fn scene(s: &Scene) -> Project {
-    let project = Project::new();
-    set_config(&project, "evidence_review_kinds", s.kinds);
-    write_file(&project, "a.txt", "um\n");
-    write_file(&project, SPEC_FILE, SPEC_TEXT);
-    write_task_folder(&project, TASK_DIR, &state_of("TASK-01", "in_progress"), s);
-    ok(&project, &["task", "baseline", "SPEC-001", "TASK-01"]);
-    set_status(&project, "TASK-01", "executed");
-    project
-}
 
 fn advance(project: &Project, extra: &[&str]) -> (i32, String, String) {
     let output = project
@@ -100,11 +27,6 @@ fn advance(project: &Project, extra: &[&str]) -> (i32, String, String) {
         String::from_utf8(output.stdout).unwrap(),
         String::from_utf8(output.stderr).unwrap(),
     )
-}
-
-fn ok(project: &Project, args: &[&str]) {
-    let (success, stdout, stderr) = run(project, args);
-    assert!(success, "{args:?}\n{stdout}\n{stderr}");
 }
 
 fn evidence(project: &Project, extra: &[&str]) {
@@ -394,8 +316,12 @@ fn before_done_persona_without_round_stops_for_the_agent() {
 #[test]
 fn advance_outside_the_task_aval_needs_pedido() {
     let project = scene(&BASE);
-    let other = "vostok/work/tasks/SPEC-001/TASK-02";
-    write_task_folder(&project, other, &state_of("TASK-02", "validating"), &BASE);
+    write_task_folder(
+        &project,
+        "TASK-02",
+        &state_of("TASK-02", "validating"),
+        &BASE,
+    );
     conduct_grant(&project, "SPEC-001/TASK-02", "done");
     let before = snapshot(&project);
     let (code, stdout, stderr) = advance(&project, &[]);

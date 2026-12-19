@@ -85,12 +85,11 @@ fn ct13_adjust_task_has_the_detail_path() {
         &[
             "## Caminho \"detalhar\"",
             "vostok task detail brief <SPEC_ID> <TASK_ID>",
-            "vostok task detail validate <SPEC_ID> <TASK_ID>...",
             "vostok task detail record <SPEC_ID> <TASK_ID>...",
             "--antecipado",
             "só nas tarefas recém-detalhadas",
             "as demais tarefas da spec entram em \"## Contexto\"",
-            "version: \"1.8.0\"",
+            "version: \"1.9.0\"",
         ],
     );
     let path = content.find("## Caminho \"detalhar\"").unwrap();
@@ -126,7 +125,7 @@ fn ct13_execute_task_leaves_out_the_task_to_detail() {
             "fica fora da onda, com o motivo `a detalhar`",
             "detalhar pela skill `adjust-task` (caminho \"detalhar\")",
             "Onda só com tarefas a detalhar",
-            "version: \"1.5.0\"",
+            "version: \"1.6.0\"",
         ],
     );
 }

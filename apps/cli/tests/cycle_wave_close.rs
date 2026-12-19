@@ -130,7 +130,7 @@ fn wave_close_with_everything_ready_ends_with_zero() {
     assert!(!stdout.contains("Parar:"), "{stdout}");
     assert_eq!(
         last_line(&stdout),
-        "Próximo: pedir ao usuário a finalização de TASK-01, TASK-02 (skill finish-task)"
+        "Próximo: pedir ao usuário a finalização de TASK-01, TASK-02 (vostok task wave advance SPEC-001 1)"
     );
 }
 

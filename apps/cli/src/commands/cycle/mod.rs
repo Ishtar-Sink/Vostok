@@ -9,6 +9,8 @@ pub mod next;
 pub mod outcome;
 pub mod proof;
 pub(crate) mod scope_paths;
+pub(crate) mod wave_advance;
+mod wave_advance_out;
 pub(crate) mod wave_close;
 mod wave_close_out;
 mod wave_plan;
@@ -72,9 +74,16 @@ pub enum ProposalCommand {
     },
 }
 
-/// Subcomandos de `vostok task wave`; a tarefa seguinte acrescenta `advance`.
+/// Subcomandos de `vostok task wave`.
 #[derive(Debug, clap::Subcommand)]
 pub enum WaveCommand {
+    /// Finaliza num só pedido as tarefas prontas da onda, na ordem das esperas, e reúne as decisões do usuário.
+    Advance {
+        spec_id: String,
+        wave: u32,
+        #[arg(long)]
+        json: bool,
+    },
     /// Fecha a execução da onda: verificação de cada tarefa, personas after_check e evidências antecipadas.
     Close {
         spec_id: String,
@@ -100,6 +109,11 @@ pub fn run(command: CycleCommand) -> anyhow::Result<()> {
             motivo,
         } => scope_paths::accept(&spec, &task, &path, &motivo),
         CycleCommand::Advance { spec, task, json } => advance::run(&spec, &task, json),
+        CycleCommand::Wave(WaveCommand::Advance {
+            spec_id,
+            wave,
+            json,
+        }) => wave_advance::run(&spec_id, wave, json),
         CycleCommand::Wave(WaveCommand::Close {
             spec_id,
             wave,

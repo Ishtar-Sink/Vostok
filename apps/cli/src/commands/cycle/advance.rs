@@ -1,6 +1,8 @@
 //! `vostok task advance`: roda as etapas que faltam na finalização da tarefa e para na primeira
 //! que precisa do agente ou do usuário (SPEC-111, TASK-05).
 
+use std::path::Path;
+
 use anyhow::{bail, Result};
 use clap::Parser;
 use serde_json::json;
@@ -16,9 +18,9 @@ use crate::commands::task::{rejected_of, status_of, TaskDoc, Tasks};
 use crate::commands::task_detail::is_to_detail;
 use crate::harness::Harness;
 
-const RESULT_IDLE: &str = "fora da finalização";
-const RESULT_STOPPED: &str = "parou";
-const RESULT_DONE: &str = "concluída";
+pub(super) const RESULT_IDLE: &str = "fora da finalização";
+pub(super) const RESULT_STOPPED: &str = "parou";
+pub(super) const RESULT_DONE: &str = "concluída";
 const IDLE_REASON: &str = "a {task} está {status}: {why}";
 const TO_DETAIL: (&str, &str) = ("a detalhar", "detalhar {task} pela skill adjust-task");
 const TO_APPROVE: (&str, &str) = (
@@ -62,7 +64,7 @@ pub(crate) fn advance(tasks: &Tasks, spec: &str, task: &str, run: &Run) -> Resul
 }
 
 fn advance_call(call: &Call) -> Result<Advanced> {
-    if in_finalization(call) {
+    if finalizing(call.tasks, call.file) {
         finalize(call)
     } else {
         idle(call)
@@ -70,9 +72,9 @@ fn advance_call(call: &Call) -> Result<Advanced> {
 }
 
 /// Executada ou em validação, ou em execução com a evidência recusada pelo usuário (CT-14).
-fn in_finalization(call: &Call) -> bool {
-    let status = &call.tasks.status;
-    let current = status_of(call.file);
+pub(crate) fn finalizing(tasks: &Tasks, file: &Path) -> bool {
+    let status = &tasks.status;
+    let current = status_of(file);
     if [
         &status.executed,
         &status.validating,
@@ -82,10 +84,8 @@ fn in_finalization(call: &Call) -> bool {
     {
         return true;
     }
-    let evidence = TaskDoc::at(call.file)
-        .get("evidence_result")
-        .unwrap_or_default();
-    current == status.in_progress && evidence == "failed" && !rejected_of(call.file).is_empty()
+    let evidence = TaskDoc::at(file).get("evidence_result").unwrap_or_default();
+    current == status.in_progress && evidence == "failed" && !rejected_of(file).is_empty()
 }
 
 fn idle_texts(
@@ -221,7 +221,7 @@ fn finish(call: &Call) -> Result<()> {
 }
 
 /// O `--pedido` é global no `Cli`; o processo daqui recebe os mesmos argumentos da chamada.
-fn pedido_of_process() -> Option<String> {
+pub(super) fn pedido_of_process() -> Option<String> {
     crate::cli::Cli::try_parse_from(std::env::args_os())
         .ok()?
         .pedido

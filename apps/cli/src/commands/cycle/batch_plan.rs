@@ -113,24 +113,33 @@ fn split_waiting(entries: &[Entry], finalizable: &mut BTreeSet<String>) -> Vec<R
     }
 }
 
-/// Ordena `finalizable` para que cada tarefa venha depois das que ela espera; o resto é ciclo.
-fn order_finalizable(
-    entries: &[Entry],
-    finalizable: &BTreeSet<String>,
-) -> (Vec<String>, Vec<String>) {
+/// Ordena as tarefas para cada uma vir depois das que ela espera na lista, com a ordem recebida como desempate; o resto é ciclo.
+pub(super) fn dependency_order(items: &[(String, Vec<String>)]) -> (Vec<String>, Vec<String>) {
+    let listed = |id: &String| items.iter().any(|(item, _)| item == id);
     let mut ordered: Vec<String> = Vec::new();
-    let mut remaining: Vec<&Entry> = entries
-        .iter()
-        .filter(|entry| finalizable.contains(&entry.id))
-        .collect();
+    let mut remaining: Vec<&(String, Vec<String>)> = items.iter().collect();
     while let Some(position) = remaining
         .iter()
-        .position(|entry| entry.closing.iter().all(|(id, _)| ordered.contains(id)))
+        .position(|(_, waits)| waits.iter().all(|id| !listed(id) || ordered.contains(id)))
     {
-        ordered.push(remaining.remove(position).id.clone());
+        ordered.push(remaining.remove(position).0.clone());
     }
-    let cycle = remaining.iter().map(|entry| entry.id.clone()).collect();
+    let cycle = remaining.iter().map(|(id, _)| id.clone()).collect();
     (ordered, cycle)
+}
+
+fn finalizable_items(
+    entries: &[Entry],
+    finalizable: &BTreeSet<String>,
+) -> Vec<(String, Vec<String>)> {
+    entries
+        .iter()
+        .filter(|entry| finalizable.contains(&entry.id))
+        .map(|entry| {
+            let closing = entry.closing.iter().map(|(id, _)| id.clone()).collect();
+            (entry.id.clone(), closing)
+        })
+        .collect()
 }
 
 fn joined(ids: &[String]) -> String {
@@ -145,7 +154,7 @@ fn plan(mut entries: Vec<Entry>) -> Vec<Row> {
         .map(|entry| entry.id.clone())
         .collect();
     let mut unnumbered = split_waiting(&entries, &mut finalizable);
-    let (ordered, cycle) = order_finalizable(&entries, &finalizable);
+    let (ordered, cycle) = dependency_order(&finalizable_items(&entries, &finalizable));
     for id in &cycle {
         unnumbered.push(Row {
             order: None,

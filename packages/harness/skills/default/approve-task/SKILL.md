@@ -3,9 +3,9 @@ name: approve-task
 description: "Aprova tarefas de uma especificação (spec) planejada, em work/tasks/: uma, várias ou todas as pendentes. Confere se cada tarefa está pendente, sem edição manual sem registro e válida, e grava a aprovação em todas ou em nenhuma. Use quando o usuário pedir para aprovar tarefas, citar IDs como TASK-01 para aprovação ou disser que aprova as tarefas."
 allowed-tools: Read Glob Bash(vostok *)
 metadata:
-  version: "1.0.0"
+  version: "1.1.0"
   author: "Victor Batalha"
-  scripts: "vostok context load, vostok task load, vostok task approve validate, vostok task approve approve, vostok task status"
+  scripts: "vostok context load, vostok task load, vostok task approve approve, vostok task status"
   templates: "templates/responses/question.md templates/responses/blocker.md templates/responses/completion.md"
 ---
 
@@ -41,9 +41,8 @@ Copie e marque o progresso:
 - [ ] 1. Carregar o contexto
 - [ ] 2. Identificar a spec
 - [ ] 3. Identificar as tarefas
-- [ ] 4. Conferir os impedimentos
-- [ ] 5. Aprovar
-- [ ] 6. Responder ao usuário
+- [ ] 4. Aprovar
+- [ ] 5. Responder ao usuário
 ```
 
 ## Passos
@@ -72,15 +71,17 @@ Com citação, use as tarefas citadas. Com pedido explícito de todas, use `--al
 
 Sem citação: leia o estado das tarefas da spec (`vostok task status <SPEC_ID>`; o `estado.yml` na tarefa em pasta, o front-matter no formato antigo), liste as que estão com status `pending` e **PARE**. Pergunte quais aprovar, com o template `question`, usando a [lista de tarefas pendentes](#lista-de-tarefas-pendentes) e as opções "todas", "só algumas (diga quais)" e "nenhuma". Não aprove nada antes da resposta. Sem tarefas `pending`, informe que não há tarefas para aprovar e encerre.
 
-### 4. Conferir os impedimentos
+### 4. Aprovar
+
+Se o usuário ainda não viu as exceções de tempo nesta conversa, procure `Tempo-limite:` no `verificacao.md` de cada tarefa (Grep em `vostok/work/tasks/<SPEC_ID>/<TASK_ID>/`). Com valor acima do padrão de 120 s (ou 0), **PARE** e mostre-as com o template `question`: aprovar a tarefa aprova a exceção, e o início dela pode demorar até esse tempo por evidência.
 
 Execute, com os IDs ou `--all`:
 
 ```bash
-vostok task approve validate <SPEC_ID> <TASK_ID ...>
+vostok task approve approve <SPEC_ID> <TASK_ID ...>
 ```
 
-O comando lista os impedimentos de cada tarefa, sem alterar nada. Na tarefa em pasta, a aprovação cobre `execucao.md`, `verificacao.md` e `criterios.md`; mudar depois só `executivo.md` ou `tecnico.md` não derruba a aprovação. A validação recusa a tarefa em pasta com `executivo.md` ou `tecnico.md` no template; a correção é escrever o documento (skill `adjust-task`). Se houver algum, **PARE** e responda com o template `blocker`, com a mensagem do comando:
+O comando valida cada tarefa antes de gravar a aprovação e aprova todas as pedidas, ou nenhuma; não há validação separada antes dele. Na tarefa em pasta, a aprovação cobre `execucao.md`, `verificacao.md` e `criterios.md`; mudar depois só `executivo.md` ou `tecnico.md` não derruba a aprovação. A validação recusa a tarefa em pasta com `executivo.md` ou `tecnico.md` no template; a correção é escrever o documento (skill `adjust-task`). Se ele recusar, nada foi alterado: **PARE** e responda com o template `blocker`, com a mensagem do comando:
 
 | Impedimento | Como resolver |
 |---|---|
@@ -88,25 +89,15 @@ O comando lista os impedimentos de cada tarefa, sem alterar nada. Na tarefa em p
 | Edição manual sem registro | Registrar a edição com `vostok task adjust record-manual` ou pedir um ajuste (skill `adjust-task`). |
 | Problema de validação | Ajustar a tarefa com a skill `adjust-task`. |
 
-Se a saída listar evidências com `Tempo-limite:` acima do padrão (`- TASK-01: tela.txt com tempo-limite de 900 s (padrão 120 s)`) e o usuário ainda não as viu nesta conversa, **PARE** e mostre-as com o template `question`: aprovar a tarefa aprova a exceção, e o início dela pode demorar até esse tempo por evidência.
+Siga a linha `Próximo:` que o comando imprime: com a aprovação feita, ela aponta `vostok task wave show <SPEC_ID>`, que só lista a onda e não inicia nada.
 
-### 5. Aprovar
-
-Execute, com os mesmos argumentos do passo 4:
-
-```bash
-vostok task approve approve <SPEC_ID> <TASK_ID ...>
-```
-
-O comando confere de novo e aprova todas as tarefas pedidas, ou nenhuma. Se ele recusar, volte ao passo 4.
-
-### 6. Responder ao usuário
+### 5. Responder ao usuário
 
 Responda com o template `completion`:
 
 - **O que foi feito:** as tarefas aprovadas, na [lista de tarefas pendentes](#lista-de-tarefas-pendentes), com o novo status.
 - **Verificação:** os comandos executados e o resultado.
-- **Próximos passos:** a execução de uma tarefa aprovada, pedida pelo ID (skill `execute-task`).
+- **Próximos passos:** a execução de uma tarefa aprovada, pedida pelo ID (skill `execute-task`), como a linha `Próximo:` indica.
 - **Status das tarefas:** execute `vostok task status <SPEC_ID>` e cole a saída, sem alteração, na seção "Status das tarefas" ([agent/responses-07]).
 
 ## Formatos de resposta

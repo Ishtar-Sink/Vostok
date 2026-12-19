@@ -2,6 +2,7 @@
 
 #![allow(dead_code)]
 
+pub mod advancing;
 pub mod cancel_fixture;
 pub mod closing;
 pub mod detail_fixture;

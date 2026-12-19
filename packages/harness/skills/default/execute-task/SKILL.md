@@ -3,9 +3,9 @@ name: execute-task
 description: "Executa uma tarefa aprovada de uma especificação (spec), em work/tasks/: confere se ela pode começar, coleta o baseline antes de qualquer mudança, implementa os testes pedidos em Verificação e depois o código, seguindo os passos, sem commit nem stage, e termina com a tarefa em execução, pronta para ser finalizada. Uma tarefa ou uma onda por pedido; o Coordenador executa na própria sessão a onda de uma tarefa e as tarefas em sequência, e dispara um subagente por tarefa só para as que rodam em paralelo. Use quando o usuário pedir para executar, implementar, fazer ou começar uma tarefa ou uma onda, citar um ID como TASK-03 para execução ou pedir para executar a onda N."
 allowed-tools: Read Edit Write Glob Grep Bash
 metadata:
-  version: "1.5.0"
+  version: "1.6.0"
   author: "Victor Batalha"
-  scripts: "vostok context load, vostok task status, vostok task detail ready, vostok task load, vostok task start, vostok task reuse candidates, vostok task reuse apply, vostok task brief, vostok task check, vostok commit check, vostok review personas, vostok review brief, vostok review record, vostok review decide"
+  scripts: "vostok context load, vostok task status, vostok task wave show, vostok task wave close, vostok task accept-path, vostok task detail ready, vostok task load, vostok task start, vostok task reuse candidates, vostok task reuse apply, vostok task brief, vostok task check, vostok commit check, vostok review personas, vostok review brief, vostok review record, vostok review decide"
   templates: "templates/responses/question.md templates/responses/blocker.md templates/responses/completion.md"
 ---
 
@@ -35,10 +35,10 @@ Esta skill atua como Desenvolvedor, mais as personas de `load_personas` (em `con
 [execute-task-01]: Uma tarefa ou uma onda por pedido. Ao terminar, não comece outra sem um novo pedido do usuário. Sob o aval, a próxima onda da mesma spec segue a seção [Sob o aval](#sob-o-aval); de outra spec, nunca.
 [execute-task-02]: Só execute tarefas que o `vostok task start` aceitar. Não contorne uma recusa mudando o status, o hash ou as dependências. Tarefa à espera de dependência não é executada: avise o usuário de qual tarefa ela espera. Ao descobrir sozinho que uma tarefa espera outra, avise o usuário e não rode `vostok task depends`; a mudança de dependência em execução é feita só a pedido dele, pela skill `adjust-task`.
 [execute-task-03]: Colete o baseline antes de mudar qualquer arquivo do projeto.
-[execute-task-04]: Siga "Mudar" e "Passos" da tarefa. Não amplie o escopo: o que for necessário e não estiver na tarefa vira pergunta ao usuário.
+[execute-task-04]: Siga "Mudar" e "Passos" da tarefa. Não amplie o escopo: o que for necessário e não estiver na tarefa vira pergunta ao usuário. O arquivo fora de "Mudar" que o `vostok task check` avisa só é aceito com o ok do usuário: `vostok task accept-path <SPEC_ID> <TASK_ID> <CAMINHO> --motivo "<palavras do usuário>"`.
 [execute-task-05]: Não faça commit nem stage ([agent/boundaries-01], [agent/boundaries-02]).
 [execute-task-06]: Nunca edite o front-matter, o "Registro de execução" nem o "Histórico de ajustes" da tarefa. Só os comandos os alteram.
-[execute-task-07]: Esta skill não valida nem conclui a tarefa e não chama a `finish-task` (RN-03). A única exceção é do Coordenador: com todas as tarefas da onda terminadas, ele roda `vostok task evidence <SPEC_ID> <TASK_ID> --antecipada`, que gera as evidências, sem mudar os resultados, e deixa a tarefa `executed`. O `--antecipada` reaproveita a rodada gravada pelo `vostok task check` que passou, sem rodar de novo os comandos rotulados, quando a Verificação, o Baseline e os arquivos de "Mudar" não mudaram (`verification_reuse` em `config/tasks.yml`). O subagente nunca roda `vostok task evidence`. A finalização é um pedido separado do usuário.
+[execute-task-07]: Esta skill não valida nem conclui a tarefa e não chama a `finish-task` (RN-03). A única exceção é do Coordenador: com todas as tarefas da onda terminadas, ele roda `vostok task wave close <SPEC_ID> <N>` (passo 6), que roda o `vostok task check` de cada tarefa e o `vostok task evidence <SPEC_ID> <TASK_ID> --antecipada`, que gera as evidências, sem mudar os resultados, e deixa a tarefa `executed`. O `--antecipada` reaproveita a rodada gravada pelo `vostok task check` que passou, sem rodar de novo os comandos rotulados, quando a Verificação, o Baseline e os arquivos de "Mudar" não mudaram (`verification_reuse` em `config/tasks.yml`). O subagente nunca roda `vostok task evidence`. A finalização é um pedido separado do usuário.
 [execute-task-08]: O chat segue como Coordenador: ele escolhe o modelo, executa as tarefas que ficam na própria sessão, dispara os subagentes das paralelas e consolida a resposta. Cada tarefa segue a persona do `vostok task brief` (persona Coordenador, RF-25).
 [execute-task-09]: O modelo vem do perfil da tarefa, nunca do usuário (RN-03): o Coordenador escolhe, entre os modelos que a ferramenta oferece, o que atende à descrição do perfil; se a ferramenta não deixa listar ou escolher, usa o apelido de reserva; com "modelo da sessão", segue com o modelo da sessão. O modelo usado vai no `vostok task start --model`.
 [execute-task-10]: Tarefas da onda com arquivos em comum rodam em sequência, na ordem dos IDs, na própria sessão, e o usuário é avisado (RF-16, FA-02). As demais, quando são 2 ou mais, rodam em paralelo em subagentes, com no máximo o valor de `max_subagents` (linha `Subagentes ao mesmo tempo` do `vostok task status`) ao mesmo tempo; as excedentes esperam uma vaga.
@@ -87,14 +87,14 @@ As tarefas ficam em `vostok/work/tasks/<SPEC_ID>/`, e os IDs são numerados dent
 Com onda citada ("executa a onda 2 da SPEC-014") ou "a próxima onda", execute:
 
 ```bash
-vostok task status <SPEC_ID>
+vostok task wave show <SPEC_ID> [N]
 ```
 
-A onda é a citada ou a de menor número sem status `done`. As tarefas a executar são as dela com status `approved` e dependências `done`. As demais tarefas da onda ficam fora e são listadas na resposta. A tarefa a detalhar (`pending` com variáveis `#{...}`, nas listas do `vostok task detail ready <SPEC_ID>`) nunca é executada: fica fora da onda, com o motivo `a detalhar` e o próximo passo, detalhar pela skill `adjust-task` (caminho "detalhar"). Onda só com tarefas a detalhar: **PARE** sem executar nada e responda listando as tarefas e o próximo passo. Nenhuma executável: **PARE** e informe, com a saída do `vostok task status`.
+Sem N, o comando usa a onda de menor número ainda sem todas as tarefas `done`. A saída traz as tarefas executáveis, as de fora com o motivo, a tabela `Grupos em sequência` e os comandos `vostok task start` exatos. As tarefas a executar são as da tabela de executáveis; as de fora são listadas na resposta. A tarefa a detalhar (`pending` com variáveis `#{...}`, nas listas do `vostok task detail ready <SPEC_ID>`) nunca é executada: fica fora da onda, com o motivo `a detalhar` e o próximo passo, detalhar pela skill `adjust-task` (caminho "detalhar"). Onda só com tarefas a detalhar: **PARE** sem executar nada e responda listando as tarefas e o próximo passo. Nenhuma executável: **PARE** e informe, com o `Parar:` e o `Próximo:` do `wave show`.
 
 ### 3. Escolher o modelo
 
-Para cada tarefa a executar, execute `vostok task load <SPEC_ID> <TASK_ID>` e leia o bloco "Modelo". Siga, para a ferramenta de "Ferramenta", o que `docs/estudos/multiagentes.md` registra em "Escolha do modelo pelo Coordenador":
+A coluna `Modelo` do `wave show` traz o modelo do perfil de cada tarefa a executar. Para escolher entre os modelos que a ferramenta oferece, execute `vostok task load <SPEC_ID> <TASK_ID>` e leia o bloco "Modelo". Siga, para a ferramenta de "Ferramenta", o que `docs/estudos/multiagentes.md` registra em "Escolha do modelo pelo Coordenador":
 
 - A ferramenta lista os modelos: escolha o que atende à "Descrição" do perfil.
 - Não lista nem deixa escolher: use o "Apelido de reserva".
@@ -104,7 +104,7 @@ Anote o nome do modelo escolhido: com o modelo da sessão, o nome dele, se o age
 
 ### 4. Conferir os arquivos em comum
 
-Compare as listas "Mudar" das tarefas a executar e monte grupos: tarefas que dividem um caminho ficam no mesmo grupo, executado em sequência na ordem dos IDs; tarefas sem caminho em comum ficam sozinhas. Antes de disparar, avise o usuário numa linha por grupo em sequência:
+Use a tabela `Grupos em sequência` do `wave show`: tarefas que dividem um caminho ficam no mesmo grupo, executado em sequência na ordem dos IDs; tarefas sem caminho em comum ficam sozinhas. Antes de disparar, avise o usuário numa linha por grupo em sequência:
 
 ```markdown
 TASK-08 e TASK-13 mexem em `apps/cli/src/commands/task.rs`: rodam em sequência.
@@ -141,7 +141,7 @@ vostok task reuse apply <SPEC_ID> <TASK_ID> <arquivo> --de <SPEC> <TASK> <EV-NN>
 
 A candidata recusada não é copiada. O `vostok task start` move as cópias aceitas para o baseline das evidências da tarefa ao coletar o baseline.
 
-Para iniciar cada tarefa:
+Para iniciar cada tarefa, execute o comando da coluna `Comando` do `wave show`, na forma:
 
 ```bash
 vostok task start <SPEC_ID> <TASK_ID> --model <MODELO>
@@ -169,23 +169,27 @@ Sem subagentes (FA-01): a sessão também inicia todas as tarefas da onda antes 
 
 Espere todos os subagentes. Para cada tarefa, confira com `vostok task status <SPEC_ID>` que ela está `in_progress`, confira no "Registro de execução" a linha `baseline` (ou `recomeço`, na tarefa recomeçada) e veja o que mudou com `git diff --stat`, sem reler os diffs; o bloco de até 5 linhas devolvido por cada subagente vai para a resposta. Um subagente que parou com `blocker` ou `question` tem a mensagem repassada ao usuário, sem resolver por ele.
 
-Revisão especialista da diff (`after_check`): com o `vostok task check` de uma tarefa passando, e antes do `--antecipada` do passo 7, execute `vostok review personas <SPEC_ID> <TASK_ID>`. Sem persona de `diff_reviewers` com o momento `after_check`, nada é disparado e a execução segue (FA-03). Para cada uma, na ordem da lista:
+Com todas as tarefas da onda de volta, feche a execução:
+
+```bash
+vostok task wave close <SPEC_ID> <N>
+```
+
+O comando roda o `vostok task check` de cada tarefa em execução, lista as personas `after_check` a disparar e gera as evidências antecipadas (passo 7) das tarefas sem impedimento. Siga a linha `Próximo:` que o comando imprime: com a verificação falhando, corrija o que ela aponta e rode o `wave close` de novo.
+
+Revisão especialista da diff (`after_check`): as personas vêm da tabela do `wave close` (as mesmas de `vostok review personas <SPEC_ID> <TASK_ID>`). Sem persona de `diff_reviewers` com o momento `after_check`, nada é disparado e a execução segue (FA-03). Para cada uma, na ordem da lista:
 
 1. Execute `vostok review brief diff <SPEC_ID> <TASK_ID> --persona <nome>` (na rodada seguinte, com `--rodada <N+1>`). Se ele avisar que a diff está vazia, que não mudou desde a rodada anterior ou que o limite de rodadas foi atingido, não dispare o subagente: siga para a próxima persona.
 2. Dispare um subagente com a definição da persona (`vostok-<nome>`), sem o contexto da conversa, com a saída do `brief diff` como pedido. Ele devolve só a tabela `| # | Severidade | Onde | Problema | Sugestão |` ou `Nenhum achado.`. Sem subagentes, carregue a persona com `vostok context load --persona <nome>` e revise na própria sessão.
 3. Grave a resposta com `vostok review record diff <SPEC_ID> <TASK_ID> --persona <nome>` (com a mesma `--rodada` do `brief diff`), passando a tabela ou `Nenhum achado.` pela entrada padrão. Se ele recusar (severidade fora de `bloqueia`, `recomenda` e `observa`), devolva a mensagem ao subagente uma vez e grave a nova resposta.
 4. Leve os achados `bloqueia` de todas as personas ao usuário numa única pergunta, com o template `question`, um bloco por achado (persona, número, onde e problema) e as opções `corrigir`, `aceitar` e `nova-tarefa`. A decisão é sempre do usuário. Com a resposta, execute `vostok review decide diff <SPEC_ID> <TASK_ID> --persona <nome> <N> <decisão> --motivo "<palavras do usuário>"` para cada achado.
-5. Com `corrigir`, corrija o que o achado aponta seguindo o roteiro da tarefa, rode o `vostok task check` de novo e repita os itens 1 a 5 com `--rodada <N+1>`, até o limite de `review_rounds.task`. Com `nova-tarefa`, cite o achado em Pendências para o usuário pedir a tarefa nova.
+5. Com `corrigir`, corrija o que o achado aponta seguindo o roteiro da tarefa, rode `vostok task wave close <SPEC_ID> <N>` de novo e repita os itens 1 a 5 com `--rodada <N+1>`, até o limite de `review_rounds.task`. Com `nova-tarefa`, cite o achado em Pendências para o usuário pedir a tarefa nova.
 
 Os achados `recomenda` e `observa` não bloqueiam: vão para as Pendências da resposta. A resposta cita, por tarefa, a contagem de achados por persona e severidade e as decisões; os achados também aparecem no `vostok task reviews` e na tela da tarefa no painel. A revisão não muda os arquivos da tarefa, a aprovação nem os resultados.
 
 ### 7. Gerar as evidências e pedir a conferência
 
-Depois que todas as tarefas da onda voltaram (inclusive as de subagentes), execute para cada uma, na ordem dos IDs:
-
-```bash
-vostok task evidence <SPEC_ID> <TASK_ID> --antecipada
-```
+O `vostok task wave close` do passo 6 já gerou as evidências de cada tarefa sem impedimento, com `vostok task evidence <SPEC_ID> <TASK_ID> --antecipada`; rode esse comando sozinho só para gerar de novo uma tarefa, depois de uma recusa ou de um ajuste.
 
 O comando gera as evidências de tarefa `in_progress` ou `executed` sem mudar `tests_result`, `regression_result`, `evidence_result` nem `attempts` e, sem erro, deixa a tarefa `awaiting_review` (Aguardando conferência) quando há evidência a conferir e `executed` (Pronta para finalizar) quando não há. A última conferência, no chat ou no painel, leva a tarefa a `executed`. Lista cada uma que exige aval e ainda não tem conferência válida, e as manuais sem arquivo, como `- EV-NN arquivo (caminho)`. Evidência com conferência válida, feita depois do último ajuste ou retomada, é mantida e não é gerada de novo (SPEC-046). Depois de um ajuste ou de uma retomada, a evidência é gerada de novo e a conferência continua valendo se o conteúdo for igual: nos logs, o hash ignora o cabeçalho de data e commit e as linhas de `regression_ignore`; prints e vídeos só mantêm a conferência com bytes iguais. A saída lista `Conferências mantidas (hash igual): …; a conferir de novo (mudou): …`.
 

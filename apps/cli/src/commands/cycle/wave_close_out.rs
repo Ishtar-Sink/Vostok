@@ -11,15 +11,16 @@ const RESULT_OUT: &str = "fora";
 const RESULT_STOPPED: &str = "parou";
 const RESULT_OK: &str = "ok";
 const NO_REASON: &str = "-";
-const STOP_AGENT: &str = "onda {wave}: trabalho do agente em {ids}";
-const STOP_USER: &str = "onda {wave}: decisão do usuário em {ids}";
+pub(super) const STOP_AGENT: &str = "onda {wave}: trabalho do agente em {ids}";
+pub(super) const STOP_USER: &str = "onda {wave}: decisão do usuário em {ids}";
 const STOP_NONE_RUNNING: &str = "nenhuma tarefa da onda {wave} está em execução";
 const NEXT_NONE_RUNNING: &str = "iniciar as tarefas da onda (vostok task wave show {spec} {wave})";
 const NEXT_FIX: &str = "corrigir o que a verificação de {ids} apontou (vostok task check {spec} <TASK>) e rodar de novo vostok task wave close {spec} {wave}";
 const NEXT_PERSONAS: &str = "disparar as personas after_check da tabela (vostok review brief diff {spec} <TASK> --persona <nome> --rodada 1) e seguir a skill execute-task";
 const NEXT_CONFIRM: &str =
     "pedir ao usuário a conferência das evidências de {ids} (vostok task reviews {spec})";
-const NEXT_FINISH: &str = "pedir ao usuário a finalização de {ids} (skill finish-task)";
+const NEXT_FINISH: &str =
+    "pedir ao usuário a finalização de {ids} (vostok task wave advance {spec} {wave})";
 const REASON_CHECK: &str = "verificação falhou; ver vostok task check {spec} {task}";
 const REASON_EVIDENCE: &str =
     "evidências antecipadas com erro; ver vostok task evidence {spec} {task} --antecipada";

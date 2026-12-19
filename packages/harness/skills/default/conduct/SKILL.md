@@ -3,9 +3,9 @@ name: conduct
 description: "Conduz uma tarefa, spec ou projeto sozinho até um status pelo aval do usuário: propõe o plano com vostok conduct propose, mostra no AskUserQuestion com a sugestão primeiro, dá o aval com vostok conduct grant só depois da resposta, segue o laço do vostok conduct next portão a portão, commita por onda, revoga o aval no pedido de parar e responde à pergunta de andamento sem agir. Use quando o usuário pedir para conduzir algo sozinho, como \"conduza a TASK-02 até executed\", \"conduza a SPEC-NNN até implemented\" ou \"conduza o PRJ-NNN\", para parar a condução ou perguntar como ela está."
 allowed-tools: Read Edit Write Glob Grep Bash AskUserQuestion
 metadata:
-  version: "1.0.0"
+  version: "1.1.0"
   author: "Victor Batalha"
-  scripts: "vostok context load, vostok conduct propose, vostok conduct grant, vostok conduct next, vostok conduct status, vostok conduct revoke, vostok loops status, vostok decision report, vostok commit check, vostok project status, vostok project plan"
+  scripts: "vostok context load, vostok conduct propose, vostok conduct grant, vostok conduct next, vostok conduct status, vostok conduct revoke, vostok task advance, vostok task wave advance, vostok task commit propose, vostok task commit apply, vostok loops status, vostok decision report, vostok commit check, vostok project status, vostok project plan"
   templates: "templates/responses/question.md templates/responses/blocker.md templates/responses/completion.md"
 ---
 
@@ -95,7 +95,8 @@ vostok conduct next <ID>
 ```
 
 - Código 0: leia a linha `Próximo:` e siga os passos da skill indicada na própria sessão, com os argumentos dela. Ao terminar a skill, rode o `next` de novo. O próximo portão vem só do `next`.
-- Linha `Próximo: approve-commit`: commite pela skill `approve-commit` só os arquivos das tarefas da onda.
+- Portão `finish-task`: siga a skill pelo `vostok task advance <SPEC_ID> <TASK_ID>` e, com várias tarefas prontas da onda, pelo `vostok task wave advance <SPEC_ID> <N>`. Cada comando do ciclo termina com `Parar:` e `Próximo:` e sai com 3 (trabalho do agente) ou 4 (decisão do usuário): no 3, faça o trabalho indicado e rode o `next` de novo; no 4, pergunte ao usuário, como no item da pergunta de um portão. Sob o aval, esses comandos dispensam o `--pedido`.
+- Linha `Próximo: approve-commit`: commite pela skill `approve-commit` só os arquivos das tarefas da onda, com `vostok task commit propose <SPEC_ID> --onda <N>` e, com o aval que cobre as tarefas, `vostok task commit apply`.
 - Tarefa `executed` ou `validating` à espera de fechamento (`closes_after` com tarefas fora de `done`): o `next` pede o commit da onda, segue para as ondas seguintes com a espera citada no `Motivo:` e devolve `finish-task` da tarefa quando as esperadas ficam `done`. Não finalize a tarefa antes desse portão.
 - Portão `adjust-task <SPEC_ID> <TASK_ID>...` (tarefas prontas para detalhar): siga o caminho "detalhar" da skill `adjust-task` com as tarefas da linha `Próximo:`, sem o caminho de ajuste, e registre a decisão com `--etapa adjust-task` no `vostok decision log`. Depois rode o `next` de novo: o `approve-task` dessas tarefas vem nele.
 - Quando um portão pergunta ao usuário, a condução espera, e a resposta retoma o laço por este passo.

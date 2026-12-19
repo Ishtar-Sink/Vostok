@@ -191,7 +191,7 @@ fn ct20_conduct_spec_follows_the_adjust_task_gate() {
         "Portão `adjust-task <SPEC_ID> <TASK_ID>...`",
         "caminho \"detalhar\" da skill `adjust-task`",
         "--etapa adjust-task",
-        "version: \"1.0.0\"",
+        "version: \"1.1.0\"",
     ] {
         assert!(skill.contains(expected), "{expected}");
     }

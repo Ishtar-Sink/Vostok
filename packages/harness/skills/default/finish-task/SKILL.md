@@ -3,9 +3,9 @@ name: finish-task
 description: "Finaliza uma tarefa em execução, em work/tasks/, só a pedido do usuário: executa os testes da Verificação, compara com o baseline para achar regressões, grava as evidências, confere os critérios de conclusão e marca a tarefa como done, e a spec como implemented na última tarefa. Bloqueia a tarefa depois do máximo de falhas ou numa regressão e a retoma com a decisão do usuário. Use quando o usuário pedir para finalizar, concluir, validar, testar ou revalidar uma tarefa em andamento, ou para retomar uma tarefa bloqueada."
 allowed-tools: Read Edit Write Glob Grep Bash
 metadata:
-  version: "1.4.0"
+  version: "1.5.0"
   author: "Victor Batalha"
-  scripts: "vostok context load, vostok task load, vostok memory search, vostok task resume, vostok task tests, vostok task regression, vostok task evidence, vostok task persist, vostok task finish, vostok task detail ready, vostok task status, vostok review personas, vostok review brief, vostok review record, vostok review decide, vostok build clean"
+  scripts: "vostok context load, vostok task load, vostok memory search, vostok task resume, vostok task tests, vostok task regression, vostok task evidence, vostok task persist, vostok task finish, vostok task advance, vostok task wave advance, vostok task detail ready, vostok task status, vostok review personas, vostok review brief, vostok review record, vostok review decide, vostok build clean"
   templates: "templates/responses/question.md templates/responses/blocker.md templates/responses/completion.md"
 ---
 
@@ -38,7 +38,7 @@ Esta skill atua como QA, carregada(s) no passo 1 pelo `vostok context load`. Ao 
 [finish-task-05]: Não faça commit nem stage ([agent/boundaries-01], [agent/boundaries-02]).
 [finish-task-06]: Marque com `vostok task mark-criteria` um critério de conclusão só depois de conferir a comprovação dele. Nunca marque para destravar o `vostok task finish`.
 [finish-task-07]: Nunca crie nem edite o arquivo de uma evidência manual. Ele é anexado pelo usuário.
-[finish-task-08]: Só finalize a pedido do usuário, uma tarefa por pedido, salvo no lote da skill `review-evidence`, que segue estes passos para cada tarefa aceita. Ao terminar a implementação, a skill `execute-task` não finaliza por conta própria. Sob o aval, a finalização da tarefa da própria spec segue a seção [Sob o aval](#sob-o-aval).
+[finish-task-08]: Só finalize a pedido do usuário, uma tarefa por pedido, salvo no lote da skill `review-evidence`, que segue estes passos para cada tarefa aceita, e no pedido de finalizar uma onda inteira, tratado pelo `vostok task wave advance` (passo 2). Ao terminar a implementação, a skill `execute-task` não finaliza por conta própria. Sob o aval, a finalização da tarefa da própria spec segue a seção [Sob o aval](#sob-o-aval).
 [finish-task-09]: A conferência de qualquer evidência, de qualquer tipo, é sempre do usuário, nunca do agente. Execute `--reviewed`, `--rejected --motivo` ou `--undo --motivo` só com o aceite ou a rejeição explícitos dele no chat, e só para as tarefas que ele citou (RN-01). A conferência, a recusa ou a retirada feita pelo usuário no painel já é dele e vale sem nova confirmação no chat (DEC-006). Sob o aval, vale `evidence_review` de `config/autonomy.yml`. Com `usuario`, só a evidência de tipo exigido em `evidence_review_kinds` de `config/tasks.yml` deixa a tarefa aguardando conferência; as demais não param a finalização, e o Coordenador segue com o que não depende dela. Com `coordenador`, ele confere e registra com `vostok task evidence <SPEC_ID> <TASK_ID> --reviewed <EV-NN> --origem autonoma`, que grava a origem `autonoma` e é aceita só sob o aval da própria spec e com `coordenador`, e com `vostok decision log`, com a fonte.
 [finish-task-10]: Execute `vostok task baseline <SPEC_ID> <TASK_ID> --recoletar --motivo "<decisão do usuário>"` só com a decisão explícita do usuário no chat, citando-a no motivo. Ofereça a recoleta como opção, nunca a rode por conta própria nem a use para esconder uma regressão.
 [finish-task-11]: Nunca limpe pastas de build sem a escolha do usuário na pergunta do passo 8, nem sob o aval: a limpeza apaga artefatos de outros checkouts e é sempre decisão dele (RN-02).
@@ -92,6 +92,22 @@ vostok task resume <SPEC_ID> <TASK_ID> --accept-regression <N[,N...]> "decisão 
 O aceite vale até o fim da tarefa enquanto o código de saída do comando for o aceito, mesmo que a saída mude de novo; se o código mudar, ou se outro comando divergir, a regressão bloqueia de novo. O aceite mantém os resultados dos testes e das evidências: depois do `vostok task resume … --accept-regression N`, basta executar `vostok task regression` e, com ela aprovada, `vostok task finish`. A retomada sem aceite zera tudo e recomeça por `vostok task tests`.
 
 Tarefa `blocked` sem decisão: **PARE** e responda com o template `blocker`, com as falhas do registro e de `evidence/<TASK_ID>/validation/`.
+
+Tarefa pronta para finalizar (`executed`, `validating` ou `awaiting_review`, ou `in_progress` com evidência recusada): execute, no lugar dos passos 3 a 8 um a um:
+
+```bash
+vostok task advance <SPEC_ID> <TASK_ID> --pedido "<palavras do usuário>"
+```
+
+O comando roda os testes, a regressão, as evidências e a persistência, marca os critérios que têm `Prova:` e conclui com o `vostok task finish`, e para na primeira etapa que precisa do agente ou do usuário, com as linhas `Parar:` e `Próximo:`. Os códigos de saída são 0 (terminou), 1 (recusa ou erro), 3 (trabalho do agente) e 4 (decisão do usuário). Siga a linha `Próximo:` que o comando imprime e rode o `vostok task advance` de novo depois de cada parada. Os passos 3 a 8 abaixo dizem o que fazer em cada parada, com os mesmos comandos e as mesmas regras: a parada por documentos pede o enriquecimento do passo 7, a da revisão da diff pede o passo 8, e a decisão do usuário vira pergunta com o template `question` (ou `blocker`, se a tarefa ficou bloqueada).
+
+Pedido de finalizar uma onda ("finaliza a onda 2"): execute
+
+```bash
+vostok task wave advance <SPEC_ID> <N> --pedido "<palavras do usuário>"
+```
+
+O comando finaliza num só pedido as tarefas prontas da onda, na ordem de `depends_on`, `closes_after` e ID, segue com as demais quando uma para e termina com a tabela por tarefa e a lista `Decisões do usuário`. Siga a linha `Próximo:` que o comando imprime; com a onda concluída, ela aponta `vostok task commit propose <SPEC_ID> --onda <N>`, da skill `approve-commit`, que só roda com o pedido de commit do usuário ([finish-task-05]).
 
 ### 3. Executar os testes
 
@@ -180,7 +196,7 @@ Espera de fechamento (`espera de fechamento: TASK-NN não está done`): a tarefa
 
 Ao concluir, o comando devolve a `approved` as tarefas que só esperavam por esta (linha `desbloqueio` no registro delas); cite-as na resposta: elas recomeçam pela skill `execute-task`, sem coletar o baseline de novo.
 
-**Detalhar as prontas:** depois de o `vostok task finish` gravar `done`, execute `vostok task detail ready <SPEC_ID>`. Com tarefas em "Prontas para detalhar", detalhe-as na mesma resposta, sem novo pedido, pelo caminho "detalhar" da skill `adjust-task`: brief, escrita, `vostok task detail validate`, `vostok task detail record`, ensaio e revisor só nelas. Com `Nenhuma tarefa pronta para detalhar.`, siga. Detalhar não finaliza nem aprova outra tarefa ([finish-task-08]).
+**Detalhar as prontas:** depois de o `vostok task finish` gravar `done`, execute `vostok task detail ready <SPEC_ID>`. Com tarefas em "Prontas para detalhar", detalhe-as na mesma resposta, sem novo pedido, pelo caminho "detalhar" da skill `adjust-task`: brief, escrita, `vostok task detail record` (que valida e recusa com a lista de problemas, sem validação separada antes), ensaio e revisor só nelas. Com `Nenhuma tarefa pronta para detalhar.`, siga. Detalhar não finaliza nem aprova outra tarefa ([finish-task-08]).
 
 Espaço de build:
 

@@ -243,7 +243,7 @@ fn wave_show_with_started_tasks_has_nothing_to_start() {
     assert!(!out.contains("Parar:"), "{out}");
     assert_eq!(
         last_line(&out),
-        "Próximo: seguir a execução das tarefas já iniciadas (vostok task brief SPEC-001 TASK-01)"
+        "Próximo: seguir a execução das tarefas já iniciadas (vostok task brief SPEC-001 TASK-01) e, com todas terminadas, vostok task wave close SPEC-001 1"
     );
 }
 

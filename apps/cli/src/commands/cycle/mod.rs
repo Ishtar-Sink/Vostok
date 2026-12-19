@@ -1,3 +1,6 @@
+pub(crate) mod advance;
+mod advance_steps;
+pub(crate) mod ahead_gate;
 pub(crate) mod arguments;
 pub(crate) mod batch_plan;
 pub mod commit_plan;
@@ -6,6 +9,8 @@ pub mod next;
 pub mod outcome;
 pub mod proof;
 pub(crate) mod scope_paths;
+pub(crate) mod wave_close;
+mod wave_close_out;
 mod wave_plan;
 mod wave_show;
 
@@ -22,6 +27,15 @@ pub enum CycleCommand {
         path: String,
         #[arg(long, value_name = "PALAVRAS", allow_hyphen_values = true)]
         motivo: String,
+    },
+    /// Roda as etapas que faltam na finalização da tarefa e para na primeira que precisa do agente ou do usuário.
+    Advance {
+        #[arg(value_name = "SPEC")]
+        spec: String,
+        #[arg(value_name = "TASK")]
+        task: String,
+        #[arg(long)]
+        json: bool,
     },
     /// Plano da execução de uma onda.
     #[command(subcommand)]
@@ -58,9 +72,16 @@ pub enum ProposalCommand {
     },
 }
 
-/// Subcomandos de `vostok task wave`; as tarefas seguintes acrescentam `close` e `advance`.
+/// Subcomandos de `vostok task wave`; a tarefa seguinte acrescenta `advance`.
 #[derive(Debug, clap::Subcommand)]
 pub enum WaveCommand {
+    /// Fecha a execução da onda: verificação de cada tarefa, personas after_check e evidências antecipadas.
+    Close {
+        spec_id: String,
+        wave: u32,
+        #[arg(long)]
+        json: bool,
+    },
     /// Tarefas executáveis da onda, grupos em sequência, modelo e comandos de início.
     Show {
         spec_id: String,
@@ -78,6 +99,12 @@ pub fn run(command: CycleCommand) -> anyhow::Result<()> {
             path,
             motivo,
         } => scope_paths::accept(&spec, &task, &path, &motivo),
+        CycleCommand::Advance { spec, task, json } => advance::run(&spec, &task, json),
+        CycleCommand::Wave(WaveCommand::Close {
+            spec_id,
+            wave,
+            json,
+        }) => wave_close::run(&spec_id, wave, json),
         CycleCommand::Wave(WaveCommand::Show {
             spec_id,
             wave,

@@ -553,7 +553,7 @@ pub fn run(command: TaskCommand) -> Result<()> {
         } => {
             let (spec, task) = given(spec_id, task_id, FINISH_USAGE)?;
             if antecipada {
-                return tasks.evidence_ahead(&spec, &task, sem_reaproveitar);
+                return super::cycle::ahead_gate::evidence(&tasks, &spec, &task, sem_reaproveitar);
             }
             tasks.evidence(
                 &spec,
@@ -2396,7 +2396,7 @@ impl Tasks {
     }
 
     /// Impressão do código (formato 2): a impressão dos itens de "Mudar", lidos da raiz do projeto.
-    fn code_fingerprint(&self, file: &Path) -> Result<String> {
+    pub(crate) fn code_fingerprint(&self, file: &Path) -> Result<String> {
         let content = TaskDoc::at(file).text()?;
         let paths: Vec<String> = change_items(&self.subsection(&content, "change_subsection")?)
             .into_iter()
@@ -2646,7 +2646,7 @@ impl Tasks {
     }
 
     /// A última rodada que passou, quando a impressão dela é igual à calculada agora (RN-01).
-    fn valid_run(&self, file: &Path) -> Result<Option<ValidRun>> {
+    pub(crate) fn valid_run(&self, file: &Path) -> Result<Option<ValidRun>> {
         let reuse = self.verification_reuse();
         if reuse == VerificationReuse::Nunca {
             return Ok(None);
@@ -4575,7 +4575,7 @@ impl Tasks {
 
     /// Gera as evidências com a tarefa em execução, sem mudar os resultados, lista o que falta o
     /// usuário conferir e deixa a tarefa aguardando conferência ou pronta para finalizar.
-    fn evidence_ahead(&self, spec: &str, task: &str, skip_reuse: bool) -> Result<()> {
+    pub(crate) fn evidence_ahead(&self, spec: &str, task: &str, skip_reuse: bool) -> Result<()> {
         let file = self.find_task(spec, task)?;
         let status = status_of(&file);
         let running = [
@@ -5589,7 +5589,7 @@ impl Tasks {
     }
 
     /// Impedimentos do `finish` na ordem fixa: nome, detalhe e próximo comando.
-    fn finish_problems(
+    pub(crate) fn finish_problems(
         &self,
         spec: &str,
         task: &str,
@@ -7942,7 +7942,7 @@ fn mark_checkboxes(text: &str, heading: &str, numbers: &[usize]) -> (String, usi
 const REJECTED_FIELD: &str = "rejected_evidences";
 
 /// Evidências recusadas pendentes; vazio nas tarefas sem o campo.
-fn rejected_of(file: &Path) -> Vec<String> {
+pub(crate) fn rejected_of(file: &Path) -> Vec<String> {
     id_list(file, REJECTED_FIELD)
 }
 
@@ -8059,7 +8059,7 @@ pub(super) enum TestedCode {
 }
 
 /// Rodada gravada em `validation/run.yml` cuja impressão bate com a atual.
-struct ValidRun {
+pub(crate) struct ValidRun {
     source: String,
     at: String,
     /// O que entrou na impressão do código, para a mensagem: "Mudar" ou "árvore".

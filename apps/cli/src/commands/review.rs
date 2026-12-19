@@ -679,7 +679,7 @@ pub(crate) fn change_paths_of(
     Ok(paths)
 }
 
-fn matching(patterns: &[String], paths: &[String]) -> Vec<String> {
+pub(crate) fn matching(patterns: &[String], paths: &[String]) -> Vec<String> {
     paths
         .iter()
         .filter(|path| {

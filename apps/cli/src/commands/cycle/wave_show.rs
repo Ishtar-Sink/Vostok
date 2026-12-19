@@ -21,7 +21,7 @@ const STOP_WAITING: &str = "nenhuma tarefa executável na onda {wave}: esperam d
 const NEXT_WAITING: &str =
     "concluir as dependências abertas e rodar vostok task wave show {spec} {wave}";
 const NEXT_STARTED: &str =
-    "seguir a execução das tarefas já iniciadas (vostok task brief {spec} {first})";
+    "seguir a execução das tarefas já iniciadas (vostok task brief {spec} {first}) e, com todas terminadas, vostok task wave close {spec} {wave}";
 const NEXT_CLOSED_WAVE: &str = "onda {wave} concluída; vostok task wave show {spec} {next}";
 const NEXT_CLOSED_ALL: &str =
     "todas as ondas da {spec} estão concluídas; pedir a finalização da spec (skill finalize-spec)";

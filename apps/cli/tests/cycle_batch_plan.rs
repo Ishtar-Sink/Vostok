@@ -2,6 +2,7 @@
 
 mod common;
 
+use common::closing::checked_ahead;
 use common::detail_fixture::set_status;
 use common::Project;
 
@@ -75,11 +76,7 @@ fn lot_project(tasks: &[(&str, &str)], execute: bool) -> Project {
                 .assert()
                 .success();
         }
-        project
-            .vostok()
-            .args(["task", "evidence", "SPEC-001", id, "--antecipada"])
-            .assert()
-            .success();
+        checked_ahead(&project, "SPEC-001", id).assert().success();
     }
     project
 }

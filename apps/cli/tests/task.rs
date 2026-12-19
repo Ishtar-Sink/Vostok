@@ -2635,7 +2635,7 @@ fn tests_stdout(project: &Project, extra: &[&str]) -> String {
 fn rodada_reaproveita_no_antecipada() {
     let project = marked_label_task();
     task(&project, &["check"]).assert().success();
-    success_stdout(&mut ahead(&project));
+    success_stdout(&mut task(&project, &["evidence", "--antecipada"]));
     assert_eq!(counter_lines(&project), 1);
     let output = read(&project, &format!("{EVIDENCE_DIR}/saida.txt"));
     assert!(output.contains("um"), "{output}");
@@ -2793,7 +2793,7 @@ fn rodada_reaproveita_a_do_tests() {
     assert_eq!(counter_lines(&project), 1);
     let content = read(&project, TASK_PATH).replace("status: validating", "status: in_progress");
     write(&project, TASK_PATH, &content);
-    success_stdout(&mut ahead(&project));
+    success_stdout(&mut task(&project, &["evidence", "--antecipada"]));
     assert_eq!(counter_lines(&project), 1);
     let output = read(&project, &format!("{EVIDENCE_DIR}/saida.txt"));
     assert!(output.contains("um"), "{output}");
@@ -4731,9 +4731,7 @@ fn ajuste_mantem_zera_quando_o_codigo_muda_depois_dos_testes() {
 fn ajuste_mantem_finish_pede_testes_quando_o_codigo_muda_depois() {
     let project = folder_started();
     write(&project, "novo.txt", "um\n");
-    task(&project, &["evidence", "--antecipada"])
-        .assert()
-        .success();
+    success_stdout(&mut ahead(&project));
     task(&project, &["tests"]).assert().success();
     task(&project, &["regression"]).assert().success();
     adjust_trecho(&project);
@@ -4870,7 +4868,7 @@ fn ajuste_marca_conferencia_mantida_sob_trecho_anterior() {
         "{}",
         read(&project, REVIEWS)
     );
-    task(&project, &["evidence", "--antecipada"])
+    common::closing::checked_ahead(&project, "SPEC-001", "TASK-01")
         .assert()
         .success();
     task(&project, &["tests"]).assert().success();
@@ -7295,7 +7293,7 @@ fn state_lines(project: &Project) -> Vec<String> {
 }
 
 fn ahead(project: &Project) -> assert_cmd::Command {
-    task(project, &["evidence", "--antecipada"])
+    common::closing::checked_ahead(project, "SPEC-001", "TASK-01")
 }
 
 fn manual_item(name: &str, description: &str) -> String {
@@ -7323,7 +7321,9 @@ fn antecipada_runs_only_the_labeled_command() {
         &from_verify("saida.txt"),
     );
     let before = state_lines(&project);
-    success_stdout(&mut ahead(&project));
+    task(&project, &["check"]).assert().success();
+    std::fs::remove_file(project.root().join("contador.txt")).unwrap();
+    success_stdout(&mut task(&project, &["evidence", "--antecipada"]));
     let output = read(&project, &format!("{EVIDENCE_DIR}/saida.txt"));
     assert!(output.contains("dois"), "{output}");
     assert_eq!(state_lines(&project), before);
@@ -7393,7 +7393,7 @@ fn antecipada_refused_outside_in_progress() {
         let record =
             read(&project, TASK_PATH).replace("status: in_progress", &format!("status: {status}"));
         write(&project, TASK_PATH, &record);
-        let stderr = failure_stderr(&mut ahead(&project));
+        let stderr = failure_stderr(&mut task(&project, &["evidence", "--antecipada"]));
         assert!(
             stderr.contains(
                 "só roda com a tarefa em execução (in_progress, awaiting_review ou executed); nada foi gerado"
@@ -7738,7 +7738,7 @@ fn executed_refuses_outside_running() {
         let record =
             read(&project, TASK_PATH).replace("status: in_progress", &format!("status: {status}"));
         write(&project, TASK_PATH, &record);
-        let stderr = failure_stderr(&mut ahead(&project));
+        let stderr = failure_stderr(&mut task(&project, &["evidence", "--antecipada"]));
         assert!(
             stderr.contains(
                 "só roda com a tarefa em execução (in_progress, awaiting_review ou executed); nada foi gerado"
@@ -8967,9 +8967,7 @@ fn execute_ahead(project: &Project, id: &str) {
         }
         command.args(["SPEC-001", id]).assert().success();
     }
-    project
-        .vostok()
-        .args(["task", "evidence", "SPEC-001", id, "--antecipada"])
+    common::closing::checked_ahead(project, "SPEC-001", id)
         .assert()
         .success();
 }
@@ -9092,7 +9090,7 @@ fn reviews_sem_spec_sem_nenhuma_em_execucao_avisa() {
 fn reviews_lista_tarefa_em_arquivo_unico() {
     let project = single_file_spec();
     with_review_kinds(&project, "");
-    on(&project, "TASK-02", &["evidence", "--antecipada"])
+    common::closing::checked_ahead(&project, "SPEC-001", "TASK-02")
         .assert()
         .success();
     let stdout = success_stdout(&mut reviews_cmd(&project, &["SPEC-001"]));
@@ -9751,6 +9749,7 @@ fn rodada_avisada_nao_sem_rodada() {
         MAIOR_VERIFICATION,
         &maior_evidence("`ITEM parada ms=` e `fail=0`"),
     );
+    set_config(&project, "verification_reuse", "nunca");
     let output = ahead_output(&project);
     assert!(!output.contains("geradas da rodada de"), "{output}");
 }

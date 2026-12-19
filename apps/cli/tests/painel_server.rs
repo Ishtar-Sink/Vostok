@@ -1907,9 +1907,7 @@ fn pendentes_resumo_zera_depois_da_conferencia() {
 #[test]
 fn pendentes_conferencia_pelo_painel_deixa_pronta() {
     let project = writable_project();
-    project
-        .vostok()
-        .args(["task", "evidence", "SPEC-001", "TASK-01", "--antecipada"])
+    common::closing::checked_ahead(&project, "SPEC-001", "TASK-01")
         .assert()
         .success();
     let painel = start(project.root());

@@ -374,9 +374,8 @@ fn reaproveita_iniciar(project: &Project, spec: &str, task: &str) -> String {
 }
 
 fn reaproveita_antecipada(project: &Project, spec: &str, task: &str, extra: &[&str]) -> String {
-    let mut args = vec!["task", "evidence", spec, task, "--antecipada"];
-    args.extend_from_slice(extra);
-    reaproveita_saida(&mut reaproveita_comando(project, &args))
+    let mut command = common::closing::checked_ahead(project, spec, task);
+    reaproveita_saida(command.args(extra))
 }
 
 fn reaproveita_indice(project: &Project) -> String {
@@ -521,12 +520,9 @@ fn reaproveita_gera_falha_nao_entra_no_indice() {
     ]
     .join("\n");
     let project = reaproveita_uma(&evidencias);
-    reaproveita_comando(
-        &project,
-        &["task", "evidence", "SPEC-001", "TASK-01", "--antecipada"],
-    )
-    .assert()
-    .failure();
+    common::closing::checked_ahead(&project, "SPEC-001", "TASK-01")
+        .assert()
+        .failure();
     let index = reaproveita_indice(&project);
     assert!(index.contains("\"EV-04\""), "{index}");
     for id in ["\"EV-01\"", "\"EV-02\"", "\"EV-03\""] {
@@ -543,9 +539,8 @@ fn reaproveita_gera_espera_do_destino_e_conferido_na_copia() {
         &format!("{REAPROVEITA_LOG}\n  - Espera: `nao-sai`"),
     );
     reaproveita_antecipada(&project, "SPEC-001", "TASK-01", &[]);
-    let stderr = failure_stderr(&mut reaproveita_comando(
-        &project,
-        &["task", "evidence", "SPEC-002", "TASK-01", "--antecipada"],
+    let stderr = failure_stderr(&mut common::closing::checked_ahead(
+        &project, "SPEC-002", "TASK-01",
     ));
     assert!(
         stderr.contains("texto esperado não encontrado: nao-sai"),
@@ -723,14 +718,11 @@ fn reaproveita_config_invalido_avisa_e_vale_ligado() {
     reaproveita_tarefa(&project, "SPEC-001", "TASK-01", REAPROVEITA_LOG, "pending");
     reaproveita_iniciar(&project, "SPEC-001", "TASK-01");
     reaproveita_antecipada(&project, "SPEC-001", "TASK-01", &[]);
-    let output = reaproveita_comando(
-        &project,
-        &["task", "evidence", "SPEC-001", "TASK-01", "--antecipada"],
-    )
-    .assert()
-    .success()
-    .get_output()
-    .clone();
+    let output = common::closing::checked_ahead(&project, "SPEC-001", "TASK-01")
+        .assert()
+        .success()
+        .get_output()
+        .clone();
     let stderr = String::from_utf8(output.stderr).unwrap();
     let stdout = String::from_utf8(output.stdout).unwrap();
     assert!(
@@ -1207,21 +1199,19 @@ fn impressao_reaproveitou(project: &Project) -> bool {
 }
 
 fn impressao_stderr(project: &Project) -> String {
-    let output = reaproveita_comando(
-        project,
-        &["task", "evidence", "SPEC-001", "TASK-01", "--antecipada"],
-    )
-    .assert()
-    .success()
-    .get_output()
-    .stderr
-    .clone();
+    let output = common::closing::checked_ahead(project, "SPEC-001", "TASK-01")
+        .assert()
+        .success()
+        .get_output()
+        .stderr
+        .clone();
     String::from_utf8(output).unwrap()
 }
 
 /// Roda a evidência e devolve o pico de memória dos processos filhos, em bytes.
 #[cfg(unix)]
 fn impressao_rodar_medindo(project: &Project) -> u64 {
+    common::closing::checked_ahead(project, "SPEC-001", "TASK-01");
     let mut command = std::process::Command::new(assert_cmd::cargo::cargo_bin("vostok"));
     command
         .args(["task", "evidence", "SPEC-001", "TASK-01", "--antecipada"])
@@ -1479,14 +1469,11 @@ const RODADA_MUDA_LOG: &str = "- `saida.txt` (automática): `echo x >> rodadas.t
 #[test]
 fn rodada_muda_entrada_fica_fora_do_indice_e_roda_de_novo() {
     let project = reaproveita_uma(RODADA_MUDA_LOG);
-    let output = reaproveita_comando(
-        &project,
-        &["task", "evidence", "SPEC-001", "TASK-01", "--antecipada"],
-    )
-    .assert()
-    .success()
-    .get_output()
-    .clone();
+    let output = common::closing::checked_ahead(&project, "SPEC-001", "TASK-01")
+        .assert()
+        .success()
+        .get_output()
+        .clone();
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(stderr.contains("mudou durante a rodada"), "{stderr}");
     assert!(stderr.contains("valor.txt"), "{stderr}");

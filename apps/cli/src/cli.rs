@@ -5,7 +5,8 @@ use clap::{Parser, Subcommand};
 
 use crate::commands::{
     autonomy, bug, build, commit, context, decision, documents, finalize, hook, init, loops,
-    memory, metrics, painel, plan, project, review, rules, skill, spec, suggest, task, update,
+    memory, metrics, painel, plan, project, question, review, rules, skill, spec, suggest, task,
+    update,
 };
 
 #[derive(Debug, Parser)]
@@ -53,6 +54,9 @@ pub enum Command {
     /// Decisões da condução autônoma, respostas do usuário e relatório da condução.
     #[command(subcommand)]
     Decision(decision::DecisionCommand),
+    /// Perguntas ao usuário gravadas no arquivo do escopo.
+    #[command(subcommand)]
+    Question(question::QuestionCommand),
     /// Voltas do agente: registro, tetos e sugestão.
     #[command(subcommand)]
     Loops(loops::LoopsCommand),
@@ -120,6 +124,7 @@ fn dispatch(command: Command) -> Result<()> {
         Command::Project(command) => project::run(command),
         Command::Conduct(command) => autonomy::conduct::run(command),
         Command::Decision(command) => decision::run(command),
+        Command::Question(command) => question::run(command),
         Command::Loops(command) => loops::run(command),
         Command::Metrics(command) => metrics::run(command),
         Command::Plan(command) => plan::run(command),

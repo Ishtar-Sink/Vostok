@@ -48,3 +48,8 @@ project_rounds:
   decompose: 2
   refine: 2
   analyze: 2
+
+# Skills que gravam as perguntas no arquivo do escopo (vostok question) e as mostram no formulário do painel.
+# As demais skills perguntam pelo chat, como antes.
+questions:
+  skills: [refine-spec, refine-project]

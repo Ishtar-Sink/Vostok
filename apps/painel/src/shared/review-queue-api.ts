@@ -8,6 +8,8 @@ export interface ConferenceEvidence {
   type: ConferenceEvidenceType;
   /** Notas da evidência (Trecho, Falha e afins); as chaves vêm da leitura da fila (TASK-22). */
   notes: Record<string, string>;
+  /** Itens do `Deve:` na ordem; ausente ou vazia sem `Deve:`, conferida como antes (SPEC-105, RF-42). */
+  must?: string[];
   hash: string;
 }
 

@@ -21,14 +21,14 @@ use crate::evidence_reuse::{self, Entry, InputStamp, ReuseIndex};
 use crate::harness::Harness;
 use crate::models;
 mod brief;
+pub(crate) use crate::commands::evidence_fields::subitem_errors;
 pub(crate) use crate::commands::task_detail::{dependencies_of, id_list};
 
 use crate::support::{
-    condition_near, config_get, config_list, containing_line, evidence_subitem,
-    evidence_subitem_errors, excerpt_holding, find_lines, frontmatter_get, frontmatter_lines,
-    frontmatter_set, is_indented, markdown_section, markdown_subsection, render, sha256_hex,
-    snippets_of, template_leftovers, unsearchable, yaml_escape, EvidenceFields,
-    EVIDENCE_PROOF_FIELD, EVIDENCE_SHOWS_FIELD,
+    condition_near, config_get, config_list, containing_line, evidence_subitem, excerpt_holding,
+    find_lines, frontmatter_get, frontmatter_lines, frontmatter_set, is_indented, markdown_section,
+    markdown_subsection, render, sha256_hex, snippets_of, template_leftovers, unsearchable,
+    yaml_escape, EvidenceFields, EVIDENCE_PROOF_FIELD, EVIDENCE_SHOWS_FIELD,
 };
 
 #[derive(Debug, Subcommand)]
@@ -7180,7 +7180,7 @@ impl Tasks {
                 .map(|error| format!("'{sub}' com {error}")),
         );
         let fields = self.evidence_fields();
-        errors.extend(evidence_subitem_errors(&text, &sub, fields.as_ref(), false));
+        errors.extend(subitem_errors(&text, &sub, fields.as_ref(), false));
         if let Some((field, max)) = self.evidence_title() {
             errors.extend(evidence_title_errors(&text, &sub, &field, max));
         }

@@ -5,7 +5,7 @@ mod common;
 
 use std::fs;
 
-use serde_json::Value;
+use serde_json::{json, Value};
 use vostok::harness::Harness;
 use vostok::painel::read::route;
 use vostok::painel::Painel;
@@ -107,4 +107,16 @@ fn font_body_outside_the_catalog_is_advanced_in_documents_theme() {
     assert_eq!(body["categoria"], "Documentos finais");
     assert_eq!(body["nivel"], "avancado");
     assert_eq!(body["subgrupo"], "Tema");
+}
+
+#[test]
+fn question_skills_key_comes_with_category_level_and_default() {
+    let reading = reading();
+    let skills = key(&reading, "main.questions.skills");
+    assert_eq!(skills["tipo"], "lista");
+    assert_eq!(skills["arquivo"], "main.yml");
+    assert_eq!(skills["categoria"], "Agentes e modelos");
+    assert_eq!(skills["nivel"], "essencial");
+    assert_eq!(skills["rotulo"], "Skills com perguntas no arquivo");
+    assert_eq!(skills["valor"], json!(["refine-spec", "refine-project"]));
 }

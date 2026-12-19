@@ -6,6 +6,9 @@ use std::path::PathBuf;
 
 use super::json_string;
 use super::read::{estado_pairs, evidence_lines, pair_value, task_dirs, yaml_group};
+use crate::commands::evidence_fields::{
+    must_items, DONE_FIELD, EDGES_FIELD, FAILS_IF_FIELD, OBJECTIVE_FIELD,
+};
 use crate::commands::task::{evidence_review_states, ReviewState};
 use crate::harness::Harness;
 use crate::support::{config_get, evidence_subitem};
@@ -25,6 +28,10 @@ const NOTE_FIELDS: &[(&str, &str)] = &[
     ("Cobre", "covers"),
     ("Onde olhar", "whereToLook"),
     ("Reproduzir", "reproduce"),
+    (OBJECTIVE_FIELD, "objective"),
+    (DONE_FIELD, "done"),
+    (FAILS_IF_FIELD, "failsIf"),
+    (EDGES_FIELD, "edges"),
 ];
 
 /// Uma spec aberta: o ID, o título e a pasta das tarefas dela.
@@ -101,7 +108,7 @@ pub fn queue_json(harness: &Harness, specs: &[QueueSpec]) -> String {
 }
 
 /// Uma evidência da fila: o ID `EV-NN` pela posição entre todas as da tarefa (o mesmo de `/api/tarefas`), o título,
-/// o tipo, as notas escritas na Verificação e o hash atual.
+/// o tipo, as notas escritas na Verificação, os itens do `Deve:` e o hash atual.
 fn evidence_json(index: usize, review: &ReviewState, verification: &str, kinds: &Kinds) -> String {
     let lines = evidence_lines(verification, &review.name);
     let note = |field: &str| {
@@ -121,12 +128,17 @@ fn evidence_json(index: usize, review: &ReviewState, verification: &str, kinds: 
             note(field).map(|text| format!("{}:{}", json_string(key), json_string(&text)))
         })
         .collect();
+    let must: Vec<String> = must_items(&lines)
+        .iter()
+        .map(|item| json_string(item))
+        .collect();
     format!(
-        "{{\"id\":{},\"title\":{},\"type\":{},\"notes\":{{{}}},\"hash\":{}}}",
+        "{{\"id\":{},\"title\":{},\"type\":{},\"notes\":{{{}}},\"must\":[{}],\"hash\":{}}}",
         json_string(&format!("EV-{:02}", index + 1)),
         json_string(&title),
         json_string(type_of(review, kinds)),
         notes.join(","),
+        must.join(","),
         json_string(&review.sha256)
     )
 }

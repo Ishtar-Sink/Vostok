@@ -1,0 +1,206 @@
+//! Arquivo de perguntas por escopo (`work/perguntas/<escopo>.yml`), os IDs `Q-NN` e o histórico
+//! das respostas.
+
+use std::fs;
+use std::path::PathBuf;
+
+use anyhow::{anyhow, bail, Context, Result};
+use serde_json::{Map, Value};
+
+use super::format::{Draft, Round};
+use super::yaml;
+use crate::commands::spec;
+use crate::harness::Harness;
+
+const ID_PREFIX: &str = "Q-";
+
+#[derive(Debug, Clone)]
+pub struct Reply {
+    pub opcao: String,
+    pub texto: String,
+    pub comentario: String,
+    pub origem: String,
+    pub data: String,
+}
+
+#[derive(Debug, Clone)]
+pub struct Question {
+    pub id: String,
+    pub round: u32,
+    pub draft: Draft,
+    /// A última resposta é a vigente.
+    pub replies: Vec<Reply>,
+}
+
+#[derive(Debug)]
+pub struct QuestionFile {
+    pub scope: String,
+    pub questions: Vec<Question>,
+}
+
+/// Caminho do arquivo de perguntas do escopo, ao lado da pasta das decisões.
+pub fn file_path(harness: &Harness, scope: &str) -> Result<PathBuf> {
+    let decisions = spec::decisions_file(harness, scope)?;
+    let work = decisions
+        .parent()
+        .and_then(|folder| folder.parent())
+        .ok_or_else(|| anyhow!("não foi possível achar a pasta work do harness"))?;
+    Ok(work.join("perguntas").join(format!("{scope}.yml")))
+}
+
+impl QuestionFile {
+    /// O arquivo do escopo, vazio quando ainda não existe.
+    pub fn load(harness: &Harness, scope: &str) -> Result<QuestionFile> {
+        let path = file_path(harness, scope)?;
+        let mut file = QuestionFile {
+            scope: scope.to_string(),
+            questions: Vec::new(),
+        };
+        if !path.exists() {
+            return Ok(file);
+        }
+        let text = fs::read_to_string(&path)
+            .with_context(|| format!("não foi possível ler {}", path.display()))?;
+        let value = yaml::parse(&text).map_err(|error| anyhow!("{}: {error}", path.display()))?;
+        let items = value
+            .get("perguntas")
+            .and_then(Value::as_array)
+            .cloned()
+            .unwrap_or_default();
+        for item in &items {
+            file.questions.push(Question::from_value(item)?);
+        }
+        Ok(file)
+    }
+
+    /// Acrescenta a rodada com os próximos IDs e devolve os IDs criados.
+    pub fn append_round(&mut self, round: Round) -> Result<Vec<String>> {
+        let last = self.questions.iter().map(|q| q.round).max().unwrap_or(0);
+        if round.number <= last {
+            bail!(
+                "rodada {}: a última rodada gravada é {last}; use uma rodada maior",
+                round.number
+            );
+        }
+        let mut next = self
+            .questions
+            .iter()
+            .filter_map(|q| q.number())
+            .max()
+            .unwrap_or(0);
+        let mut ids = Vec::new();
+        for draft in round.drafts {
+            next += 1;
+            let id = format!("{ID_PREFIX}{next:02}");
+            ids.push(id.clone());
+            self.questions.push(Question {
+                id,
+                round: round.number,
+                draft,
+                replies: Vec::new(),
+            });
+        }
+        Ok(ids)
+    }
+
+    pub fn find_mut(&mut self, id: &str) -> Option<&mut Question> {
+        self.questions.iter_mut().find(|question| question.id == id)
+    }
+
+    /// Grava num arquivo temporário e renomeia, para nunca deixar o arquivo pela metade.
+    pub fn save(&self, harness: &Harness) -> Result<()> {
+        let path = file_path(harness, &self.scope)?;
+        if let Some(folder) = path.parent() {
+            fs::create_dir_all(folder)
+                .with_context(|| format!("não foi possível criar {}", folder.display()))?;
+        }
+        let temporary = path.with_extension("yml.tmp");
+        fs::write(&temporary, yaml::emit(&self.to_value()))
+            .with_context(|| format!("não foi possível gravar {}", temporary.display()))?;
+        fs::rename(&temporary, &path)
+            .with_context(|| format!("não foi possível gravar {}", path.display()))
+    }
+
+    fn to_value(&self) -> Value {
+        let mut map = Map::new();
+        map.insert("escopo".into(), Value::String(self.scope.clone()));
+        let items = self.questions.iter().map(Question::to_value).collect();
+        map.insert("perguntas".into(), Value::Array(items));
+        Value::Object(map)
+    }
+}
+
+impl Question {
+    fn number(&self) -> Option<u32> {
+        self.id.strip_prefix(ID_PREFIX)?.parse().ok()
+    }
+
+    fn to_value(&self) -> Value {
+        let mut map = Map::new();
+        map.insert("id".into(), Value::String(self.id.clone()));
+        map.insert("rodada".into(), Value::String(self.round.to_string()));
+        if let Value::Object(fields) = self.draft.to_value() {
+            map.extend(fields);
+        }
+        let replies = self.replies.iter().map(Reply::to_value).collect();
+        map.insert("respostas".into(), Value::Array(replies));
+        Value::Object(map)
+    }
+
+    fn from_value(value: &Value) -> Result<Question> {
+        let text = |key: &str| {
+            value
+                .get(key)
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .to_string()
+        };
+        let round = text("rodada").parse().map_err(|_| {
+            anyhow!("rodada: o arquivo de perguntas tem uma rodada que não é número")
+        })?;
+        let replies = value
+            .get("respostas")
+            .and_then(Value::as_array)
+            .map(|items| items.iter().map(Reply::from_value).collect())
+            .unwrap_or_default();
+        Ok(Question {
+            id: text("id"),
+            round,
+            draft: Draft::from_value(value)?,
+            replies,
+        })
+    }
+}
+
+impl Reply {
+    fn to_value(&self) -> Value {
+        let mut map = Map::new();
+        for (key, text) in [
+            ("opcao", &self.opcao),
+            ("texto", &self.texto),
+            ("comentario", &self.comentario),
+            ("origem", &self.origem),
+            ("data", &self.data),
+        ] {
+            map.insert(key.into(), Value::String(text.clone()));
+        }
+        Value::Object(map)
+    }
+
+    fn from_value(value: &Value) -> Reply {
+        let text = |key: &str| {
+            value
+                .get(key)
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .to_string()
+        };
+        Reply {
+            opcao: text("opcao"),
+            texto: text("texto"),
+            comentario: text("comentario"),
+            origem: text("origem"),
+            data: text("data"),
+        }
+    }
+}

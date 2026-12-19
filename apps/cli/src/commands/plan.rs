@@ -19,13 +19,13 @@ use super::task::{
     parse_evidence_entries, snippet_warnings, task_entries, task_template_dir, verify_block,
     EvidenceKinds, TaskDoc, Which, EVIDENCE_DEPENDS, EVIDENCE_REQUIRES, EVIDENCE_TIMEOUT,
 };
-use super::task::{depends_errors, work_dir_of};
+use super::task::{depends_errors, subitem_errors, work_dir_of};
 use super::task_detail::{is_placeholder_body, placeholder_variables, waiting_detail};
 use crate::harness::Harness;
 use crate::support::{
-    config_get, config_list, evidence_subitem_errors, frontmatter_get, frontmatter_lines,
-    is_indented, markdown_cell, markdown_section, markdown_subsection, markdown_table_rows, render,
-    sha256_hex, template_leftovers, yaml_escape, EvidenceFields,
+    config_get, config_list, frontmatter_get, frontmatter_lines, is_indented, markdown_cell,
+    markdown_section, markdown_subsection, markdown_table_rows, render, sha256_hex,
+    template_leftovers, yaml_escape, EvidenceFields,
 };
 
 #[derive(Debug, Subcommand)]
@@ -2128,7 +2128,7 @@ impl Workspace {
             work_dir_of(&self.harness.path("tasks")?, &root).as_deref(),
         ));
         let fields = self.evidence_fields();
-        errors.extend(evidence_subitem_errors(&text, &sub, fields.as_ref(), true));
+        errors.extend(subitem_errors(&text, &sub, fields.as_ref(), true));
         let from_verify = self
             .task_setting("evidence_from_verify")
             .unwrap_or_default();

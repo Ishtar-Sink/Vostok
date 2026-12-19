@@ -92,6 +92,7 @@ pub(crate) const CLASSES: &[Class] = &[
     advanced("main.project_rounds.decompose", REVIEWS, ROUNDS),
     advanced("main.project_rounds.refine", REVIEWS, ROUNDS),
     advanced("main.project_rounds.analyze", REVIEWS, ROUNDS),
+    essential("main.questions.skills", AGENTS),
     advanced("specs.id.prefix", FORMATS, SPECS),
     advanced("specs.id.digits", FORMATS, SPECS),
     advanced("specs.status.draft", FORMATS, SPECS),

@@ -338,13 +338,7 @@ const CATALOG: &[CatalogEntry] = &[
     harness_dir("main.paths.projects", MAIN, "Pasta dos projetos", "Onde ficam os projetos acima da spec (vostok project)."),
     text("main.harness.repository", MAIN, "Repositório do harness", "Repositório das issues do harness, no formato dono/nome."),
     number("main.panel_port", MAIN, "Porta do painel", "Porta fixa do painel. 0: uma porta livre. O --porta prevalece."),
-    options(
-        "main.harness.tool",
-        MAIN,
-        "Ferramenta de IA",
-        "Ferramenta em uso no projeto; escolhe o apelido de reserva dos modelos.",
-        &["claude-code", "codex", "cursor", "gemini-cli", "copilot"],
-    ),
+    options("main.harness.tool", MAIN, "Ferramenta de IA", "Ferramenta em uso no projeto; escolhe o apelido de reserva dos modelos.", &["claude-code", "codex", "cursor", "gemini-cli", "copilot"]),
     boolean("main.review.spec", MAIN, "Revisão da spec", "Liga a revisão sem contexto da spec refinada."),
     boolean("main.review.plan", MAIN, "Revisão do plano", "Liga a revisão sem contexto do plano de tarefas."),
     boolean("main.review.task", MAIN, "Revisão das tarefas", "Liga a revisão sem contexto das tarefas detalhadas."),
@@ -355,6 +349,7 @@ const CATALOG: &[CatalogEntry] = &[
     number("main.project_rounds.decompose", MAIN, "Rodadas da decomposição", "Teto de rodadas da etapa no projeto."),
     number("main.project_rounds.refine", MAIN, "Rodadas do refinamento conjunto", "Teto de rodadas da etapa no projeto."),
     number("main.project_rounds.analyze", MAIN, "Rodadas da análise entre specs", "Teto de rodadas da etapa no projeto."),
+    list("main.questions.skills", MAIN, "Skills com perguntas no arquivo", "Skills que gravam as perguntas no arquivo do escopo e as mostram no formulário do painel."),
     // --- specs.yml ---
     structural(text("specs.id.prefix", SPECS, "Prefixo do ID", "Prefixo do ID das specs. Ex.: SPEC em SPEC-001."), WARN_IDS),
     structural(number("specs.id.digits", SPECS, "Dígitos do ID", "Quantidade de dígitos do número do ID das specs."), WARN_IDS),

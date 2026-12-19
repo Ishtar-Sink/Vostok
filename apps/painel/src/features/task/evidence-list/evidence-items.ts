@@ -11,34 +11,62 @@ export interface EvidenceNotes {
   covers?: string;
   whereToLook?: string;
   reproduce?: string;
+  objective?: string;
+  done?: string;
+  must?: string[];
+  failsIf?: string;
+  edges?: string;
 }
 
-const NOTE_FIELDS: Record<string, keyof EvidenceNotes> = { Título: 'title', Prova: 'proof', Espera: 'expect', Trecho: 'excerpt', Falha: 'failure',
+type TextNote = Exclude<keyof EvidenceNotes, 'must'>;
+
+const NOTE_FIELDS: Record<string, TextNote> = { Título: 'title', Prova: 'proof', Espera: 'expect', Trecho: 'excerpt', Falha: 'failure',
   Mostra: 'shows',
   Cobre: 'covers',
   'Onde olhar': 'whereToLook',
   Reproduzir: 'reproduce',
+  Objetivo: 'objective',
+  Feito: 'done',
+  'Falha se': 'failsIf',
+  Bordas: 'edges',
 };
+
+const MUST_OPEN = /^\s{2,}- Deve:\s*$/;
+const MUST_ITEM = /^\s{2,}\d+\.\s+(.*)$/;
 
 /** Lê os subitens de cada evidência na seção `### Evidências` da verificação; o painel só mostra o que a tarefa escreveu. */
 export function evidenceNotes(verification: string): Map<string, EvidenceNotes> {
   const notes = new Map<string, EvidenceNotes>();
   let inSection = false;
   let current: EvidenceNotes | null = null;
+  let must: string[] | null = null;
   for (const line of verification.split('\n')) {
     if (line.startsWith('#')) {
       inSection = /^###\s+Evidências\s*$/.test(line);
       current = null;
+      must = null;
       continue;
     }
     if (!inSection) continue;
     const opened = line.match(/^- `([^`]+)`/);
     if (opened) {
       current = {};
+      must = null;
       notes.set(opened[1], current);
       continue;
     }
-    const field = line.match(/^\s{2,}- (Título|Prova|Espera|Trecho|Falha|Mostra|Cobre|Onde olhar|Reproduzir):\s*(.*)$/);
+    if (current && MUST_OPEN.test(line)) {
+      must = [];
+      current.must = must;
+      continue;
+    }
+    const item = line.match(MUST_ITEM);
+    if (must && item) {
+      must.push(item[1]);
+      continue;
+    }
+    must = null;
+    const field = line.match(/^\s{2,}- (Título|Prova|Espera|Trecho|Falha se|Falha|Mostra|Cobre|Onde olhar|Reproduzir|Objetivo|Feito|Bordas):\s*(.*)$/);
     if (field && current) current[NOTE_FIELDS[field[1]]] = field[2];
   }
   return notes;

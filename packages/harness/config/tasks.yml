@@ -264,6 +264,11 @@ evidence_optional_fields:
   - Onde olhar
   - Reproduzir
   - Depende
+  - Objetivo
+  - Feito
+  - Deve
+  - Falha se
+  - Bordas
 
 # Subseção de "Execução" com os critérios de conclusão: um checkbox por critério ("- [ ] critério (IDs).")
 # seguido, numa citação recuada, da forma de comprová-lo em linguagem simples

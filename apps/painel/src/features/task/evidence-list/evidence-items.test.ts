@@ -65,6 +65,36 @@ describe('evidenceNotes', () => {
     expect(notes.has('fora.txt')).toBe(false);
     expect(notes.get('dentro.txt')).toEqual({});
   });
+
+  it('lê Objetivo, Feito, Deve, Falha se e Bordas de cada evidência', () => {
+    const notes = evidenceNotes(
+      verification([
+        '- `saida.txt` (automática, da verificação)',
+        '  - Falha: f',
+        '  - Objetivo: o',
+        '  - Feito: d',
+        '  - Deve:',
+        '    1. a',
+        '    2. b',
+        '  - Falha se: x',
+        '  - Bordas: e',
+      ]),
+    );
+    expect(notes.get('saida.txt')).toEqual({ failure: 'f', objective: 'o', done: 'd', must: ['a', 'b'], failsIf: 'x', edges: 'e' });
+  });
+
+  it('deixa a evidência sem Deve sem a lista de itens', () => {
+    const note = evidenceNotes(verification(['- `saida.txt` (automática, da verificação)', '  - Falha: f'])).get('saida.txt');
+    expect(note?.must).toBeUndefined();
+    expect(note?.failsIf).toBeUndefined();
+    expect(note?.failure).toBe('f');
+  });
+
+  it('para a lista do Deve no primeiro subitem seguinte', () => {
+    const note = evidenceNotes(verification(['- `saida.txt` (automática, da verificação)', '  - Deve:', '    1. a', '  - Bordas: e', '    2. solto'])).get('saida.txt');
+    expect(note?.must).toEqual(['a']);
+    expect(note?.edges).toBe('e');
+  });
 });
 
 describe('kindLabel', () => {

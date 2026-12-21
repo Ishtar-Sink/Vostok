@@ -1,6 +1,7 @@
 import { cleanup, render } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
 import { StatusBadge } from './status-badge';
+import badgeCss from './status-badge.module.css?raw';
 
 afterEach(cleanup);
 
@@ -52,5 +53,10 @@ describe('StatusBadge', () => {
     const { container } = render(<StatusBadge status="project_paused" label="pausado" tone="warning" />);
     expect(container.textContent).toBe('pausado');
     expect(container.querySelector('svg.lucide-pause')).toBeTruthy();
+  });
+
+  it('o rótulo não quebra em duas linhas dentro da célula da tabela', () => {
+    const label = /\.label\s*\{([^}]*)\}/.exec(badgeCss);
+    expect(label?.[1]).toContain('white-space: nowrap');
   });
 });

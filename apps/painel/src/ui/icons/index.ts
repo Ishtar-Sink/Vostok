@@ -37,6 +37,7 @@ export {
   PencilIcon,
   SearchIcon,
   TrashIcon,
+  LockIcon,
   FileIcon,
   KanbanIcon,
 } from './interface-icons';

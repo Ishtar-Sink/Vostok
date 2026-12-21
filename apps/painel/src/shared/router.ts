@@ -14,6 +14,7 @@ export type Route =
   | { page: 'task'; spec: string; task: string; tab?: string }
   | { page: 'documents' }
   | { page: 'settings' }
+  | { page: 'questions'; scope: string; view: string | null }
   | { page: 'missing' };
 
 const SPEC_VIEWS = ['documento', 'plano'] as const;
@@ -42,6 +43,9 @@ export function parseRoute(pathname: string, search = ''): Route {
   if (first === 'planos' && parts.length === 2) return { page: 'spec', id: second, view: 'plano' };
   if (first === 'tarefas' && parts.length === 1) return { page: 'tasks' };
   if (first === 'tarefas' && parts.length === 3) return { page: 'task', spec: second, task: third, ...tabOf('task') };
+  if (first === 'refinar' && parts.length === 2 && /^(SPEC|PRJ)-\d+$/.test(second)) {
+    return { page: 'questions', scope: second, view: new URLSearchParams(search).get('pergunta') };
+  }
   return { page: 'missing' };
 }
 

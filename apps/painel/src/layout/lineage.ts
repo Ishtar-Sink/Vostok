@@ -45,6 +45,8 @@ export function lineageItems(route: Route, specs: readonly LineageSpec[]): Linea
       return [HOME, { id: 'missing', label: 'Não encontrada' }];
     case 'conference':
       return [HOME, { id: 'conference', label: 'Conferir' }];
+    case 'questions':
+      return [HOME, { id: 'questions', label: `Refinar ${route.scope}` }];
     case 'projects':
     case 'work':
       return [HOME, current(WORK)];

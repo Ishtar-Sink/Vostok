@@ -9,11 +9,12 @@ const interfaceIcons = Object.entries(icons).filter(([name]) => !VIEW_ICONS.incl
 afterEach(cleanup);
 
 describe('ícones da interface', () => {
-  it('exporta os 44 ícones', () => {
-    expect(Object.keys(icons).length).toBe(44);
+  it('exporta os 45 ícones', () => {
+    expect(Object.keys(icons).length).toBe(45);
     expect(icons.HomeIcon).toBeTypeOf('function');
     expect(icons.KanbanIcon).toBeTypeOf('function');
     expect(icons.ListIcon).toBeTypeOf('function');
+    expect(icons.LockIcon).toBeTypeOf('function');
   });
 
   it('cada ícone é um svg decorativo de 20 px', () => {

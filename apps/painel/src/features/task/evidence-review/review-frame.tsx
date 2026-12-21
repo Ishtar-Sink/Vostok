@@ -4,9 +4,12 @@ import { CloseIcon, IconButton, PaneTabs } from '../../../ui';
 import type { SplitDialogPane } from '../../../ui/split-dialog/split-dialog';
 import styles from './review-frame.module.css';
 
-const SIDE_LABEL = 'Explicação';
-const MAIN_LABEL = 'Evidência';
-const CLOSE_LABEL = 'Fechar (Esc)';
+const DEFAULT_LABELS = {
+  tabs: 'Partes da conferência',
+  side: 'Explicação',
+  main: 'Evidência',
+  close: 'Fechar (Esc)',
+};
 
 export interface ReviewFrameProps {
   title: string;
@@ -21,6 +24,8 @@ export interface ReviewFrameProps {
   onKeyDown?: (event: KeyboardEvent<HTMLDivElement>) => void;
   rootRef?: Ref<HTMLDivElement>;
   rootProps?: HTMLAttributes<HTMLDivElement>;
+  /** Nomes das abas, dos painéis e do fechar; sem eles, os da conferência. */
+  labels?: Partial<Record<'tabs' | 'side' | 'main' | 'close', string>>;
 }
 
 /** Quadro da conferência em dois painéis, sem o elemento `dialog`: quem o usa decide a camada. */
@@ -37,8 +42,10 @@ export function ReviewFrame({
   onKeyDown,
   rootRef,
   rootProps,
+  labels,
 }: ReviewFrameProps) {
   const base = useId();
+  const names = { ...DEFAULT_LABELS, ...labels };
 
   function onKeys(event: KeyboardEvent<HTMLDivElement>) {
     onKeyDown?.(event);
@@ -55,24 +62,24 @@ export function ReviewFrame({
           {eyebrow ? <span className={styles.eyebrow}>{eyebrow}</span> : null}
           <h2 className={styles.title}>{title}</h2>
           {status ? <span className={styles.status}>{status}</span> : null}
-          <IconButton aria-label={CLOSE_LABEL} title={CLOSE_LABEL} variant="secondary" icon={<CloseIcon />} onClick={onClose} />
+          <IconButton aria-label={names.close} title={names.close} variant="secondary" icon={<CloseIcon />} onClick={onClose} />
         </header>
         <div className={styles.tabsArea}>
           <PaneTabs
-            label="Partes da conferência"
+            label={names.tabs}
             tabs={[
-              { id: 'side', label: SIDE_LABEL, controls: `${base}-side` },
-              { id: 'main', label: MAIN_LABEL, controls: `${base}-main` },
+              { id: 'side', label: names.side, controls: `${base}-side` },
+              { id: 'main', label: names.main, controls: `${base}-main` },
             ]}
             value={pane}
             onChange={(id) => onPaneChange(id as SplitDialogPane)}
           />
         </div>
         <div className={styles.split} data-pane={pane} data-split-body="">
-          <section id={`${base}-side`} aria-label={SIDE_LABEL} className={styles.side}>
+          <section id={`${base}-side`} aria-label={names.side} className={styles.side}>
             {side}
           </section>
-          <section id={`${base}-main`} aria-label={MAIN_LABEL} className={styles.main}>
+          <section id={`${base}-main`} aria-label={names.main} className={styles.main}>
             {main}
           </section>
         </div>

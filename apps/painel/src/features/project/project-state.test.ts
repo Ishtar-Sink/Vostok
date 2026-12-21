@@ -43,6 +43,21 @@ describe('projectState', () => {
     expect(state.status.endsWith(' · condução autônoma')).toBe(true);
   });
 
+  it('RF-01: a faixa diz em andamento no projeto sem pausa', () => {
+    expect(projectState(project()).status).toBe('em andamento');
+    expect(projectState(project({ autonomy: aval })).status).toBe('em andamento · condução autônoma');
+  });
+
+  it('RF-02: a faixa diz pausado e o motivo', () => {
+    const paused = project({ meta: { ...project().meta, status: 'approved', paused_at: '2026-12-21T19:30:00Z', paused_reason: 'prioridade mudou' } });
+    expect(projectState(paused).status).toBe('pausado: prioridade mudou');
+  });
+
+  it('CB-07: a faixa do projeto fechado com a pausa gravada diz fechado', () => {
+    const closed = project({ meta: { ...project().meta, status: 'closed', paused_at: '2026-12-21T19:30:00Z', paused_reason: 'prioridade mudou' } });
+    expect(projectState(closed).status).toBe('fechado');
+  });
+
   it('com aval revogado ou sem aval avisa', () => {
     expect(projectState(project({ autonomy: { ...aval, revogado: '2026-12-02' } })).aval).toBe('aval revogado');
     expect(projectState(project()).aval).toBe('sem aval: confirmação a cada portão');

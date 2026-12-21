@@ -14,6 +14,31 @@ const PROJECT_STATUS: Record<string, { label: string; tone: BadgeTone }> = {
 export const projectStatusLabel = (status: string): string => PROJECT_STATUS[status]?.label ?? statusLabel(status);
 export const projectStatusTone = (status: string): BadgeTone => PROJECT_STATUS[status]?.tone ?? statusTone(status);
 
+export type ProjectPhase = 'running' | 'paused' | 'other';
+
+export interface ProjectFacts { status: string; paused_at?: string; paused_reason?: string }
+
+export interface ProjectBadge { status: string; label: string; tone: BadgeTone }
+
+const IN_PROGRESS_STATUSES = ['approved', 'clear'];
+
+const PHASE_BADGES: Record<'running' | 'paused', ProjectBadge> = {
+  running: { status: 'project_running', label: 'em andamento', tone: 'info' },
+  paused: { status: 'project_paused', label: 'pausado', tone: 'warning' },
+};
+
+/** Em andamento e pausado valem só para a decomposição aprovada; fechado e arquivado seguem o status, com a pausa gravada ou não (RN-01, CB-07). */
+export function projectPhase({ status, paused_at }: ProjectFacts): ProjectPhase {
+  if (!IN_PROGRESS_STATUSES.includes(status)) return 'other';
+  return paused_at ? 'paused' : 'running';
+}
+
+export function projectBadge(project: ProjectFacts): ProjectBadge {
+  const phase = projectPhase(project);
+  if (phase !== 'other') return PHASE_BADGES[phase];
+  return { status: project.status, label: projectStatusLabel(project.status), tone: projectStatusTone(project.status) };
+}
+
 export function byStatusText(counts: ProjectStatusCount[]): string {
   if (counts.length === 0) return '—';
   return counts.map((item) => `${item.count} ${statusLabel(item.status)}`).join(' · ');

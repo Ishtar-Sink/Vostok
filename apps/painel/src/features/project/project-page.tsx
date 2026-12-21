@@ -9,7 +9,7 @@ import { Markdown } from '../../shared/markdown';
 import { ItemCard, ItemCardSection } from '../../shared/item-page/item-card';
 import { ErrorState } from '../../ui/error-state/error-state';
 import { LoadingState } from '../../ui/loading-state/loading-state';
-import { projectStatusLabel, projectStatusTone } from '../projects/project-status';
+import { projectBadge } from '../projects/project-status';
 import { AutonomySection, PendenciesSection, ProjectFiles, WavesSection } from './project-aside';
 import { groupByWave, projectState } from './project-state';
 import page from '../../shared/page.module.css';
@@ -36,6 +36,7 @@ export function ProjectPage({ id, version }: { id: string; version: number }) {
   }
 
   const { meta, children, loops, autonomy, pendencies, waves } = project.data;
+  const badge = projectBadge(meta);
   const cancelled = project.data.cancelled ?? [];
   const state = projectState(project.data);
   const specs = (
@@ -78,7 +79,7 @@ export function ProjectPage({ id, version }: { id: string; version: number }) {
   );
   return (
     <div className={page.stack}>
-      <ItemHeader level="project" id={meta.id} status={meta.status} statusLabel={projectStatusLabel(meta.status)} statusTone={projectStatusTone(meta.status)} title={meta.title} lead={leadOf(project.data.brief)} />
+      <ItemHeader level="project" id={meta.id} status={badge.status} statusLabel={badge.label} statusTone={badge.tone} title={meta.title} lead={leadOf(project.data.brief)} />
       <ItemStateBand state={state} onReveal={tabs.select} />
       <ItemTabs
         state={tabs}

@@ -1,7 +1,7 @@
 import type { ProjectChild, ProjectDetail, ProjectWave } from '../../shared/api';
 import type { ItemState } from '../../shared/item-page/item-state-band';
 import { statusLabel } from '../../shared/status';
-import { projectStatusLabel } from '../projects/project-status';
+import { projectBadge, projectPhase } from '../projects/project-status';
 
 const CLOSED = ['implemented', 'archived', 'cancelled'];
 const NO_AVAL = 'sem aval: confirmação a cada portão';
@@ -22,14 +22,20 @@ function nextOf(data: ProjectDetail): Pick<ItemState, 'nextLabel' | 'next'> {
   return { nextLabel: 'Próximo passo', next: 'Nenhuma spec filha ainda' };
 }
 
+function statusOf(data: ProjectDetail): string {
+  const reason = data.meta.paused_reason;
+  const note = projectPhase(data.meta) === 'paused' && reason ? `: ${reason}` : '';
+  const active = Boolean(data.autonomy && !data.autonomy.revogado);
+  return `${projectBadge(data.meta).label}${note}${active ? ' · condução autônoma' : ''}`;
+}
+
 /** A faixa "O essencial" do projeto, derivada do que a API já entrega. */
 export function projectState(data: ProjectDetail): ItemState {
   const done = data.children.filter((child) => ['implemented', 'archived'].includes(child.status)).length;
-  const active = Boolean(data.autonomy && !data.autonomy.revogado);
   const pendencies = data.pendencies.length;
   return {
     progress: data.children.length ? { done, total: data.children.length, unit: 'specs concluídas' } : null,
-    status: `${projectStatusLabel(data.meta.status)}${active ? ' · condução autônoma' : ''}`,
+    status: statusOf(data),
     ...nextOf(data),
     aval: avalOf(data.autonomy),
     avalOn: Boolean(data.autonomy),

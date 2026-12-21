@@ -34,6 +34,8 @@ export interface ProjectSummary {
   by_status: ProjectStatusCount[];
   tasks_done: number;
   tasks_total: number;
+  paused_at?: string;
+  paused_reason?: string;
 }
 
 export interface ProjectList { projects: ProjectSummary[] }
@@ -55,7 +57,7 @@ export interface ProjectAutonomy {
 }
 
 export interface ProjectDetail {
-  meta: { id: string; title: string; status: string; created_at: string; research: string; research_reason: string };
+  meta: { id: string; title: string; status: string; created_at: string; research: string; research_reason: string; paused_at?: string; paused_reason?: string };
   path: string;
   archived: boolean;
   brief: string;

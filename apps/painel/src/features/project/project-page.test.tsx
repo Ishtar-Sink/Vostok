@@ -165,4 +165,29 @@ describe('ProjectPage', () => {
     const arquivo = screen.getByText('Arquivo', { selector: 'dt' }).nextElementSibling;
     expect(arquivo?.textContent).toBe('vostok/work/projects/PRJ-001');
   });
+
+  const pausedMeta = { ...detail().meta, paused_at: '2026-12-21T19:30:00Z', paused_reason: 'prioridade mudou' };
+  const headerOf = async () => within((await screen.findByRole('heading', { level: 1, name: 'Loja' })).closest('header') as HTMLElement);
+
+  it('RF-01: o cabeçalho do projeto sem pausa mostra o selo em andamento', async () => {
+    open();
+    const header = await headerOf();
+    expect(header.getByText('em andamento')).toBeTruthy();
+    expect(header.queryByText('liberado')).toBeNull();
+  });
+
+  it('CT-12: o cabeçalho e a faixa do projeto pausado mostram pausado e o motivo', async () => {
+    open({ meta: { ...pausedMeta, status: 'approved' }, autonomy: null });
+    const header = await headerOf();
+    expect(header.getByText('pausado')).toBeTruthy();
+    expect(header.queryByText('em andamento')).toBeNull();
+    expect(screen.getByRole('region', { name: 'O essencial' }).textContent).toContain('pausado: prioridade mudou');
+  });
+
+  it('CB-07: o cabeçalho do projeto fechado com pausa gravada mostra fechado', async () => {
+    open({ meta: { ...pausedMeta, status: 'closed' }, autonomy: null });
+    const header = await headerOf();
+    expect(header.getByText('fechado')).toBeTruthy();
+    expect(header.queryByText('pausado')).toBeNull();
+  });
 });

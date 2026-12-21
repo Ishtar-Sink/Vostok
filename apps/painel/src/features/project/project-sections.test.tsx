@@ -66,7 +66,7 @@ describe('ProjectPage em abas', () => {
     const header = within(container.querySelector('header') as HTMLElement);
     expect(header.getByText('Projeto')).toBeTruthy();
     expect(header.getByText('PRJ-001')).toBeTruthy();
-    expect(header.getByText('liberado')).toBeTruthy();
+    expect(header.getByText('em andamento')).toBeTruthy();
     expect(header.getByText('Vender pela internet.')).toBeTruthy();
   });
 

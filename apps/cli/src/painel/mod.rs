@@ -4,6 +4,7 @@
 pub mod live;
 pub mod overview_data;
 mod post_guard;
+mod projects;
 mod questions;
 mod questions_index;
 pub mod read;

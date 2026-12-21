@@ -41,4 +41,16 @@ describe('StatusBadge', () => {
     expect(container.textContent).toBe('outro status');
     expect(container.querySelector('svg')).toBeTruthy();
   });
+
+  it('RF-01: o selo do projeto em andamento usa o ícone de play', () => {
+    const { container } = render(<StatusBadge status="project_running" label="em andamento" tone="info" />);
+    expect(container.textContent).toBe('em andamento');
+    expect(container.querySelector('svg.lucide-play')).toBeTruthy();
+  });
+
+  it('RF-02: o selo do projeto pausado usa o ícone de pausa', () => {
+    const { container } = render(<StatusBadge status="project_paused" label="pausado" tone="warning" />);
+    expect(container.textContent).toBe('pausado');
+    expect(container.querySelector('svg.lucide-pause')).toBeTruthy();
+  });
 });

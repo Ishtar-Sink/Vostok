@@ -25,6 +25,11 @@ impl State {
             State::Review => "rever",
         }
     }
+
+    /// Pendente ou para rever: o que o formulário ainda pede ao usuário; é a regra de isUnresolved em questions-rules.ts.
+    pub fn is_open(self) -> bool {
+        matches!(self, State::Pending | State::Review)
+    }
 }
 
 pub struct Status {
@@ -61,6 +66,14 @@ pub fn pending_ids<'a>(questions: &'a [Question], statuses: &[Status]) -> Vec<&'
         .filter(|(_, status)| status.state == State::Pending)
         .map(|(question, _)| question.id.as_str())
         .collect()
+}
+
+/// Quantas perguntas estão em aberto (pendentes ou para rever).
+pub fn open_count(statuses: &[Status]) -> usize {
+    statuses
+        .iter()
+        .filter(|status| status.state.is_open())
+        .count()
 }
 
 fn status_of(questions: &[Question], index: usize, depth: usize) -> Status {

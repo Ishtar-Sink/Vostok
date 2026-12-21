@@ -2,6 +2,8 @@ import type { OpenSpec, TaskSummary } from '../../shared/api';
 import { reviewsOf } from '../../shared/attention';
 import { conferenceHref } from '../../shared/work-address';
 import { taskLevel, type LevelId } from '../../shared/work-item/level-chip';
+import { questionHref } from '../questions/questions-order';
+import type { QuestionScope } from '../questions/questions-scopes';
 
 export type Verb = 'approve' | 'review' | 'unblock' | 'run';
 export type GroupId = 'attention' | 'approvals' | 'running';
@@ -19,6 +21,8 @@ export interface WaitingItem {
   quantity?: string;
   /** Evidências a conferir da linha de conferência. */
   evidences?: number;
+  /** Perguntas em aberto da linha "Responder". */
+  questions?: number;
   /** Motivo do bloqueio, cortado na linha do Início. */
   note?: string;
 }
@@ -28,6 +32,8 @@ export interface HomeGroup {
   label: string;
   items: WaitingItem[];
 }
+
+const PROJECT_PREFIX = 'PRJ-';
 
 const RUNNING_STATUSES = ['queued', 'in_progress', 'validating'];
 
@@ -118,8 +124,26 @@ export function runningItems(specs: OpenSpec[]): WaitingItem[] {
   });
 }
 
+/** Uma linha "Responder" por escopo com perguntas em aberto. */
+export function questionItems(scopes: QuestionScope[]): WaitingItem[] {
+  return scopes
+    .filter((scope) => scope.abertas > 0)
+    .map((scope) => ({
+      key: `${scope.escopo}:responder`,
+      verb: 'approve',
+      action: 'Responder',
+      level: scope.escopo.startsWith(PROJECT_PREFIX) ? 'project' : 'spec',
+      itemId: scope.escopo,
+      title: scope.titulo,
+      href: questionHref(scope.escopo),
+      questions: scope.abertas,
+    }));
+}
+
 /** Ordem das aprovações: finalizar spec, finalizar tarefas, aprovar plano, aprovar spec e aprovar tarefas. */
 function approvalRank(item: WaitingItem): number {
+  // o refinamento vem antes de aprovar a spec
+  if (item.action === 'Responder') return -1;
   if (item.action === 'Finalizar spec') return 0;
   if (item.action.startsWith('Finalizar')) return 1;
   if (item.action.startsWith('Aprovar plano')) return 2;
@@ -127,12 +151,13 @@ function approvalRank(item: WaitingItem): number {
 }
 
 /** Os três grupos do Início, sempre na mesma ordem, mesmo vazios. */
-export function homeGroups(specs: OpenSpec[]): HomeGroup[] {
+export function homeGroups(specs: OpenSpec[], scopes: QuestionScope[] = []): HomeGroup[] {
   const items = waitingItems(specs);
   const blocked = items.filter((item) => item.verb === 'unblock');
   const reviews = items.filter((item) => item.verb === 'review');
   const approvals = [
     ...items.filter((item) => item.verb === 'approve' && item.level === 'spec'),
+    ...questionItems(scopes),
     ...groupedTasks(specs, 'executed', 'Finalizar tarefas'),
     ...groupedTasks(specs, 'pending', 'Aprovar tarefas'),
   ].sort((a, b) => approvalRank(a) - approvalRank(b));

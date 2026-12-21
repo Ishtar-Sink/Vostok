@@ -6,6 +6,7 @@ import { SeeAllLink } from '../../shared/see-all-link';
 import { conferenceHref, workHref } from '../../shared/work-address';
 import { LevelChip } from '../../shared/work-item/level-chip';
 import { Badge, Button, Card, ChevronRightIcon, EmptyState, ErrorState, EyeIcon, LoadingState, PageHeader } from '../../ui';
+import { openLabel, useQuestionScopes } from '../questions/questions-scopes';
 import { ActionIcon } from './home-icons';
 import styles from './home-page.module.css';
 import { countOf, evidenceTotal, homeSummary } from './home-summary';
@@ -33,7 +34,7 @@ const evidenceLabel = (count: number) => `${String(count)} ${count === 1 ? 'evid
 
 function WaitingRow({ item }: { item: WaitingItem }) {
   const age = item.since ? waitingAge(item.since, Date.now()) : undefined;
-  const amount = item.quantity ?? (item.evidences ? evidenceLabel(item.evidences) : undefined);
+  const amount = item.quantity ?? (item.questions ? openLabel(item.questions) : undefined) ?? (item.evidences ? evidenceLabel(item.evidences) : undefined);
   const goLabel = GO_LABEL[item.verb];
   return (
     <li className={styles.line}>
@@ -140,11 +141,12 @@ function Pending({ groups }: { groups: [HomeGroup, HomeGroup] }) {
 
 export function HomePage({ version }: { version: number }) {
   const overview = useResource<Overview>('/api/visao', version);
+  const scopes = useQuestionScopes(version);
   if (overview.kind === 'loading') return <LoadingState label="Carregando as pendências" rows={4} />;
   if (overview.kind === 'error') {
     return <ErrorState title="Não foi possível ler o harness" description={overview.message} retryLabel="Tentar de novo" onRetry={overview.retry} />;
   }
-  const [attention, approvals, running] = homeGroups(overview.data.specs);
+  const [attention, approvals, running] = homeGroups(overview.data.specs, scopes);
   return (
     <div className={styles.page}>
       <PageHeader eyebrow={todayLabel()} title="Início" />

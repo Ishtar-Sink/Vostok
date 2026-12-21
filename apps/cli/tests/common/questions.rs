@@ -129,3 +129,39 @@ pub fn panel_document(address: SocketAddr, scope: &str) -> serde_json::Value {
     );
     serde_json::from_str(&text).unwrap_or_else(|error| panic!("{error}: {text}"))
 }
+
+/// Rodada de 6 perguntas para cobrir os estados: depois de `answer_states`, a Q-01 está
+/// respondida, a Q-02 em rever, a Q-03 bloqueada, a Q-04 pendente, a Q-05 não se aplica
+/// e a Q-06 respondida.
+pub fn states_round() -> String {
+    round_of(
+        1,
+        &[
+            question_block("Primeira", ""),
+            question_block("Segunda", "{ pergunta: Q-01 }"),
+            question_block("Terceira", "{ pergunta: Q-04 }"),
+            question_block("Quarta", ""),
+            question_block("Quinta", "{ pergunta: Q-01, opcao: A }"),
+            question_block("Sexta", ""),
+        ],
+    )
+}
+
+/// Responde pelo chat, nesta ordem: Q-01 A, Q-02 A, Q-06 A e Q-01 B.
+pub fn answer_states(project: &Project) {
+    for (id, option) in [("Q-01", "A"), ("Q-02", "A"), ("Q-06", "A"), ("Q-01", "B")] {
+        project
+            .vostok()
+            .args(["question", "answer", "SPEC-001", id, "--opcao", option])
+            .assert()
+            .success();
+    }
+}
+
+/// Projeto com a SPEC-001 e uma pergunta em cada estado.
+pub fn states_project() -> Project {
+    let project = spec_project();
+    write_round(&project, "SPEC-001", &states_round()).success();
+    answer_states(&project);
+    project
+}

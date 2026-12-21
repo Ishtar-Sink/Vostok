@@ -73,7 +73,11 @@ const DOZE = [
 
 const DEZ = Array.from({ length: 10 }, (_, index) => spec(`SPEC-${String(index + 1).padStart(3, '0')}`, 'refined'));
 
-const stubOverview = (specs: OpenSpec[]) => vi.stubGlobal('fetch', vi.fn(() => Promise.resolve(json(overview(specs)))));
+const stubOverview = (specs: OpenSpec[]) =>
+  vi.stubGlobal(
+    'fetch',
+    vi.fn((url: string) => Promise.resolve(json(url === '/api/perguntas' ? { escopos: [] } : overview(specs)))),
+  );
 
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ['Date'] });

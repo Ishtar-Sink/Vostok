@@ -57,6 +57,7 @@ impl View<'_> {
 /// Responde `GET /api/perguntas/<ESCOPO>`; `None` quando o caminho é outro.
 pub(super) fn route(painel: &Painel, parts: &[&str]) -> Option<Reply> {
     match parts {
+        ["api", "perguntas"] => Some(super::questions_index::reading(painel)),
         ["api", "perguntas", scope] => Some(reading(painel, scope)),
         _ => None,
     }
@@ -180,7 +181,7 @@ impl AnswerBody {
     }
 }
 
-fn harness_of(painel: &Painel) -> Harness {
+pub(super) fn harness_of(painel: &Painel) -> Harness {
     Harness {
         root: painel.root.clone(),
     }

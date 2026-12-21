@@ -10,7 +10,9 @@ use serde_json::{Map, Value};
 use super::depend;
 use super::format::{Draft, Round};
 use super::yaml;
+use crate::commands::project::is_project_id;
 use crate::commands::spec;
+use crate::commands::task::is_spec_id;
 use crate::harness::Harness;
 use crate::support::sha256_hex;
 
@@ -54,14 +56,45 @@ pub fn is_question_id(text: &str) -> bool {
         .is_some_and(|digits| !digits.is_empty() && digits.bytes().all(|b| b.is_ascii_digit()))
 }
 
-/// Caminho do arquivo de perguntas do escopo, ao lado da pasta das decisões.
-pub fn file_path(harness: &Harness, scope: &str) -> Result<PathBuf> {
-    let decisions = spec::decisions_file(harness, scope)?;
+const FOLDER: &str = "perguntas";
+
+/// A pasta `work/perguntas`, ao lado da pasta das decisões.
+pub fn folder(harness: &Harness) -> Result<PathBuf> {
+    let decisions = spec::decisions_file(harness, "SPEC-000")?;
     let work = decisions
         .parent()
         .and_then(|folder| folder.parent())
         .ok_or_else(|| anyhow!("não foi possível achar a pasta work do harness"))?;
-    Ok(work.join("perguntas").join(format!("{scope}.yml")))
+    Ok(work.join(FOLDER))
+}
+
+/// Caminho do arquivo de perguntas do escopo, ao lado da pasta das decisões.
+pub fn file_path(harness: &Harness, scope: &str) -> Result<PathBuf> {
+    spec::decisions_file(harness, scope)?;
+    Ok(folder(harness)?.join(format!("{scope}.yml")))
+}
+
+/// Os escopos que têm arquivo de perguntas, em ordem.
+pub fn scopes(harness: &Harness) -> Result<Vec<String>> {
+    let folder = folder(harness)?;
+    if !folder.exists() {
+        return Ok(Vec::new());
+    }
+    let entries = fs::read_dir(&folder)
+        .with_context(|| format!("não foi possível ler {}", folder.display()))?;
+    let mut found: Vec<String> = entries
+        .flatten()
+        .filter_map(|entry| {
+            let path = entry.path();
+            if path.extension()? != "yml" {
+                return None;
+            }
+            let name = path.file_stem()?.to_str()?.to_string();
+            (is_spec_id(&name) || is_project_id(&name)).then_some(name)
+        })
+        .collect();
+    found.sort();
+    Ok(found)
 }
 
 impl QuestionFile {

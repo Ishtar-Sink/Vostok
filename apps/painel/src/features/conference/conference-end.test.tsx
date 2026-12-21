@@ -3,6 +3,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-li
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { acceptEvidence, rejectEvidence, type TaskDetail } from '../../shared/api';
 import type { ConferenceQueue } from '../../shared/review-queue-api';
+import type { QuestionScope } from '../questions/questions-scopes';
 import { ConferencePage } from './conference-page';
 
 vi.mock('../../shared/api', async (original) => ({
@@ -47,12 +48,13 @@ function detail(task: string, title: string): TaskDetail {
   };
 }
 
-async function openQueue(queue: ConferenceQueue = QUEUE) {
+async function openQueue(queue: ConferenceQueue = QUEUE, escopos: QuestionScope[] = []) {
   vi.stubGlobal('fetch', vi.fn((url: string) => {
     const task = queue.tasks.find((item) => url === `/api/tarefas/${item.spec}/${item.task}`);
     if (task) return Promise.resolve(Response.json(detail(task.task, task.evidences[0].title)));
     if (url === '/api/conferencia') return Promise.resolve(Response.json(queue));
     if (url === '/api/visao') return Promise.resolve(Response.json(OVERVIEW));
+    if (url === '/api/perguntas') return Promise.resolve(Response.json({ escopos }));
     return Promise.resolve(new Response('test a ... ok'));
   }));
   render(<ConferencePage entry={{ spec: null, task: null, evidence: null }} version={0} />);
@@ -119,6 +121,13 @@ describe('encerramento da conferência', () => {
     skip();
     fireEvent.click(await screen.findByRole('button', { name: 'Início (2 pendências)' }));
     expect(window.location.pathname).toBe('/');
+  });
+
+  it('o botão de saída soma os escopos com perguntas em aberto, como o Início', async () => {
+    await openQueue({ total: 1, tasks: [QUEUE.tasks[0]] }, [{ escopo: 'SPEC-005', titulo: 'Painel novo', abertas: 4 }]);
+    await evidence('Log da casca');
+    skip();
+    expect(await screen.findByRole('button', { name: 'Início (3 pendências)' })).toBeTruthy();
   });
 
   it('copia a frase para o chat', async () => {

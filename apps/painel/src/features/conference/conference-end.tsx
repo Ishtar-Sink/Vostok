@@ -3,6 +3,7 @@ import { useResource, type OpenSpec, type Overview } from '../../shared/api';
 import { Badge, Button, Card, CheckIcon, CopyButton } from '../../ui';
 import { homeSummary } from '../home/home-summary';
 import { homeGroups } from '../home/pending-queues';
+import { useQuestionScopes, type QuestionScope } from '../questions/questions-scopes';
 import { plural, resultCounts, type Decision, type Session } from './conference-queue';
 import { chatPhrases, exitLabel, taskResults, totalText, type TaskResult } from './conference-results';
 import styles from './conference-end.module.css';
@@ -19,8 +20,8 @@ export interface ConferenceEndProps {
 const NO_SPECS: OpenSpec[] = [];
 
 /** O mesmo número do resumo do Início. */
-function pendingTotal(specs: OpenSpec[]): number {
-  const [attention, approvals] = homeGroups(specs);
+function pendingTotal(specs: OpenSpec[], scopes: QuestionScope[]): number {
+  const [attention, approvals] = homeGroups(specs, scopes);
   return homeSummary(attention.items, approvals.items).total;
 }
 
@@ -80,6 +81,7 @@ function NextStep({ phrases }: { phrases: string[] }) {
 export function ConferenceEnd({ session, decisions, skipped, version, onReviewSkipped, onClose }: ConferenceEndProps) {
   const overview = useResource<Overview>('/api/visao', version);
   const specs = overview.kind === 'ready' ? overview.data.specs : NO_SPECS;
+  const scopes = useQuestionScopes(version);
   const heading = useRef<HTMLHeadingElement>(null);
   const headingId = useId();
   const counts = resultCounts(session.items, decisions, skipped);
@@ -112,7 +114,7 @@ export function ConferenceEnd({ session, decisions, skipped, version, onReviewSk
           </>
         )}
         <Button className={styles.exit} onClick={onClose}>
-          {exitLabel(pendingTotal(specs))}
+          {exitLabel(pendingTotal(specs, scopes))}
         </Button>
       </div>
     </div>

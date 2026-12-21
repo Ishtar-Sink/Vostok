@@ -48,6 +48,11 @@ const REFINE_PROJECT_PHRASES: [&str; 8] = [
     "vostok project mark-clear <PRJ_ID>",
 ];
 
+const PAUSE_COMMAND: &str = "vostok project pause <PRJ_ID> --motivo \"<palavras do usuário>\"";
+const RESUME_COMMAND: &str = "vostok project resume <PRJ_ID>";
+const DESCRIPTION_LIMIT: usize = 1024;
+const CONTEXT_LIMIT: usize = 25_000;
+
 fn installed() -> TempDir {
     let dir = TempDir::new().expect("criar pasta temporária");
     vostok_at(dir.path())
@@ -75,6 +80,14 @@ fn assert_contains(owner: &str, content: &str, snippets: &[&str]) {
 
 fn installed_skill(dir: &TempDir, name: &str) -> String {
     read(dir, &format!("vostok/skills/default/{name}/SKILL.md"))
+}
+
+fn description_of(skill: &str) -> &str {
+    skill
+        .lines()
+        .find_map(|line| line.strip_prefix("description: \""))
+        .and_then(|rest| rest.strip_suffix('"'))
+        .expect("description entre aspas no front-matter")
 }
 
 #[test]
@@ -208,5 +221,63 @@ fn project_skills_call_their_commands() {
     assert!(
         !installed_skill(&dir, "approve-project").contains("## Sob o aval"),
         "approve-project não pode ter caminho sob aval"
+    );
+}
+
+#[test]
+fn adjust_project_pauses_and_resumes_only_when_the_user_asks() {
+    let dir = installed();
+    let skill = installed_skill(&dir, "adjust-project");
+    let start = skill
+        .find("### 8. Pausar ou retomar o projeto")
+        .expect("passo de pausa");
+    let end = skill
+        .find("### 9. Validar e registrar")
+        .expect("passo de validação");
+    assert_contains(
+        "adjust-project",
+        &skill[start..end],
+        &[
+            PAUSE_COMMAND,
+            RESUME_COMMAND,
+            "[adjust-project-08]",
+            "template `blocker`",
+        ],
+    );
+    assert_contains(
+        "adjust-project",
+        &skill,
+        &[
+            "Para pausar ou retomar, procure com `vostok project list approved` e `vostok project list clear`",
+            "[adjust-project-08]: Pause e retome o projeto só a pedido do usuário",
+            "version: \"1.1.0\"",
+            "vostok project detach, vostok project pause, vostok project resume",
+        ],
+    );
+    let description = description_of(&skill);
+    assert!(description.contains("pausa ou retoma o projeto"));
+    assert!(
+        description.chars().count() <= DESCRIPTION_LIMIT,
+        "description com {} caracteres",
+        description.chars().count()
+    );
+    let catalog = read(&dir, "vostok/context/skill-catalog.md");
+    let line = catalog
+        .lines()
+        .find(|line| line.starts_with("| adjust-project |"))
+        .expect("linha de adjust-project no catálogo");
+    assert!(line.contains(description), "catálogo diferente: {line}");
+    let context = stdout_of(vostok_at(dir.path()).args([
+        "context",
+        "load",
+        "--skill",
+        "adjust-project",
+        "--persona",
+        "planejador",
+    ]));
+    assert!(
+        context.chars().count() < CONTEXT_LIMIT,
+        "contexto com {} caracteres",
+        context.chars().count()
     );
 }

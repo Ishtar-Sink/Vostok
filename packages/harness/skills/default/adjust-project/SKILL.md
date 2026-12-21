@@ -1,11 +1,11 @@
 ---
 name: adjust-project
-description: "Ajusta a decomposição de um projeto em specs propostas, em decomposicao.md: aplica um ou vários ajustes pedidos numa mesma mensagem mantendo os IDs P-NN estáveis, registra o ajuste e as edições feitas à mão e, só a pedido do usuário, vincula ou retira specs do projeto. Use quando o usuário pedir para ajustar, corrigir, mudar, dividir, juntar ou remover algo da decomposição de um projeto PRJ-NNN, vincular uma spec ao projeto ou retirá-la dele. Não use para decompor um projeto em rascunho (skill decompose-project)."
+description: "Ajusta a decomposição de um projeto em specs propostas, em decomposicao.md: aplica um ou vários ajustes pedidos numa mesma mensagem mantendo os IDs P-NN estáveis, registra o ajuste e as edições feitas à mão e, só a pedido do usuário, vincula ou retira specs do projeto e pausa ou retoma o projeto. Use quando o usuário pedir para ajustar, corrigir, mudar, dividir, juntar ou remover algo da decomposição de um projeto PRJ-NNN, vincular uma spec ao projeto ou retirá-la dele, ou pausar ou retomar o projeto. Não use para decompor um projeto em rascunho (skill decompose-project)."
 allowed-tools: Read Edit Bash(vostok *)
 metadata:
-  version: "1.0.0"
+  version: "1.1.0"
   author: "Victor Batalha"
-  scripts: "vostok context load, vostok project list, vostok project status, vostok project validate, vostok project adjust record, vostok project adjust record-manual, vostok project attach, vostok project detach"
+  scripts: "vostok context load, vostok project list, vostok project status, vostok project validate, vostok project adjust record, vostok project adjust record-manual, vostok project attach, vostok project detach, vostok project pause, vostok project resume"
   templates: "templates/project/decomposicao.md templates/responses/question.md templates/responses/completion.md templates/responses/blocker.md"
 ---
 
@@ -35,6 +35,7 @@ Esta skill atua como Planejador, carregada(s) no passo 1 pelo `vostok context lo
 [adjust-project-05]: Todos os ajustes de um pedido são registrados juntos, com um único `vostok project adjust record`.
 [adjust-project-06]: Não edite `estado.yml` nem o `## Histórico de ajustes`: só os comandos os alteram.
 [adjust-project-07]: Numa spec proposta que já tem ID na coluna `Spec`, não mude a linha sem avisar que a spec criada não muda junto: a mudança nela é feita pela skill adjust-spec.
+[adjust-project-08]: Pause e retome o projeto só a pedido do usuário, com as palavras dele como motivo. Você apenas sugere.
 
 ## Checklist
 
@@ -48,8 +49,9 @@ Copie e marque o progresso:
 - [ ] 5. Rodada de perguntas (máx. 1)
 - [ ] 6. Editar a decomposição
 - [ ] 7. Vincular ou retirar specs
-- [ ] 8. Validar e registrar
-- [ ] 9. Responder ao usuário
+- [ ] 8. Pausar ou retomar o projeto
+- [ ] 9. Validar e registrar
+- [ ] 10. Responder ao usuário
 ```
 
 ## Passos
@@ -64,7 +66,7 @@ vostok context load --skill adjust-project --persona planejador
 
 ### 2. Identificar o projeto
 
-Use o projeto citado pelo usuário ou o que acabou de ser decomposto ou ajustado nesta conversa. Senão, execute `vostok project list proposed`: com um único projeto, use-o; com nenhum ou mais de um, **PARE** e pergunte com o template `question`. Confira o status com `vostok project status <PRJ_ID>`.
+Use o projeto citado pelo usuário ou o que acabou de ser decomposto ou ajustado nesta conversa. Senão, execute `vostok project list proposed`: com um único projeto, use-o; com nenhum ou mais de um, **PARE** e pergunte com o template `question`. Para pausar ou retomar, procure com `vostok project list approved` e `vostok project list clear` (na retomada, só as linhas com `(pausado)`), com a mesma pergunta. Confira o status com `vostok project status <PRJ_ID>`.
 
 ### 3. Registrar edições manuais
 
@@ -100,7 +102,16 @@ Só a pedido do usuário ([adjust-project-03]):
 
 Se o comando recusar, **PARE** e responda com o template `blocker`, com a mensagem dele. Num projeto `clear`, avise que vincular ou retirar uma spec o devolve a `approved` e encerra o aval.
 
-### 8. Validar e registrar
+### 8. Pausar ou retomar o projeto
+
+Só a pedido do usuário ([adjust-project-08]):
+
+- Pausar, com as palavras do usuário como motivo: `vostok project pause <PRJ_ID> --motivo "<palavras do usuário>"`.
+- Retomar: `vostok project resume <PRJ_ID>`.
+
+Se o comando recusar, **PARE** e responda com o template `blocker`, com a mensagem dele. Pausar ou retomar não muda a decomposição: se for o único pedido, siga direto para o passo 10.
+
+### 9. Validar e registrar
 
 Execute:
 
@@ -114,11 +125,11 @@ Corrija os problemas listados e execute de novo até passar. Se continuar falhan
 vostok project adjust record <PRJ_ID> "<resumo>"
 ```
 
-### 9. Responder ao usuário
+### 10. Responder ao usuário
 
 Responda com o template `completion`:
 
-- **O que foi feito:** cada ajuste aplicado, com o `P-NN` afetado, e as specs vinculadas ou retiradas.
+- **O que foi feito:** cada ajuste aplicado, com o `P-NN` afetado, e as specs vinculadas ou retiradas e a pausa ou a retomada do projeto.
 - **Verificação:** os comandos executados e o resultado.
 - **Pendências:** as perguntas sem resposta e, se a decomposição estiver pronta, "para aprovar, peça para aprovar o PRJ-NNN (skill approve-project)".
 

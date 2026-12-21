@@ -9,6 +9,7 @@ use super::{
     json, json_string, live, not_found, percent_decode, query_value, safe_segment, text, Painel,
     Reply,
 };
+use crate::commands::evidence_fields::evidence_lines;
 use crate::commands::loops::{self, Loop};
 use crate::commands::plan::{plan_outdated, waves};
 use crate::commands::project::{self, ChildSpec};
@@ -1676,20 +1677,6 @@ impl EvidenceKindNames {
             label: get("verify_label", "# evidência:"),
         }
     }
-}
-
-/// Linhas do item da evidência `name` em "Evidências": a linha sem recuo e as recuadas abaixo dela.
-pub(super) fn evidence_lines<'t>(verification: &'t str, name: &str) -> Vec<&'t str> {
-    let start = format!("- `{name}`");
-    let mut lines = verification
-        .lines()
-        .skip_while(|line| !line.starts_with(&start));
-    let Some(first) = lines.next() else {
-        return Vec::new();
-    };
-    std::iter::once(first)
-        .chain(lines.take_while(|line| crate::support::is_indented(line)))
-        .collect()
 }
 
 /// Comando logo abaixo de `<label> <name>` na Verificação, com as continuações em `\`; a mesma

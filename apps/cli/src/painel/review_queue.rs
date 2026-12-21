@@ -5,9 +5,9 @@ use std::fs;
 use std::path::PathBuf;
 
 use super::json_string;
-use super::read::{estado_pairs, evidence_lines, pair_value, task_dirs, yaml_group};
+use super::read::{estado_pairs, pair_value, task_dirs, yaml_group};
 use crate::commands::evidence_fields::{
-    must_items, DONE_FIELD, EDGES_FIELD, FAILS_IF_FIELD, OBJECTIVE_FIELD,
+    evidence_lines, must_items, DONE_FIELD, EDGES_FIELD, FAILS_IF_FIELD, OBJECTIVE_FIELD,
 };
 use crate::commands::task::{evidence_review_states, ReviewState};
 use crate::harness::Harness;

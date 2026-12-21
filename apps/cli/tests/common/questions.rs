@@ -59,3 +59,32 @@ pub fn decisions_file(project: &Project, scope: &str) -> PathBuf {
         .join("work/decisoes")
         .join(format!("{scope}.md"))
 }
+
+/// Um item de `perguntas` com três opções; `depende` vazio omite a dependência.
+pub fn question_block(title: &str, depende: &str) -> String {
+    let mut block = format!(
+        "  - titulo: \"{title}\"\n    decide: \"Decidir.\"\n    opcoes:\n      - {{ id: A, rotulo: \"A\", consequencia: \"x.\" }}\n      - {{ id: B, rotulo: \"B\", consequencia: \"x.\" }}\n      - {{ id: C, rotulo: \"C\", consequencia: \"x.\" }}\n    recomendada: A\n    porque: \"Porque sim.\"\n"
+    );
+    if !depende.is_empty() {
+        block.push_str(&format!("    depende: {depende}\n"));
+    }
+    block
+}
+
+/// A rodada `number` com os blocos de pergunta já montados.
+pub fn round_of(number: u32, blocks: &[String]) -> String {
+    format!("rodada: {number}\nperguntas:\n{}", blocks.concat())
+}
+
+/// Rodada 1 com `count` perguntas de título realista.
+pub fn many_questions(count: usize) -> String {
+    let blocks: Vec<String> = (1..=count)
+        .map(|n| {
+            question_block(
+                &format!("Pergunta número {n} com um título de tamanho realista para a lista"),
+                "",
+            )
+        })
+        .collect();
+    round_of(1, &blocks)
+}

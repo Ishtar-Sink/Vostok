@@ -1,8 +1,14 @@
 //! Comandos `question`: as perguntas ao usuário gravadas no arquivo do escopo (SPEC-105).
 
 pub mod answer;
+mod depend;
 mod emit;
 pub mod format;
+mod inherited;
+mod list;
+mod repeat;
+mod show;
+pub mod state;
 pub mod store;
 pub mod yaml;
 
@@ -47,6 +53,14 @@ pub enum QuestionCommand {
         #[arg(long, default_value = "chat", value_parser = ORIGINS)]
         origem: String,
     },
+    /// Mostra o estado de cada pergunta do escopo e a próxima sem resposta.
+    List {
+        scope: String,
+        #[arg(long)]
+        json: bool,
+    },
+    /// Imprime a pergunta em Markdown, para o chat.
+    Show { scope: String, id: String },
     /// Sai com 0 quando a skill grava as perguntas no arquivo do escopo (questions.skills) e com 1 quando não.
     Enabled { skill: String },
 }
@@ -64,6 +78,7 @@ pub fn run(command: QuestionCommand) -> Result<()> {
             comentario,
             origem,
         } => {
+            let (scope, id) = inherited::resolve(&harness, &scope, &id)?;
             let pick = match (&opcao, recomendada, &outro) {
                 (Some(option), _, _) => Pick::Option(option),
                 (_, true, _) => Pick::Recommended,
@@ -81,6 +96,8 @@ pub fn run(command: QuestionCommand) -> Result<()> {
                 },
             )
         }
+        QuestionCommand::List { scope, json } => list::run(&harness, &scope, json),
+        QuestionCommand::Show { scope, id } => show::run(&harness, &scope, &id),
         QuestionCommand::Enabled { skill } => enabled(&harness, &skill),
     }
 }
@@ -91,12 +108,22 @@ fn write(harness: &Harness, scope: &str) -> Result<()> {
         bail!("a rodada vem pela entrada padrão em YAML");
     }
     let is_project = ensure_scope(harness, scope)?;
-    let round = format::parse_round(&text, is_project)?;
+    let mut round = format::parse_round(&text, is_project)?;
     for spec in round.drafts.iter().flat_map(|draft| &draft.specs) {
         ensure_scope(harness, spec)?;
     }
     let number = round.number;
     let mut file = QuestionFile::load(harness, scope)?;
+    for repeated in repeat::split(&file, &mut round) {
+        println!(
+            "A pergunta \"{}\" já foi respondida na {} (resposta vigente: {}); não foi criada de novo.",
+            repeated.title, repeated.id, repeated.current
+        );
+    }
+    if round.drafts.is_empty() {
+        println!("Nenhuma pergunta nova; o arquivo não mudou.");
+        return Ok(());
+    }
     let ids = file.append_round(round)?;
     file.save(harness)?;
     println!(

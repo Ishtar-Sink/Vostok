@@ -14,14 +14,18 @@ use clap::Subcommand;
 
 use super::short_output;
 use crate::commands::cycle::arguments::{filled, given, usage};
+use crate::commands::evidence_fields::{evidence_lines, must_items};
+use crate::commands::evidence_marks::{given_marks, settle, MarkCheck, Marks};
 use crate::commands::loops::{self, Counters, Loop, Observation, Scope, Signal, Target};
 use crate::commands::rehearsal::{self, Finding, Record, Recorded};
+use crate::commands::review_file::{parse_reviews, write_reviews};
 use crate::commands::task_cancel::{cancelled_status, spec_delivered, wave_status};
 use crate::evidence_reuse::{self, Entry, InputStamp, ReuseIndex};
 use crate::harness::Harness;
 use crate::models;
 mod brief;
 pub(crate) use crate::commands::evidence_fields::subitem_errors;
+pub(crate) use crate::commands::review_file::{ReviewMark, ReviewRecord};
 pub(crate) use crate::commands::task_detail::{dependencies_of, id_list};
 
 use crate::support::{
@@ -178,6 +182,9 @@ pub enum TaskCommand {
         /// Motivo da rejeição ou da retirada (obrigatório) ou aval da conferência (opcional), nas palavras do usuário.
         #[arg(long, value_name = "MOTIVO", allow_hyphen_values = true)]
         motivo: Option<String>,
+        /// Marcas dos itens do Deve: de uma evidência: ok, falhou ou na; com --reviewed ou --rejected.
+        #[arg(long, value_name = "1:ok,2:falhou,3:na", allow_hyphen_values = true, conflicts_with_all = ["undo", "origem", "antecipada"])]
+        marcas: Option<String>,
         /// Origem da conferência: só autonoma, registrada pelo Coordenador sob o aval da própria spec com evidence_review: coordenador.
         #[arg(long, value_name = "ORIGEM", requires = "reviewed", conflicts_with_all = ["rejected", "undo", "antecipada"])]
         origem: Option<String>,
@@ -547,6 +554,7 @@ pub fn run(command: TaskCommand) -> Result<()> {
             rejected,
             undo,
             motivo,
+            marcas,
             origem,
             antecipada,
             sem_reaproveitar,
@@ -555,6 +563,7 @@ pub fn run(command: TaskCommand) -> Result<()> {
             if antecipada {
                 return super::cycle::ahead_gate::evidence(&tasks, &spec, &task, sem_reaproveitar);
             }
+            let marks = given_marks(marcas.as_deref(), &reviewed, rejected.as_deref())?;
             tasks.evidence(
                 &spec,
                 &task,
@@ -563,6 +572,7 @@ pub fn run(command: TaskCommand) -> Result<()> {
                 undo.as_deref(),
                 motivo.as_deref(),
                 origem.as_deref(),
+                marks.as_ref(),
                 sem_reaproveitar,
             )
         }
@@ -3236,6 +3246,7 @@ impl Tasks {
             date: utc_now(),
             origin: ReviewOrigin::Reaproveitada.as_str().to_string(),
             text: format!("reaproveitada de {source}"),
+            marks: String::new(),
         };
         let mut records = self.reviews(file, &TaskDoc::at(file).text()?)?;
         match records.iter().position(|other| other.name == record.name) {
@@ -4323,6 +4334,7 @@ impl Tasks {
         undo: Option<&str>,
         motivo: Option<&str>,
         origem: Option<&str>,
+        marks: Option<&Marks>,
         skip_reuse: bool,
     ) -> Result<()> {
         let file = self.find_task(spec, task)?;
@@ -4349,6 +4361,7 @@ impl Tasks {
                 evidence: given,
                 action: ReviewAction::Withdraw,
                 text,
+                marks: None,
                 origin: ReviewOrigin::Chat,
                 expected_hash: None,
             });
@@ -4363,25 +4376,32 @@ impl Tasks {
                 evidence: name,
                 action: ReviewAction::Reject,
                 text,
+                marks,
                 origin: ReviewOrigin::Chat,
                 expected_hash: None,
             });
         }
-        for given in reviewed {
-            let (_, name) = self.resolve_evidence(&content, task, given)?;
+        let requests: Vec<ReviewRequest> = reviewed
+            .iter()
+            .map(|given| ReviewRequest {
+                spec,
+                task,
+                evidence: given,
+                action: ReviewAction::Accept,
+                text,
+                marks,
+                origin: review_origin,
+                expected_hash: None,
+            })
+            .collect();
+        for request in &requests {
+            let (id, name) = self.resolve_evidence(&content, task, request.evidence)?;
             self.reviewable(&content, &dir, &name)?;
+            self.marked(&content, (&id, &name), request)?;
         }
-        if !reviewed.is_empty() {
-            for given in reviewed {
-                self.record_review(&ReviewRequest {
-                    spec,
-                    task,
-                    evidence: given,
-                    action: ReviewAction::Accept,
-                    text,
-                    origin: review_origin,
-                    expected_hash: None,
-                })?;
+        if !requests.is_empty() {
+            for request in &requests {
+                self.record_review(request)?;
             }
             return self.print_lines(&self.review_outcome(&file, spec, task, &dir)?);
         }
@@ -5288,6 +5308,25 @@ impl Tasks {
         Ok(())
     }
 
+    /// Célula "Marcas" e motivo final, pela regra das marcas sobre o Deve: da evidência (RF-37, RF-38).
+    fn marked(
+        &self,
+        content: &str,
+        (id, name): (&str, &str),
+        request: &ReviewRequest,
+    ) -> Result<(String, String), ReviewError> {
+        let section = self.subsection(content, "evidence_subsection")?;
+        settle(MarkCheck {
+            marks: request.marks,
+            action: request.action,
+            origin: request.origin,
+            label: &format!("{id} {name}"),
+            must: must_items(&evidence_lines(&section, name)).len(),
+            text: normalized_reason(request.text),
+        })
+        .map_err(ReviewError::InvalidMarks)
+    }
+
     /// Conferir, recusar ou retirar uma evidência, sem imprimir nada: o comando e o painel usam esta
     /// função (DEC-006). Devolve o registro gravado e a pasta da tarefa.
     fn record_review(
@@ -5300,8 +5339,7 @@ impl Tasks {
             .map_err(|error| ReviewError::TaskNotFound(error.to_string()))?;
         self.require_running(&file, task)
             .map_err(|error| ReviewError::Closed(error.to_string()))?;
-        let text = normalized_reason(request.text);
-        if text.is_empty() && request.action != ReviewAction::Accept {
+        if normalized_reason(request.text).is_empty() && request.action != ReviewAction::Accept {
             return Err(ReviewError::MissingText(request.action));
         }
         let content = TaskDoc::at(&file).text()?;
@@ -5323,6 +5361,7 @@ impl Tasks {
                 return Err(ReviewError::Changed(label));
             }
         }
+        let (marks, text) = self.marked(&content, (&id, &name), request)?;
         if request.action == ReviewAction::Withdraw && previous.is_none() {
             return Err(ReviewError::NothingToWithdraw(label));
         }
@@ -5343,6 +5382,7 @@ impl Tasks {
             date: utc_now(),
             origin: request.origin.as_str().to_string(),
             text,
+            marks,
         };
         let record = self.apply_review(&file, record, &hashes)?;
         Ok((file, record, previous))
@@ -5412,6 +5452,7 @@ impl Tasks {
                 date: row.date.clone(),
                 origin: "chat".to_string(),
                 text: review_note(row),
+                marks: String::new(),
             });
         }
         Ok(records)
@@ -7212,7 +7253,7 @@ fn read(path: &Path) -> Result<String> {
     fs::read_to_string(path).with_context(|| format!("não foi possível ler {}", path.display()))
 }
 
-fn write(path: &Path, content: &str) -> Result<()> {
+pub(crate) fn write(path: &Path, content: &str) -> Result<()> {
     fs::write(path, content).with_context(|| format!("não foi possível gravar {}", path.display()))
 }
 
@@ -9098,7 +9139,7 @@ fn is_manual_evidence(line: &str, manual: &str) -> bool {
 
 /// Item de "Evidências" no formato "- `arquivo` (tipo): resto", como (arquivo, tipo, resto).
 /// Nome de evidência válido: só o nome do arquivo, fora das pastas da execução.
-fn is_valid_evidence_name(name: &str) -> bool {
+pub(crate) fn is_valid_evidence_name(name: &str) -> bool {
     !name.contains('/') && !name.starts_with('.') && name != "baseline" && name != "validation"
 }
 
@@ -9622,7 +9663,7 @@ fn evidence_label(entries: &[EvidenceEntry], name: &str) -> String {
 }
 
 /// `EV-` seguido só de dígitos, ao menos um.
-fn is_evidence_id(text: &str) -> bool {
+pub(crate) fn is_evidence_id(text: &str) -> bool {
     text.strip_prefix("EV-")
         .is_some_and(|digits| !digits.is_empty() && digits.chars().all(|c| c.is_ascii_digit()))
 }
@@ -9677,12 +9718,10 @@ fn normalized_reason(reason: &str) -> String {
 }
 
 /// Arquivo da tarefa em pasta com uma linha por evidência conferida, recusada ou retirada.
-const REVIEWS_FILE: &str = "conferencias.md";
+pub(crate) const REVIEWS_FILE: &str = "conferencias.md";
 
 /// ID da conferência de um arquivo que saiu de "Evidências" (RF-05 da SPEC-061).
-const REMOVED_ID: &str = "-";
-const REVIEWS_HEADER: &str =
-    "| ID | Arquivo | Estado | sha256 | Data | Origem | Texto |\n|---|---|---|---|---|---|---|\n";
+pub(crate) const REMOVED_ID: &str = "-";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum ReviewAction {
@@ -9704,7 +9743,7 @@ pub(crate) enum ReviewOrigin {
 }
 
 impl ReviewOrigin {
-    fn as_str(self) -> &'static str {
+    pub(crate) fn as_str(self) -> &'static str {
         match self {
             Self::Chat => "chat",
             Self::Painel => "painel",
@@ -9714,49 +9753,6 @@ impl ReviewOrigin {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum ReviewMark {
-    Accepted,
-    Rejected,
-    Withdrawn,
-    /// Conferência de um arquivo que saiu de "Evidências": fica no histórico e não conta.
-    Removed,
-}
-
-impl ReviewMark {
-    fn as_str(self) -> &'static str {
-        match self {
-            Self::Accepted => "conferida",
-            Self::Rejected => "recusada",
-            Self::Withdrawn => "retirada",
-            Self::Removed => "removida",
-        }
-    }
-
-    fn parse(text: &str) -> Option<Self> {
-        [
-            Self::Accepted,
-            Self::Rejected,
-            Self::Withdrawn,
-            Self::Removed,
-        ]
-        .into_iter()
-        .find(|mark| mark.as_str() == text)
-    }
-}
-
-/// Uma linha do `conferencias.md`: a decisão do usuário sobre uma evidência.
-#[derive(Debug, Clone)]
-pub(crate) struct ReviewRecord {
-    pub id: String,
-    pub name: String,
-    pub mark: ReviewMark,
-    pub hash: String,
-    pub date: String,
-    pub origin: String,
-    pub text: String,
-}
-
 /// Pedido de conferência, recusa ou retirada de uma evidência; `evidence` é `EV-NN` ou o arquivo.
 pub(crate) struct ReviewRequest<'a> {
     pub spec: &'a str,
@@ -9764,6 +9760,7 @@ pub(crate) struct ReviewRequest<'a> {
     pub evidence: &'a str,
     pub action: ReviewAction,
     pub text: &'a str,
+    pub marks: Option<&'a Marks>,
     pub origin: ReviewOrigin,
     pub expected_hash: Option<&'a str>,
 }
@@ -9786,6 +9783,7 @@ pub(crate) enum ReviewError {
     Changed(String),
     Closed(String),
     NothingToWithdraw(String),
+    InvalidMarks(String),
     Other(anyhow::Error),
 }
 
@@ -9817,7 +9815,8 @@ impl std::fmt::Display for ReviewError {
             Self::TaskNotFound(message)
             | Self::UnknownEvidence(message)
             | Self::NotReviewable(message)
-            | Self::Closed(message) => write!(formatter, "{message}"),
+            | Self::Closed(message)
+            | Self::InvalidMarks(message) => write!(formatter, "{message}"),
             Self::Other(error) => write!(formatter, "{error}"),
         }
     }
@@ -9929,7 +9928,7 @@ fn finding_signature(task: &str, summary: &str) -> String {
 }
 
 /// Células de uma linha de tabela, com `\|` lido como `|`.
-fn record_cells(line: &str) -> Vec<String> {
+pub(crate) fn record_cells(line: &str) -> Vec<String> {
     let trimmed = line.trim();
     let inner = trimmed.strip_prefix('|').unwrap_or(trimmed);
     let inner = inner.strip_suffix('|').unwrap_or(inner);
@@ -10077,96 +10076,11 @@ fn mark_previous_snippet(text: &str, adjustment: u64) -> String {
     }
 }
 
-fn write_reviews(task_dir: &Path, records: &[ReviewRecord]) -> Result<()> {
-    let mut text = REVIEWS_HEADER.to_string();
-    for record in records {
-        text.push_str(&format!(
-            "| {} | {} | {} | {} | {} | {} | {} |\n",
-            escape_pipes(&record.id),
-            escape_pipes(&record.name),
-            record.mark.as_str(),
-            escape_pipes(&record.hash),
-            escape_pipes(&record.date),
-            escape_pipes(&record.origin),
-            escape_pipes(&record.text)
-        ));
-    }
-    let temporary = task_dir.join(format!("{REVIEWS_FILE}.tmp"));
-    write(&temporary, &text)?;
-    fs::rename(&temporary, task_dir.join(REVIEWS_FILE))
-        .with_context(|| format!("não foi possível gravar {REVIEWS_FILE}"))
-}
-
 fn review_line(id: &str, mark: ReviewMark, origin: &str) -> String {
     if origin == "autonoma" {
         return format!("{id} {} na condução autônoma", mark.as_str());
     }
     format!("{id} {} no {origin}", mark.as_str())
-}
-
-fn is_review_hash(text: &str) -> bool {
-    (8..=64).contains(&text.len()) && text.chars().all(|c| matches!(c, '0'..='9' | 'a'..='f'))
-}
-
-fn starts_with_date(text: &str) -> bool {
-    let bytes = text.as_bytes();
-    bytes.len() >= 10
-        && bytes[..10]
-            .iter()
-            .enumerate()
-            .all(|(index, byte)| match index {
-                4 | 7 => *byte == b'-',
-                _ => byte.is_ascii_digit(),
-            })
-}
-
-fn parse_review_line(line: &str) -> Option<ReviewRecord> {
-    let cells = record_cells(line);
-    let [id, name, mark, hash, date, origin, text] = cells.as_slice() else {
-        return None;
-    };
-    if !(is_evidence_id(id) || id == REMOVED_ID)
-        || !is_valid_evidence_name(name)
-        || !is_review_hash(hash)
-        || !starts_with_date(date)
-        || !(matches!(origin.as_str(), "chat" | "painel" | "autonoma")
-            || origin == ReviewOrigin::Reaproveitada.as_str())
-    {
-        return None;
-    }
-    Some(ReviewRecord {
-        id: id.clone(),
-        name: name.clone(),
-        mark: ReviewMark::parse(mark)?,
-        hash: hash.clone(),
-        date: date.clone(),
-        origin: origin.clone(),
-        text: text.clone(),
-    })
-}
-
-/// Registros do `conferencias.md`; a linha inválida é ignorada com um aviso (CB-08) e, para o mesmo
-/// arquivo, vale a última linha válida.
-fn parse_reviews(text: &str, task: &str) -> Vec<ReviewRecord> {
-    let mut records: Vec<ReviewRecord> = Vec::new();
-    for (index, line) in text.lines().enumerate() {
-        let line = line.trim();
-        if !line.starts_with('|') || line.starts_with("| ID |") || line.starts_with("|---") {
-            continue;
-        }
-        let Some(record) = parse_review_line(line) else {
-            eprintln!(
-                "Aviso: {REVIEWS_FILE} de {task}, linha {} inválida, ignorada: {line}",
-                index + 1
-            );
-            continue;
-        };
-        match records.iter().position(|other| other.name == record.name) {
-            Some(position) => records[position] = record,
-            None => records.push(record),
-        }
-    }
-    records
 }
 
 /// Motivo de uma linha de rejeição, depois de `): `.

@@ -46,6 +46,20 @@ pub fn must_items(lines: &[&str]) -> Vec<String> {
         .collect()
 }
 
+/// Linhas do item da evidência `name` em "Evidências": a linha sem recuo e as recuadas abaixo dela.
+pub fn evidence_lines<'t>(verification: &'t str, name: &str) -> Vec<&'t str> {
+    let start = format!("- `{name}`");
+    let mut lines = verification
+        .lines()
+        .skip_while(|line| !line.starts_with(&start));
+    let Some(first) = lines.next() else {
+        return Vec::new();
+    };
+    std::iter::once(first)
+        .chain(lines.take_while(|line| is_indented(line)))
+        .collect()
+}
+
 /// Subitem de texto novo sem texto (`  - Objetivo:`), com o nome do campo.
 fn empty_field(line: &str) -> Option<&'static str> {
     if !is_indented(line) {

@@ -7,6 +7,7 @@ use std::path::PathBuf;
 use anyhow::{anyhow, bail, Context, Result};
 use serde_json::{Map, Value};
 
+use super::depend;
 use super::format::{Draft, Round};
 use super::yaml;
 use crate::commands::spec;
@@ -21,6 +22,8 @@ pub struct Reply {
     pub comentario: String,
     pub origem: String,
     pub data: String,
+    /// A marca da resposta de origem quando esta foi dada; vazia sem dependência.
+    pub base: String,
 }
 
 #[derive(Debug, Clone)]
@@ -36,6 +39,10 @@ pub struct Question {
 pub struct QuestionFile {
     pub scope: String,
     pub questions: Vec<Question>,
+}
+
+pub fn question_id(number: u32) -> String {
+    format!("{ID_PREFIX}{number:02}")
 }
 
 /// Caminho do arquivo de perguntas do escopo, ao lado da pasta das decisões.
@@ -82,25 +89,32 @@ impl QuestionFile {
                 round.number
             );
         }
-        let mut next = self
-            .questions
-            .iter()
-            .filter_map(|q| q.number())
-            .max()
-            .unwrap_or(0);
+        let mut next = self.last_number();
         let mut ids = Vec::new();
+        let mut added = Vec::new();
         for draft in round.drafts {
             next += 1;
-            let id = format!("{ID_PREFIX}{next:02}");
+            let id = question_id(next);
             ids.push(id.clone());
-            self.questions.push(Question {
+            added.push(Question {
                 id,
                 round: round.number,
                 draft,
                 replies: Vec::new(),
             });
         }
+        depend::validate(&self.questions, &added)?;
+        self.questions.extend(added);
         Ok(ids)
+    }
+
+    /// O maior número de `Q-NN` do arquivo; 0 sem perguntas.
+    pub fn last_number(&self) -> u32 {
+        self.questions
+            .iter()
+            .filter_map(|q| q.number())
+            .max()
+            .unwrap_or(0)
     }
 
     pub fn find_mut(&mut self, id: &str) -> Option<&mut Question> {
@@ -181,8 +195,11 @@ impl Reply {
             ("comentario", &self.comentario),
             ("origem", &self.origem),
             ("data", &self.data),
+            ("base", &self.base),
         ] {
-            map.insert(key.into(), Value::String(text.clone()));
+            if key != "base" || !text.is_empty() {
+                map.insert(key.into(), Value::String(text.clone()));
+            }
         }
         Value::Object(map)
     }
@@ -201,6 +218,7 @@ impl Reply {
             comentario: text("comentario"),
             origem: text("origem"),
             data: text("data"),
+            base: text("base"),
         }
     }
 }

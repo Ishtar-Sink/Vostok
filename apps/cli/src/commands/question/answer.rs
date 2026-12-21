@@ -2,8 +2,8 @@
 
 use anyhow::{anyhow, bail, Result};
 
-use super::format::Draft;
-use super::store::{file_path, QuestionFile, Reply};
+use super::state::{self, answer_mark, State};
+use super::store::{file_path, Question, QuestionFile, Reply};
 use crate::commands::decision;
 use crate::commands::decision_answer::{current_number, ensure_scope};
 use crate::harness::Harness;
@@ -28,18 +28,25 @@ pub struct AnswerRequest<'a> {
 pub fn run(harness: &Harness, request: AnswerRequest) -> Result<()> {
     ensure_scope(harness, request.scope)?;
     let mut file = QuestionFile::load(harness, request.scope)?;
-    let question = file.find_mut(request.id).ok_or_else(|| {
-        anyhow!(
-            "a pergunta {} não existe em {}; confira os IDs em work/perguntas/{}.yml",
-            request.id,
-            request.scope,
-            request.scope
-        )
-    })?;
+    let index = file
+        .questions
+        .iter()
+        .position(|question| question.id == request.id)
+        .ok_or_else(|| {
+            anyhow!(
+                "a pergunta {} não existe em {}; confira os IDs em work/perguntas/{}.yml",
+                request.id,
+                request.scope,
+                request.scope
+            )
+        })?;
+    ensure_answerable(&file, index)?;
+    let base = origin_mark(&file, index);
+    let question = &mut file.questions[index];
     for spec in &question.draft.specs {
         ensure_scope(harness, spec)?;
     }
-    let (reply, text) = build_reply(&question.id, &question.draft, &request)?;
+    let (reply, text) = build_reply(question, &request, base)?;
     let titulo = question.draft.titulo.clone();
     let targets: Vec<String> = question
         .draft
@@ -63,8 +70,40 @@ pub fn run(harness: &Harness, request: AnswerRequest) -> Result<()> {
     Ok(())
 }
 
+/// Recusa a resposta à pergunta bloqueada ou que não se aplica.
+fn ensure_answerable(file: &QuestionFile, index: usize) -> Result<()> {
+    let status = state::statuses(&file.questions).swap_remove(index);
+    let label = match status.state {
+        State::Blocked => "bloqueada",
+        State::NotApplicable => "não se aplica",
+        _ => return Ok(()),
+    };
+    bail!(
+        "a {} está {label}: {}",
+        file.questions[index].id,
+        status.reason
+    )
+}
+
+/// A marca da resposta da pergunta de origem, para saber depois se ela mudou.
+fn origin_mark(file: &QuestionFile, index: usize) -> String {
+    let Some(dependency) = &file.questions[index].draft.depende else {
+        return String::new();
+    };
+    file.questions
+        .iter()
+        .find(|candidate| candidate.id == dependency.pergunta)
+        .and_then(answer_mark)
+        .unwrap_or_default()
+}
+
 /// A resposta do arquivo e o texto que vai para as decisões.
-fn build_reply(id: &str, draft: &Draft, request: &AnswerRequest) -> Result<(Reply, String)> {
+fn build_reply(
+    question: &Question,
+    request: &AnswerRequest,
+    base: String,
+) -> Result<(Reply, String)> {
+    let (id, draft) = (&question.id, &question.draft);
     let (opcao, texto, mut text) = match &request.pick {
         Pick::Option(raw) => {
             let option = raw.trim().to_uppercase();
@@ -113,6 +152,7 @@ fn build_reply(id: &str, draft: &Draft, request: &AnswerRequest) -> Result<(Repl
         comentario,
         origem: request.origin.to_string(),
         data: utc_datetime(),
+        base,
     };
     Ok((reply, text))
 }

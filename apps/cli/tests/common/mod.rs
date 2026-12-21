@@ -8,6 +8,7 @@ pub mod closing;
 pub mod detail_fixture;
 pub mod golden;
 pub mod metrics;
+pub mod painel_http;
 pub mod questions;
 
 use std::path::{Path, PathBuf};

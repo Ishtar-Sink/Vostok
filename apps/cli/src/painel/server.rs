@@ -8,6 +8,7 @@ use std::thread;
 
 use anyhow::{anyhow, Result};
 
+use super::review_body::ReviewBody;
 use super::{json, json_string, live, not_found, read, safe_segment, text, Painel, Reply, Session};
 use crate::commands::task::{
     review_evidence, ReviewAction, ReviewError, ReviewMark, ReviewOrigin, ReviewOutcome,
@@ -364,20 +365,19 @@ pub fn review_post(
     if safe_segment(spec).is_err() || safe_segment(task).is_err() || !evidence_id {
         return not_found();
     }
-    let Some((review_text, expected_hash)) = review_body(body) else {
-        return text(
-            400,
-            "corpo inválido; envie {\"texto\": \"...\"}; nada foi registrado",
-        );
+    let review = match ReviewBody::parse(body) {
+        Ok(review) => review,
+        Err(message) => return text(400, &message),
     };
     let request = ReviewRequest {
         spec,
         task,
         evidence,
         action,
-        text: &review_text,
+        text: &review.text,
+        marks: review.marks.as_ref(),
         origin: ReviewOrigin::Painel,
-        expected_hash: expected_hash.as_deref(),
+        expected_hash: review.sha256.as_deref(),
     };
     let result = {
         let _guard = WRITE_LOCK
@@ -388,6 +388,7 @@ pub fn review_post(
     match result {
         Ok(outcome) => json(review_json(&outcome)),
         Err(ReviewError::MissingText(_)) => text(400, "informe o texto; nada foi registrado"),
+        Err(error @ ReviewError::InvalidMarks(_)) => text(400, &error.to_string()),
         Err(error @ (ReviewError::TaskNotFound(_) | ReviewError::UnknownEvidence(_))) => {
             text(404, &error.to_string())
         }
@@ -399,24 +400,6 @@ pub fn review_post(
         ) => text(409, &error.to_string()),
         Err(error @ ReviewError::Other(_)) => text(500, &error.to_string()),
     }
-}
-
-/// `texto` e `sha256` do corpo JSON; corpo vazio vale `{}`. `None` para corpo que não é um objeto
-/// ou com um dos dois campos fora de texto.
-fn review_body(body: &[u8]) -> Option<(String, Option<String>)> {
-    if body.iter().all(u8::is_ascii_whitespace) {
-        return Some((String::new(), None));
-    }
-    let value: serde_json::Value = serde_json::from_slice(body).ok()?;
-    let object = value.as_object()?;
-    let field = |name: &str| match object.get(name) {
-        None => Some(None),
-        Some(serde_json::Value::String(value)) => Some(Some(value.clone())),
-        Some(_) => None,
-    };
-    let review_text = field("texto")?.unwrap_or_default();
-    let expected_hash = field("sha256")?;
-    Some((review_text, expected_hash))
 }
 
 fn trusted_request(session: &Session, headers: &PostHeaders) -> bool {

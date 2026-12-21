@@ -114,7 +114,8 @@ fn write_second_round_keeps_the_first_ids() {
 fn write_keeps_the_optional_fields() {
     let project = spec_project();
     let extra = "    hoje: \"Estado de hoje.\"\n    spec_preve: \"O que a spec prevê.\"\n    sugerido_em: \"docs/estudo.md\"\n    codigo: { antes: \"a: 1\", depois: \"a: 2\", linguagem: yaml }\n    exemplo: \"Um exemplo.\"\n    depende: { pergunta: Q-01, opcao: B }\n";
-    write_round(&project, "SPEC-001", &single("1", TWO_OPTIONS, "A", extra)).success();
+    write_round(&project, "SPEC-001", ROUND_TWO).success();
+    write_round(&project, "SPEC-001", &single("2", TWO_OPTIONS, "A", extra)).success();
     let file = fs::read_to_string(questions_file(&project, "SPEC-001")).unwrap();
     for expected in [
         "hoje: \"Estado de hoje.\"",

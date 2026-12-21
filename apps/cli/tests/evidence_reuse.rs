@@ -673,7 +673,7 @@ fn reaproveita_confere_conferencia_levada_da_origem() {
         reviews
             .lines()
             .any(|line| line.starts_with("| EV-01 | saida.txt | conferida |")
-                && line.ends_with("| reaproveitada | reaproveitada de SPEC-001 TASK-01 EV-01 |")),
+                && line.ends_with("reaproveitada | reaproveitada de SPEC-001 TASK-01 EV-01 |  |")),
         "{reviews}"
     );
     let record = reaproveita_ler(&project, "vostok/work/tasks/SPEC-002/TASK-01/registro.md");

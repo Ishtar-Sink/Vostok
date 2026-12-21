@@ -58,6 +58,8 @@ fn project_file(h: &Harness) -> PathBuf {
         research_reason: None,
         rounds: Rounds::default(),
         autonomy: None,
+        paused_at: None,
+        paused_reason: None,
     }
     .save(h)
     .unwrap();

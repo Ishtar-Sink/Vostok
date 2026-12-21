@@ -11,6 +11,7 @@ use clap::Subcommand;
 
 use crate::commands::autonomy;
 use crate::commands::loops::{self, Counters, Observation, Scope, Signal, Target};
+use crate::commands::project_pause;
 use crate::commands::project_wave;
 use crate::commands::spec::{self, frontmatter_put};
 use crate::harness::Harness;
@@ -19,6 +20,9 @@ use crate::support::{
     markdown_cell, markdown_section, markdown_table_rows, render, sha256_hex, utc_date,
     utc_datetime, yaml_escape, yaml_unescape,
 };
+
+use super::project_state::read_state;
+pub use super::project_state::{ProjectState, Rounds};
 
 pub const PROJECT_PREFIX: &str = "PRJ";
 pub const PROJECT_DIGITS: usize = 3;
@@ -103,6 +107,14 @@ pub enum ProjectCommand {
     MarkClear { project_id: String },
     /// Fecha o projeto com todas as specs filhas arquivadas.
     Close { project_id: String },
+    /// Pausa o projeto approved ou clear, com o motivo; não muda o status.
+    Pause {
+        project_id: String,
+        #[arg(long, allow_hyphen_values = true)]
+        motivo: Option<String>,
+    },
+    /// Retoma o projeto pausado, no mesmo status de antes.
+    Resume { project_id: String },
     /// Move o projeto fechado para a pasta de arquivo.
     Archive { project_id: String },
     /// Aval de condução do projeto.
@@ -178,6 +190,10 @@ pub fn run(command: ProjectCommand) -> Result<()> {
         ProjectCommand::Analyze { project_id } => analyze(&harness, &project_id),
         ProjectCommand::MarkClear { project_id } => mark_clear(&harness, &project_id),
         ProjectCommand::Close { project_id } => close(&harness, &project_id),
+        ProjectCommand::Pause { project_id, motivo } => {
+            project_pause::pause(&harness, &project_id, motivo.as_deref())
+        }
+        ProjectCommand::Resume { project_id } => project_pause::resume(&harness, &project_id),
         ProjectCommand::Archive { project_id } => archive(&harness, &project_id),
         ProjectCommand::Autonomy(ProjectAutonomyCommand::Grant {
             project_id,
@@ -209,79 +225,7 @@ pub fn project_dir(harness: &Harness, project_id: &str) -> PathBuf {
 
 // --- Estado ---
 
-#[derive(Debug, Clone, PartialEq, Eq, Default)]
-pub struct Rounds {
-    pub decompose: u32,
-    pub refine: u32,
-    pub analyze: u32,
-    pub refine_open: Option<u32>,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ProjectState {
-    pub id: String,
-    pub title: String,
-    pub status: String,
-    pub created_at: String,
-    pub decomposition_hash: Option<String>,
-    pub approved_hash: Option<String>,
-    pub research: String,
-    pub research_reason: Option<String>,
-    pub rounds: Rounds,
-    pub autonomy: Option<Vec<(String, String)>>,
-}
-
-impl ProjectState {
-    pub fn load(harness: &Harness, project_id: &str) -> Result<ProjectState> {
-        read_state(&existing_project(harness, project_id)?.join(STATE_FILE))
-    }
-
-    /// Regrava o `estado.yml` inteiro, nas chaves e na ordem do template.
-    pub fn save(&self, harness: &Harness) -> Result<()> {
-        let file = project_dir(harness, &self.id).join(STATE_FILE);
-        fs::write(&file, self.render())
-            .with_context(|| format!("não foi possível gravar {}", file.display()))
-    }
-
-    fn render(&self) -> String {
-        let optional = |value: &Option<String>| value.clone().unwrap_or_else(|| "null".into());
-        let mut out = format!(
-            "id: {}\ntitle: \"{}\"\nstatus: {}\ncreated_at: {}\ndecomposition_hash: {}\n\
-             approved_hash: {}\nresearch: {}\nresearch_reason: {}\nrounds:\n  decompose: {}\n  \
-             refine: {}\n  analyze: {}\n  refine_open: {}\n",
-            self.id,
-            yaml_escape(&self.title),
-            self.status,
-            self.created_at,
-            optional(&self.decomposition_hash),
-            optional(&self.approved_hash),
-            self.research,
-            optional(&self.research_reason),
-            self.rounds.decompose,
-            self.rounds.refine,
-            self.rounds.analyze,
-            optional(&self.rounds.refine_open.map(|round| round.to_string())),
-        );
-        match &self.autonomy {
-            None => out.push_str("autonomy: null\n"),
-            Some(entries) => {
-                out.push_str("autonomy:\n");
-                for (key, value) in entries {
-                    out.push_str(&format!("  {key}: {value}\n"));
-                }
-            }
-        }
-        out
-    }
-}
-
-fn read_state(file: &Path) -> Result<ProjectState> {
-    let content = fs::read_to_string(file)
-        .with_context(|| format!("não foi possível ler {}", file.display()))?;
-    Ok(parse_state(&content))
-}
-
-fn existing_project(harness: &Harness, project_id: &str) -> Result<PathBuf> {
+pub(crate) fn existing_project(harness: &Harness, project_id: &str) -> Result<PathBuf> {
     if !is_project_id(project_id) {
         bail!("ID de projeto inválido: '{project_id}'");
     }
@@ -292,74 +236,12 @@ fn existing_project(harness: &Harness, project_id: &str) -> Result<PathBuf> {
     Ok(dir)
 }
 
-fn scalar(value: &str) -> String {
+pub(crate) fn scalar(value: &str) -> String {
     let value = value.trim();
     if value.len() >= 2 && value.starts_with('"') && value.ends_with('"') {
         yaml_unescape(&value[1..value.len() - 1])
     } else {
         value.to_string()
-    }
-}
-
-fn nullable(value: &str) -> Option<String> {
-    let value = scalar(value);
-    (!value.is_empty() && value != "null").then_some(value)
-}
-
-fn parse_state(content: &str) -> ProjectState {
-    let mut top: HashMap<String, String> = HashMap::new();
-    let mut rounds: HashMap<String, String> = HashMap::new();
-    let mut autonomy: Vec<(String, String)> = Vec::new();
-    let mut block = String::new();
-    for line in content.lines() {
-        if line.trim().is_empty() || line.trim_start().starts_with('#') {
-            continue;
-        }
-        let Some((key, value)) = line.split_once(':') else {
-            continue;
-        };
-        if line.starts_with(' ') {
-            let entry = (key.trim().to_string(), value.trim().to_string());
-            match block.as_str() {
-                "rounds" => {
-                    rounds.insert(entry.0, entry.1);
-                }
-                "autonomy" => autonomy.push(entry),
-                _ => {}
-            }
-        } else {
-            block = key.trim().to_string();
-            top.insert(block.clone(), value.trim().to_string());
-        }
-    }
-    let text = |key: &str| top.get(key).map(|value| scalar(value)).unwrap_or_default();
-    let optional = |key: &str| top.get(key).and_then(|value| nullable(value));
-    let round = |key: &str| {
-        rounds
-            .get(key)
-            .and_then(|value| value.parse().ok())
-            .unwrap_or(0)
-    };
-    let autonomy_inline = top.get("autonomy").is_some_and(|value| !value.is_empty());
-    ProjectState {
-        id: text("id"),
-        title: text("title"),
-        status: text("status"),
-        created_at: text("created_at"),
-        decomposition_hash: optional("decomposition_hash"),
-        approved_hash: optional("approved_hash"),
-        research: text("research"),
-        research_reason: optional("research_reason"),
-        rounds: Rounds {
-            decompose: round("decompose"),
-            refine: round("refine"),
-            analyze: round("analyze"),
-            refine_open: rounds
-                .get("refine_open")
-                .and_then(|value| nullable(value))
-                .and_then(|value| value.parse().ok()),
-        },
-        autonomy: (!autonomy_inline && !autonomy.is_empty()).then_some(autonomy),
     }
 }
 
@@ -884,7 +766,7 @@ fn list(harness: &Harness, status_filter: Option<&str>) -> Result<()> {
         rows.push(format!(
             "| {project_id} | {} | {} | {} | {} | {done} de {total} |",
             table_cell(&state.title),
-            state.status,
+            project_pause::list_text(&state),
             children.len(),
             if by_status.is_empty() {
                 "-".into()
@@ -949,7 +831,8 @@ fn status(harness: &Harness, project_id: &str) -> Result<()> {
     let cancelled: Vec<&ChildSpec> = all.iter().filter(|child| child.is_cancelled()).collect();
     let mut out = format!(
         "# {project_id}: {}\n\nStatus: {}\n\n## Specs filhas\n\n",
-        state.title, state.status
+        state.title,
+        project_pause::status_text(&state)
     );
     if children.is_empty() {
         out.push_str("Nenhuma spec filha.\n");

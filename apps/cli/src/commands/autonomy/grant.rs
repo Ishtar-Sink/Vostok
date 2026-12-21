@@ -28,9 +28,23 @@ pub struct Granted {
     pub skipped: Vec<(String, String)>,
 }
 
+fn require_not_paused(state: &ProjectState) -> Result<()> {
+    let Some(paused_at) = &state.paused_at else {
+        return Ok(());
+    };
+    bail!(
+        "o {} está pausado desde {}: {}; retome com vostok project resume {} antes de dar o aval",
+        state.id,
+        paused_at,
+        state.paused_reason.as_deref().unwrap_or("-"),
+        state.id
+    )
+}
+
 fn require_clear(harness: &Harness, project_id: &str) -> Result<()> {
     project::reopen_if_changed(harness, project_id)?;
     let state = ProjectState::load(harness, project_id)?;
+    require_not_paused(&state)?;
     if state.status == CLEAR {
         return Ok(());
     }

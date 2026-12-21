@@ -67,6 +67,8 @@ fn save_project(h: &Harness, autonomy: Option<Vec<(String, String)>>) {
         research_reason: None,
         rounds: Rounds::default(),
         autonomy,
+        paused_at: None,
+        paused_reason: None,
     }
     .save(h)
     .unwrap();

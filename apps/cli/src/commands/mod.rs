@@ -26,6 +26,8 @@ pub mod metrics;
 pub mod painel;
 pub mod plan;
 pub mod project;
+pub mod project_pause;
+pub mod project_state;
 pub mod project_wave;
 pub mod question;
 pub mod record_time;

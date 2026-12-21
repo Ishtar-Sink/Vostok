@@ -4,10 +4,14 @@ import type { WorkParams, WorkState } from '../../shared/work-address';
 import { countedTasks, statusLabel, statusTone } from '../../shared/status';
 import type { BadgeTone } from '../../ui/badge/badge';
 import { byStatusText, projectBadge, projectPhase, specsDone, type ProjectPhase } from '../projects/project-status';
+import { groupByWave, waveNumber, type WaveGroup } from './work-waves';
 
-export type WorkLevel = 'project' | 'spec' | 'task';
+export type WorkLevel = 'project' | 'wave' | 'spec' | 'task';
 
 export const NO_PROJECT_KEY = 'sem-projeto';
+
+/** Linhas só de rótulo: o grupo "Specs sem projeto" e a onda. Sem selo, pendência nem Abrir. */
+export const isHeading = (row: WorkRow): boolean => row.group === true || row.level === 'wave';
 
 export interface WorkRow {
   key: string;
@@ -50,11 +54,11 @@ const TYPE_LABELS: Record<string, string> = { feature: 'Recurso', improvement: '
 
 const countText = (count: number, one: string, many: string) => `${String(count)} ${count === 1 ? one : many}`;
 
-/** O que a coluna Progresso escreve ao lado do anel: "8 de 16 specs" ou "sem specs" no projeto, "0 de 7 tarefas" ou "sem tarefas" na spec, "N specs" no grupo e nada na tarefa, em que o total é ela mesma. */
+/** O que a coluna Progresso escreve ao lado do anel: "8 de 16 specs" ou "sem specs" no projeto, "N de M specs" na onda, "0 de 7 tarefas" ou "sem tarefas" na spec, "N specs" no grupo e nada na tarefa, em que o total é ela mesma. */
 export function progressText(row: WorkRow): string {
   if (row.group) return countText(row.total, 'spec', 'specs');
   if (row.level === 'task') return '';
-  if (row.level === 'project') return row.total === 0 ? 'sem specs' : `${String(row.done)} de ${countText(row.total, 'spec', 'specs')}`;
+  if (row.level === 'project' || row.level === 'wave') return row.total === 0 ? 'sem specs' : `${String(row.done)} de ${countText(row.total, 'spec', 'specs')}`;
   return row.total === 0 ? 'sem tarefas' : `${String(row.done)} de ${countText(row.total, 'tarefa', 'tarefas')}`;
 }
 
@@ -203,10 +207,35 @@ function selectSpecs(entries: SpecEntry[], params: WorkParams, phases: Phases): 
 
 /** Árvore, lista e contagem do trabalho: o conjunto definido por estado, nível, pendência e busca. */
 export function buildWork(projects: ProjectSummary[] | undefined, overview: Partial<Overview>, params: WorkParams): Work {
+  const entries = entriesOf(overview);
   const phases = phasesOf(projects);
-  const selected = selectSpecs(entriesOf(overview), params, phases);
+  const selected = selectSpecs(entries, params, phases);
   const projectIds = new Set((projects ?? []).map((project) => project.id));
   const specsOf = (projectId: string) => selected.filter((entry) => entry.meta.parent === projectId);
+  /** Todas as specs do projeto, abertas e arquivadas, para o progresso da onda inteira (RF-09). */
+  const allOf = (projectId: string) => entries.filter((entry) => entry.meta.parent === projectId).map((entry) => entry.meta);
+  const isWaved = (projectId: string) => projectIds.has(projectId) && allOf(projectId).some((meta) => waveNumber(meta) !== null);
+  const wavesOf = (projectId: string) => groupByWave(specsOf(projectId), allOf(projectId));
+  const waveRow = (projectId: string, group: WaveGroup<SpecEntry>): WorkRow => ({
+    key: `${projectId}/${group.slug}`,
+    level: 'wave',
+    id: group.title,
+    title: group.title,
+    detail: [],
+    status: '',
+    statusLabel: '',
+    tone: 'neutral',
+    parent: projectId,
+    done: group.done,
+    total: group.total,
+    href: '',
+    depth: 1,
+    hasChildren: true,
+    archived: false,
+    pendency: '',
+    wave: '',
+    persona: '',
+  });
   const showsEmpty = params.state === 'andamento' && params.search.trim() === '' && !params.pending;
   const visibleProjects = (projects ?? []).filter((project) => specsOf(project.id).length > 0 || (showsEmpty && phases.get(project.id) === 'running'));
 
@@ -261,9 +290,16 @@ export function buildWork(projects: ProjectSummary[] | undefined, overview: Part
 
   const childrenOf = (key: string): WorkRow[] => {
     if (key === NO_PROJECT_KEY) return loose.map((entry) => specRow(entry, 1));
-    if (projectIds.has(key)) return specsOf(key).map((entry) => specRow(entry, 1));
+    if (projectIds.has(key)) {
+      const groups = wavesOf(key);
+      return groups.length > 0 ? groups.map((group) => waveRow(key, group)) : specsOf(key).map((entry) => specRow(entry, 1));
+    }
+    const [projectId = '', slug = ''] = key.split('/');
+    const group = projectIds.has(projectId) ? wavesOf(projectId).find((item) => item.slug === slug) : undefined;
+    if (group) return group.items.map((entry) => specRow(entry, 2));
     const spec = selected.find((entry) => entry.meta.id === key);
-    return spec ? spec.tasks.map((task) => taskRow(key, task, 2, spec.kind === 'archived')) : [];
+    const depth = spec?.meta.parent && isWaved(spec.meta.parent) ? 3 : 2;
+    return spec ? spec.tasks.map((task) => taskRow(key, task, depth, spec.kind === 'archived')) : [];
   };
 
   const list =

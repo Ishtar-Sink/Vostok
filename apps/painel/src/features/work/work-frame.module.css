@@ -46,6 +46,7 @@
   .tableWrap td:not([data-primary]) { overflow-wrap: normal; }
   .tableWrap td:empty { display: none; }
   .item { display: flex; min-width: 0; }
+  .item { padding-left: calc(var(--depth) * var(--s3)); }
   .tableWrap tr:has(.open) { position: relative; overflow: hidden; padding-right: calc(44px + var(--s4)); }
   .tableWrap td:has(> .open) { position: absolute; top: 0; right: 0; bottom: 0; width: 44px; min-width: 0; }
   .tableWrap td:has(> .open)::before { content: none; }

@@ -29,21 +29,21 @@ export function ActionText({ action, place }: { action: TaskAction; place: 'tabl
   return text === null ? null : <ToneText tone={action.tone}>{text}</ToneText>;
 }
 
-/** Célula Item: seta só no projeto, chip do nível, ID e título juntos (sem link), recuados pela profundidade; o pai e os detalhes vão na linha de apoio. */
+/** Célula Item: seta no projeto e na onda, chip do nível, ID e título juntos (sem link), recuados pela profundidade; o pai e os detalhes vão na linha de apoio. */
 export function ItemCell({ row, open = false, onToggle, withParent = false }: ItemCellProps) {
   return (
     <span className={styles.item} style={{ '--depth': row.depth } as CSSProperties}>
       {onToggle ? (
-        row.level === 'project' && row.hasChildren ? (
+        (row.level === 'project' || row.level === 'wave') && row.hasChildren ? (
           <IconButton aria-label={`${open ? 'Fechar' : 'Abrir'} os filhos de ${row.id}`} aria-expanded={open} icon={open ? <ChevronDownIcon /> : <ChevronRightIcon />} onClick={() => onToggle(row.key)} />
         ) : (
           <span className={styles.twistSpace} />
         )
       ) : null}
-      {row.group ? null : <LevelChip level={row.level} />}
+      {row.group || row.level === 'wave' ? null : <LevelChip level={row.level} />}
       <span className={styles.titleCell}>
         <span className={styles.itemTop}>
-          {row.group ? null : <WorkId>{row.id}</WorkId>}
+          {row.group || row.level === 'wave' ? null : <WorkId>{row.id}</WorkId>}
           <span className={styles.title}>{row.title}</span>
         </span>
         {withParent || row.detail.length > 0 ? (

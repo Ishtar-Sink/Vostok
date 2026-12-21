@@ -3,10 +3,14 @@ import { readTextPreview } from '../../../shared/api';
 import { onLinkClick } from '../../../shared/router';
 import { Badge, type BadgeTone } from '../../../ui/badge/badge';
 import { Button } from '../../../ui/button/button';
+import type { ReviewValue } from '../../../ui';
 import { IconButton } from '../../../ui/icon-button/icon-button';
 import { CATEGORIES, type EvidenceEntry } from '../evidence-list/evidence-items';
 import { EvidenceViewer, TEXT, type TextState } from './evidence-viewer';
 import { nextToReview } from './next-to-review';
+import { DecisionPanel } from './decision-panel';
+import { RichSide } from './rich-side';
+import type { Marks } from './review-marks';
 import { ReviewFrame, type ReviewFrameProps } from './review-frame';
 import { ReviewActions, type ReviewAction } from './review-actions';
 import { ReviewExplanation, type CheckField } from './review-explanation';
@@ -15,6 +19,7 @@ import styles from './evidence-review.module.css';
 
 const COPY_MESSAGE_MS = 1500;
 const MOBILE = '(max-width: 760px)';
+const NO_MARKS: Marks = {};
 const NO_TEXT: TextState = { value: null, total: null, failed: false };
 
 function statusBadge(entry: EvidenceEntry): { label: string; tone: BadgeTone } {
@@ -24,6 +29,10 @@ function statusBadge(entry: EvidenceEntry): { label: string; tone: BadgeTone } {
   const category = CATEGORIES.find((item) => item.id === entry.category);
   const label = status === 'a conferir' ? 'A conferir' : status === 'recusada' ? 'Recusada' : 'Conferida';
   return { label, tone: category?.tone ?? 'neutral' };
+}
+
+function isRich({ notes }: EvidenceEntry): boolean {
+  return Boolean(notes.objective || notes.done || notes.must?.length || notes.failsIf || notes.edges);
 }
 
 function readsText(entry: EvidenceEntry): boolean {
@@ -141,6 +150,18 @@ export function ReviewViewer({ spec, task, taskStatus, entries, current, onNavig
   const [active, setActive] = useState<{ field: CheckField; id: string } | null>(null);
   const [pane, setPane] = useState<ReviewFrameProps['pane']>('side');
   const { message, copy } = useCopyMessage();
+  const [held, setHeld] = useState<{ name: string; marks: Marks }>({ name: current.name, marks: {} });
+  const marks = held.name === current.name ? held.marks : NO_MARKS;
+  const must = current.notes.must ?? [];
+  const rich = isRich(current);
+  const editable = current.review?.status === 'a conferir' && taskStatus !== 'done' && !archived;
+
+  function mark(item: number, value: ReviewValue | null) {
+    const next = { ...marks };
+    if (value === null) delete next[item];
+    else next[item] = value;
+    setHeld({ name: current.name, marks: next });
+  }
 
   useEffect(() => {
     setActive(null);
@@ -165,7 +186,7 @@ export function ReviewViewer({ spec, task, taskStatus, entries, current, onNavig
         ? 'Lendo o log…'
         : '';
 
-  const marks = useMemo(() => {
+  const lineMarks = useMemo(() => {
     const map = new Map<number, 'good' | 'bad'>();
     for (const check of checks.excerpt) if (check.tone === 'good') for (const line of check.lines) map.set(line, 'good');
     // a falha vence quando a mesma linha é trecho e falha
@@ -243,6 +264,7 @@ export function ReviewViewer({ spec, task, taskStatus, entries, current, onNavig
   }
 
   const badge = statusBadge(current);
+  const evidenceViewer = <EvidenceViewer entry={current} text={text} hits={hits} marks={lineMarks} version={reload} />;
 
   return (
     <ReviewFrame
@@ -258,10 +280,19 @@ export function ReviewViewer({ spec, task, taskStatus, entries, current, onNavig
       side={
         <>
           {origin ? <OriginLine spec={spec} task={task} taskTitle={origin.taskTitle} /> : null}
-          <ReviewExplanation key={current.name} exitCode={exitCodeOf(text.value)} onSeek={seek} entry={current} checks={checks} logNote={logNote} active={active} onSelect={select} copied={message} />
+          {rich ? <RichSide entry={current} log={text.value} /> : null}
+          <ReviewExplanation key={current.name} hideCovers={rich} exitCode={exitCodeOf(text.value)} onSeek={seek} entry={current} checks={checks} logNote={logNote} active={active} onSelect={select} copied={message} />
         </>
       }
-      main={<EvidenceViewer entry={current} text={text} hits={hits} marks={marks} version={reload} />}
+      main={
+        rich ? (
+          <DecisionPanel entry={current} marks={marks} editable={editable} onMark={mark}>
+            {evidenceViewer}
+          </DecisionPanel>
+        ) : (
+          evidenceViewer
+        )
+      }
       footer={
         <>
           <nav aria-label="Navegar entre as evidências" className={styles.nav}>
@@ -289,6 +320,8 @@ export function ReviewViewer({ spec, task, taskStatus, entries, current, onNavig
               shortcut={shortcut}
               onSkip={queue?.onSkip}
               keys={Boolean(queue)}
+              must={editable ? must.length : undefined}
+              marks={editable ? marks : undefined}
             />
           ) : null}
         </>

@@ -8,11 +8,9 @@ use std::process::Command;
 use anyhow::{bail, Context, Result};
 use clap::Subcommand;
 
-use super::decision_answer::{
-    answers, current_answers, ensure_scope, project_current_answer, Answer,
-};
+use super::decision_answer::{answers, ensure_scope, repeated_notice};
 use super::decision_config::{external_effects, required_checks};
-use crate::commands::loops::{self, Observation, Scope, Signal, Target};
+use crate::commands::loops::{self, Scope};
 use crate::commands::spec::{self, AutonomyState};
 use crate::harness::Harness;
 use crate::support::{is_kebab_case, markdown_cell, markdown_table_rows, utc_datetime};
@@ -92,7 +90,13 @@ pub fn run(command: DecisionCommand) -> Result<()> {
             pergunta,
             resposta,
             substitui,
-        } => answer(&harness, &spec_id, &pergunta, &resposta, substitui),
+        } => {
+            print!(
+                "{}",
+                answer(&harness, &spec_id, &pergunta, &resposta, substitui)?
+            );
+            Ok(())
+        }
         DecisionCommand::Report { spec_id } => report(&harness, &spec_id),
     }
 }
@@ -341,13 +345,14 @@ pub(super) fn row_parts(row: &str) -> Option<RowParts> {
     })
 }
 
+/// Grava a resposta e devolve os avisos em texto; quem chama decide se os imprime.
 pub(crate) fn answer(
     harness: &Harness,
     spec_id: &str,
     pergunta: &str,
     resposta: &str,
     substitui: Option<u64>,
-) -> Result<()> {
+) -> Result<String> {
     let pergunta = pergunta.trim();
     let resposta = resposta.trim();
     if pergunta.is_empty() {
@@ -356,7 +361,7 @@ pub(crate) fn answer(
     if resposta.is_empty() {
         bail!("a resposta não pode ficar vazia");
     }
-    let is_project = ensure_scope(harness, spec_id)?;
+    ensure_scope(harness, spec_id)?;
     let content = fs::read_to_string(decisions_path(harness, spec_id)?).unwrap_or_default();
     let existing = answers(&content);
     if let Some(n) = substitui {
@@ -372,11 +377,6 @@ pub(crate) fn answer(
         }
     }
     let signature = loops::signature(&[pergunta]);
-    let current: Vec<&Answer> = if substitui.is_some() {
-        Vec::new()
-    } else {
-        current_answers(&existing, &signature)
-    };
     let mut fonte = format!("{ANSWER_SOURCE}, assinatura {signature}");
     if let Some(n) = substitui {
         fonte.push_str(&format!(", substitui {n}"));
@@ -389,52 +389,13 @@ pub(crate) fn answer(
         "-",
         &fonte,
     )?;
-    match substitui {
-        Some(n) => println!("Resposta {number} registrada em {relative} (substitui a {n})."),
-        None => println!("Resposta {number} registrada em {relative}."),
-    }
-    if let Some(last) = current.last() {
-        println!("Já respondida na resposta {}: {}", last.number, last.text);
-        let scope = if is_project {
-            Scope::Project(spec_id.into())
-        } else {
-            Scope::Spec(spec_id.into())
-        };
-        let volta = loops::observe(
-            harness,
-            &scope,
-            Observation {
-                signal: Signal::RepeatedQuestion,
-                target: Target::Spec(spec_id.into()),
-                signature,
-                count: current.len() as u32 + 1,
-                detail: format!("resposta vigente {}: {}", last.number, last.text),
-            },
-        );
-        if let Some(volta) = volta {
-            print!("{}", loops::block_for(harness, &scope, &[volta]));
-        }
-    } else if substitui.is_none() && !is_project {
-        if let Some((parent, n, text)) = project_current_answer(harness, spec_id, &signature) {
-            println!("Já respondida no {parent}, resposta {n}: {text}");
-            let scope = Scope::Project(parent.clone());
-            let volta = loops::observe(
-                harness,
-                &scope,
-                Observation {
-                    signal: Signal::RepeatedQuestion,
-                    target: Target::Spec(spec_id.into()),
-                    signature,
-                    count: 2,
-                    detail: format!("resposta vigente do {parent}, {n}: {text}"),
-                },
-            );
-            if let Some(volta) = volta {
-                print!("{}", loops::block_for(harness, &scope, &[volta]));
-            }
-        }
-    }
-    Ok(())
+    Ok(match substitui {
+        Some(n) => format!("Resposta {number} registrada em {relative} (substitui a {n}).\n"),
+        None => format!(
+            "Resposta {number} registrada em {relative}.\n{}",
+            repeated_notice(harness, spec_id, &existing, &signature)
+        ),
+    })
 }
 
 fn within(date: &str, since: &str, until: Option<&str>) -> bool {

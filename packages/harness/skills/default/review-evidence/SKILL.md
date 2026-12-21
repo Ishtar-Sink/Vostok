@@ -3,7 +3,7 @@ name: review-evidence
 description: "Trata de uma vez o lote de tarefas cujas evidências o usuário conferiu: monta o lote com vostok task reviews, pergunta uma única vez pelo que ficou sem decisão, finaliza em sequência as tarefas aceitas pelos passos da finish-task, corrige as recusadas pelos passos da execute-task e responde com a tabela do lote. Use quando o usuário avisar que conferiu evidências no painel, como \"conferi\", \"conferi a TASK-03 e a TASK-05\" ou \"conferi a SPEC-052\", para tratar o lote de tarefas de uma vez."
 allowed-tools: Read Edit Write Glob Grep Bash
 metadata:
-  version: "1.1.0"
+  version: "1.2.0"
   author: "Victor Batalha"
   scripts: "vostok context load, vostok task reviews, vostok task evidence, vostok task advance, vostok task wave advance, vostok task status"
   templates: "templates/responses/question.md templates/responses/blocker.md templates/responses/completion.md"
@@ -33,6 +33,7 @@ Esta skill atua como QA, carregada no passo 1 pelo `vostok context load`. Na cor
 [review-evidence-04]: Uma tarefa bloqueada (falha de teste, regressão ou critério sem comprovação) para só ela: as demais do lote seguem, e o bloqueio vai para a resposta (RN-04).
 [review-evidence-05]: Os passos e as regras da `finish-task` e da `execute-task` valem dentro do lote. Esta skill só os orquestra e não pula nenhum deles (RN-05).
 [review-evidence-06]: Não faça commit nem stage, e não finalize a spec. Commit e finalização da spec são pedidos separados do usuário.
+[review-evidence-07]: As marcas dos itens do `Deve:` são do usuário: registre só as que ele disse, item a item, e nunca marque por conta própria nem a partir de um aval genérico. A evidência sem `Deve:` é conferida como hoje, sem `--marcas` (RF-40, RF-42).
 
 ## Checklist
 
@@ -84,14 +85,16 @@ A ação de cada tarefa vem do `Plano do lote` do passo 2; as definições abaix
 
 Sem evidência a conferir no lote, pule para o passo 5.
 
-Faça uma única pergunta, com o template `question`, só pelas evidências da coluna "A conferir", agrupadas por tarefa no formato da `execute-task`: um bloco por tarefa (`TASK-NN — título`) e, em cada bloco, cada evidência pelo ID e pelo título (`EV-02 Menu da conta aberto a 1280 px`), com o que olhar nela (o subitem `Trecho`). Não anexe nem cole o arquivo: o usuário confere no painel.
+Faça uma única pergunta, com o template `question`, só pelas evidências da coluna "A conferir", agrupadas por tarefa no formato da `execute-task`: um bloco por tarefa (`TASK-NN — título`) e, em cada bloco, cada evidência pelo ID e pelo título (`EV-02 Menu da conta aberto a 1280 px`), com o que olhar nela (o subitem `Trecho`). Na evidência que tem os subitens `Objetivo:`, `Feito:`, `Deve:`, `Falha se:` ou `Bordas:`, mostre também cada um que ela tem, em linha própria: o objetivo, o que foi feito, os itens do `Deve:` com a numeração do arquivo (1, 2, 3...), o que conta como falha e os casos de borda; o subitem que a evidência não tem fica de fora. Não anexe nem cole o arquivo: o usuário confere no painel.
 
 Com a resposta:
 
-- Evidência aceita: `vostok task evidence <SPEC_ID> <TASK_ID> --reviewed <EV-NN> --motivo "<palavras do usuário>"`.
-- Evidência recusada: `vostok task evidence <SPEC_ID> <TASK_ID> --rejected <EV-NN> --motivo "<motivo do usuário>"`. A tarefa passa a ser recusada.
+- Evidência aceita, sem `Deve:`: `vostok task evidence <SPEC_ID> <TASK_ID> --reviewed <EV-NN> --motivo "<palavras do usuário>"`.
+- Evidência recusada, sem `Deve:`: `vostok task evidence <SPEC_ID> <TASK_ID> --rejected <EV-NN> --motivo "<motivo do usuário>"`. A tarefa passa a ser recusada.
+- Evidência aceita, com `Deve:`: o usuário diz a marca de cada item, `ok`, `falhou` ou `na` (não se aplica), e o aceite pede todos os itens marcados e nenhuma com `falhou`. Grave com `vostok task evidence <SPEC_ID> <TASK_ID> --reviewed <EV-NN> --marcas "1:ok,2:na" --motivo "<palavras do usuário>"`, no formato `item:marca` separado por vírgula (por exemplo `--marcas "1:ok,2:falhou,3:na"`), num comando por evidência. Falta de marca no aceite: pergunte as marcas que faltam com o template `question`, sem registrar nada.
+- Evidência recusada, com `Deve:`: marque o que o usuário disse e grave com `vostok task evidence <SPEC_ID> <TASK_ID> --rejected <EV-NN> --marcas "1:ok,2:falhou" --motivo "<motivo do usuário>"`; o comando grava o motivo começando pelos itens que falharam. A tarefa passa a ser recusada.
 - O usuário diz que conferiu no painel: rode o `vostok task reviews` do passo 2 de novo e separe as tarefas outra vez, sem registrar nada.
-- Aval genérico ("pode marcar", "tudo certo"): confirme com o template `question` a quais tarefas e evidências ele vale antes de registrar, como na `execute-task`.
+- Aval genérico ("pode marcar", "tudo certo"): confirme com o template `question` a quais tarefas e evidências ele vale antes de registrar, como na `execute-task`. Na evidência com `Deve:`, o aval genérico não basta: pergunte as marcas dos itens.
 - Tarefa que a resposta não citou: fica como `aguardando decisão` e não é tratada neste pedido (CB-04).
 
 ### 5. Finalizar as aceitas

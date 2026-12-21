@@ -53,6 +53,16 @@ pub fn statuses(questions: &[Question]) -> Vec<Status> {
         .collect()
 }
 
+/// Os IDs das perguntas pendentes, em ordem; o primeiro é a próxima a responder.
+pub fn pending_ids<'a>(questions: &'a [Question], statuses: &[Status]) -> Vec<&'a str> {
+    questions
+        .iter()
+        .zip(statuses)
+        .filter(|(_, status)| status.state == State::Pending)
+        .map(|(question, _)| question.id.as_str())
+        .collect()
+}
+
 fn status_of(questions: &[Question], index: usize, depth: usize) -> Status {
     let question = &questions[index];
     let answered = !question.replies.is_empty();

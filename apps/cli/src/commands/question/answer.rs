@@ -1,7 +1,10 @@
 //! `question answer`: grava a resposta no arquivo do escopo e a registra em `work/decisoes/`.
 
+use std::fmt;
+
 use anyhow::{anyhow, bail, Result};
 
+use super::inherited;
 use super::state::{self, answer_mark, State};
 use super::store::{file_path, Question, QuestionFile, Reply};
 use crate::commands::decision;
@@ -23,51 +26,126 @@ pub struct AnswerRequest<'a> {
     pub pick: Pick<'a>,
     pub comment: &'a str,
     pub origin: &'a str,
+    /// Hash do arquivo de perguntas que o usuário viu; `None` aceita qualquer versão.
+    pub expected_sha256: Option<&'a str>,
+}
+
+/// Por que a resposta não foi gravada; cada causa tem um código HTTP próprio no painel.
+pub enum AnswerError {
+    /// O escopo ou a pergunta não existe, ou a herdada não vale para a spec.
+    NotFound(anyhow::Error),
+    /// O arquivo do escopo mudou depois de lido por quem responde.
+    Changed(String),
+    /// A resposta não serve para a pergunta.
+    Refused(anyhow::Error),
+    /// Falha de leitura ou de gravação.
+    Other(anyhow::Error),
+}
+
+impl fmt::Display for AnswerError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            AnswerError::Changed(scope) => write!(
+                f,
+                "as perguntas de {scope} mudaram depois de abertas; recarregue"
+            ),
+            AnswerError::NotFound(error)
+            | AnswerError::Refused(error)
+            | AnswerError::Other(error) => write!(f, "{error:#}"),
+        }
+    }
+}
+
+impl From<AnswerError> for anyhow::Error {
+    fn from(error: AnswerError) -> Self {
+        match error {
+            changed @ AnswerError::Changed(_) => anyhow!("{changed}"),
+            AnswerError::NotFound(error)
+            | AnswerError::Refused(error)
+            | AnswerError::Other(error) => error,
+        }
+    }
+}
+
+/// A resposta gravada: o escopo dono da pergunta, o ID nele e os avisos das decisões.
+pub struct Recorded {
+    pub scope: String,
+    pub id: String,
+    pub notices: String,
 }
 
 pub fn run(harness: &Harness, request: AnswerRequest) -> Result<()> {
-    ensure_scope(harness, request.scope)?;
-    let mut file = QuestionFile::load(harness, request.scope)?;
-    let index = file
-        .questions
-        .iter()
-        .position(|question| question.id == request.id)
-        .ok_or_else(|| {
-            anyhow!(
-                "a pergunta {} não existe em {}; confira os IDs em work/perguntas/{}.yml",
-                request.id,
-                request.scope,
-                request.scope
-            )
-        })?;
-    ensure_answerable(&file, index)?;
-    let base = origin_mark(&file, index);
-    let question = &mut file.questions[index];
-    for spec in &question.draft.specs {
-        ensure_scope(harness, spec)?;
-    }
-    let (reply, text) = build_reply(question, &request, base)?;
-    let titulo = question.draft.titulo.clone();
-    let targets: Vec<String> = question
-        .draft
-        .specs
-        .iter()
-        .cloned()
-        .chain([request.scope.to_string()])
-        .collect();
-    question.replies.push(reply);
-    for target in &targets {
-        let previous = current_number(harness, target, &titulo)?;
-        decision::answer(harness, target, &titulo, &text, previous)?;
-    }
-    file.save(harness)?;
-    let path = file_path(harness, request.scope)?;
+    let recorded = record(harness, &request)?;
+    print!("{}", recorded.notices);
+    let path = file_path(harness, &recorded.scope)?;
     let relative = path.strip_prefix(&harness.root).unwrap_or(&path).display();
     println!(
         "Resposta de {} gravada em {relative} (origem {}).",
-        request.id, request.origin
+        recorded.id, request.origin
     );
     Ok(())
+}
+
+/// Grava a resposta sem escrever no terminal: no painel, a saída fechada derrubaria a gravação no
+/// meio.
+pub fn record(harness: &Harness, request: &AnswerRequest) -> Result<Recorded, AnswerError> {
+    let (scope, id) = inherited::resolve(harness, request.scope, request.id)?;
+    ensure_scope(harness, &scope).map_err(AnswerError::NotFound)?;
+    let mut file = QuestionFile::load(harness, &scope).map_err(AnswerError::Other)?;
+    let index = file
+        .questions
+        .iter()
+        .position(|question| question.id == id)
+        .ok_or_else(|| {
+            AnswerError::NotFound(anyhow!(
+                "a pergunta {id} não existe em {scope}; confira os IDs em work/perguntas/{scope}.yml"
+            ))
+        })?;
+    if request
+        .expected_sha256
+        .is_some_and(|expected| expected != file.sha256)
+    {
+        return Err(AnswerError::Changed(scope));
+    }
+    let answer = checked_reply(harness, &file, index, request).map_err(AnswerError::Refused)?;
+    let notices = register(harness, &mut file, index, answer).map_err(AnswerError::Other)?;
+    Ok(Recorded { scope, id, notices })
+}
+
+/// Confere a pergunta e a escolha; devolve a resposta do arquivo e o texto das decisões.
+fn checked_reply(
+    harness: &Harness,
+    file: &QuestionFile,
+    index: usize,
+    request: &AnswerRequest,
+) -> Result<(Reply, String)> {
+    ensure_answerable(file, index)?;
+    let question = &file.questions[index];
+    for spec in &question.draft.specs {
+        ensure_scope(harness, spec)?;
+    }
+    build_reply(question, request, origin_mark(file, index))
+}
+
+/// Grava a resposta nas decisões do escopo e das specs citadas e no arquivo de perguntas; devolve
+/// os avisos das decisões.
+fn register(
+    harness: &Harness,
+    file: &mut QuestionFile,
+    index: usize,
+    (reply, text): (Reply, String),
+) -> Result<String> {
+    let scope = file.scope.clone();
+    let question = &mut file.questions[index];
+    question.replies.push(reply);
+    let titulo = &question.draft.titulo;
+    let mut notices = String::new();
+    for target in question.draft.specs.iter().chain([&scope]) {
+        let previous = current_number(harness, target, titulo)?;
+        notices.push_str(&decision::answer(harness, target, titulo, &text, previous)?);
+    }
+    file.save(harness)?;
+    Ok(notices)
 }
 
 /// Recusa a resposta à pergunta bloqueada ou que não se aplica.

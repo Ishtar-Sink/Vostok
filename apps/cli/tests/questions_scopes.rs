@@ -4,29 +4,11 @@ mod common;
 
 use std::fs;
 
-use common::questions::{question_block, questions_file, round_of, write_round, ROUND_TWO};
+use common::questions::{
+    project_with_specs, question_block, questions_file, round_of, with_specs, write_round,
+    ROUND_TWO,
+};
 use common::Project;
-
-fn project_with_specs() -> Project {
-    let project = Project::new();
-    project
-        .vostok()
-        .args(["project", "new", "Loja"])
-        .assert()
-        .success();
-    for title in ["Primeira", "Segunda"] {
-        project
-            .vostok()
-            .args(["spec", "new", title])
-            .assert()
-            .success();
-    }
-    project
-}
-
-fn with_specs(block: String, specs: &str) -> String {
-    format!("{block}    specs: [{specs}]\n")
-}
 
 fn project_round(specs: &str) -> String {
     let block = with_specs(question_block("Pergunta do projeto", ""), specs);

@@ -1,0 +1,92 @@
+.plainList {
+  display: grid;
+  gap: var(--s2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: var(--font-size-sm);
+  overflow-wrap: anywhere;
+}
+
+.decision {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  min-height: 0;
+  min-width: 0;
+}
+
+.panel {
+  display: grid;
+  gap: var(--s4);
+  max-height: 55vh;
+  min-width: 0;
+  padding: var(--s4) var(--s6);
+  overflow: auto;
+  border-bottom: 1px solid var(--border);
+  background: var(--surface);
+}
+
+.viewer {
+  display: grid;
+  min-height: 0;
+  min-width: 0;
+}
+
+.facts {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: var(--s1) var(--s3);
+  margin: 0;
+  font-size: var(--font-size-sm);
+}
+
+.fact {
+  display: contents;
+}
+
+.facts dt {
+  color: var(--text-muted);
+}
+
+.facts dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.facts code {
+  font-family: var(--font-mono);
+}
+
+.coverList {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s1);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.acceptHint {
+  flex: 1 1 12rem;
+  margin: 0 0 0 auto;
+  text-align: right;
+  color: var(--text-muted);
+  font-size: var(--font-size-sm);
+}
+
+.acceptHint[data-failed='true'] {
+  color: var(--danger);
+}
+
+@media (max-width: 760px) {
+  .acceptHint {
+    order: 1;
+    flex-basis: 100%;
+    text-align: left;
+  }
+
+  .panel {
+    max-height: none;
+    padding: var(--s4);
+  }
+}

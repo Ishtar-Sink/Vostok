@@ -4,7 +4,7 @@ pub mod answer;
 mod depend;
 mod emit;
 pub mod format;
-mod inherited;
+pub mod inherited;
 mod list;
 mod repeat;
 mod show;
@@ -78,7 +78,6 @@ pub fn run(command: QuestionCommand) -> Result<()> {
             comentario,
             origem,
         } => {
-            let (scope, id) = inherited::resolve(&harness, &scope, &id)?;
             let pick = match (&opcao, recomendada, &outro) {
                 (Some(option), _, _) => Pick::Option(option),
                 (_, true, _) => Pick::Recommended,
@@ -93,6 +92,7 @@ pub fn run(command: QuestionCommand) -> Result<()> {
                     pick,
                     comment: comentario.as_deref().unwrap_or(""),
                     origin: &origem,
+                    expected_sha256: None,
                 },
             )
         }

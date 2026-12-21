@@ -8,7 +8,7 @@ pub mod commit;
 pub mod context;
 pub mod cycle;
 pub mod decision;
-mod decision_answer;
+pub(crate) mod decision_answer;
 mod decision_config;
 pub mod documents;
 pub mod evidence_fields;

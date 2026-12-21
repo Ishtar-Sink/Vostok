@@ -182,7 +182,7 @@ pub fn route(painel: &Painel, parts: &[&str], query: &str) -> Option<Reply> {
             let relative: Vec<String> = rest.iter().map(|part| percent_decode(part)).collect();
             layout.file(&relative.join("/"))
         }
-        _ => return None,
+        _ => return super::questions::route(painel, parts),
     };
     Some(reply.unwrap_or_else(|reply| reply))
 }

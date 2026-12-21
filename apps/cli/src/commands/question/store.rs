@@ -12,6 +12,7 @@ use super::format::{Draft, Round};
 use super::yaml;
 use crate::commands::spec;
 use crate::harness::Harness;
+use crate::support::sha256_hex;
 
 const ID_PREFIX: &str = "Q-";
 
@@ -38,11 +39,19 @@ pub struct Question {
 #[derive(Debug)]
 pub struct QuestionFile {
     pub scope: String,
+    /// Hash do conteúdo lido; vazio quando o arquivo ainda não existe.
+    pub sha256: String,
     pub questions: Vec<Question>,
 }
 
 pub fn question_id(number: u32) -> String {
     format!("{ID_PREFIX}{number:02}")
+}
+
+/// Se o texto está no formato `Q-NN`, com ao menos um dígito.
+pub fn is_question_id(text: &str) -> bool {
+    text.strip_prefix(ID_PREFIX)
+        .is_some_and(|digits| !digits.is_empty() && digits.bytes().all(|b| b.is_ascii_digit()))
 }
 
 /// Caminho do arquivo de perguntas do escopo, ao lado da pasta das decisões.
@@ -61,6 +70,7 @@ impl QuestionFile {
         let path = file_path(harness, scope)?;
         let mut file = QuestionFile {
             scope: scope.to_string(),
+            sha256: String::new(),
             questions: Vec::new(),
         };
         if !path.exists() {
@@ -68,6 +78,7 @@ impl QuestionFile {
         }
         let text = fs::read_to_string(&path)
             .with_context(|| format!("não foi possível ler {}", path.display()))?;
+        file.sha256 = sha256_hex(text.as_bytes());
         let value = yaml::parse(&text).map_err(|error| anyhow!("{}: {error}", path.display()))?;
         let items = value
             .get("perguntas")
@@ -187,7 +198,7 @@ impl Question {
 }
 
 impl Reply {
-    fn to_value(&self) -> Value {
+    pub fn to_value(&self) -> Value {
         let mut map = Map::new();
         for (key, text) in [
             ("opcao", &self.opcao),

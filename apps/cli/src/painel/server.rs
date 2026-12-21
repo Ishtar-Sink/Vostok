@@ -1,15 +1,19 @@
-//! Servidor HTTP do painel: escuta só em `127.0.0.1`, serve o bundle de `apps/painel` com o token da sessão, despacha os GET para a leitura e o aviso ao vivo e aceita POST só nas três rotas de conferência de evidências (DEC-006), na de configurações das evidências (DEC-007) e na de todas as configurações (SPEC-092) e na de cancelamento de spec (SPEC-100); os demais métodos e rotas respondem 405.
+//! Servidor HTTP do painel: escuta só em `127.0.0.1`, serve o bundle de `apps/painel` com o token da sessão, despacha os GET para a leitura e o aviso ao vivo e aceita POST só nas três rotas de conferência de evidências (DEC-006), na de configurações das evidências (DEC-007), na de todas as configurações (SPEC-092), na de cancelamento de spec (SPEC-100) e na de resposta às perguntas (SPEC-105, DEC-008); os demais métodos e rotas respondem 405.
 
 use std::fs::File;
 use std::io::{self, Read, Seek, SeekFrom};
 use std::path::Path;
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 use std::thread;
 
 use anyhow::{anyhow, Result};
 
+pub use super::post_guard::PostHeaders;
+use super::post_guard::{trusted_request, write_guard};
 use super::review_body::ReviewBody;
-use super::{json, json_string, live, not_found, read, safe_segment, text, Painel, Reply, Session};
+use super::{
+    json, json_string, live, not_found, questions, read, safe_segment, text, Painel, Reply, Session,
+};
 use crate::commands::task::{
     review_evidence, ReviewAction, ReviewError, ReviewMark, ReviewOrigin, ReviewOutcome,
     ReviewRequest,
@@ -31,10 +35,6 @@ const LIVE_PATH: &str = "/api/ao-vivo";
 
 /// Maior corpo aceito num POST.
 const MAX_BODY: usize = 16 * 1024;
-
-/// Uma gravação por vez, de conferência ou de configurações: duas abas não gravam o mesmo arquivo
-/// juntas e a conferência não lê o `tasks.yml` no meio de uma gravação.
-static WRITE_LOCK: Mutex<()> = Mutex::new(());
 
 const SETTINGS_BODY_HINT: &str =
     "corpo inválido; envie {\"valores\": {...}, \"arquivos\": {...}}; nada foi gravado";
@@ -126,33 +126,9 @@ fn handle(painel: &Painel, session: &Session, mut request: tiny_http::Request) {
     let _ = request.respond(to_response(dispatch(painel, session, &method, &url)));
 }
 
-/// Cabeçalhos que decidem se um POST vem da página do próprio painel.
-pub struct PostHeaders {
-    pub host: Option<String>,
-    pub origin: Option<String>,
-    pub token: Option<String>,
-}
-
-impl PostHeaders {
-    fn of(request: &tiny_http::Request) -> Self {
-        let find = |name: &'static str| {
-            request
-                .headers()
-                .iter()
-                .find(|header| header.field.equiv(name))
-                .map(|header| header.value.as_str().to_string())
-        };
-        Self {
-            host: find("Host"),
-            origin: find("Origin"),
-            token: find("X-Vostok-Token"),
-        }
-    }
-}
-
 /// Despacha um POST: a rota de todas as configurações (SPEC-092), a de configurações das
-/// evidências (DEC-007), a de cancelamento de spec (SPEC-100) ou as três de conferência (DEC-006);
-/// o resto responde 405 em `review_post`.
+/// evidências (DEC-007), a de cancelamento de spec (SPEC-100), a de resposta às perguntas
+/// (SPEC-105, DEC-008) ou as três de conferência (DEC-006); o resto responde 405 em `review_post`.
 pub fn post_route(
     painel: &Painel,
     session: &Session,
@@ -165,6 +141,9 @@ pub fn post_route(
         ["api", "configuracoes"] => all_settings_post(painel, session, headers, body),
         ["api", "configuracoes", "evidencias"] => settings_post(painel, session, headers, body),
         ["api", "specs", spec, "cancelar"] => cancel_post(painel, session, spec, headers, body),
+        ["api", "perguntas", target @ .., "responder"] => {
+            questions::answer_post(painel, session, target, headers, body)
+        }
         _ => review_post(painel, session, url, headers, body),
     }
 }
@@ -203,9 +182,7 @@ pub fn cancel_post(
         return not_found();
     }
     let result = {
-        let _guard = WRITE_LOCK
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let _guard = write_guard();
         crate::commands::spec::cancel_spec(
             &Harness {
                 root: painel.root.clone(),
@@ -248,9 +225,7 @@ pub fn settings_post(
         Err(error) => return settings_error(error),
     };
     let result = {
-        let _guard = WRITE_LOCK
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let _guard = write_guard();
         write_evidence_settings(
             &Harness {
                 root: painel.root.clone(),
@@ -298,9 +273,7 @@ pub fn all_settings_post(
         Err(error) => return all_settings_error(error),
     };
     let result = {
-        let _guard = WRITE_LOCK
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let _guard = write_guard();
         write_all_settings(
             &Harness {
                 root: painel.root.clone(),
@@ -380,9 +353,7 @@ pub fn review_post(
         expected_hash: review.sha256.as_deref(),
     };
     let result = {
-        let _guard = WRITE_LOCK
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let _guard = write_guard();
         review_evidence(&painel.root, &request)
     };
     match result {
@@ -400,31 +371,6 @@ pub fn review_post(
         ) => text(409, &error.to_string()),
         Err(error @ ReviewError::Other(_)) => text(500, &error.to_string()),
     }
-}
-
-fn trusted_request(session: &Session, headers: &PostHeaders) -> bool {
-    let port = session.port;
-    let token = headers
-        .token
-        .as_deref()
-        .is_some_and(|given| same_token(given, &session.token));
-    let host = headers.host.as_deref().is_some_and(|host| {
-        host == format!("127.0.0.1:{port}") || host == format!("localhost:{port}")
-    });
-    let origin = headers.origin.as_deref().is_some_and(|origin| {
-        origin == format!("http://127.0.0.1:{port}") || origin == format!("http://localhost:{port}")
-    });
-    token && host && origin
-}
-
-/// Compara os tokens sem sair no primeiro byte diferente, para o tempo não revelar o prefixo.
-fn same_token(given: &str, expected: &str) -> bool {
-    given.len() == expected.len()
-        && given
-            .bytes()
-            .zip(expected.bytes())
-            .fold(0u8, |diff, (x, y)| diff | (x ^ y))
-            == 0
 }
 
 fn review_json(outcome: &ReviewOutcome) -> String {

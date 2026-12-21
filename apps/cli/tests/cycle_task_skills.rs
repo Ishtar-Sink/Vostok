@@ -161,7 +161,7 @@ fn ct21_review_evidence_follows_the_batch_plan_and_advances_the_accepted() {
             "vostok task wave advance <SPEC_ID> <N> --pedido \"<palavras do usuário>\"",
             "Siga a linha `Próximo:` que o comando imprime",
             "vostok task evidence, vostok task advance, vostok task wave advance",
-            "version: \"1.1.0\"",
+            "version: \"1.2.0\"",
         ],
     );
     assert_lacks(

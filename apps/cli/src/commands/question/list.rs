@@ -4,7 +4,7 @@ use anyhow::Result;
 use serde_json::{json, Value};
 
 use super::inherited;
-use super::state::{self, State, Status};
+use super::state::{self, Status};
 use super::store::{Question, QuestionFile};
 use crate::commands::decision_answer::ensure_scope;
 use crate::commands::task::is_spec_id;
@@ -57,13 +57,7 @@ pub fn run(harness: &Harness, scope: &str, json: bool) -> Result<()> {
     ensure_scope(harness, scope)?;
     let file = QuestionFile::load(harness, scope)?;
     let statuses = state::statuses(&file.questions);
-    let pending: Vec<&str> = file
-        .questions
-        .iter()
-        .zip(&statuses)
-        .filter(|(_, status)| status.state == State::Pending)
-        .map(|(question, _)| question.id.as_str())
-        .collect();
+    let pending = state::pending_ids(&file.questions, &statuses);
     let next = pending.first().copied();
     let rows: Vec<Row> = file
         .questions

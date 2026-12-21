@@ -1,7 +1,9 @@
 //! Auxiliares dos testes do arquivo de perguntas (SPEC-105).
 
+use std::net::SocketAddr;
 use std::path::PathBuf;
 
+use super::painel_http::{body_text, get_raw};
 use super::Project;
 
 /// Rodada 1 do contrato: duas perguntas completas.
@@ -87,4 +89,43 @@ pub fn many_questions(count: usize) -> String {
         })
         .collect();
     round_of(1, &blocks)
+}
+
+/// Projeto com o PRJ-001, a SPEC-001 e a SPEC-002 criados.
+pub fn project_with_specs() -> Project {
+    let project = Project::new();
+    project
+        .vostok()
+        .args(["project", "new", "Loja"])
+        .assert()
+        .success();
+    for title in ["Primeira", "Segunda"] {
+        project
+            .vostok()
+            .args(["spec", "new", title])
+            .assert()
+            .success();
+    }
+    project
+}
+
+/// O bloco de pergunta com a lista `specs`, que a torna herdada pelas specs citadas.
+pub fn with_specs(block: String, specs: &str) -> String {
+    format!("{block}    specs: [{specs}]\n")
+}
+
+/// O documento de `GET /api/perguntas/<scope>`, exigindo 200 e JSON.
+pub fn panel_document(address: SocketAddr, scope: &str) -> serde_json::Value {
+    let response = get_raw(address, &format!("/api/perguntas/{scope}"), None);
+    let text = body_text(&response);
+    assert!(
+        response.status().contains(" 200 "),
+        "{} {text}",
+        response.head
+    );
+    assert_eq!(
+        response.header("Content-Type").as_deref(),
+        Some("application/json; charset=utf-8")
+    );
+    serde_json::from_str(&text).unwrap_or_else(|error| panic!("{error}: {text}"))
 }

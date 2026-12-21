@@ -3,9 +3,9 @@ name: refine-spec
 description: Refina uma especificação (spec) em rascunho. Investiga o projeto e a memória, identifica ambiguidades, conflitos e lacunas, resolve com o usuário em rodadas de perguntas e gera em `refined/` uma spec detalhada, com seções conforme o tipo (feature, improvement, fix, study, analysis). Use quando o usuário pedir para refinar, detalhar ou esclarecer uma spec em rascunho (status draft), ou perguntar quais specs em draft estão prontas para refinamento. Não use para specs já refinadas: ajustes nelas são feitos pela skill adjust-spec.
 allowed-tools: Read Edit Bash(vostok *)
 metadata:
-  version: "2.6.0"
+  version: "2.7.0"
   author: "Victor Batalha"
-  scripts: "vostok context load, vostok spec list, vostok memory search, vostok spec refine, vostok spec validate, vostok spec mark-refined, vostok decision answer, vostok review brief, vostok project status"
+  scripts: "vostok context load, vostok spec list, vostok memory search, vostok spec refine, vostok spec validate, vostok spec mark-refined, vostok decision answer, vostok review brief, vostok project status, vostok question enabled, vostok question write, vostok question list, vostok question show, vostok question answer"
   templates: "templates/spec/refined.md templates/spec/sections"
 ---
 
@@ -41,6 +41,7 @@ Esta skill atua como Planejador, carregada(s) no passo 1 pelo `vostok context lo
 [refine-spec-08]: Uma lacuna é também uma seção do tipo que não pode ser preenchida com essa informação. Ela vira pergunta ou inferência, pelo critério do passo 4.
 [refine-spec-09]: Nunca aplique sem o usuário a correção do revisor que cria requisito, muda o escopo ou muda um critério de aceite.
 [refine-spec-10]: Grave cada resposta do usuário com `vostok decision answer <SPEC_ID> --pergunta "<pergunta>" --resposta "<resposta>"` e nunca repita uma pergunta que já tem resposta vigente sem um fato novo; com o fato novo, a nova resposta é gravada com `--substitui <N>`, com N o número da resposta substituída.
+[refine-spec-11]: Antes de montar a rodada, rode `vostok question enabled refine-spec`. Com a saída 0, a rodada e as respostas vão pelo arquivo de perguntas do escopo (`vostok question write`, `show` e `answer`), e a resposta nunca é gravada também com `vostok decision answer`, porque o `question answer` já a grava em `work/decisoes/<SPEC_ID>.md`. Com a saída 1, a rodada segue como em [refine-spec-02] e [refine-spec-10].
 
 ## Sob o aval
 
@@ -124,12 +125,22 @@ Antes de montar a rodada, tire dela as perguntas que já têm resposta vigente e
 
 Na spec filha, tire da rodada também as perguntas com resposta vigente em `work/decisoes/<PRJ_ID>.md`, as respostas do projeto.
 
-Com perguntas: envie numa única mensagem todas as perguntas, com o template `question`, seguidas da [tabela de inferências](#tabela-de-inferências). **PARE** e aguarde a resposta. Sob o aval, cada pergunta segue a seção [Sob o aval](#sob-o-aval): a que passa em todas as checagens vira decisão registrada; as demais vão para o usuário nesta rodada.
+Com perguntas, execute `vostok question enabled refine-spec` ([refine-spec-11]). A saída do comando escolhe o caminho; a saída 1 não é erro.
+
+**Com a saída 0 de `vostok question enabled refine-spec`**, a rodada vai pelo arquivo de perguntas do escopo:
+
+1. Grave a rodada com `vostok question write <SPEC_ID>`, com o YAML na entrada padrão (`<<'EOF'`), no formato: `rodada: <N>` e, em `perguntas:`, uma lista de itens com `titulo`, `decide`, `hoje`, `spec_preve`, `opcoes` (lista de `{ id: A, rotulo: "...", consequencia: "..." }`, de A a E), `recomendada` e `porque`, e, só quando houver, `sugerido_em`, `codigo` (`{ antes, depois, linguagem }`), `exemplo` e `depende` (`{ pergunta: Q-NN, opcao: B }`). O comando imprime os `Q-NN` criados, recusa a rodada com dependência inválida sem gravar e avisa a pergunta repetida e a resposta vigente dela, sem criar outra: siga com a vigente ([agent/anti-loop-04]).
+2. Rode `vostok question list <SPEC_ID>`. Ele mostra o estado de cada pergunta, as herdadas do projeto (com o ID `PRJ-001/Q-01`) e a próxima pendente da própria spec, inclusive depois de o usuário responder no painel. A `próxima` não conta as herdadas nem as que estão em `rever`: percorra todas as linhas.
+3. Rode `vostok question show <SPEC_ID> <Q-NN>` para a primeira linha em `pendente` ou `rever`, própria ou herdada (nas herdadas, com o ID `PRJ-001/Q-01`), mesmo com `próxima: nenhuma`. A pergunta em `rever` já tem resposta, mas a da origem mudou: mostre a anterior e pergunte de novo. Mostre a saída inteira no chat, com todos os campos, e pergunte com o template `question`, com as opções, a recomendada e o "outro". Pergunte uma pergunta por vez, sem limite de perguntas por rodada: o prompt de pergunta não cabe a rodada inteira (RN-06). **PARE** e aguarde a resposta.
+4. Grave a resposta antes de seguir, com `vostok question answer <SPEC_ID> <Q-NN> --opcao <A a E>`, com `--recomendada` quando o usuário aceita a recomendação ou com `--outro "<texto>"` para a resposta livre, e com `--comentario "<comentário>"` quando ele comentou. Uma resposta nova a uma pergunta já respondida vira a vigente, e a anterior fica no histórico.
+5. Volte ao item 2 até nenhuma linha do `question list`, própria ou herdada, estar em `pendente` ou `rever`. Depois, mostre a [tabela de inferências](#tabela-de-inferências). Sob o aval, a pergunta que passa em todas as checagens de [Sob o aval](#sob-o-aval) vira decisão registrada e não entra no YAML; só as que vão ao usuário são gravadas no arquivo.
+
+**Com a saída 1 de `vostok question enabled refine-spec`**, pergunte como hoje: Com perguntas: envie numa única mensagem todas as perguntas, com o template `question`, seguidas da [tabela de inferências](#tabela-de-inferências). **PARE** e aguarde a resposta. Sob o aval, cada pergunta segue a seção [Sob o aval](#sob-o-aval): a que passa em todas as checagens vira decisão registrada; as demais vão para o usuário nesta rodada.
 
 Ao receber as respostas:
 
-- Grave cada resposta, antes de seguir, com `vostok decision answer <SPEC_ID> --pergunta "<pergunta>" --resposta "<resposta>"`; a resposta a uma pergunta refeita por fato novo leva `--substitui <N>`. Se o comando imprimir o bloco `## Voltas detectadas` com a resposta vigente, a pergunta já tinha resposta: siga com a vigente e com [agent/anti-loop-04].
-- Se surgirem ambiguidades novas e esta for a 1ª rodada, faça a 2ª rodada.
+- Com a saída 1, grave cada resposta, antes de seguir, com `vostok decision answer <SPEC_ID> --pergunta "<pergunta>" --resposta "<resposta>"`; a resposta a uma pergunta refeita por fato novo leva `--substitui <N>`. Se o comando imprimir o bloco `## Voltas detectadas` com a resposta vigente, a pergunta já tinha resposta: siga com a vigente e com [agent/anti-loop-04].
+- Se surgirem ambiguidades novas e esta for a 1ª rodada, faça a 2ª rodada. Na saída 0, a 2ª rodada é um novo `vostok question write <SPEC_ID>` com `rodada: 2`.
 - O que continuar sem resposta depois da 2ª rodada vira pendência ([refine-spec-03]).
 - Uma inferência corrigida pelo usuário vira decisão.
 

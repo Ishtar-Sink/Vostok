@@ -25,6 +25,8 @@ export interface ReviewExplanationProps {
   copied: { text: string; ok: boolean };
   /** Leva o vídeo aberto ao tempo, em segundos. */
   onSeek: (seconds: number) => void;
+  /** Os IDs cobertos já aparecem na coluna da esquerda: o bloco `Cobre` sai daqui. */
+  hideCovers?: boolean;
 }
 
 const FIELD = {
@@ -75,7 +77,7 @@ export function timeParts(text: string): (string | { label: string; seconds: num
 }
 
 /** Explicação da evidência, na ordem da conferência: o que mostra, onde olhar, a falha e, recolhido, o resto. */
-export function ReviewExplanation({ entry, checks, exitCode, logNote, active, onSelect, copied, onSeek }: ReviewExplanationProps) {
+export function ReviewExplanation({ entry, checks, exitCode, logNote, active, onSelect, copied, onSeek, hideCovers = false }: ReviewExplanationProps) {
   const { notes, review } = entry;
   const visual = isVisual(entry.kindLabel);
   const video = entry.kindLabel === 'Vídeo';
@@ -196,7 +198,7 @@ export function ReviewExplanation({ entry, checks, exitCode, logNote, active, on
           </div>
         </details>
       ) : null}
-      {covers.length > 0 ? (
+      {covers.length > 0 && !hideCovers ? (
         <details className={styles.fold}>
           <summary>Cobre</summary>
           <div>

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 
+import { sessionToken } from './session-token';
 import type { EvidenceCounts, TaskSummary } from './task-summary';
 
 export type { EvidenceCounts, TaskSummary };
@@ -291,52 +292,9 @@ export async function readTextPreview(path: string): Promise<TextPreview> {
   return { text, total: Number.isFinite(total) && total > TEXT_PREVIEW_BYTES ? total : null };
 }
 
-export type ReviewAction = 'aceitar' | 'recusar' | 'retirar';
-
-export type ReviewResult = { ok: true } | { ok: false; status: number; message: string };
-
-const REVIEW_ERRORS: Record<number, string> = {
-  400: 'Escreva o motivo.',
-  403: 'O painel recusou a gravação: recarregue a página.',
-  404: 'Evidência não encontrada.',
-  409: 'A evidência mudou ou a tarefa não está em conferência: recarregue a página.',
-};
-
-/** Token da sessão que o servidor põe na página; vazio fora do painel servido pela CLI. */
-export function sessionToken(): string {
-  return document.querySelector('meta[name="vostok-token"]')?.getAttribute('content') ?? '';
-}
-
-async function postReview(
-  action: ReviewAction,
-  spec: string,
-  task: string,
-  id: string,
-  sha256: string,
-  texto: string,
-): Promise<ReviewResult> {
-  const url = `/api/tarefas/${encodeURIComponent(spec)}/${encodeURIComponent(task)}/evidencias/${encodeURIComponent(id)}/${action}`;
-  try {
-    const response = await fetch(url, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'X-Vostok-Token': sessionToken() },
-      body: JSON.stringify(sha256 ? { texto, sha256 } : { texto }),
-    });
-    if (response.ok) return { ok: true };
-    return { ok: false, status: response.status, message: REVIEW_ERRORS[response.status] ?? `Erro ${response.status}.` };
-  } catch {
-    return { ok: false, status: 0, message: 'Sem conexão com o painel.' };
-  }
-}
-
-export const acceptEvidence = (spec: string, task: string, id: string, sha256: string, texto = '') =>
-  postReview('aceitar', spec, task, id, sha256, texto);
-
-export const rejectEvidence = (spec: string, task: string, id: string, sha256: string, texto: string) =>
-  postReview('recusar', spec, task, id, sha256, texto);
-
-export const withdrawReview = (spec: string, task: string, id: string, sha256: string, texto: string) =>
-  postReview('retirar', spec, task, id, sha256, texto);
+export { sessionToken } from './session-token';
+export { acceptEvidence, rejectEvidence, withdrawReview } from './review-api';
+export type { ReviewAction, ReviewResult } from './review-api';
 
 // Cancelamento de spec (SPEC-100).
 export type CancelResult = { ok: true } | { ok: false; status: number; message: string; tasks: string[] };

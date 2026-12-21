@@ -111,6 +111,16 @@ describe('vistas do Trabalho', () => {
     expect(screen.getAllByText('Arquivada')).toHaveLength(2);
   });
 
+  it('CT-13: a Lista tem um só Arquivada na spec archived e dois selos na cancelled', () => {
+    const closed: Overview = { ...overview, archived: [{ ...overview.archived[0], meta: { ...overview.archived[0].meta, status: 'archived' } }, overview.archived[1]] };
+    render(<WorkList work={buildWork(projects, closed, { ...DEFAULT_WORK_PARAMS, state: 'arquivadas' })} />);
+    const archivedRow = screen.getByText('SPEC-009').closest('tr') as HTMLElement;
+    expect(within(archivedRow).queryAllByText('Arquivada')).toHaveLength(0);
+    const cancelledRow = screen.getByText('SPEC-010').closest('tr') as HTMLElement;
+    expect(within(cancelledRow).queryAllByText('Arquivada')).toHaveLength(1);
+    expect(within(cancelledRow).getByText('cancelada')).toBeTruthy();
+  });
+
   it('a Árvore também limita a 300 linhas', () => {
     render(<WorkTree work={bigWork(301)} expandSpecs={false} />);
     expect(screen.getByText('Mostrando 300 de 301 linhas. Use a busca ou um filtro para ver o resto.')).toBeTruthy();

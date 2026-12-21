@@ -100,6 +100,17 @@ describe('SpecPage', () => {
       }
     }
   });
+
+  it('CT-13: o cabeçalho da spec archived tem um só Arquivada e o da cancelled tem dois selos', async () => {
+    for (const [status, selos, label] of [['archived', 0, 'arquivada'], ['cancelled', 1, 'cancelada']] as const) {
+      mockFetch(route('/api/specs/', { ...detail('p.md', status), archived: true, tasks: [] }));
+      const { unmount } = render(<SpecPage id="SPEC-001" view="documento" version={0} />);
+      const header = (await screen.findByRole('heading', { level: 1 })).closest('header') as HTMLElement;
+      expect(within(header).getByText(label)).toBeTruthy();
+      expect(within(header).queryAllByText('Arquivada')).toHaveLength(selos);
+      unmount();
+    }
+  });
 });
 
 const feature = ['# T', '## Objetivo', 'texto-objetivo', '## Requisitos funcionais', 'texto-requisitos', '## Casos de teste', 'texto-testes', '## Registro de decisões', 'texto-decisoes', '## Seção nova', 'texto-nova'].join('\n\n');

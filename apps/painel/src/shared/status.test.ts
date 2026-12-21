@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { BOARD_SECTIONS, countedTasks, isClosedTask, statusLabel } from './status';
+import { BOARD_SECTIONS, countedTasks, isClosedTask, showArchivedBadge, statusLabel } from './status';
 
 describe('tarefa fechada', () => {
   it('conta concluída e cancelada como fechadas', () => {
@@ -15,5 +15,15 @@ describe('tarefa fechada', () => {
   it('tem a raia Canceladas no fim do quadro', () => {
     expect(BOARD_SECTIONS[BOARD_SECTIONS.length - 1]).toEqual({ id: 'cancelled', label: 'Canceladas', statuses: ['cancelled'] });
     expect(statusLabel('cancelled')).toBe('cancelada');
+  });
+});
+
+describe('selo Arquivada', () => {
+  it('CT-13: o selo Arquivada só sai quando o status já é archived', () => {
+    expect(showArchivedBadge('archived', true)).toBe(false);
+    expect(showArchivedBadge('cancelled', true)).toBe(true);
+    expect(showArchivedBadge('implemented', true)).toBe(true);
+    expect(showArchivedBadge('archived', false)).toBe(false);
+    expect(showArchivedBadge('cancelled', false)).toBe(false);
   });
 });

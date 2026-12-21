@@ -60,6 +60,9 @@ const withoutSeparators = (value: string): string => value.replace(/[-_]+/g, ' '
 export const statusTone = (status: string): BadgeTone => TONES[status] ?? 'neutral';
 export const statusLabel = (status: string): string => LABELS[status] ?? (withoutSeparators(status) || '—');
 
+/** O selo "Arquivada" só entra quando o status já não diz isso; "cancelada" e "implementada" ainda precisam dele. */
+export const showArchivedBadge = (status: string, archived: boolean): boolean => archived && status !== 'archived';
+
 /** Seções do quadro, na ordem do fluxo de uma tarefa; `approved` e `ready` são os dois lados do status `approved`. */
 export const BOARD_SECTIONS: { id: string; label: string; statuses: string[] }[] = [
   { id: 'pending', label: 'Para aprovar', statuses: ['pending'] },

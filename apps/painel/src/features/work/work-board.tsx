@@ -1,4 +1,5 @@
 import { onLinkClick } from '../../shared/router';
+import { showArchivedBadge } from '../../shared/status';
 import { workHref, type WorkParams } from '../../shared/work-address';
 import { ProgressRing } from '../../shared/work-item/progress-ring';
 import { Badge } from '../../ui/badge/badge';
@@ -88,7 +89,7 @@ function BoardCard({ row }: { row: WorkRow }) {
       <CardLink href={row.href} onClick={onLinkClick} className={styles.card}>
         <span className={styles.cardTop}>
           <CardTop row={row} />
-          {row.archived ? <Badge tone="neutral">Arquivada</Badge> : null}
+          {showArchivedBadge(row.status, row.archived) ? <Badge tone="neutral">Arquivada</Badge> : null}
         </span>
         <span className={styles.cardTitle}>{row.title}</span>
         <CardNote row={row} />

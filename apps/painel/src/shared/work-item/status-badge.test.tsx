@@ -26,6 +26,16 @@ describe('StatusBadge', () => {
     expect(container.textContent).toBe('implementada');
   });
 
+  it('CT-13: a spec archived mostra um só selo', () => {
+    const { container } = render(<StatusBadge status="archived" archived />);
+    expect(container.textContent).toBe('arquivada');
+  });
+
+  it('CT-13: a spec cancelled arquivada mantém os dois selos', () => {
+    const { container } = render(<StatusBadge status="cancelled" archived />);
+    expect(container.textContent).toBe('canceladaArquivada');
+  });
+
   it('status desconhecido usa o ícone de informação e o rótulo do mapa', () => {
     const { container } = render(<StatusBadge status="outro_status" />);
     expect(container.textContent).toBe('outro status');

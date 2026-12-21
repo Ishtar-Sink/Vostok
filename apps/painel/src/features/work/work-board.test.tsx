@@ -108,6 +108,12 @@ describe('WorkBoard', () => {
     expect(within(card('SPEC-010')).getByText('1 bloqueada').className).toMatch(/danger/);
   });
 
+  it('CT-13: o cartão da spec archived não repete o selo e o da cancelled mantém', () => {
+    render(<WorkBoard work={work([row('SPEC-009', 'archived', 'spec', { archived: true }), row('SPEC-010', 'cancelled', 'spec', { archived: true })])} params={DEFAULT_WORK_PARAMS} />);
+    expect(within(card('SPEC-009')).queryByText('Arquivada')).toBeNull();
+    expect(within(card('SPEC-010')).getByText('Arquivada')).toBeTruthy();
+  });
+
   it('a spec sem pendência do usuário fica sem texto de pendência', () => {
     const rows = [
       row('SPEC-011', 'planned', 'spec', { total: 0, pendency: '2 em execução', pendencyTone: 'muted' }),

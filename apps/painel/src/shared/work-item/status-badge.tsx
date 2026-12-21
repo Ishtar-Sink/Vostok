@@ -2,7 +2,7 @@ import { Play } from 'lucide-react';
 import { Badge, type BadgeTone } from '../../ui/badge/badge';
 import { createIcon } from '../../ui/icons/icon';
 import { AlertTriangleIcon, CheckIcon, CircleAlertIcon, CircleCheckIcon, ClockIcon, EyeIcon, FileIcon, InfoIcon, PencilIcon } from '../../ui/icons';
-import { statusLabel, statusTone } from '../status';
+import { showArchivedBadge, statusLabel, statusTone } from '../status';
 import styles from './status-badge.module.css';
 
 const PlayIcon = createIcon(Play, 'PlayIcon');
@@ -35,7 +35,7 @@ export function StatusBadge({ status, label, tone, archived = false }: { status:
         <Icon size={16} />
         <span className={styles.label}>{label ?? statusLabel(status)}</span>
       </Badge>
-      {archived ? <Badge tone="neutral">Arquivada</Badge> : null}
+      {showArchivedBadge(status, archived) ? <Badge tone="neutral">Arquivada</Badge> : null}
     </>
   );
 }

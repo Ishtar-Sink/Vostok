@@ -39,6 +39,15 @@ export function projectBadge(project: ProjectFacts): ProjectBadge {
   return { status: project.status, label: projectStatusLabel(project.status), tone: projectStatusTone(project.status) };
 }
 
+const DONE_SPEC_STATUSES = ['implemented', 'archived'];
+
+/** Spec pronta, na conta do projeto e da onda: a implementada ou a arquivada; a cancelada fica fora da conta (RN-02). */
+export const isSpecDone = (status: string): boolean => DONE_SPEC_STATUSES.includes(status);
+
+/** Specs prontas do projeto, somadas da contagem por status que a API traz sem as canceladas (RF-07). */
+export const specsDone = (counts: ProjectStatusCount[]): number =>
+  counts.filter((item) => isSpecDone(item.status)).reduce((sum, item) => sum + item.count, 0);
+
 export function byStatusText(counts: ProjectStatusCount[]): string {
   if (counts.length === 0) return '—';
   return counts.map((item) => `${item.count} ${statusLabel(item.status)}`).join(' · ');

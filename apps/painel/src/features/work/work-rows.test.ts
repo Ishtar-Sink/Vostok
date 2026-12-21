@@ -84,7 +84,7 @@ describe('buildWork', () => {
   });
 
   it('aceita a resposta de um recurso só', () => {
-    expect(ids(buildWork(projects, { project: 'x' } as Overview, params()).roots)).toEqual([]);
+    expect(ids(buildWork(projects, { project: 'x' } as Overview, params()).roots)).toEqual(['PRJ-001']);
     expect(ids(buildWork(undefined, overview, params()).roots)).toEqual(['sem-projeto']);
     expect(buildWork(undefined, {} as Overview, params({ state: 'todas' })).list).toEqual([]);
   });
@@ -152,9 +152,11 @@ describe('grupo Specs sem projeto', () => {
 describe('progressText', () => {
   const rowOf = (over: Partial<WorkRow>) => ({ ...work().roots[0], ...over });
 
-  it('escreve "N de M tarefas" no projeto e na spec, no singular com uma tarefa', () => {
+  it('escreve "N de M tarefas" na spec e "N de M specs" no projeto, no singular com um só', () => {
     expect(progressText(rowOf({ level: 'spec', done: 0, total: 7 }))).toBe('0 de 7 tarefas');
-    expect(progressText(rowOf({ level: 'project', done: 1, total: 2 }))).toBe('1 de 2 tarefas');
+    expect(progressText(rowOf({ level: 'project', done: 1, total: 2 }))).toBe('1 de 2 specs');
+    expect(progressText(rowOf({ level: 'project', done: 0, total: 1 }))).toBe('0 de 1 spec');
+    expect(progressText(rowOf({ level: 'project', done: 0, total: 0 }))).toBe('sem specs');
     expect(progressText(rowOf({ level: 'spec', done: 0, total: 1 }))).toBe('0 de 1 tarefa');
   });
 

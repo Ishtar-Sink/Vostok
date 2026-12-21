@@ -43,6 +43,7 @@
 
 @media (max-width: 720px) {
   .tableWrap td { height: auto; }
+  .tableWrap td:not([data-primary]) { overflow-wrap: normal; }
   .tableWrap td:empty { display: none; }
   .item { display: flex; min-width: 0; }
   .tableWrap tr:has(.open) { position: relative; overflow: hidden; padding-right: calc(44px + var(--s4)); }

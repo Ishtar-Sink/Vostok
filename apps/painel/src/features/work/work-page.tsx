@@ -29,6 +29,8 @@ export function WorkPage({ params, version }: { params: WorkParams; version: num
 
   const current = { ...params, search };
   const work = buildWork(projects.data.projects, overview.data, current);
+  const showsTree = params.view === 'arvore' && work.roots.length > 0;
+  const empty = work.list.length === 0 && !showsTree;
   const onSearch = (text: string) => {
     setSearch(text);
     writeSearchParam('busca', text.trim() === '' ? null : text.trim());
@@ -41,12 +43,12 @@ export function WorkPage({ params, version }: { params: WorkParams; version: num
   return (
     <>
       <PageHeader title="Trabalho" />
-      <WorkControls params={current} counts={stateCounts(overview.data)} onSearch={onSearch} />
+      <WorkControls params={current} counts={stateCounts(overview.data, projects.data.projects)} onSearch={onSearch} />
       <p className={styles.summary}>{`${plural(work.specs, 'spec', 'specs')} · ${plural(work.tasks, 'tarefa', 'tarefas')}`}</p>
-      {work.list.length === 0 ? (
+      {empty ? (
         <EmptyState title="Nenhum item com estes filtros" description="Troque os filtros ou limpe a busca." action={<Button variant="secondary" onClick={clear}>Limpar filtros</Button>} />
       ) : null}
-      {work.list.length > 0 && params.view === 'arvore' ? <WorkTree key={params.level} work={work} expandSpecs={params.level === 'tarefas'} /> : null}
+      {showsTree ? <WorkTree key={params.level} work={work} expandSpecs={params.level === 'tarefas'} /> : null}
       {work.list.length > 0 && params.view === 'lista' ? <WorkList work={work} /> : null}
       {work.list.length > 0 && params.view === 'quadro' ? <WorkBoard work={work} params={current} /> : null}
     </>

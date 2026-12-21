@@ -245,7 +245,7 @@ describe('progresso escrito e grupo Specs sem projeto', () => {
 
   it('projeto e spec escrevem o progresso ao lado do anel e a spec sem tarefas escreve "sem tarefas"', () => {
     render(<WorkTree work={todas()} expandSpecs={false} />);
-    expect(within(row('Projeto PRJ-001')).getByText('1 de 2 tarefas')).toBeTruthy();
+    expect(within(row('Projeto PRJ-001')).getByText('0 de 2 specs')).toBeTruthy();
     expect(within(row('Título SPEC-001')).getByText('1 de 3 tarefas')).toBeTruthy();
     expect(row('Título SPEC-001').querySelector('[title="1 de 3 concluídas"]')).not.toBeNull();
     expect(within(row('Título SPEC-004')).getByText('sem tarefas')).toBeTruthy();

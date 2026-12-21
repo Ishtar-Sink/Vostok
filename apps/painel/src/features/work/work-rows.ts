@@ -3,7 +3,7 @@ import { pendencyTone, specPendency, taskAction, taskPendency, type ActionTone, 
 import type { WorkParams, WorkState } from '../../shared/work-address';
 import { countedTasks, statusLabel, statusTone } from '../../shared/status';
 import type { BadgeTone } from '../../ui/badge/badge';
-import { byStatusText, projectStatusLabel, projectStatusTone } from '../projects/project-status';
+import { byStatusText, projectBadge, projectPhase, specsDone, type ProjectPhase } from '../projects/project-status';
 
 export type WorkLevel = 'project' | 'spec' | 'task';
 
@@ -50,10 +50,11 @@ const TYPE_LABELS: Record<string, string> = { feature: 'Recurso', improvement: '
 
 const countText = (count: number, one: string, many: string) => `${String(count)} ${count === 1 ? one : many}`;
 
-/** O que a coluna Progresso escreve ao lado do anel: "0 de 7 tarefas" ou "sem tarefas" no projeto e na spec, "N specs" no grupo e nada na tarefa, em que o total é ela mesma. */
+/** O que a coluna Progresso escreve ao lado do anel: "8 de 16 specs" ou "sem specs" no projeto, "0 de 7 tarefas" ou "sem tarefas" na spec, "N specs" no grupo e nada na tarefa, em que o total é ela mesma. */
 export function progressText(row: WorkRow): string {
   if (row.group) return countText(row.total, 'spec', 'specs');
   if (row.level === 'task') return '';
+  if (row.level === 'project') return row.total === 0 ? 'sem specs' : `${String(row.done)} de ${countText(row.total, 'spec', 'specs')}`;
   return row.total === 0 ? 'sem tarefas' : `${String(row.done)} de ${countText(row.total, 'tarefa', 'tarefas')}`;
 }
 
@@ -86,8 +87,7 @@ interface SpecEntry {
   total: number;
 }
 
-const ALLOWED_KINDS: Record<WorkState, SpecKind[]> = {
-  andamento: ['open'],
+const ALLOWED_KINDS: Record<Exclude<WorkState, 'andamento'>, SpecKind[]> = {
   rascunhos: ['draft'],
   arquivadas: ['archived'],
   todas: ['open', 'draft', 'archived'],
@@ -112,6 +112,23 @@ const closedEntry = (spec: ArchivedSpec): SpecEntry => ({
   done: spec.tasks_done ?? spec.tasks_total,
   total: spec.tasks_total,
 });
+
+type Phases = ReadonlyMap<string, ProjectPhase>;
+
+const phasesOf = (projects: ProjectSummary[] | undefined): Phases => new Map((projects ?? []).map((project) => [project.id, projectPhase(project)]));
+
+/** Em andamento: o que falta nas specs sem projeto e nas dos projetos em andamento, com os rascunhos só destes; ficam de fora a arquivada, a cancelada e tudo do projeto pausado (RF-03, RF-05, RN-06). */
+function inProgress(entry: SpecEntry, phases: Phases): boolean {
+  if (entry.kind === 'archived') return false;
+  const phase = phases.get(entry.meta.parent ?? '');
+  if (phase === 'paused') return false;
+  return entry.kind === 'open' || phase === 'running';
+}
+
+const inState = (state: WorkState, entry: SpecEntry, phases: Phases): boolean =>
+  state === 'andamento' ? inProgress(entry, phases) : ALLOWED_KINDS[state].includes(entry.kind);
+
+const entriesOf = (overview: Partial<Overview>): SpecEntry[] => [...(overview.specs ?? []).map(openEntry), ...(overview.archived ?? []).map(closedEntry)];
 
 function specRow(entry: SpecEntry, depth: number): WorkRow {
   const { meta } = entry;
@@ -169,11 +186,10 @@ const waitsForUser = (pendency: Pendency | null) => pendency !== null && USER_KI
 const plain = (text: string) => text.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
 const hits = (query: string, id: string, title: string) => plain(`${id} ${title}`).includes(query);
 
-function selectSpecs(entries: SpecEntry[], params: WorkParams): SpecEntry[] {
+function selectSpecs(entries: SpecEntry[], params: WorkParams, phases: Phases): SpecEntry[] {
   const query = plain(params.search.trim());
-  const allowed = ALLOWED_KINDS[params.state];
   return entries.flatMap((entry) => {
-    if (query === '' && !allowed.includes(entry.kind)) return [];
+    if (query === '' && !inState(params.state, entry, phases)) return [];
     const specHit = query === '' || hits(query, entry.meta.id, entry.meta.title);
     let tasks = specHit ? entry.tasks : entry.tasks.filter((task) => hits(query, task.id, task.title));
     if (!specHit && tasks.length === 0) return [];
@@ -187,32 +203,36 @@ function selectSpecs(entries: SpecEntry[], params: WorkParams): SpecEntry[] {
 
 /** Árvore, lista e contagem do trabalho: o conjunto definido por estado, nível, pendência e busca. */
 export function buildWork(projects: ProjectSummary[] | undefined, overview: Partial<Overview>, params: WorkParams): Work {
-  const entries = [...(overview.specs ?? []).map(openEntry), ...(overview.archived ?? []).map(closedEntry)];
-  const selected = selectSpecs(entries, params);
+  const phases = phasesOf(projects);
+  const selected = selectSpecs(entriesOf(overview), params, phases);
   const projectIds = new Set((projects ?? []).map((project) => project.id));
   const specsOf = (projectId: string) => selected.filter((entry) => entry.meta.parent === projectId);
-  const visibleProjects = (projects ?? []).filter((project) => specsOf(project.id).length > 0);
+  const showsEmpty = params.state === 'andamento' && params.search.trim() === '' && !params.pending;
+  const visibleProjects = (projects ?? []).filter((project) => specsOf(project.id).length > 0 || (showsEmpty && phases.get(project.id) === 'running'));
 
-  const projectRow = (project: ProjectSummary): WorkRow => ({
-    key: project.id,
-    level: 'project',
-    id: project.id,
-    title: project.title,
-    detail: [`${String(project.specs_total)} specs`, byStatusText(project.by_status)],
-    status: project.status,
-    statusLabel: projectStatusLabel(project.status),
-    tone: projectStatusTone(project.status),
-    parent: null,
-    done: project.tasks_done,
-    total: project.tasks_total,
-    href: `/projetos/${project.id}`,
-    depth: 0,
-    hasChildren: true,
-    archived: false,
-    pendency: '',
-    wave: '',
-    persona: '',
-  });
+  const projectRow = (project: ProjectSummary): WorkRow => {
+    const badge = projectBadge(project);
+    return {
+      key: project.id,
+      level: 'project',
+      id: project.id,
+      title: project.title,
+      detail: [`${String(project.specs_total)} specs`, byStatusText(project.by_status)],
+      status: badge.status,
+      statusLabel: badge.label,
+      tone: badge.tone,
+      parent: null,
+      done: specsDone(project.by_status),
+      total: project.specs_total,
+      href: `/projetos/${project.id}`,
+      depth: 0,
+      hasChildren: specsOf(project.id).length > 0,
+      archived: false,
+      pendency: '',
+      wave: '',
+      persona: '',
+    };
+  };
 
   const groupRow = (specs: number): WorkRow => ({
     key: NO_PROJECT_KEY,
@@ -254,10 +274,10 @@ export function buildWork(projects: ProjectSummary[] | undefined, overview: Part
   return { roots, childrenOf, list, specs: selected.length, tasks };
 }
 
-/** Contagem de specs de cada estado, para os botões de Estado. */
-export function stateCounts(overview: Partial<Overview>): Record<WorkState, number> {
-  const open = overview.specs ?? [];
-  const drafts = open.filter((spec) => spec.meta.status === 'draft').length;
-  const archived = (overview.archived ?? []).length;
-  return { andamento: open.length - drafts, rascunhos: drafts, arquivadas: archived, todas: open.length + archived };
+/** Contagem de specs de cada estado, para os botões de Estado: a mesma regra que `buildWork` usa para escolher as linhas (RF-06). */
+export function stateCounts(overview: Partial<Overview>, projects?: ProjectSummary[]): Record<WorkState, number> {
+  const entries = entriesOf(overview);
+  const phases = phasesOf(projects);
+  const count = (state: WorkState) => entries.filter((entry) => inState(state, entry, phases)).length;
+  return { andamento: count('andamento'), rascunhos: count('rascunhos'), arquivadas: count('arquivadas'), todas: count('todas') };
 }

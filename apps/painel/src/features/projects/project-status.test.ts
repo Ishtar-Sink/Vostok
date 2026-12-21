@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { projectBadge, projectPhase } from './project-status';
+import { isSpecDone, projectBadge, projectPhase, specsDone } from './project-status';
 
 const PAUSED_AT = '2026-12-21T19:30:00Z';
 
@@ -21,5 +21,20 @@ describe('projectBadge e projectPhase', () => {
       expect(projectPhase({ status, paused_at: PAUSED_AT })).toBe('other');
       expect(projectBadge({ status, paused_at: PAUSED_AT })).toEqual({ status, label, tone: projectBadge({ status }).tone });
     }
+  });
+});
+
+describe('specs prontas', () => {
+  it('RN-02: spec pronta é a implementada ou a arquivada', () => {
+    expect(isSpecDone('implemented')).toBe(true);
+    expect(isSpecDone('archived')).toBe(true);
+    expect(isSpecDone('draft')).toBe(false);
+    expect(isSpecDone('planned')).toBe(false);
+    expect(isSpecDone('cancelled')).toBe(false);
+  });
+
+  it('RF-07: a contagem de specs prontas soma implementadas e arquivadas', () => {
+    expect(specsDone([{ status: 'draft', count: 8 }, { status: 'implemented', count: 1 }, { status: 'archived', count: 7 }])).toBe(8);
+    expect(specsDone([])).toBe(0);
   });
 });

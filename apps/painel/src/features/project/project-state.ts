@@ -1,7 +1,7 @@
 import type { ProjectChild, ProjectDetail, ProjectWave } from '../../shared/api';
 import type { ItemState } from '../../shared/item-page/item-state-band';
 import { statusLabel } from '../../shared/status';
-import { projectBadge, projectPhase } from '../projects/project-status';
+import { isSpecDone, projectBadge, projectPhase } from '../projects/project-status';
 
 const CLOSED = ['implemented', 'archived', 'cancelled'];
 const NO_AVAL = 'sem aval: confirmação a cada portão';
@@ -31,7 +31,7 @@ function statusOf(data: ProjectDetail): string {
 
 /** A faixa "O essencial" do projeto, derivada do que a API já entrega. */
 export function projectState(data: ProjectDetail): ItemState {
-  const done = data.children.filter((child) => ['implemented', 'archived'].includes(child.status)).length;
+  const done = data.children.filter((child) => isSpecDone(child.status)).length;
   const pendencies = data.pendencies.length;
   return {
     progress: data.children.length ? { done, total: data.children.length, unit: 'specs concluídas' } : null,

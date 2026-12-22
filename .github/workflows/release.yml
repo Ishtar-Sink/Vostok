@@ -106,12 +106,12 @@ jobs:
           TARGET: ${{ matrix.target }}
           VERSION: ${{ steps.version.outputs.version }}
         run: |
-          # Limites do painel local (SPEC-029, RNF-01): o binário e o arquivo baixado continuam leves.
+          # Limites do painel local (SPEC-029, RNF-01; revistos na 0.18.0 com o painel novo): o binário e o arquivo baixado continuam leves.
           binary="$(wc -c < "apps/cli/target/${TARGET}/release/vostok" | tr -d ' ')"
           archive="$(wc -c < "dist/vostok-${VERSION}-${TARGET}.tar.gz" | tr -d ' ')"
-          echo "binário: ${binary} bytes (limite 10000000); tar.gz: ${archive} bytes (limite 4000000)"
-          if [ "$binary" -gt 10000000 ] || [ "$archive" -gt 4000000 ]; then
-            echo "::error::Tamanho acima do limite: binário ${binary} bytes (até 10000000), tar.gz ${archive} bytes (até 4000000)."
+          echo "binário: ${binary} bytes (limite 15000000); tar.gz: ${archive} bytes (limite 6000000)"
+          if [ "$binary" -gt 15000000 ] || [ "$archive" -gt 6000000 ]; then
+            echo "::error::Tamanho acima do limite: binário ${binary} bytes (até 15000000), tar.gz ${archive} bytes (até 6000000)."
             exit 1
           fi
 

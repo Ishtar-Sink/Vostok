@@ -61,7 +61,7 @@ Tarefa TASK-01 concluída: status 'done'.
 Todas as tarefas de SPEC-001 concluídas: spec marcada como 'implemented'.
 Próximo: vostok task status SPEC-001 para a próxima tarefa da onda
 --- stderr
-Aviso: a conferência de arquivos fora de "Mudar" não foi feita em TASK-01: a tarefa está em arquivo único
+Aviso: a conferência de arquivos fora de "Mudar" não foi feita em TASK-01: <MOTIVO>
 
 ## estado TASK-01
 status: done

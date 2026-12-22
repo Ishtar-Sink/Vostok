@@ -498,12 +498,37 @@ fn normalize(text: &str, root: &std::path::Path) -> String {
             .replace(&task_folder(&id), "<TAREFA>");
     }
     let text = text.replace(root.to_str().unwrap(), "<ROOT>");
+    let text = scope_reason_replaced(&text);
     let text = drop_edited_files(&text);
     let text = drop_migration_rows(&text);
     let text = drop_sources_documents(&text);
     replace_commit_header(&replace_review_hashes(&replace_hashes(&replace_dates(
         &replace_cycle_hours(&text),
     ))))
+}
+
+/// Troca por `<MOTIVO>` o motivo do aviso da conferência fora de "Mudar", que muda com o formato da
+/// tarefa (arquivo único ou pasta) e não com o cenário.
+fn scope_reason_replaced(text: &str) -> String {
+    const SKIPPED: &str = "não foi feita em ";
+    text.lines()
+        .map(|line| match line.find(SKIPPED) {
+            Some(start) if line.starts_with("Aviso: a conferência de arquivos fora de") => {
+                let rest = &line[start + SKIPPED.len()..];
+                match rest.find(": ") {
+                    Some(end) => format!(
+                        "{}{}: <MOTIVO>",
+                        &line[..start + SKIPPED.len()],
+                        &rest[..end]
+                    ),
+                    None => line.to_string(),
+                }
+            }
+            _ => line.to_string(),
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+        + if text.ends_with('\n') { "\n" } else { "" }
 }
 
 /// Troca por `<HORA>` as horas (`hh:mm`) da linha "- Ciclo:" das métricas da finalização, que mudam a

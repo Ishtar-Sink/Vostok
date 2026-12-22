@@ -2,6 +2,24 @@
 
 Mudanças de cada versão publicada do vostok. A versão mais recente fica no topo.
 
+## [0.18.0] - 2026-12-22
+
+### Recursos
+
+- Painel redesenhado: casca nova com barra lateral "Em andamento", tela Trabalho em árvore, lista e quadro (com specs e tarefas arquivadas), páginas de item com abas, conferência de evidências em tela cheia que percorre a fila e Configurações em categorias, com busca e barra de salvar. O painel passa para React 19 com a identidade A2. (SPEC-117)
+- Ciclo da tarefa num comando: `vostok task advance`, `vostok task wave show|close|advance`, `vostok task commit propose|apply` e `vostok task accept-path` levam uma tarefa ou uma onda da aprovação ao commit, com o próximo passo calculado, conferência de escopo e critérios com prova ligada. (SPEC-111)
+- Perguntas e evidências ricas: as perguntas do refinamento ficam num arquivo respondido pelo chat ou pelo painel, numa tela própria, e as evidências ganham título, o que deve acontecer e a marca do usuário em cada item. (SPEC-105)
+- Pausa de projeto: `adjust-project` pausa e retoma um projeto com motivo, e a tela Trabalho mostra se ele está em andamento ou pausado, conta todas as specs que faltam e agrupa as specs por onda. (SPEC-127)
+
+### Melhorias
+
+- O limite de turnos dos subagentes passa a ser configurável por persona em `config/models.yml` (`max_turns`), com o engenheiro em 60 de fábrica. (SPEC-124)
+
+### Correções
+
+- Depois de um pull, merge ou troca de branch no meio de uma tarefa, o `check`, o `advance`, o `finish` e a lista de mudanças do painel deixam de acusar como fora de "Mudar" os arquivos que vieram por esses commits, e o `accept-path` deixa de levar dezenas de segundos. (SPEC-128, issue #36)
+- O selo "Arquivada" aparece uma vez só na tela Trabalho. (SPEC-127)
+
 ## [0.17.0] - 2026-12-09
 
 ### Recursos

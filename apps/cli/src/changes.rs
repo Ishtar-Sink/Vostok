@@ -8,6 +8,7 @@ use anyhow::{bail, Context, Result};
 use serde_json::{json, Value};
 
 use crate::harness::Harness;
+use crate::head_changes::{task_candidates, RunningTask, TaskScope, TaskState};
 use crate::support::{config_get, sha256_hex};
 
 /// Pasta de trabalho do harness, relativa à raiz do projeto; nunca entra na diff da tarefa.
@@ -56,66 +57,89 @@ pub struct FileChange {
     pub before: bool,
 }
 
-/// Diff da tarefa no formato da rota `mudancas` do painel, com o motivo quando não há diff.
-pub fn report(harness: &Harness, spec: &str, task: &str) -> Result<Value> {
+/// O relatório pronto da tarefa fora de andamento, ou o que a diff da tarefa em andamento compara.
+pub(crate) fn task_state(harness: &Harness, spec: &str, task: &str) -> Result<TaskState> {
     let tasks = harness.path("tasks")?;
-    let live = tasks.join(spec).join(task);
-    let folder = if live.join("estado.yml").is_file() {
-        live
-    } else {
-        let archived = harness.path("archive")?.join(spec).join("tasks").join(task);
-        if !archived.join("estado.yml").is_file() {
-            bail!("tarefa {task} não encontrada em {spec}");
-        }
-        archived
-    };
+    let folder = task_folder(harness, &tasks, spec, task)?;
     let state = fs::read_to_string(folder.join("estado.yml"))
         .with_context(|| format!("não foi possível ler {}", folder.display()))?;
     let field = |key: &str| state_field(&state, key);
-    let status_name = |key: &str| {
-        config_get(&harness.config_file("tasks.yml"), &format!("status.{key}"))
-            .unwrap_or_else(|_| key.to_string())
-    };
     let status = field("status").unwrap_or_default();
-    let not_started = ["pending", "approved", "queued"];
-    if not_started.iter().any(|key| status == status_name(key)) {
-        return Ok(empty_report(Value::Null, false, "nao_iniciada"));
-    }
-    if status == status_name("done") {
-        let frozen = folder.join("mudancas.json");
-        if !frozen.is_file() {
-            return Ok(empty_report(Value::Null, true, "nao_gravada"));
-        }
-        let text = fs::read_to_string(&frozen)
-            .with_context(|| format!("não foi possível ler {}", frozen.display()))?;
-        return serde_json::from_str(&text)
-            .with_context(|| format!("{} não é um JSON válido", frozen.display()));
+    if let Some(report) = settled_report(harness, &folder, &status)? {
+        return Ok(TaskState::Ready(report));
     }
     let root = harness.path("root")?;
     let commit =
         field("baseline_commit").filter(|value| !["", "null", "-"].contains(&value.as_str()));
     let Some(commit) = commit.filter(|commit| commit_exists(&root, commit)) else {
-        return Ok(empty_report(Value::Null, false, "sem_base"));
+        return Ok(TaskState::Ready(empty_report(
+            Value::Null,
+            false,
+            "sem_base",
+        )));
     };
     let dirty = field("baseline_dirty")
         .map(|value| stored_dirty(&value))
         .unwrap_or_default();
-    let exclude = other_tasks_paths(&tasks.join(spec), &folder)?;
-    let own = task_paths(&folder);
-    let prefixes = harness_prefixes(harness, &root);
-    let files: Vec<FileChange> = task_changes(&root, &commit, &dirty, &exclude)?
-        .into_iter()
-        .filter(|file| {
-            own.contains(&file.path)
-                || !prefixes
-                    .iter()
-                    .any(|prefix| file.path.starts_with(prefix.as_str()))
-        })
-        .collect();
-    if files.is_empty() {
-        return Ok(empty_report(json!(commit), false, "sem_mudancas"));
+    Ok(TaskState::Running(RunningTask {
+        exclude: other_tasks_paths(&tasks.join(spec), &folder)?,
+        own: task_paths(&folder),
+        prefixes: harness_prefixes(harness, &root),
+        dirty,
+        commit,
+        root,
+        folder,
+    }))
+}
+
+/// Pasta da tarefa viva ou, se não houver, a arquivada.
+fn task_folder(harness: &Harness, tasks: &Path, spec: &str, task: &str) -> Result<PathBuf> {
+    let live = tasks.join(spec).join(task);
+    if live.join("estado.yml").is_file() {
+        return Ok(live);
     }
-    let notes = task_notes(&folder);
+    let archived = harness.path("archive")?.join(spec).join("tasks").join(task);
+    if !archived.join("estado.yml").is_file() {
+        bail!("tarefa {task} não encontrada em {spec}");
+    }
+    Ok(archived)
+}
+
+/// Relatório da tarefa não iniciada ou concluída; `None` na tarefa em andamento.
+fn settled_report(harness: &Harness, folder: &Path, status: &str) -> Result<Option<Value>> {
+    let status_name = |key: &str| {
+        config_get(&harness.config_file("tasks.yml"), &format!("status.{key}"))
+            .unwrap_or_else(|_| key.to_string())
+    };
+    let not_started = ["pending", "approved", "queued"];
+    if not_started.iter().any(|key| status == status_name(key)) {
+        return Ok(Some(empty_report(Value::Null, false, "nao_iniciada")));
+    }
+    if status != status_name("done") {
+        return Ok(None);
+    }
+    let frozen = folder.join("mudancas.json");
+    if !frozen.is_file() {
+        return Ok(Some(empty_report(Value::Null, true, "nao_gravada")));
+    }
+    let text = fs::read_to_string(&frozen)
+        .with_context(|| format!("não foi possível ler {}", frozen.display()))?;
+    serde_json::from_str(&text)
+        .map(Some)
+        .with_context(|| format!("{} não é um JSON válido", frozen.display()))
+}
+
+/// Diff da tarefa no formato da rota `mudancas` do painel, com o motivo quando não há diff.
+pub fn report(harness: &Harness, spec: &str, task: &str) -> Result<Value> {
+    let running = match task_state(harness, spec, task)? {
+        TaskState::Ready(report) => return Ok(report),
+        TaskState::Running(running) => running,
+    };
+    let files = running.changes()?;
+    if files.is_empty() {
+        return Ok(empty_report(json!(running.commit), false, "sem_mudancas"));
+    }
+    let notes = task_notes(&running.folder);
     let added: usize = files.iter().map(|file| file.added).sum();
     let removed: usize = files.iter().map(|file| file.removed).sum();
     let files: Vec<Value> = files
@@ -133,7 +157,7 @@ pub fn report(harness: &Harness, spec: &str, task: &str) -> Result<Value> {
         })
         .collect();
     Ok(json!({
-        "base": commit,
+        "base": running.commit,
         "frozen": false,
         "reason": null,
         "added": added,
@@ -327,8 +351,8 @@ pub fn dirty_files(root: &Path) -> Result<Vec<(String, String)>> {
     Ok(files)
 }
 
-/// Diff da tarefa desde `base`, sem a pasta de trabalho do harness, sem os caminhos de `exclude`
-/// e sem os arquivos de `dirty` que não mudaram desde o início.
+/// Diff da tarefa desde `base`, só dos arquivos que ainda diferem do HEAD ou estão fora do git, sem
+/// a pasta de trabalho do harness, sem os caminhos de `exclude` e sem os de `dirty` que não mudaram.
 pub fn task_changes(
     root: &Path,
     base: &str,
@@ -343,60 +367,23 @@ pub fn task_changes(
     if code != 0 {
         bail!("commit base não encontrado: {base}");
     }
+    let scope = TaskScope {
+        root,
+        dirty,
+        exclude,
+    };
     let mut changes = Vec::new();
-    for (path, action, tracked) in candidates(&repo, base)? {
-        if harness_work(&path) || exclude.contains(&path) {
-            continue;
-        }
-        let before = match dirty.iter().find(|(dirty_path, _)| *dirty_path == path) {
-            Some((_, hash)) if *hash == content_hash(root, &path) => continue,
-            Some(_) => true,
-            None => false,
-        };
-        let patch = file_patch(&repo, base, &path, tracked)?;
-        changes.push(file_change(path, action, &patch, before));
+    for candidate in task_candidates(&repo, base, &scope)? {
+        let patch = file_patch(&repo, base, &candidate.path, candidate.tracked)?;
+        changes.push(file_change(
+            candidate.path,
+            candidate.action,
+            &patch,
+            candidate.before,
+        ));
     }
     changes.sort_by(|a, b| a.path.cmp(&b.path));
     Ok(changes)
-}
-
-/// Caminhos mudados desde a base, relativos à raiz: rastreados e fora do git.
-fn candidates(repo: &Repo, base: &str) -> Result<Vec<(String, ChangeAction, bool)>> {
-    let (code, output) = git(
-        &repo.top,
-        &["diff", "--name-status", "-z", "--no-renames", base, "--"],
-    )?;
-    if code != 0 {
-        bail!(
-            "git diff --name-status falhou: {}",
-            String::from_utf8_lossy(&output)
-        );
-    }
-    let mut paths = Vec::new();
-    let mut records = nul_records(&output);
-    while let (Some(status), Some(path)) = (records.next(), records.next()) {
-        let action = match status.chars().next() {
-            Some('A') => ChangeAction::Created,
-            Some('D') => ChangeAction::Removed,
-            _ => ChangeAction::Modified,
-        };
-        if let Some(path) = repo.to_root(&path) {
-            paths.push((path, action, true));
-        }
-    }
-    let (code, output) = git(
-        &repo.top,
-        &["ls-files", "--others", "--exclude-standard", "-z"],
-    )?;
-    if code != 0 {
-        bail!("git ls-files falhou: {}", String::from_utf8_lossy(&output));
-    }
-    paths.extend(
-        nul_records(&output)
-            .filter_map(|path| repo.to_root(&path))
-            .map(|path| (path, ChangeAction::Created, false)),
-    );
-    Ok(paths)
 }
 
 /// Patch de um arquivo desde a base; o de fora do git é comparado com `/dev/null`.
@@ -464,7 +451,7 @@ fn count_lines(hunks: &[String]) -> (usize, usize) {
 }
 
 /// Registros da saída `-z` do git, sem o vazio do fim.
-fn nul_records(output: &[u8]) -> impl Iterator<Item = String> + '_ {
+pub(crate) fn nul_records(output: &[u8]) -> impl Iterator<Item = String> + '_ {
     output
         .split(|byte| *byte == 0)
         .filter(|record| !record.is_empty())
@@ -472,15 +459,15 @@ fn nul_records(output: &[u8]) -> impl Iterator<Item = String> + '_ {
 }
 
 /// Repositório git que contém a raiz do projeto, com o caminho da raiz a partir do topo.
-struct Repo {
-    top: PathBuf,
+pub(crate) struct Repo {
+    pub(crate) top: PathBuf,
     /// Caminho da raiz do projeto a partir do topo, terminado em `/`; vazio quando é o topo.
     prefix: String,
 }
 
 impl Repo {
     /// Caminho do git (relativo ao topo) como relativo à raiz; `None` fora do projeto.
-    fn to_root(&self, path: &str) -> Option<String> {
+    pub(crate) fn to_root(&self, path: &str) -> Option<String> {
         path.strip_prefix(&self.prefix).map(str::to_string)
     }
 
@@ -489,7 +476,7 @@ impl Repo {
     }
 }
 
-fn repo(root: &Path) -> Result<Repo> {
+pub(crate) fn repo(root: &Path) -> Result<Repo> {
     let output = Command::new("git")
         .arg("-C")
         .arg(root)
@@ -525,7 +512,7 @@ fn repo(root: &Path) -> Result<Repo> {
 }
 
 /// Roda o git no topo do repositório e devolve o código de saída e o `stdout`.
-fn git(top: &Path, args: &[&str]) -> Result<(i32, Vec<u8>)> {
+pub(crate) fn git(top: &Path, args: &[&str]) -> Result<(i32, Vec<u8>)> {
     let output = Command::new("git")
         .arg("-C")
         .arg(top)
@@ -537,12 +524,12 @@ fn git(top: &Path, args: &[&str]) -> Result<(i32, Vec<u8>)> {
     Ok((output.status.code().unwrap_or(-1), output.stdout))
 }
 
-fn content_hash(root: &Path, path: &str) -> String {
+pub(crate) fn content_hash(root: &Path, path: &str) -> String {
     fs::read(root.join(path))
         .map(|content| sha256_hex(&content))
         .unwrap_or_else(|_| ABSENT_HASH.to_string())
 }
 
-fn harness_work(path: &str) -> bool {
+pub(crate) fn harness_work(path: &str) -> bool {
     path.starts_with(HARNESS_WORK_DIR)
 }

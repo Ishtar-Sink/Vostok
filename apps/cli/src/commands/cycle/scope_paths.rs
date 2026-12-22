@@ -61,23 +61,18 @@ fn evidence_dirs(tasks: &Tasks, spec: &str, names: &[String]) -> Vec<String> {
 }
 
 fn paths_of(tasks: &Tasks, spec: &str, task: &str, file: &Path) -> Result<Checked> {
-    // Sem `estado.yml` o `changes::report` falha; o arquivo único só ganha o aviso.
+    // Sem `estado.yml` a lista de caminhos da tarefa falha; o arquivo único só ganha o aviso.
     if !is_task_folder(file) {
         return Ok(Checked::Skipped(SINGLE_FILE));
     }
-    let report = crate::changes::report(&tasks.harness, spec, task)?;
-    if report["base"].is_null() {
+    let Some(paths) = crate::head_changes::changed_paths(&tasks.harness, spec, task)? else {
         return Ok(Checked::Skipped(NO_BASE));
-    }
+    };
     let names = scope::tasks_of(&tasks.harness, spec);
     let evidence = evidence_dirs(tasks, spec, &names);
-    let changed = report["files"]
-        .as_array()
+    let changed = paths
         .into_iter()
-        .flatten()
-        .filter_map(|change| change["path"].as_str())
         .filter(|path| !gate_command::is_inside(path, &evidence))
-        .map(str::to_string)
         .collect();
     let listed = names
         .iter()

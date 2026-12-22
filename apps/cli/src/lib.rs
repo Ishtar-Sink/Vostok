@@ -7,6 +7,7 @@ pub mod commands;
 pub mod embedded;
 pub mod evidence_reuse;
 pub mod harness;
+mod head_changes;
 pub mod manifest;
 pub mod models;
 pub mod output_budget;

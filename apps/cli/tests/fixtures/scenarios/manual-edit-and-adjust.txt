@@ -6,8 +6,8 @@ Ajuste manual 1 registrado em TASK-01: Edição manual
 $ vostok task approve approve SPEC-001 TASK-01
 exit: 0
 --- stdout
-Tarefas de SPEC-001 aprovadas:
-- TASK-01
+Tarefas de SPEC-001 aprovadas: 1 (TASK-01).
+Próximo: vostok task wave show SPEC-001 para escolher a onda e ver os comandos de início
 
 $ vostok task adjust validate SPEC-001 TASK-01
 exit: 0
@@ -35,8 +35,8 @@ a tarefa TASK-01 está com status 'pending'; só tarefas com status 'approved' s
 $ vostok task approve approve SPEC-001 TASK-01
 exit: 0
 --- stdout
-Tarefas de SPEC-001 aprovadas:
-- TASK-01
+Tarefas de SPEC-001 aprovadas: 1 (TASK-01).
+Próximo: vostok task wave show SPEC-001 para escolher a onda e ver os comandos de início
 
 $ vostok task start SPEC-001 TASK-01
 exit: 0
@@ -44,6 +44,7 @@ exit: 0
 Tarefa TASK-01 em execução: status 'in_progress'. Coletando o baseline:
 - [1] echo base
 Baseline de TASK-01 coletado em <EVIDENCIAS>/baseline: 1 comando(s); códigos de saída: 0
+Próximo: executar os passos de vostok task brief SPEC-001 TASK-01 e, ao terminar, vostok task check SPEC-001 TASK-01
 
 $ vostok task adjust record-manual SPEC-001 TASK-01
 exit: 0
@@ -56,6 +57,7 @@ exit: 0
 --- stdout
 Ajuste 4 registrado em TASK-01: <TAREFA>
 Ajuste em execução: TASK-01 voltou para 'in_progress', com tentativas e resultados zerados e o baseline mantido.
+Próximo: com a tarefa pending, pedir a aprovação ao usuário (vostok task approve approve SPEC-001 TASK-01); em execução, seguir os passos mudados
 
 ## estado TASK-01
 status: in_progress

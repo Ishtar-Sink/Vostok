@@ -6,8 +6,8 @@ Ajuste manual 1 registrado em TASK-02: Edição manual
 $ vostok task approve approve SPEC-001 TASK-02
 exit: 0
 --- stdout
-Tarefas de SPEC-001 aprovadas:
-- TASK-02
+Tarefas de SPEC-001 aprovadas: 1 (TASK-02).
+Próximo: vostok task wave show SPEC-001 para escolher a onda e ver os comandos de início
 
 $ vostok task start SPEC-001 TASK-02
 exit: 1
@@ -23,8 +23,8 @@ Ajuste manual 1 registrado em TASK-01: Edição manual
 $ vostok task approve approve SPEC-001 TASK-01
 exit: 0
 --- stdout
-Tarefas de SPEC-001 aprovadas:
-- TASK-01
+Tarefas de SPEC-001 aprovadas: 1 (TASK-01).
+Próximo: vostok task wave show SPEC-001 para escolher a onda e ver os comandos de início
 
 $ vostok task start SPEC-001 TASK-01
 exit: 1

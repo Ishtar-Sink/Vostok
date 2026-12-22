@@ -6,8 +6,8 @@ Ajuste manual 1 registrado em TASK-01: Edição manual
 $ vostok task approve approve SPEC-001 TASK-01
 exit: 0
 --- stdout
-Tarefas de SPEC-001 aprovadas:
-- TASK-01
+Tarefas de SPEC-001 aprovadas: 1 (TASK-01).
+Próximo: vostok task wave show SPEC-001 para escolher a onda e ver os comandos de início
 
 $ vostok task adjust record-manual SPEC-001 TASK-02
 exit: 0
@@ -17,8 +17,8 @@ Ajuste manual 1 registrado em TASK-02: Edição manual
 $ vostok task approve approve SPEC-001 TASK-02
 exit: 0
 --- stdout
-Tarefas de SPEC-001 aprovadas:
-- TASK-02
+Tarefas de SPEC-001 aprovadas: 1 (TASK-02).
+Próximo: vostok task wave show SPEC-001 para escolher a onda e ver os comandos de início
 
 $ vostok task start SPEC-001 TASK-01
 exit: 0
@@ -27,6 +27,7 @@ Tarefa TASK-01 em execução: status 'in_progress'. Coletando o baseline:
 - [1] echo base
 - [evidência saida.txt] cat leitura.txt
 Baseline de TASK-01 coletado em <EVIDENCIAS>/baseline: 1 comando(s); códigos de saída: 0; 1 evidência(s) automática(s) gravada(s) para comparação
+Próximo: executar os passos de vostok task brief SPEC-001 TASK-01 e, ao terminar, vostok task check SPEC-001 TASK-01
 
 $ vostok task tests SPEC-001 TASK-01
 exit: 0
@@ -54,6 +55,9 @@ exit: 0
 --- stdout
 Tarefa TASK-01 concluída: status 'done'.
 Tarefas de SPEC-001 ainda não concluídas: TASK-02
+Próximo: vostok task status SPEC-001 para a próxima tarefa da onda
+--- stderr
+Aviso: a conferência de arquivos fora de "Mudar" não foi feita em TASK-01: a tarefa está em arquivo único
 
 $ vostok task start SPEC-001 TASK-02
 exit: 0
@@ -61,6 +65,7 @@ exit: 0
 Tarefa TASK-02 em execução: status 'in_progress'. Coletando o baseline:
 - [1] echo base
 Baseline de TASK-02 coletado em <EVIDENCIAS>/baseline: 1 comando(s); códigos de saída: 0
+Próximo: executar os passos de vostok task brief SPEC-001 TASK-02 e, ao terminar, vostok task check SPEC-001 TASK-02
 
 $ vostok task tests SPEC-001 TASK-02
 exit: 0
@@ -82,6 +87,9 @@ exit: 0
 --- stdout
 Tarefa TASK-02 concluída: status 'done'.
 Todas as tarefas de SPEC-001 concluídas: spec marcada como 'implemented'.
+Próximo: vostok task status SPEC-001 para a próxima tarefa da onda
+--- stderr
+Aviso: a conferência de arquivos fora de "Mudar" não foi feita em TASK-02: a tarefa está em arquivo único
 
 $ vostok finalize sources SPEC-001
 exit: 0

@@ -12,6 +12,7 @@ use clap::Subcommand;
 
 use super::context::{is_blank_or_comment, is_map_item, map_item};
 use super::rules_budget::{self, map_entries, skill_heading, top_level_block, Block, MapEntry};
+use super::rules_edit::{self, TextCommand};
 use crate::harness::Harness;
 use crate::support::{
     config_get, exit_failure, fail, is_kebab_case, join_records, records, render, script_title,
@@ -21,7 +22,7 @@ use crate::support::{
 const ADJUST_USAGE: &str = "Uso: vostok rules next-id <categoria> | remove <categoria> <NN> | create-category <categoria> <título> <propósito> | load <categoria> always|<skill>[,<skill>...] | unload <categoria> always|<skill>[,<skill>...]";
 
 /// Pasta das regras do projeto, relativa à raiz do harness (a mesma citada em `required`).
-const RULES_DIR: &str = "rules/project";
+pub(super) const RULES_DIR: &str = "rules/project";
 /// Template de categoria, relativo à pasta de templates.
 const CATEGORY_TEMPLATE: &str = "rules/category.md";
 const CONTEXT_MAP: &str = "config/context.yml";
@@ -56,6 +57,8 @@ pub enum RulesCommand {
         title: Option<String>,
         purpose: Option<String>,
     },
+    #[command(flatten)]
+    Text(TextCommand),
 }
 
 pub fn run(command: RulesCommand) -> Result<()> {
@@ -85,6 +88,7 @@ pub fn run(command: RulesCommand) -> Result<()> {
             purpose: Some(purpose),
         } => rules.create_category(&category, &title, &purpose),
         RulesCommand::CreateCategory { .. } => bail!(ADJUST_USAGE),
+        RulesCommand::Text(command) => rules_edit::run(&rules.harness, command),
     }
 }
 
@@ -357,12 +361,8 @@ impl Rules {
         if !is_kebab_case(category) {
             bail!("categoria inválida '{category}': use kebab-case (ex.: code-style)");
         }
-        let valid = (1..=2).contains(&number.len()) && number.bytes().all(|b| b.is_ascii_digit());
-        if !valid {
-            bail!("número de regra inválido '{number}': use 1 ou 2 dígitos (ex.: 03)");
-        }
+        let number = rules_edit::parse_number(number)?;
         let path = self.existing_category(category)?;
-        let number: u32 = number.parse()?;
         let id = format!("[project/{category}-{number:02}]: ");
         let content = read(&path)?;
         if !content.contains(&id) {
@@ -679,7 +679,7 @@ fn has_id_shape(id: &str) -> bool {
 }
 
 /// Maior número de regra da categoria, contando as removidas (`[project/<categoria>-NN]: `).
-fn highest_number(content: &str, category: &str) -> u32 {
+pub(super) fn highest_number(content: &str, category: &str) -> u32 {
     let prefix = format!("[project/{category}-");
     content
         .lines()
@@ -698,7 +698,7 @@ fn highest_number(content: &str, category: &str) -> u32 {
 }
 
 /// `^\[<id>\]: Removida em AAAA-MM-DD\.$`
-fn is_removed_rule(line: &str, id: &str) -> bool {
+pub(super) fn is_removed_rule(line: &str, id: &str) -> bool {
     line.strip_prefix(id)
         .and_then(|rest| rest.strip_prefix("Removida em "))
         .and_then(|rest| rest.strip_suffix('.'))
@@ -1123,10 +1123,10 @@ fn read_lossy(path: &Path) -> String {
     String::from_utf8_lossy(&fs::read(path).unwrap_or_default()).into_owned()
 }
 
-fn read(path: &Path) -> Result<String> {
+pub(super) fn read(path: &Path) -> Result<String> {
     fs::read_to_string(path).with_context(|| format!("não foi possível ler {}", path.display()))
 }
 
-fn write(path: &Path, content: &str) -> Result<()> {
+pub(super) fn write(path: &Path, content: &str) -> Result<()> {
     fs::write(path, content).with_context(|| format!("não foi possível gravar {}", path.display()))
 }

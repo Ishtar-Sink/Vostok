@@ -9,6 +9,7 @@ use anyhow::{Context, Result};
 
 use crate::commands::skill::{self, Scope};
 use crate::commands::tool_hooks;
+use crate::commands::update_maps::OBSOLETE_KEYS;
 use crate::commands::update_required;
 use crate::embedded;
 use crate::harness::Harness;
@@ -19,19 +20,6 @@ use crate::support::{config_get, config_list, lexical, sha256_hex};
 const CONFIG_DIR: &str = "config/";
 
 const SKILL_FILE: &str = "SKILL.md";
-
-/// Chaves da comunicação pelo painel que saíram na 0.5.0, por arquivo de configuração (RF-23).
-const OBSOLETE_KEYS: &[(&str, &str)] = &[
-    ("config/main.yml", "paths.requests"),
-    ("config/main.yml", "paths.questions"),
-    ("config/main.yml", "paths.approvals"),
-    ("config/main.yml", "approval_lock"),
-    ("config/main.yml", "folders"),
-    ("config/main.yml", "request_dispatch"),
-    ("config/main.yml", "toast_dismiss_seconds"),
-    ("config/main.yml", "request_note_warning_minutes"),
-    ("config/tasks.yml", "manual_attachment_max_mb"),
-];
 
 /// Pastas da comunicação: a chave de `paths`, o caminho padrão sem a chave e o rótulo do aviso (RF-24).
 const COMMUNICATION_DIRS: &[(&str, &str, &str)] = &[

@@ -6,10 +6,12 @@ pub mod advancing;
 pub mod cancel_fixture;
 pub mod closing;
 pub mod detail_fixture;
+pub mod github;
 pub mod golden;
 pub mod metrics;
 pub mod painel_http;
 pub mod questions;
+pub mod reports;
 
 use std::path::{Path, PathBuf};
 

@@ -26,16 +26,34 @@ fn stdout(command: &mut assert_cmd::Command) -> String {
 fn improvement_suggestion_is_valid() {
     let project = Project::new();
     let file = suggestion(&project, IMPROVEMENT);
-    let output = stdout(project.vostok().args(["suggest", "check", &file]));
+    let output = project
+        .vostok()
+        .args(["suggest", "check", &file])
+        .assert()
+        .code(4)
+        .get_output()
+        .stdout
+        .clone();
+    let output = String::from_utf8(output).unwrap();
     assert!(output.starts_with("Sugestão válida: "), "{output}");
+    assert!(output.contains("\nVersão: "), "{output}");
 }
 
 #[test]
 fn feature_suggestion_is_valid() {
     let project = Project::new();
     let file = suggestion(&project, FEATURE);
-    let output = stdout(project.vostok().args(["suggest", "check", &file]));
+    let output = project
+        .vostok()
+        .args(["suggest", "check", &file])
+        .assert()
+        .code(4)
+        .get_output()
+        .stdout
+        .clone();
+    let output = String::from_utf8(output).unwrap();
     assert!(output.starts_with("Sugestão válida: "), "{output}");
+    assert!(output.contains("\nVersão: "), "{output}");
 }
 
 #[test]

@@ -1,4 +1,4 @@
-//! Remoção, no vostok update, dos itens de mapa de skill que o required já carrega (SPEC-122).
+//! Limpeza do vostok update nas configurações: itens de mapa de skill que o required já carrega (SPEC-122) e chaves obsoletas (SPEC-114).
 
 use std::fs;
 
@@ -12,6 +12,22 @@ use super::update_required::ListChanges;
 use crate::harness::Harness;
 
 const CONTEXT_FILE: &str = "config/context.yml";
+
+/// Chaves retiradas das configurações instaladas, por arquivo: as da comunicação pelo painel, que
+/// saíram na 0.5.0 (RF-23), e os mapas das skills de sugestão trocadas pela suggest-harness (SPEC-114).
+pub(crate) const OBSOLETE_KEYS: &[(&str, &str)] = &[
+    ("config/main.yml", "paths.requests"),
+    ("config/main.yml", "paths.questions"),
+    ("config/main.yml", "paths.approvals"),
+    ("config/main.yml", "approval_lock"),
+    ("config/main.yml", "folders"),
+    ("config/main.yml", "request_dispatch"),
+    ("config/main.yml", "toast_dismiss_seconds"),
+    ("config/main.yml", "request_note_warning_minutes"),
+    ("config/tasks.yml", "manual_attachment_max_mb"),
+    (CONTEXT_FILE, "skills.suggest-harness-improvement"),
+    (CONTEXT_FILE, "skills.suggest-harness-feature"),
+];
 
 #[derive(Debug, PartialEq)]
 struct Cleanup {

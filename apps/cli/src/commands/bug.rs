@@ -7,52 +7,82 @@ use std::path::Path;
 use anyhow::{bail, Result};
 use clap::Subcommand;
 
+use crate::commands::issue::facts::IssueKind;
+use crate::commands::personal_data;
+use crate::commands::report_new::{self, NewReport};
+use crate::commands::report_publish::{self, print_link, Checked, PublishArgs, ReportKind};
 use crate::harness::Harness;
 use crate::support::{config_get, frontmatter_get, frontmatter_lines, template_leftovers};
 
 const CHECK_USAGE: &str = "Uso: vostok bug check <arquivo>";
 const LINK_USAGE: &str = "Uso: vostok bug link <arquivo>";
+const NEW_USAGE: &str = "Uso: vostok bug new \"<resumo>\"";
 const TEMPLATE: &str = "bug/report.md";
 const TITLE_PREFIX: &str = "[harness-bug]";
 const FRONTMATTER_KEYS: [&str; 3] = ["issue", "title", "created_at"];
-/// Acima disso o navegador ou o GitHub podem cortar o link.
-pub(crate) const MAX_LINK: usize = 8000;
+const COMMAND: &str = "vostok bug";
+const KIND: ReportKind = ReportKind {
+    command: COMMAND,
+    subject: "O relato",
+    object: "o relato",
+    of: "do relato",
+    check,
+};
 
 #[derive(Debug, Subcommand)]
 pub enum BugCommand {
+    /// Cria o relato já preenchido com o que o sistema informa.
+    New { summary: Option<String> },
     /// Valida um relato de defeito do harness, sem alterar nada.
     Check { file: Option<String> },
     /// Imprime o link de nova issue com o título e o corpo do relato.
     Link { file: Option<String> },
+    /// Publica a versão mostrada do relato: cria a issue pelo gh ou imprime o link e grava o número.
+    Publish(PublishArgs),
 }
 
 pub fn run(command: BugCommand) -> Result<()> {
     let harness = Harness::from_current_dir()?;
     match command {
+        BugCommand::New { summary } => {
+            let summary = summary.ok_or_else(|| anyhow::Error::msg(NEW_USAGE))?;
+            create(&harness, &summary)
+        }
         BugCommand::Check { file } => {
             let file = file.ok_or_else(|| anyhow::Error::msg(CHECK_USAGE))?;
-            check(&harness, &file)?;
+            let report = check(&harness, &file)?;
             println!("Relato válido: {file}");
-            Ok(())
+            report_new::finish_accepted(&report.version, "mostrar o relato e pedir a autorização")
         }
         BugCommand::Link { file } => {
             let file = file.ok_or_else(|| anyhow::Error::msg(LINK_USAGE))?;
-            link(&harness, &file)
+            let checked = check(&harness, &file)?;
+            let repository = config_get(&harness.config_file("main.yml"), "harness.repository")?;
+            print_link(&repository, &checked, &file, &KIND);
+            Ok(())
         }
+        BugCommand::Publish(args) => report_publish::run(&harness, args, &KIND),
     }
 }
 
-/// Relato validado: título e corpo, sem front-matter nem comentários.
-struct Report {
-    title: String,
-    body: String,
+fn create(harness: &Harness, summary: &str) -> Result<()> {
+    let spec = NewReport {
+        dir: harness.path("bugs")?,
+        template: TEMPLATE,
+        title_key: "BUG_TITLE",
+        version_key: "BUG_VERSION",
+        check_command: "vostok bug check",
+        stop_reason: "o relato precisa ser preenchido",
+    };
+    report_new::create(harness, &spec, summary)
 }
 
-fn check(harness: &Harness, file: &str) -> Result<Report> {
+fn check(harness: &Harness, file: &str) -> Result<Checked> {
     let path = Path::new(file);
     let Ok(content) = fs::read_to_string(path) else {
         bail!("relato não encontrado: {file}");
     };
+    personal_data::ensure_clean(&content, file, "vostok bug check")?;
     let mut problems = Vec::new();
     match frontmatter_lines(&content) {
         None => problems.push("relato sem front-matter".to_string()),
@@ -97,29 +127,12 @@ fn check(harness: &Harness, file: &str) -> Result<Report> {
             problems.join("\n- ")
         );
     }
-    Ok(Report {
+    Ok(Checked {
         title,
         body: body.trim().to_string(),
+        version: report_new::content_version(&content),
+        kind: IssueKind::Bug,
     })
-}
-
-fn link(harness: &Harness, file: &str) -> Result<()> {
-    let report = check(harness, file)?;
-    let repository = config_get(&harness.config_file("main.yml"), "harness.repository")?;
-    let base = format!(
-        "https://github.com/{repository}/issues/new?title={}",
-        percent_encode(&report.title)
-    );
-    let full = format!("{base}&body={}", percent_encode(&report.body));
-    if full.len() <= MAX_LINK {
-        println!("{full}");
-    } else {
-        println!("{base}");
-        println!(
-            "O relato passa do limite de {MAX_LINK} caracteres do link: abra o link e cole o corpo de {file} na issue."
-        );
-    }
-    Ok(())
 }
 
 /// Conteúdo depois do front-matter.
@@ -159,17 +172,4 @@ pub(crate) fn section<'a>(body: &'a str, heading: &str) -> Option<&'a str> {
     let rest = &body[start..];
     let end = rest.find("\n## ").map_or(rest.len(), |end| end + 1);
     Some(&rest[..end])
-}
-
-/// Percent-encoding de URL: só os caracteres não reservados ficam como estão.
-pub(crate) fn percent_encode(text: &str) -> String {
-    let mut out = String::with_capacity(text.len() * 3);
-    for byte in text.bytes() {
-        if byte.is_ascii_alphanumeric() || b"-_.~".contains(&byte) {
-            out.push(byte as char);
-        } else {
-            out.push_str(&format!("%{byte:02X}"));
-        }
-    }
-    out
 }

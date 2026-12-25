@@ -12,7 +12,12 @@ use crate::commands::skill::{skill_dir, update_catalog, write_redirects, Scope};
 use crate::embedded;
 use crate::harness::Harness;
 use crate::manifest::catalog_path;
-use crate::support::{config_get, config_list, frontmatter_get, yaml_escape};
+use crate::support::{config_get, config_list};
+
+mod agents;
+
+use agents::write_agents;
+pub use agents::{generate_persona, PersonaAgents};
 
 /// Formato do arquivo de definição de subagente de uma ferramenta.
 #[derive(Debug, PartialEq, Eq)]
@@ -98,13 +103,6 @@ const AGENTS_CONTENT: &str = "> Este arquivo é o roteamento para o harness do p
 const TOOL_ROUTING_CONTENT: &str = "> Este arquivo é o roteamento para o harness do projeto.\n> Leia o arquivo `AGENTS.md` para carregar o harness.\n";
 const LOCAL_SUFFIX: &str = ".local";
 const SKILL_FILE: &str = "SKILL.md";
-const PERSONAS_DIR: &str = "personas";
-const CUSTOM_PERSONAS_DIR: &str = "personas/custom";
-/// O Coordenador é o chat principal e não vira subagente.
-const COORDINATOR: &str = "coordenador";
-/// Identifica os arquivos gerados e evita colisão com os agentes do projeto.
-const AGENT_PREFIX: &str = "vostok-";
-
 /// Resultado da geração do roteamento.
 #[derive(Debug, Default)]
 pub struct Routing {
@@ -118,13 +116,6 @@ pub struct Routing {
     pub persona_conflicts: Vec<String>,
     /// Definições de subagente criadas ou alteradas.
     pub agents: Vec<PathBuf>,
-}
-
-/// Persona especialista, lida do front-matter de `personas/<nome>.md`.
-struct Persona {
-    name: String,
-    title: String,
-    description: String,
 }
 
 /// Nomes das ferramentas suportadas, para as mensagens de erro.
@@ -268,115 +259,6 @@ pub fn agent_targets(tools: &[&'static Tool]) -> Vec<(&'static Tool, &'static Ag
         })
         .filter_map(|tool| tool.agents.as_ref().map(|target| (*tool, target)))
         .collect()
-}
-
-/// Grava uma definição de subagente por persona especialista para cada ferramenta que as recebe;
-/// uma versão diferente que já existia é guardada como `.local`, cujos caminhos são devolvidos.
-fn write_agents(
-    harness: &Harness,
-    root: &Path,
-    redirect_dirs: &[String],
-) -> Result<(Vec<PathBuf>, Vec<String>, Vec<String>)> {
-    let targets = agent_targets(&registered_tools(redirect_dirs));
-    if targets.is_empty() {
-        return Ok((Vec::new(), Vec::new(), Vec::new()));
-    }
-    let (personas, conflicts) = personas(harness)?;
-    let names: Vec<&str> = personas
-        .iter()
-        .map(|persona| persona.name.as_str())
-        .collect();
-    let (turns, warnings) = crate::models::max_turns(harness, &names);
-    let mut locals = Vec::new();
-    for (_, target) in targets {
-        for (persona, turns) in personas.iter().zip(&turns) {
-            let file = format!("{AGENT_PREFIX}{}.{}", persona.name, target.extension);
-            let content = render_agent(&target.format, target.max_turns.then_some(*turns), persona);
-            if let Some(local) = write_routing_file(&root.join(target.dir).join(file), &content)? {
-                locals.push(local);
-            }
-        }
-    }
-    Ok((locals, conflicts, warnings))
-}
-
-/// Personas especialistas de `personas/` (sem o Coordenador) e de `personas/custom/`, em ordem
-/// alfabética em cada pasta, e os nomes das customizadas recusadas por repetir o de uma padrão.
-fn personas(harness: &Harness) -> Result<(Vec<Persona>, Vec<String>)> {
-    let markdown = |dir: &str| -> Vec<PathBuf> {
-        let Ok(entries) = fs::read_dir(harness.root.join(dir)) else {
-            return Vec::new();
-        };
-        let mut paths: Vec<PathBuf> = entries
-            .flatten()
-            .map(|entry| entry.path())
-            .filter(|path| path.is_file())
-            .filter(|path| path.extension().is_some_and(|extension| extension == "md"))
-            .collect();
-        paths.sort();
-        paths
-    };
-    let stem = |path: &PathBuf| path.file_stem().map(|s| s.to_string_lossy().into_owned());
-    let defaults = markdown(PERSONAS_DIR);
-    let reserved: Vec<String> = defaults.iter().filter_map(stem).collect();
-    let mut conflicts = Vec::new();
-    let mut paths: Vec<PathBuf> = defaults
-        .into_iter()
-        .filter(|path| path.file_stem().is_some_and(|stem| stem != COORDINATOR))
-        .collect();
-    for path in markdown(CUSTOM_PERSONAS_DIR) {
-        match stem(&path) {
-            Some(name) if reserved.contains(&name) => conflicts.push(name),
-            _ => paths.push(path),
-        }
-    }
-    let personas = paths
-        .iter()
-        .map(|path| {
-            Ok(Persona {
-                name: frontmatter_get(path, "name")?,
-                title: frontmatter_get(path, "title")?,
-                description: frontmatter_get(path, "description")?,
-            })
-        })
-        .collect::<Result<Vec<Persona>>>()?;
-    Ok((personas, conflicts))
-}
-
-/// Definição de subagente da persona no formato da ferramenta, com o modelo da sessão (escolhido no disparo, pelo perfil da tarefa); no Claude Code, com os turnos e as ferramentas da persona (agent_profiles).
-fn render_agent(format: &AgentFormat, max_turns: Option<u32>, persona: &Persona) -> String {
-    let name = &persona.name;
-    let second_line = if name == "revisor" {
-        "A mensagem do Coordenador manda rodar `vostok review brief <fluxo> <SPEC_ID> [TASK_ID...]`: rode só ele, siga o que ele imprime e devolva só a tabela de achados ou `Nenhum achado.`."
-    } else {
-        "Numa tarefa, a mensagem do Coordenador manda rodar `vostok task brief <SPEC_ID> <TASK_ID>`: rode só ele e siga o que ele imprime."
-    };
-    let instructions = format!(
-        "Persona {} do harness Vostok, como subagente.\n\
-         {second_line}\n\
-         Em qualquer outro trabalho, antes de qualquer ação, execute `vostok context load --persona {name}` e siga a persona e o contexto carregados.\n\
-         O que entregar e o modelo vêm da mensagem do Coordenador.\n",
-        persona.title
-    );
-    // As aspas duplas do YAML e as strings básicas do TOML escapam `\` e `"` do mesmo jeito.
-    let description = yaml_escape(&persona.description);
-    match format {
-        AgentFormat::Markdown => {
-            let quoted: String = instructions
-                .lines()
-                .map(|line| format!("> {line}\n"))
-                .collect();
-            let turns = max_turns.map_or_else(String::new, |turns| {
-                crate::agent_profiles::claude_code_fields(name, turns)
-            });
-            format!(
-                "---\nname: {AGENT_PREFIX}{name}\ndescription: \"{description}\"\nmodel: inherit\n{turns}---\n\n{quoted}"
-            )
-        }
-        AgentFormat::Toml => format!(
-            "name = \"{AGENT_PREFIX}{name}\"\ndescription = \"{description}\"\ndeveloper_instructions = \"\"\"\n{instructions}\"\"\"\n"
-        ),
-    }
 }
 
 /// `AGENTS.md`, sempre, e o arquivo de roteamento de cada ferramenta registrada que tem um.

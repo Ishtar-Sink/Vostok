@@ -18,7 +18,9 @@ use crate::commands::loops::{self, Counters, Loop, Observation, Scope, Signal, T
 use crate::commands::task::{task_entries, TaskDoc};
 use crate::commands::task_cancel::is_closed;
 use crate::commands::task_detail::autonomy::wave_gate;
-use crate::commands::{child_autonomy, plan, project, review, short_output, task_cancel_rollback};
+use crate::commands::{
+    child_autonomy, plan, project, review, short_output, spec_issue, task_cancel_rollback,
+};
 use crate::harness::Harness;
 use crate::support::{
     clean_title, config_block, config_get, config_list, config_set, frontmatter_get,
@@ -35,9 +37,17 @@ const COMPONENT_ACTIONS: &str = "criar alterar remover";
 #[derive(Debug, Subcommand)]
 pub enum SpecCommand {
     /// Cria uma spec em rascunho.
-    New { title: Option<String> },
+    New {
+        title: Option<String>,
+        #[arg(long)]
+        issue: Option<u64>,
+    },
     /// Lista as specs, opcionalmente filtradas por status.
-    List { status: Option<String> },
+    List {
+        status: Option<String>,
+        #[arg(long)]
+        issue: Option<u64>,
+    },
     /// Cancela a spec, de draft a planned, com o motivo, e a arquiva sem documentos.
     Cancel {
         spec_id: String,
@@ -137,8 +147,10 @@ pub fn run(command: SpecCommand) -> Result<()> {
         harness: Harness::from_current_dir()?,
     };
     match command {
-        SpecCommand::New { title } => create_new(&specs, title.unwrap_or_default()),
-        SpecCommand::List { status } => list(&specs, status.as_deref()),
+        SpecCommand::New { title, issue } => {
+            spec_issue::new(&specs, title.unwrap_or_default(), issue)
+        }
+        SpecCommand::List { status, issue } => spec_issue::list(&specs, status.as_deref(), issue),
         SpecCommand::Cancel {
             spec_id,
             motivo,
@@ -254,7 +266,7 @@ impl Specs {
 
 // --- new ---
 
-fn create_new(specs: &Specs, title: String) -> Result<()> {
+pub(crate) fn create_new(specs: &Specs, title: String) -> Result<PathBuf> {
     let title = if title.is_empty() && io::stdin().is_terminal() {
         prompt("Título da spec: ")?
     } else {
@@ -324,7 +336,7 @@ fn create_new(specs: &Specs, title: String) -> Result<()> {
 
     config_set(&sequences, "specs", &(number + 1).to_string())?;
     println!("{spec_id} criada em {}", target.display());
-    Ok(())
+    Ok(target)
 }
 
 fn prompt(question: &str) -> Result<String> {
@@ -362,7 +374,7 @@ fn author(harness_root: &Path) -> String {
 
 // --- list ---
 
-fn list(specs: &Specs, status_filter: Option<&str>) -> Result<()> {
+pub(crate) fn list(specs: &Specs, status_filter: Option<&str>) -> Result<()> {
     let specs_dir = specs.dir()?;
     let prefix = format!("{}/", specs_dir.display());
     let mut rows = Vec::new();
@@ -384,7 +396,7 @@ fn list(specs: &Specs, status_filter: Option<&str>) -> Result<()> {
             table_cell(&status)
         ));
     }
-    rows.extend(cancelled_rows(specs, status_filter)?);
+    rows.extend(spec_issue::cancelled_rows(specs, status_filter)?);
     if rows.is_empty() {
         println!("Nenhuma spec encontrada.");
         return Ok(());
@@ -397,41 +409,7 @@ fn list(specs: &Specs, status_filter: Option<&str>) -> Result<()> {
     Ok(())
 }
 
-/// Linhas das specs canceladas, que ficam no arquivo; as finalizadas continuam fora da lista.
-fn cancelled_rows(specs: &Specs, status_filter: Option<&str>) -> Result<Vec<String>> {
-    let cancelled = cancelled_status(specs);
-    if status_filter.is_some_and(|wanted| !wanted.is_empty() && wanted != cancelled) {
-        return Ok(Vec::new());
-    }
-    let Ok(entries) = fs::read_dir(specs.harness.path("archive")?) else {
-        return Ok(Vec::new());
-    };
-    let mut files: Vec<PathBuf> = entries
-        .flatten()
-        .map(|entry| entry.path().join("spec.md"))
-        .filter(|file| file.is_file())
-        .collect();
-    files.sort();
-    let rows = files
-        .iter()
-        .filter(|file| frontmatter_get(file, "status").is_ok_and(|status| status == cancelled))
-        .filter_map(|file| {
-            let id = frontmatter_get(file, "id").ok()?;
-            let title = frontmatter_get(file, "title").unwrap_or_default();
-            let relative = file.strip_prefix(&specs.harness.root).unwrap_or(file);
-            Some(format!(
-                "| {} | {} | {} | {} |",
-                table_cell(&id),
-                table_cell(&title),
-                table_cell(&cancelled),
-                relative.display()
-            ))
-        })
-        .collect();
-    Ok(rows)
-}
-
-fn table_cell(value: &str) -> String {
+pub(crate) fn table_cell(value: &str) -> String {
     value.replace('|', "\\|")
 }
 
@@ -1535,7 +1513,7 @@ pub(crate) fn frontmatter_put(path: &Path, key: &str, value: &str) -> Result<()>
 
 // --- cancel ---
 
-fn cancelled_status(specs: &Specs) -> String {
+pub(crate) fn cancelled_status(specs: &Specs) -> String {
     specs
         .status("cancelled")
         .unwrap_or_else(|_| "cancelled".to_string())

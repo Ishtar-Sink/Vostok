@@ -90,15 +90,15 @@ Um defeito do próprio harness (CLI, skills, regras, templates ou configuração
 
 ```
 projeto do usuário                                   este repositório                       projeto do usuário
-report-harness-bug          → [harness-bug]          ┐
-suggest-harness-improvement → [harness-improvement]  ├→ triage-harness-issue → spec → release → resposta → validate-harness-bug
-suggest-harness-feature     → [harness-feature]      ┘
+report-harness-bug → [harness-bug]          ┐
+suggest-harness    → [harness-improvement]  ├→ triage-harness-issue → spec → release → resposta → validate-harness-bug
+                   → [harness-feature]      ┘
 ```
 
 | Etapa | Onde roda | Skill | O que faz |
 |---|---|---|---|
-| Relato | Projeto do usuário | `report-harness-bug` | Monta o relato com dados do projeto neutralizados, valida com `vostok bug check` e, com autorização, abre a issue `[harness-bug]` no repositório de `harness.repository` (sem `gh`, pelo link do `vostok bug link`). |
-| Sugestão | Projeto do usuário | `suggest-harness-improvement`, `suggest-harness-feature` | Monta a sugestão de melhoria ou de recurso em `work/suggestions/`, neutralizada, valida com `vostok suggest check` e, com autorização, abre a issue `[harness-improvement]` ou `[harness-feature]` (sem `gh`, pelo link do `vostok suggest link`). |
+| Relato | Projeto do usuário | `report-harness-bug` | Cria o relato com `vostok bug new`, neutraliza os dados do projeto, confere com `vostok bug check` e, com autorização, publica a versão mostrada com `vostok bug publish`, que abre a issue `[harness-bug]` no repositório de `harness.repository` (sem `gh`, entrega o link e grava o número informado com `--numero`). |
+| Sugestão | Projeto do usuário | `suggest-harness` | Com o tipo `improvement` ou `feature`, cria a sugestão com `vostok suggest new`, neutralizada, confere com `vostok suggest check` e, com autorização, publica com `vostok suggest publish`, que abre a issue `[harness-improvement]` ou `[harness-feature]` (sem `gh`, entrega o link e grava o número com `--numero`). |
 | Triagem | Este repositório | `triage-harness-issue` | Lê a issue, cria a spec do tipo `fix`, `improvement` ou `feature` citando-a e segue o ciclo normal, com o mínimo de tarefas só nos defeitos. Depois da release, comenta na issue, com autorização, a versão e os passos. |
 | Validação | Projeto do usuário | `validate-harness-bug` | Encontra a resposta da correção, aplica os passos, confere se o defeito sumiu e, com autorização, comenta o resultado e fecha a issue. |
 

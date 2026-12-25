@@ -304,3 +304,25 @@ fn teto_context_load_nao_grava_arquivo() {
     assert!(txt_files(&saidas(&project)).is_empty());
     assert!(!stdout(&output).contains("Saída cortada"));
 }
+
+#[test]
+fn teto_saida_combinada_traz_o_proximo_antes_do_erro() {
+    let project = Project::new();
+    let combined = project.root().join("combinada.txt");
+    let file = File::create(&combined).unwrap();
+    // Um `PATH` sem `gh` nem `curl` faz o comando recusar sem rede.
+    let status = Command::new(assert_cmd::cargo::cargo_bin("vostok"))
+        .current_dir(project.root())
+        .env("PWD", project.root())
+        .env("PATH", project.root().join("sem-ferramentas"))
+        .args(["issue", "status", "36"])
+        .stdout(file.try_clone().unwrap())
+        .stderr(file)
+        .status()
+        .unwrap();
+    assert_eq!(status.code(), Some(1));
+    let text = fs::read_to_string(&combined).unwrap();
+    let next = text.find("Próximo: ").expect("sem a linha Próximo:");
+    let error = text.find("Erro: ").expect("sem a linha Erro:");
+    assert!(next < error, "{text}");
+}

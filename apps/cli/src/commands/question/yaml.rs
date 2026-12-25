@@ -177,7 +177,7 @@ fn is_map_entry(text: &str) -> bool {
 /// Posição do `:` que separa a chave: o primeiro seguido de espaço ou do fim.
 fn find_colon(text: &str) -> Option<usize> {
     text.char_indices().find_map(|(at, c)| {
-        let after = text[at + 1..].chars().next();
+        let after = text[at + c.len_utf8()..].chars().next();
         (c == ':' && after.is_none_or(|next| next == ' ')).then_some(at)
     })
 }

@@ -3,7 +3,7 @@
 //! continuar a leitura.
 
 use std::fs::{self, File};
-use std::io::{self, Write};
+use std::io::{self, IsTerminal, Write};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::{Duration, SystemTime};
@@ -47,15 +47,33 @@ fn run_child(args: &[String]) -> Result<i32> {
     let capture_path =
         std::env::temp_dir().join(format!("vostok-saida-{}.tmp", std::process::id()));
     let capture = File::create(&capture_path)?;
-    let status = Command::new(std::env::current_exe()?)
-        .args(args)
-        .env(CHILD_ENV, "1")
-        .stdout(capture)
-        .status()?;
+    let mut command = Command::new(std::env::current_exe()?);
+    command.args(args).env(CHILD_ENV, "1").stdout(capture);
+    // O stderr é retido para sair depois do stdout, na ordem em que o comando os escreve. No
+    // terminal ele segue direto: a pergunta de um comando interativo tem de aparecer na hora.
+    let errors_path = capture_path.with_extension("err.tmp");
+    let interactive = io::stdin().is_terminal() && io::stderr().is_terminal();
+    if !interactive {
+        command.stderr(File::create(&errors_path)?);
+    }
+    let status = command.status()?;
     let bytes = fs::read(&capture_path)?;
     let _ = fs::remove_file(&capture_path);
-    emit(args, &bytes)?;
+    let emitted = emit(args, &bytes);
+    if !interactive {
+        forward_errors(&errors_path);
+    }
+    emitted?;
     Ok(status.code().unwrap_or(1))
+}
+
+/// Copia o stderr retido do filho, sem alterar os bytes, e remove o arquivo.
+fn forward_errors(path: &Path) {
+    // Melhor esforço: o comando já rodou, e falhar aqui o faria rodar de novo sem o teto.
+    if let Ok(bytes) = fs::read(path) {
+        let _ = io::stderr().write_all(&bytes);
+    }
+    let _ = fs::remove_file(path);
 }
 
 fn emit(args: &[String], bytes: &[u8]) -> io::Result<()> {

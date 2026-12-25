@@ -4,9 +4,9 @@ use anyhow::Result;
 use clap::{Parser, Subcommand};
 
 use crate::commands::{
-    autonomy, bug, build, commit, context, decision, documents, finalize, hook, init, loops,
-    memory, metrics, painel, plan, project, question, review, rules, skill, spec, suggest, task,
-    update,
+    autonomy, bug, build, commit, context, decision, documents, finalize, hook, init, issue, loops,
+    memory, metrics, painel, persona, plan, project, question, review, rules, skill, spec, suggest,
+    task, update,
 };
 
 #[derive(Debug, Parser)]
@@ -42,6 +42,9 @@ pub enum Command {
     /// Regras do projeto e mapa de carregamento.
     #[command(subcommand)]
     Rules(rules::RulesCommand),
+    /// Personas do projeto.
+    #[command(subcommand)]
+    Persona(persona::PersonaCommand),
     /// Specs.
     #[command(subcommand)]
     Spec(spec::SpecCommand),
@@ -90,6 +93,9 @@ pub enum Command {
     /// Sugestões de melhoria e de recurso do próprio harness.
     #[command(subcommand)]
     Suggest(suggest::SuggestCommand),
+    /// Issues do harness no GitHub: correções respondidas, estado e comentário.
+    #[command(subcommand)]
+    Issue(issue::IssueCommand),
     /// Revisão sem contexto de specs, planos e tarefas.
     #[command(subcommand)]
     Review(review::ReviewCommand),
@@ -120,6 +126,7 @@ fn dispatch(command: Command) -> Result<()> {
         Command::Hook(command) => hook::run(command),
         Command::Memory(command) => memory::run(command),
         Command::Rules(command) => rules::run(command),
+        Command::Persona(command) => persona::run(command),
         Command::Spec(command) => spec::run(command),
         Command::Project(command) => project::run(command),
         Command::Conduct(command) => autonomy::conduct::run(command),
@@ -136,6 +143,7 @@ fn dispatch(command: Command) -> Result<()> {
         Command::Finalize(command) => finalize::run(command),
         Command::Bug(command) => bug::run(command),
         Command::Suggest(command) => suggest::run(command),
+        Command::Issue(command) => issue::run(command),
         Command::Review(command) => review::run(command),
         Command::Init(args) => init::run(args),
         Command::Update => update::run(),

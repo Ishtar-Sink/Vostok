@@ -23,8 +23,17 @@ fn stdout(command: &mut assert_cmd::Command) -> String {
 fn complete_report_is_valid() {
     let project = Project::new();
     let file = report(&project, COMPLETE);
-    let output = stdout(project.vostok().args(["bug", "check", &file]));
+    let output = project
+        .vostok()
+        .args(["bug", "check", &file])
+        .assert()
+        .code(4)
+        .get_output()
+        .stdout
+        .clone();
+    let output = String::from_utf8(output).unwrap();
     assert!(output.starts_with("Relato válido: "), "{output}");
+    assert!(output.contains("\nVersão: "), "{output}");
 }
 
 #[test]

@@ -1,11 +1,11 @@
 ---
 name: create-persona
-description: "Cria uma persona do projeto em personas/custom/ no formato das personas padrão do harness (nome, título, descrição, responsabilidade, quando atua, entradas, saídas, regras e limites) e roda o vostok update para gerar as definições de subagente de cada ferramenta. Recusa o nome de uma persona padrão. Use quando o usuário pedir para criar, adicionar ou definir uma persona, um especialista ou um subagente do projeto, ou /create-persona."
-allowed-tools: Read Write Bash(vostok *)
+description: "Cria uma persona do projeto em personas/custom/ no formato das personas padrão do harness (nome, título, descrição, responsabilidade, quando atua, entradas, saídas, regras e limites) com o vostok persona create e gera os subagentes dela em cada ferramenta com o vostok persona finalize. Recusa o nome de uma persona padrão. Use quando o usuário pedir para criar, adicionar ou definir uma persona, um especialista ou um subagente do projeto, ou /create-persona."
+allowed-tools: Read Bash(vostok *)
 metadata:
-  version: "1.0.0"
+  version: "1.1.0"
   author: "Victor Batalha"
-  scripts: "vostok context load, vostok update"
+  scripts: "vostok context load, vostok persona create, vostok persona finalize"
   templates: "templates/responses/question.md templates/responses/completion.md templates/responses/blocker.md"
 ---
 
@@ -21,11 +21,12 @@ Cria uma persona do projeto em `personas/custom/` e gera os subagentes dela.
 
 ## Regras
 
-[create-persona-01]: A persona é gravada só em `personas/custom/<nome>.md`, nunca em `personas/`.
-[create-persona-02]: O nome é kebab-case e não pode ser o de um arquivo de `personas/`, inclusive `coordenador` (RN-01): com ele, **PARE** e responda com o template `blocker`.
-[create-persona-03]: Nunca crie nem edite à mão as definições de subagente: elas saem do `vostok update`.
+[create-persona-01]: A persona é criada só com o `vostok persona create`, que grava `personas/custom/<nome>.md`; nunca escreva o arquivo à mão nem em `personas/`.
+[create-persona-02]: O nome é kebab-case e não pode ser o de uma persona existente. Quem confere é o comando: com a recusa de nome, **PARE** e responda com o template `blocker`, com a mensagem dele.
+[create-persona-03]: Nunca crie nem edite à mão as definições de subagente: elas saem do `vostok persona finalize`.
 [create-persona-04]: No máximo 1 rodada de perguntas, com o template `question`.
-[create-persona-05]: A regra `[persona/<nome>-01]` repete a de toda persona padrão: a persona se soma às regras do harness e do projeto e nunca as substitui.
+[create-persona-05]: A regra `[persona/<nome>-01]` é gravada pelo comando; em `regras` vão só as regras próprias.
+[create-persona-06]: Siga o `Próximo:` de cada comando. Com `Parar:`, faça o que ele diz antes de continuar. Os códigos 3 (trabalho do agente) e 4 (decisão do usuário) não são erro; o 1 é erro, com o `Próximo:` impresso antes do `Erro:`.
 
 ## Checklist
 
@@ -34,10 +35,9 @@ Copie e marque o progresso:
 ```
 - [ ] 1. Carregar o contexto
 - [ ] 2. Levantar os requisitos
-- [ ] 3. Conferir o nome
-- [ ] 4. Gravar a persona
-- [ ] 5. Gerar os subagentes
-- [ ] 6. Responder ao usuário
+- [ ] 3. Criar a persona
+- [ ] 4. Gerar os subagentes
+- [ ] 5. Responder ao usuário
 ```
 
 ## Passos
@@ -59,6 +59,7 @@ Separe da conversa:
 | Nome (kebab-case) | `performance-mobile` |
 | Título | `Performance Mobile` |
 | Descrição (uma linha) | Revisa o impacto de desempenho em telas mobile. |
+| Foco (uma frase) | Desempenho em telas mobile. |
 | Responsabilidade | O que a persona faz, em itens. |
 | Quando atua | Em que skills ou etapas entra. |
 | Entradas | O que ela lê. |
@@ -68,72 +69,37 @@ Separe da conversa:
 
 Faltando algum item: **PARE** e pergunte o que faltar, numa única rodada, com o template `question` ([create-persona-04]).
 
-### 3. Conferir o nome
+### 3. Criar a persona
 
-Liste `personas/` e `personas/custom/` na raiz do harness.
-
-Se o nome existir em `personas/` ([create-persona-02]) ou já existir em `personas/custom/`: **PARE** e responda com o template `blocker`, citando o arquivo existente e pedindo outro nome.
-
-### 4. Gravar a persona
-
-Grave `personas/custom/<nome>.md` ([create-persona-01]) neste modelo, o mesmo de `personas/qa-lead.md`:
-
-```markdown
----
-name: <nome>
-title: <Título>
-description: "<descrição de uma linha>"
----
-
-# Persona: <Título>
-
-Você atua como <Título> do time do projeto. Seu foco é <foco em uma frase>.
-
-## Responsabilidade
-
-- <itens>
-
-## Quando atua
-
-- <itens>
-
-## Entradas
-
-- <itens>
-
-## Saídas
-
-- <itens>
-
-## Regras
-
-[persona/<nome>-01]: Esta persona se soma às regras do harness (`rules/agent/`) e do projeto (`rules/project/`) e nunca as substitui; em conflito, as regras prevalecem ([agent/boundaries-03]).
-[persona/<nome>-02]: <regra própria>
-
-## Limites
-
-- <itens>
-
-## Ao terminar
-
-- Ao fim da skill que a carregou, inclusive numa parada com o template `blocker` ou `question`, o chat volta à persona Coordenador e nada é gravado sobre a persona ativa (RN-06). Como subagente, devolve ao Coordenador só o resultado pedido, no template `completion` ou `blocker`.
-```
-
-Troque cada `<...>` pelo conteúdo levantado no passo 2; nenhum marcador pode sobrar.
-
-### 5. Gerar os subagentes
-
-Execute:
+Passe os campos do passo 2 em YAML na entrada padrão:
 
 ```bash
-vostok update
+vostok persona create <nome> <<'YAML'
+titulo: "<Título>"
+descricao: "<uma linha>"
+foco: "<uma frase>"
+responsabilidade: ["<item>"]
+quando_atua: ["<item>"]
+entradas: ["<item>"]
+saidas: ["<item>"]
+regras: ["<regra própria>"]
+limites: ["<item>"]
+YAML
 ```
 
-Confira na saída a linha `Subagente regenerado: ` com `vostok-<nome>` ([create-persona-03]).
+Sem regras próprias, omita a linha `regras`. Campo faltando na recusa: complete o YAML com o que o usuário disse (ou pergunte, se não houve a rodada) e rode de novo. Aceito, siga o `Próximo:`.
 
-Se a saída trouxer `Aviso: a persona customizada '<nome>'`: **PARE** e responda com o template `blocker`, com o aviso inteiro.
+### 4. Gerar os subagentes
 
-### 6. Responder ao usuário
+Execute o comando do `Próximo:`:
+
+```bash
+vostok persona finalize <nome>
+```
+
+Ele gera só os subagentes dessa persona e lista os arquivos. Com `Parar:` ou erro, responda com o template `blocker`, com a saída inteira.
+
+### 5. Responder ao usuário
 
 Use o template `completion`.
 

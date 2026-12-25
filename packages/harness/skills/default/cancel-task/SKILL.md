@@ -3,7 +3,7 @@ name: cancel-task
 description: "Cancela tarefas de uma especificação (spec) planejada que ficaram impossíveis, só a pedido do usuário: confirma as tarefas e o motivo com ele, executa vostok task cancel com o motivo, que marca as tarefas como canceladas, mostra os IDs sem entrega e fecha a spec quando só restam tarefas concluídas, e, quando uma tarefa iniciada tem arquivos sem commit, mostra os arquivos do rollback e só o aplica com a confirmação do usuário. Use quando o usuário pedir para cancelar, descartar ou tirar tarefas de uma spec, ou /cancel-task. Não use para cancelar a spec inteira, que segue pela skill cancel-spec."
 allowed-tools: Read Bash(vostok *)
 metadata:
-  version: "1.0.0"
+  version: "1.1.0"
   author: "Victor Batalha"
   scripts: "vostok context load, vostok task status, vostok task cancel"
   templates: "templates/responses/question.md templates/responses/blocker.md templates/responses/completion.md"
@@ -29,6 +29,7 @@ Tira de uma spec planejada as tarefas que ficaram impossíveis: marca como cance
 [cancel-task-04]: O rollback é só o do vostok task cancel; não use git checkout, git restore, git reset nem rm para desfazer arquivos.
 [cancel-task-05]: Cancelar todas as tarefas da spec segue pela skill cancel-spec; tarefa `done` ou `cancelled` não é cancelada; não mude a spec, o plano nem as tarefas não citadas (RN-05, RN-06).
 [cancel-task-06]: Não faça commit nem stage ([agent/boundaries-01], [agent/boundaries-02]).
+[cancel-task-07]: A confirmação do rollback leva em `--version` a última versão mostrada ao usuário nesta conversa, a da lista que ele viu. Nunca calcule nem invente uma versão, e nunca use a que o usuário não viu.
 
 ## Checklist
 
@@ -73,19 +74,23 @@ No sucesso, siga para o passo 8. Na recusa por tarefa iniciada com arquivos sem 
 vostok task cancel <SPEC_ID> <TASK_ID...> --rollback
 ```
 
-O comando não muda nada e lista as tarefas iniciadas e os arquivos.
+O comando não muda nada e lista as tarefas iniciadas e os arquivos. A saída traz a linha `Versão: <hash>`. Com `Nenhum arquivo` na saída, não há o que confirmar: volte ao passo 4.
 
 ### 6. Confirmar o rollback
 
-**PARE** e pergunte com o template `question`, mostrando a lista inteira do passo 5 e os avisos de arquivos fora do rollback, com as opções "aplicar o rollback e cancelar (recomendada)" e "não cancelar agora".
+**PARE** e pergunte com o template `question`, mostrando a lista inteira do passo 5 e os avisos de arquivos fora do rollback, com as opções "aplicar o rollback e cancelar (recomendada)" e "não cancelar agora". Termine a resposta com a linha `Versão: <hash>` da lista mostrada.
+
+Sem a versão mostrada na conversa (conversa nova ou compactada), volte ao passo 5, mostre a lista de novo com a versão atual e pergunte outra vez antes de aplicar.
 
 Só com a primeira resposta, execute:
 
 ```bash
-vostok task cancel <SPEC_ID> <TASK_ID...> --rollback --confirmar
+vostok task cancel <SPEC_ID> <TASK_ID...> --rollback --confirm --version <hash>
 ```
 
 e volte ao passo 4 com o mesmo motivo. Com a segunda, encerre sem mudar nada.
+
+Com a recusa `a versão <hash> não é a atual`, os arquivos mudaram depois da lista: não repita com a versão nova por conta própria. Volte ao passo 5, mostre a lista nova, terminando com a versão nova, e pergunte outra vez.
 
 ### 7. Conferir o status
 

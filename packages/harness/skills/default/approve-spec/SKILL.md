@@ -3,7 +3,7 @@ name: approve-spec
 description: "Aprova uma especificação (spec) refinada, com status refined. Confere se a spec está válida, sem pendências abertas e sem edições manuais sem registro, muda o status para approved, grava a versão aprovada para a granularização e remove o rascunho. Use quando o usuário pedir para aprovar uma spec, disser que aprova ou que a spec está aprovada, ou citar um ID como SPEC-001 para aprovação."
 allowed-tools: Read Bash(vostok *)
 metadata:
-  version: "1.0.0"
+  version: "1.1.0"
   author: "Victor Batalha"
   scripts: "vostok context load, vostok spec list, vostok spec approve validate, vostok spec approve approve"
 ---
@@ -28,6 +28,7 @@ Aprova a spec refinada certa, de forma determinística, deixando registrado qual
 [approve-spec-03]: Nunca edite a spec nem o front-matter nesta skill. Quem aprova e remove o rascunho é o comando.
 [approve-spec-04]: Não resolva impedimentos por conta própria. Responda com o template `blocker`; correções na spec são feitas pela skill `adjust-spec`.
 [approve-spec-05]: Na reaprovação de uma spec com `changed_ids`, não chame a skill `plan-tasks` nem crie plano: a spec volta a `planned` com as mesmas tarefas, e a resposta lista as tarefas a refazer, as ajustadas e as só avisadas. Quando o comando indica `vostok plan extend`, ofereça o plano de extensão (skill `plan-tasks`) como próximo passo.
+[approve-spec-06]: O `--version` leva a última versão mostrada ao usuário nesta conversa: a linha `Versão:` da resposta que mostrou a spec. Nunca calcule nem invente uma versão, e nunca use a que o usuário não viu.
 
 ## Sob o aval
 
@@ -80,7 +81,7 @@ Execute:
 vostok spec approve validate <SPEC_ID>
 ```
 
-O comando lista cada impedimento, sem alterar nada. Com impedimentos, **PARE** e responda com o template `blocker`:
+O comando lista cada impedimento, sem alterar nada. Sem impedimentos, a última linha é `Versão: <hash>`. Com impedimentos, **PARE** e responda com o template `blocker`:
 
 | Impedimento | Como resolver |
 |---|---|
@@ -90,13 +91,21 @@ O comando lista cada impedimento, sem alterar nada. Com impedimentos, **PARE** e
 
 ### 4. Aprovar
 
+Escolha a versão ([approve-spec-06]):
+
+- **Mostrada na conversa:** use a última versão mostrada ao usuário para esta spec, mesmo que o passo 3 tenha impresso outra.
+- **Sem a versão mostrada na conversa** (conversa nova ou compactada): **PARE**, mostre o resumo da spec (ID, título, objetivo e critérios de aceite), termine com a linha `Versão: <hash>` do passo 3 e pergunte de novo, com o template `question`, se o usuário aprova. Só aprove depois da resposta.
+- **Sob o aval:** use a versão impressa pelo passo 3, no mesmo fluxo.
+
 Execute:
 
 ```bash
-vostok spec approve approve <SPEC_ID>
+vostok spec approve approve <SPEC_ID> --version <hash>
 ```
 
-O comando confere os impedimentos de novo, muda o status para `approved`, grava `approved_at` e `approved_hash` e remove o rascunho. Numa spec com `changed_ids`, o comando a devolve a `planned`, sem plano novo, volta a `pending` as tarefas `pending` ou `approved` que cobrem os IDs, registra um ajuste (linha `ajuste`) nas `in_progress`, `executed`, `validating` ou `blocked` que os cobrem, lista as `done` que os cobrem sem mudá-las, grava em `extend_ids` os IDs cobertos só por tarefas `done` e indica `vostok plan extend` quando há IDs sem tarefa, mantém as demais e limpa `changed_ids`. Se ele falhar, **PARE** e responda com o template `blocker`, com a mensagem do comando.
+Com a recusa `a versão <hash> não é a atual`, o conteúdo mudou depois de mostrado: não repita com a versão nova por conta própria. Volte ao passo 3, mostre o resumo de novo, terminando com a versão nova, e pergunte outra vez.
+
+O comando confere os impedimentos de novo, muda o status para `approved`, grava `approved_at` e `approved_hash` e remove o rascunho. Numa spec com `changed_ids`, o comando a devolve a `planned`, sem plano novo, volta a `pending` as tarefas `pending` ou `approved` que cobrem os IDs, registra um ajuste (linha `ajuste`) nas `in_progress`, `executed`, `validating` ou `blocked` que os cobrem, lista as `done` que os cobrem sem mudá-las, grava em `extend_ids` os IDs cobertos só por tarefas `done` e indica `vostok plan extend` quando há IDs sem tarefa, mantém as demais e limpa `changed_ids`. Em outra falha, **PARE** e responda com o template `blocker`, com a mensagem do comando.
 
 ### 5. Responder ao usuário
 

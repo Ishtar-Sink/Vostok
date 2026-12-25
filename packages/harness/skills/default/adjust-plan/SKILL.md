@@ -3,7 +3,7 @@ name: adjust-plan
 description: "Ajusta o plano de tarefas de uma especificação (spec) aprovada, em work/plans/. Aplica um ou vários ajustes pedidos numa mesma mensagem (dividir, juntar, remover ou reordenar tarefas, mudar dependências, cobertura ou fatos do perfil), registra edições feitas à mão, recalcula os perfis e mantém o histórico de ajustes do plano. Use quando o usuário pedir para ajustar, corrigir, mudar, dividir, juntar ou remover algo do plano de tarefas, ou comentar o plano logo depois de ele ser criado ou ajustado."
 allowed-tools: Read Edit Glob Bash(vostok *)
 metadata:
-  version: "1.1.0"
+  version: "1.2.0"
   author: "Victor Batalha"
   scripts: "vostok context load, vostok memory search, vostok plan adjust record-manual, vostok plan adjust validate, vostok plan adjust record, vostok review brief"
 ---
@@ -97,6 +97,8 @@ Execute:
 vostok plan adjust record-manual <SPEC_ID>
 vostok plan adjust validate <SPEC_ID>
 ```
+
+O `record-manual` e o `adjust validate` não imprimem a versão: quando o pedido é só registrar a edição manual, execute `vostok plan validate <SPEC_ID>` antes de mostrar o plano.
 
 Se a validação apontar plano desatualizado, **PARE** e responda com o template `blocker`: o plano deve ser recriado com a skill `plan-tasks`. Outros problemas são corrigidos no passo 7, junto com os ajustes do pedido.
 
@@ -201,6 +203,7 @@ Responda com o template `completion`:
 - Acrescente a lista de inferências, se houver, com a letra e o que foi inferido.
 - **Revisão:** depois de "O que foi feito", as correções aplicadas pelo revisor, uma por linha, ou "Nenhum achado" ou "Revisão desligada"; e a pergunta das correções que mudam o escopo, se houver. O resumo do plano mostra a tabela depois das correções.
 - **Pendências:** os ajustes que ficaram sem resposta. Informe que o plano pode receber novos ajustes ou ser aprovado (skill `approve-plan`).
+- **Versão:** Termine a resposta com a linha `Versão: <hash>` impressa pelo último `vostok plan adjust record` (ou `vostok plan validate`), copiada sem mudar nem recalcular. Ela é a última linha, depois de qualquer pergunta.
 
 Esta resposta encerra a persona da skill: o chat volta à persona Coordenador.
 

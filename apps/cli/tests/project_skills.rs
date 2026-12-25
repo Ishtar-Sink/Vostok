@@ -250,7 +250,7 @@ fn adjust_project_pauses_and_resumes_only_when_the_user_asks() {
         &[
             "Para pausar ou retomar, procure com `vostok project list approved` e `vostok project list clear`",
             "[adjust-project-08]: Pause e retome o projeto só a pedido do usuário",
-            "version: \"1.1.0\"",
+            "version: \"1.2.0\"",
             "vostok project detach, vostok project pause, vostok project resume",
         ],
     );

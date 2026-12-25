@@ -3,7 +3,7 @@ name: cancel-spec
 description: "Cancela uma especificação (spec) de draft a planned que não vai seguir, só a pedido do usuário: confirma o motivo com ele, executa vostok spec cancel com o motivo, que arquiva a spec em work/.archive/ sem documentos finais e revoga o aval, e, quando há tarefa em execução, mostra os arquivos do rollback e só o aplica com a confirmação do usuário. Use quando o usuário pedir para cancelar, descartar ou abandonar uma spec, ou /cancel-spec. Não use para spec implementada, que segue pela skill finalize-spec."
 allowed-tools: Read Bash(vostok *)
 metadata:
-  version: "1.0.0"
+  version: "1.1.0"
   author: "Victor Batalha"
   scripts: "vostok context load, vostok spec list, vostok spec cancel"
   templates: "templates/responses/question.md templates/responses/blocker.md templates/responses/completion.md"
@@ -28,6 +28,7 @@ Tira do caminho uma spec que não vai seguir: arquiva com o motivo registrado, s
 [cancel-spec-04]: O rollback é só o do vostok spec cancel; não use git checkout, git restore, git reset nem rm para desfazer arquivos (RN-04).
 [cancel-spec-05]: Spec implemented segue pela skill finalize-spec; spec archived ou cancelled já terminou e não é cancelada.
 [cancel-spec-06]: Não faça commit nem stage ([agent/boundaries-01], [agent/boundaries-02]).
+[cancel-spec-07]: A confirmação do rollback leva em `--version` a última versão mostrada ao usuário nesta conversa, a da lista que ele viu. Nunca calcule nem invente uma versão, e nunca use a que o usuário não viu.
 
 ## Checklist
 
@@ -71,19 +72,23 @@ No sucesso, siga para o passo 7. Na recusa por tarefa em execução, siga para o
 vostok spec cancel <SPEC_ID> --rollback
 ```
 
-O comando não muda nada e lista as tarefas em execução e os arquivos.
+O comando não muda nada e lista as tarefas em execução e os arquivos. A saída traz a linha `Versão: <hash>`. Com `Nenhum arquivo` na saída, não há o que confirmar: volte ao passo 4.
 
 ### 6. Confirmar o rollback
 
-**PARE** e pergunte com o template `question`, mostrando a lista inteira do passo 5 e os avisos de arquivos fora do rollback, com as opções "aplicar o rollback e cancelar (recomendada)" e "não cancelar agora".
+**PARE** e pergunte com o template `question`, mostrando a lista inteira do passo 5 e os avisos de arquivos fora do rollback, com as opções "aplicar o rollback e cancelar (recomendada)" e "não cancelar agora". Termine a resposta com a linha `Versão: <hash>` da lista mostrada.
+
+Sem a versão mostrada na conversa (conversa nova ou compactada), volte ao passo 5, mostre a lista de novo com a versão atual e pergunte outra vez antes de aplicar.
 
 Só com a primeira resposta, execute:
 
 ```bash
-vostok spec cancel <SPEC_ID> --rollback --confirmar
+vostok spec cancel <SPEC_ID> --rollback --confirm --version <hash>
 ```
 
 e volte ao passo 4 com o mesmo motivo. Com a segunda, encerre sem mudar nada.
+
+Com a recusa `a versão <hash> não é a atual`, os arquivos mudaram depois da lista: não repita com a versão nova por conta própria. Volte ao passo 5, mostre a lista nova, terminando com a versão nova, e pergunte outra vez.
 
 ### 7. Responder ao usuário
 

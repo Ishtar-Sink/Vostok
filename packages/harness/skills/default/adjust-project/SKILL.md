@@ -3,7 +3,7 @@ name: adjust-project
 description: "Ajusta a decomposição de um projeto em specs propostas, em decomposicao.md: aplica um ou vários ajustes pedidos numa mesma mensagem mantendo os IDs P-NN estáveis, registra o ajuste e as edições feitas à mão e, só a pedido do usuário, vincula ou retira specs do projeto e pausa ou retoma o projeto. Use quando o usuário pedir para ajustar, corrigir, mudar, dividir, juntar ou remover algo da decomposição de um projeto PRJ-NNN, vincular uma spec ao projeto ou retirá-la dele, ou pausar ou retomar o projeto. Não use para decompor um projeto em rascunho (skill decompose-project)."
 allowed-tools: Read Edit Bash(vostok *)
 metadata:
-  version: "1.1.0"
+  version: "1.2.0"
   author: "Victor Batalha"
   scripts: "vostok context load, vostok project list, vostok project status, vostok project validate, vostok project adjust record, vostok project adjust record-manual, vostok project attach, vostok project detach, vostok project pause, vostok project resume"
   templates: "templates/project/decomposicao.md templates/responses/question.md templates/responses/completion.md templates/responses/blocker.md"
@@ -76,6 +76,8 @@ Se o usuário editou `decomposicao.md` à mão, ou se um comando recusar por edi
 vostok project adjust record-manual <PRJ_ID>
 ```
 
+O `record-manual` não imprime a versão: quando o pedido é só registrar a edição manual, execute `vostok project validate <PRJ_ID>` antes de mostrar a decomposição.
+
 ### 4. Decompor o pedido em ajustes
 
 Separe o pedido em ajustes, cada um com o alvo (`P-NN`, coluna ou pergunta do projeto) e a ação. Ajuste ambíguo ou que muda a cobertura de um `RP` sem o usuário dizer como vira pergunta.
@@ -132,6 +134,7 @@ Responda com o template `completion`:
 - **O que foi feito:** cada ajuste aplicado, com o `P-NN` afetado, e as specs vinculadas ou retiradas e a pausa ou a retomada do projeto.
 - **Verificação:** os comandos executados e o resultado.
 - **Pendências:** as perguntas sem resposta e, se a decomposição estiver pronta, "para aprovar, peça para aprovar o PRJ-NNN (skill approve-project)".
+- **Versão:** Termine a resposta com a linha `Versão: <hash>` impressa pelo último `vostok project adjust record` (ou `vostok project validate`), copiada sem mudar nem recalcular. Ela é a última linha. Se o único pedido foi pausar ou retomar, a resposta não mostra a decomposição e não leva a linha.
 
 Esta resposta encerra a persona da skill: o chat volta à persona Coordenador.
 

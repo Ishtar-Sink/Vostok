@@ -50,7 +50,7 @@ fn refine_spec_writes_and_shows_the_rounds_when_the_questions_are_enabled() {
             "própria ou herdada, estar em `pendente` ou `rever`",
             "mesmo com `próxima: nenhuma`",
             "uma pergunta por vez",
-            "version: \"2.7.0\"",
+            "version: \"2.8.0\"",
         ],
     );
 }

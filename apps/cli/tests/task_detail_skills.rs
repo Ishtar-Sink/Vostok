@@ -57,7 +57,7 @@ fn ct13_approve_plan_details_only_the_ready_tasks() {
             "detalhe só as tarefas da lista \"Prontas para detalhar\"",
             "vá para o passo 4, que retoma só as tarefas listadas pelo `vostok task detail ready <SPEC_ID>`",
             "`vostok task rehearse <SPEC_ID> <TASK_ID>...` com as tarefas detalhadas no passo 4",
-            "version: \"1.11.0\"",
+            "version: \"1.12.0\"",
         ],
     );
     assert_lacks(

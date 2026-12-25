@@ -3,7 +3,7 @@ name: plan-tasks
 description: "Planeja as tarefas de uma especificação (spec) aprovada, com status approved. Cria um plano para revisão em work/plans/, com a visão geral, a tabela de tarefas, as dependências, os IDs cobertos e o perfil de execução de cada tarefa, calculado pelo vostok. Use quando o usuário pedir para planejar, propor, granularizar ou quebrar em tarefas uma spec aprovada. Não use para ajustar um plano existente (skill adjust-plan) nem para aprová-lo (skill approve-plan)."
 allowed-tools: Read Edit Glob Bash(vostok *)
 metadata:
-  version: "1.2.0"
+  version: "1.3.0"
   author: "Victor Batalha"
   scripts: "vostok context load, vostok spec list, vostok plan create, vostok plan score, vostok plan validate, vostok review brief, vostok project status"
   templates: "templates/plan/plan.md"
@@ -176,6 +176,7 @@ Responda com o template `completion`:
 - **Revisão:** depois de "O que foi feito", as correções aplicadas pelo revisor, uma por linha, ou "Nenhum achado" ou "Revisão desligada"; e a pergunta das correções que mudam o escopo, se houver. O resumo do plano mostra a tabela depois das correções.
 - **Verificação:** os comandos executados e o resultado.
 - **Pendências:** informe que o plano pode ser ajustado (skill `adjust-plan`) ou aprovado (skill `approve-plan`), e que o perfil é a sugestão de modelo da tarefa.
+- **Versão:** Termine a resposta com a linha `Versão: <hash>` impressa pelo último `vostok plan validate` ou `vostok plan adjust record` da revisão, copiada sem mudar nem recalcular. Ela é a última linha, depois de qualquer pergunta.
 
 Esta resposta encerra a persona da skill: o chat volta à persona Coordenador.
 

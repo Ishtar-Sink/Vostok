@@ -3,7 +3,7 @@ name: adjust-spec
 description: "Ajusta uma especificação (spec) já refinada, com status refined ou approved. Aplica um ou vários ajustes pedidos numa mesma mensagem, em prosa, em lista ou citando o trecho exato, registra edições feitas à mão e mantém o histórico de ajustes da spec, validando-a com as mesmas regras do refinamento. Use quando o usuário pedir para ajustar, corrigir, mudar, alterar, acrescentar ou remover algo de uma spec refinada ou aprovada, ou comentar a spec logo depois de ela ser refinada ou ajustada."
 allowed-tools: Read Edit Bash(vostok *)
 metadata:
-  version: "1.5.0"
+  version: "1.6.0"
   author: "Victor Batalha"
   scripts: "vostok context load, vostok spec list, vostok memory search, vostok spec adjust record-manual, vostok spec adjust validate, vostok spec adjust record, vostok review brief"
   templates: "templates/spec/sections"
@@ -213,6 +213,7 @@ Responda com o template `completion`:
 - Acrescente a lista de inferências, se houver, com a letra e o que foi inferido.
 - **Pendências:** os ajustes que ficaram sem resposta.
 - **Revisão:** depois de "O que foi feito", as correções aplicadas pelo revisor, uma por linha, ou "Nenhum achado" ou "Revisão desligada"; e a pergunta das correções que mudam o escopo, se houver.
+- **Versão:** Termine a resposta com a linha `Versão: <hash>` impressa pelo último `vostok spec adjust record`, copiada sem mudar nem recalcular. Ela é a última linha, depois de qualquer pergunta.
 
 Esta resposta encerra a persona da skill: o chat volta à persona Coordenador.
 

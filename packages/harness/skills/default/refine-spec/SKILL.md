@@ -3,7 +3,7 @@ name: refine-spec
 description: Refina uma especificação (spec) em rascunho. Investiga o projeto e a memória, identifica ambiguidades, conflitos e lacunas, resolve com o usuário em rodadas de perguntas e gera em `refined/` uma spec detalhada, com seções conforme o tipo (feature, improvement, fix, study, analysis). Use quando o usuário pedir para refinar, detalhar ou esclarecer uma spec em rascunho (status draft), ou perguntar quais specs em draft estão prontas para refinamento. Não use para specs já refinadas: ajustes nelas são feitos pela skill adjust-spec.
 allowed-tools: Read Edit Bash(vostok *)
 metadata:
-  version: "2.7.0"
+  version: "2.8.0"
   author: "Victor Batalha"
   scripts: "vostok context load, vostok spec list, vostok memory search, vostok spec refine, vostok spec validate, vostok spec mark-refined, vostok decision answer, vostok review brief, vostok project status, vostok question enabled, vostok question write, vostok question list, vostok question show, vostok question answer"
   templates: "templates/spec/refined.md templates/spec/sections"
@@ -209,6 +209,7 @@ Responda com o template `completion`:
 - **Pendências:** o número de pendências registradas na refinada.
 - **Revisão:** depois de "O que foi feito", as correções aplicadas pelo revisor, uma por linha, ou "Nenhum achado" ou "Revisão desligada"; e a pergunta das correções que mudam o escopo, se houver.
 - Acrescente a [tabela de inferências](#tabela-de-inferências) com o cabeçalho "Inferências" depois de "O que foi feito", se ela ainda não foi mostrada numa rodada.
+- **Versão:** Termine a resposta com a linha `Versão: <hash>` impressa pelo último `vostok spec mark-refined` ou `vostok spec adjust record` da revisão, copiada sem mudar nem recalcular. Ela é a última linha, depois de qualquer pergunta.
 
 Esta resposta encerra a persona da skill: o chat volta à persona Coordenador.
 

@@ -278,7 +278,7 @@ fn cancel_spec_skill_confirms_the_reason_and_the_rollback() {
     for required in [
         "vostok spec cancel <SPEC_ID> --motivo \"<motivo>\"",
         "vostok spec cancel <SPEC_ID> --rollback",
-        "vostok spec cancel <SPEC_ID> --rollback --confirmar",
+        "vostok spec cancel <SPEC_ID> --rollback --confirm --version <hash>",
         "template `question`",
         "Nunca cancele uma spec por iniciativa própria",
         "Nunca aplique o rollback sem a confirmação do usuário",
@@ -289,7 +289,7 @@ fn cancel_spec_skill_confirms_the_reason_and_the_rollback() {
     let first_cancel = skill.find("vostok spec cancel <SPEC_ID> --motivo").unwrap();
     assert!(first_cancel > step_reason);
     let step_rollback = skill.find("### 6. Confirmar o rollback").unwrap();
-    let first_confirm = skill.find("--rollback --confirmar").unwrap();
+    let first_confirm = skill.find("--rollback --confirm --version <hash>").unwrap();
     assert!(first_confirm > step_rollback);
     for forbidden in ["## Sob o aval", "--persona"] {
         assert!(!skill.contains(forbidden), "{forbidden}");

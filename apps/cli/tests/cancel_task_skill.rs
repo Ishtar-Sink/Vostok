@@ -58,7 +58,7 @@ fn cancel_task_skill_confirms_the_reason_and_the_rollback() {
         "vostok context load --skill cancel-task",
         "vostok task cancel <SPEC_ID> <TASK_ID...> --motivo \"<motivo>\"",
         "vostok task cancel <SPEC_ID> <TASK_ID...> --rollback",
-        "vostok task cancel <SPEC_ID> <TASK_ID...> --rollback --confirmar",
+        "vostok task cancel <SPEC_ID> <TASK_ID...> --rollback --confirm --version <hash>",
         "vostok task status <SPEC_ID>",
         "template `question`",
         "template `completion`",
@@ -73,7 +73,7 @@ fn cancel_task_skill_confirms_the_reason_and_the_rollback() {
         .expect("passo 3");
     assert!(skill.find("--motivo \"<motivo>\"").unwrap() > confirm_task);
     let confirm_rollback = skill.find("### 6. Confirmar o rollback").expect("passo 6");
-    assert!(skill.find("--rollback --confirmar").unwrap() > confirm_rollback);
+    assert!(skill.find("--rollback --confirm --version <hash>").unwrap() > confirm_rollback);
     assert!(!skill.contains("## Sob o aval"));
     assert!(!skill.contains("--persona"));
 }

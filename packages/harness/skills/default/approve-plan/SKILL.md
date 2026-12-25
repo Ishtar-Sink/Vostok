@@ -3,9 +3,9 @@ name: approve-plan
 description: "Aprova o plano de tarefas de uma especificação (spec) aprovada. Cria um arquivo por tarefa na pasta de tarefas da spec, em work/tasks/, detalha cada uma com a execução para o agente (arquivos, passos, verificação) e a descrição para pessoas (resumo executivo, detalhes técnicos e card para board), remove o plano e marca a spec como planned. Use quando o usuário pedir para aprovar o plano de tarefas ou disser que aprova o plano."
 allowed-tools: Read Edit Glob Bash(vostok *)
 metadata:
-  version: "1.11.0"
+  version: "1.12.0"
   author: "Victor Batalha"
-  scripts: "vostok context load, vostok plan approve create-tasks, vostok task detail ready, vostok task detail brief, vostok task detail validate, vostok plan approve validate, vostok plan approve mark-planned, vostok task load, vostok task status, vostok task rehearse, vostok review brief, vostok review personas"
+  scripts: "vostok context load, vostok plan validate, vostok plan approve create-tasks, vostok task detail ready, vostok task detail brief, vostok task detail validate, vostok plan approve validate, vostok plan approve mark-planned, vostok task load, vostok task status, vostok task rehearse, vostok review brief, vostok review personas"
   templates: "templates/task/task.md"
 ---
 
@@ -41,6 +41,7 @@ Esta skill atua como Arquiteto, Engenheiro e QA Lead, mais as personas de `load_
 [approve-plan-10]: Recuse em "Concluída quando" o critério que só se comprova na finalização da spec (documentos finais, conferência dos critérios de aceite da spec, `vostok finalize`). Se nenhum critério de aceite da spec cobre o critério recusado, **PARE** e responda com o template `blocker`, propondo o ajuste da spec pela skill `adjust-spec`.
 [approve-plan-11]: Os critérios de "Concluída quando" dizem em palavras o que fica comprovado, com os IDs só no parêntese final, e cada "Como comprovar" traz o comando exato ou o lugar exato para conferir.
 [approve-plan-12]: Nunca aplique sem o usuário a correção do revisor ou do ensaio que muda a cobertura da tarefa, o escopo ou um critério de aceite da spec. Sob o aval, o achado que muda o escopo segue o item 6 da seção [Sob o aval](#sob-o-aval).
+[approve-plan-13]: O `--version` leva a última versão mostrada ao usuário nesta conversa: a linha `Versão:` da resposta que mostrou o plano. Nunca calcule nem invente uma versão, e nunca use a que o usuário não viu.
 
 ## Sob o aval
 
@@ -90,13 +91,21 @@ Nos demais casos:
 
 Se o plano não é de extensão e a pasta `vostok/work/tasks/<SPEC_ID>/` já existe, ou se é de extensão e a pasta de alguma tarefa dele já existe, uma aprovação anterior foi interrompida: não execute o `vostok plan approve create-tasks` e vá para o passo 4, que retoma só as tarefas listadas pelo `vostok task detail ready <SPEC_ID>`.
 
-Senão, execute:
+Senão, escolha a versão ([approve-plan-13]):
+
+- **Mostrada na conversa:** use a última versão mostrada ao usuário para este plano.
+- **Sem a versão mostrada na conversa** (conversa nova ou compactada): execute `vostok plan validate <SPEC_ID>`, **PARE**, mostre o resumo do plano (visão geral e tabela de tarefas), termine com a linha `Versão: <hash>` impressa e pergunte de novo, com o template `question`, se o usuário aprova. Só crie as tarefas depois da resposta.
+- **Sob o aval:** execute `vostok plan validate <SPEC_ID>` e use a versão impressa, no mesmo fluxo.
+
+Execute:
 
 ```bash
-vostok plan approve create-tasks <SPEC_ID>
+vostok plan approve create-tasks <SPEC_ID> --version <hash>
 ```
 
-O comando confere os impedimentos e cria um arquivo por tarefa, com o front-matter e os campos conhecidos do card. Se ele recusar, **PARE** e responda com o template `blocker`, com a mensagem do comando:
+Com a recusa `a versão <hash> não é a atual`, o plano mudou depois de mostrado: não repita com a versão nova por conta própria. Execute `vostok plan validate <SPEC_ID>`, mostre o resumo de novo, terminando com a versão nova, e pergunte outra vez.
+
+O comando confere os impedimentos e cria um arquivo por tarefa, com o front-matter e os campos conhecidos do card. Em outra recusa, **PARE** e responda com o template `blocker`, com a mensagem do comando:
 
 | Impedimento | Como resolver |
 |---|---|

@@ -3,7 +3,7 @@ name: decompose-project
 description: "Decompõe um projeto em rascunho em specs propostas: investiga só os insumos informados, escreve em decomposicao.md uma spec proposta P-NN por linha e as perguntas do projeto, valida com vostok project validate e marca o projeto como proposto. Use quando o usuário pedir para decompor, quebrar ou dividir um projeto em specs, ou propor as specs de um projeto PRJ-NNN. Não use para ajustar uma decomposição proposta (skill adjust-project) nem para aprová-la (skill approve-project)."
 allowed-tools: Read Edit Bash(vostok *)
 metadata:
-  version: "1.0.0"
+  version: "1.1.0"
   author: "Victor Batalha"
   scripts: "vostok context load, vostok project list, vostok project status, vostok project round, vostok project validate, vostok project mark-proposed, vostok project plan, vostok decision answer"
   templates: "templates/project/decomposicao.md templates/responses/question.md templates/responses/completion.md templates/responses/blocker.md"
@@ -128,6 +128,7 @@ Execute `vostok project plan <PRJ_ID>` e responda com o template `completion`:
 - **O que foi feito:** o projeto, o número de specs propostas, a ordem em ondas do `project plan` e as inferências.
 - **Sugestões:** dividir ou juntar specs, sem aplicar ([decompose-project-05]).
 - **Pendências:** as perguntas que viraram pendências do projeto e, ao fim, "para ajustar, peça um ajuste da decomposição (skill adjust-project); para aprovar, peça para aprovar o PRJ-NNN (skill approve-project)".
+- **Versão:** Termine a resposta com a linha `Versão: <hash>` impressa pelo `vostok project mark-proposed`, copiada sem mudar nem recalcular. Ela é a última linha.
 
 Esta resposta encerra a persona da skill: o chat volta à persona Coordenador.
 

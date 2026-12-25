@@ -1,0 +1,34 @@
+//! Aprova com a versão que o comando que mostra imprimiu.
+
+use assert_cmd::assert::Assert;
+
+use super::Project;
+
+const VERSION_PREFIX: &str = "Versão: ";
+
+/// Última linha `Versão: ` da saída.
+pub fn version_in(output: &str) -> String {
+    output
+        .lines()
+        .rev()
+        .find_map(|line| line.strip_prefix(VERSION_PREFIX))
+        .expect("a saída traz a linha da versão")
+        .to_string()
+}
+
+/// Roda o comando que mostra, exigindo sucesso, e devolve a versão impressa.
+pub fn shown_version(project: &Project, show: &[&str]) -> String {
+    let output = project.vostok().args(show).assert().success();
+    let stdout = output.get_output().stdout.clone();
+    version_in(&String::from_utf8(stdout).expect("stdout em UTF-8"))
+}
+
+/// Roda `approve` com o `--version` impresso por `show`; quem chama confere o resultado.
+pub fn approve_shown(project: &Project, show: &[&str], approve: &[&str]) -> Assert {
+    let version = shown_version(project, show);
+    project
+        .vostok()
+        .args(approve)
+        .args(["--version", &version])
+        .assert()
+}

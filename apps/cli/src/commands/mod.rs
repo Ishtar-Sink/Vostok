@@ -43,6 +43,7 @@ pub mod rules;
 pub mod rules_budget;
 pub mod rules_edit;
 pub mod short_output;
+pub mod shown_version;
 pub mod skill;
 pub mod spec;
 pub mod spec_issue;

@@ -12,6 +12,7 @@ use clap::Subcommand;
 use crate::commands::autonomy;
 use crate::commands::loops::{self, Counters, Observation, Scope, Signal, Target};
 use crate::commands::project_pause;
+use crate::commands::project_shown;
 use crate::commands::project_wave;
 use crate::commands::spec::{self, frontmatter_put};
 use crate::harness::Harness;
@@ -79,7 +80,11 @@ pub enum ProjectCommand {
     /// Marca o projeto como proposto, com a decomposição válida.
     MarkProposed { project_id: String },
     /// Aprova a decomposição e cria as specs draft do projeto.
-    Approve { project_id: String },
+    Approve {
+        project_id: String,
+        #[arg(long)]
+        version: Option<String>,
+    },
     /// Vincula ao projeto uma spec em draft, refined ou approved.
     Attach { project_id: String, spec_id: String },
     /// Retira a spec do projeto, com o motivo.
@@ -162,9 +167,12 @@ pub fn run(command: ProjectCommand) -> Result<()> {
             mode,
             motivo,
         } => research(&harness, &project_id, &mode, motivo.as_deref()),
-        ProjectCommand::Validate { project_id } => validate(&harness, &project_id),
+        ProjectCommand::Validate { project_id } => project_shown::validate(&harness, &project_id),
         ProjectCommand::MarkProposed { project_id } => mark_proposed(&harness, &project_id),
-        ProjectCommand::Approve { project_id } => approve(&harness, &project_id),
+        ProjectCommand::Approve {
+            project_id,
+            version,
+        } => approve(&harness, &project_id, version.as_deref()),
         ProjectCommand::Attach {
             project_id,
             spec_id,
@@ -1103,7 +1111,7 @@ pub fn append_history(
     Ok(number)
 }
 
-fn problem_lines(problems: &[String]) -> String {
+pub(crate) fn problem_lines(problems: &[String]) -> String {
     problems
         .iter()
         .map(|problem| format!("- {problem}"))
@@ -1111,7 +1119,7 @@ fn problem_lines(problems: &[String]) -> String {
         .join("\n")
 }
 
-fn current_ids(harness: &Harness, project_id: &str) -> Result<Vec<String>> {
+pub(crate) fn current_ids(harness: &Harness, project_id: &str) -> Result<Vec<String>> {
     let dir = existing_project(harness, project_id)?;
     let content = read_project_file(&dir, DECOMPOSITION_FILE)?;
     Ok(proposed_specs(&content)
@@ -1143,41 +1151,12 @@ fn research(harness: &Harness, project_id: &str, mode: &str, reason: Option<&str
 }
 
 /// Acrescenta o bloco de voltas, separado por uma linha vazia, ao fim da mensagem de erro.
-fn with_loops_block(message: String, block: String) -> String {
+pub(crate) fn with_loops_block(message: String, block: String) -> String {
     if block.is_empty() {
         message
     } else {
         format!("{message}\n\n{}", block.trim_end())
     }
-}
-
-/// Soma as recusas seguidas do `project validate` e devolve o bloco de voltas, se houver.
-fn count_validation(harness: &Harness, project_id: &str, refused: Option<usize>) -> String {
-    let scope = Scope::Project(project_id.to_string());
-    let target = Target::Project(project_id.to_string());
-    let mut counters = Counters::open(harness, &scope);
-    let key = loops::counter_key(Signal::RejectedValidation, &target);
-    let Some(problems) = refused else {
-        counters.reset(&key);
-        counters.save();
-        return String::new();
-    };
-    let count = counters.streak(&key, "recusada");
-    counters.save();
-    let found = loops::observe(
-        harness,
-        &scope,
-        Observation {
-            signal: Signal::RejectedValidation,
-            target,
-            signature: loops::signature(&["validacao-recusada", project_id]),
-            count,
-            detail: format!(
-                "project validate recusado {count} vezes seguidas: {problems} problemas"
-            ),
-        },
-    );
-    loops::block_for(harness, &scope, &found.into_iter().collect::<Vec<_>>())
 }
 
 /// Soma as aprovações repetidas e devolve o bloco de voltas; a primeira repetição conta 2.
@@ -1199,24 +1178,6 @@ fn count_repeated_approve(harness: &Harness, project_id: &str, status: &str) -> 
         },
     );
     loops::block_for(harness, &scope, &found.into_iter().collect::<Vec<_>>())
-}
-
-fn validate(harness: &Harness, project_id: &str) -> Result<()> {
-    let problems = decomposition_errors(harness, project_id)?;
-    if !problems.is_empty() {
-        let block = count_validation(harness, project_id, Some(problems.len()));
-        bail!(with_loops_block(
-            format!(
-                "a decomposição de {project_id} tem problemas:\n{}",
-                problem_lines(&problems)
-            ),
-            block
-        ));
-    }
-    count_validation(harness, project_id, None);
-    let count = current_ids(harness, project_id)?.len();
-    println!("Decomposição de {project_id} válida: {count} specs propostas.");
-    Ok(())
 }
 
 fn mark_proposed(harness: &Harness, project_id: &str) -> Result<()> {
@@ -1248,7 +1209,7 @@ fn mark_proposed(harness: &Harness, project_id: &str) -> Result<()> {
         "{project_id} proposto: {} specs propostas; hash de decomposicao.md gravado.",
         ids.len()
     );
-    Ok(())
+    project_shown::print_shown(harness, project_id)
 }
 
 fn require_adjustable(state: &ProjectState) -> Result<()> {
@@ -1307,7 +1268,7 @@ fn adjust_record(harness: &Harness, project_id: &str, summary: Option<&str>) -> 
     state.save(harness)?;
     project_wave::refresh(harness, project_id)?;
     println!("Ajuste {number} registrado em {project_id}: {summary}");
-    Ok(())
+    project_shown::print_shown(harness, project_id)
 }
 
 fn adjust_record_manual(harness: &Harness, project_id: &str) -> Result<()> {
@@ -1543,7 +1504,7 @@ pub(crate) fn frontmatter_remove(path: &Path, key: &str) -> Result<()> {
     fs::write(path, out).with_context(|| format!("não foi possível gravar {}", path.display()))
 }
 
-fn approve(harness: &Harness, project_id: &str) -> Result<()> {
+fn approve(harness: &Harness, project_id: &str, version: Option<&str>) -> Result<()> {
     let mut state = ProjectState::load(harness, project_id)?;
     if state.status != "proposed" {
         let block = if state.status == "draft" {
@@ -1559,6 +1520,7 @@ fn approve(harness: &Harness, project_id: &str) -> Result<()> {
             block
         ));
     }
+    project_shown::require_shown(harness, project_id, version)?;
     if state.decomposition_hash.as_deref()
         != Some(decomposition_hash(harness, project_id)?.as_str())
     {

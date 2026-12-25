@@ -18,9 +18,10 @@ SPEC-001
 <OUTSIDE>
 @stdin 0
 
-@stdout 211
+@stdout 233
 Spec SPEC-001 marcada como refinada: <ROOT>/packages/harness/work/specs/refined/SPEC-001-painel-a-b.md
 Status do rascunho alterado para 'refined': <ROOT>/packages/harness/work/specs/draft/SPEC-001-painel-a-b.md
+Versão: 9172a4c1f2ab
 
 @stderr 0
 

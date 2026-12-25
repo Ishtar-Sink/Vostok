@@ -22,8 +22,9 @@ testing
 <OUTSIDE>
 @stdin 0
 
-@stdout 18
+@stdout 40
 Nenhuma mudança.
+Versão: 8edf40fd504f
 
 @stderr 0
 

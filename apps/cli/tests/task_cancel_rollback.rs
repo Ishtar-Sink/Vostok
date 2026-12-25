@@ -6,7 +6,7 @@ mod common;
 use std::fs;
 
 use common::cancel_fixture::*;
-use common::{failure_stderr, Project};
+use common::{approval::approve_shown, failure_stderr, Project};
 
 fn task<'a>(id: &'a str, status: &'a str) -> TaskSpec<'a> {
     TaskSpec {
@@ -45,11 +45,11 @@ fn started(status: &str) -> Project {
 }
 
 fn rollback(project: &Project, confirm: bool) -> assert_cmd::assert::Assert {
-    let mut args = vec!["task", "cancel", "SPEC-001", "TASK-02", "--rollback"];
-    if confirm {
-        args.push("--confirmar");
+    let show = ["task", "cancel", "SPEC-001", "TASK-02", "--rollback"];
+    if !confirm {
+        return project.vostok().args(show).assert();
     }
-    project.vostok().args(args).assert()
+    approve_shown(project, &show, &[&show[..], &["--confirm"]].concat())
 }
 
 fn stdout_of(assert: assert_cmd::assert::Assert) -> String {
@@ -102,12 +102,9 @@ fn cancel_rollback_lists_only_the_cited_tasks() {
         "{stdout}"
     );
     assert!(!stdout.contains("src/c.txt"), "{stdout}");
-    assert!(
-        stdout
-            .trim_end()
-            .ends_with("Para aplicar: vostok task cancel SPEC-001 TASK-02 --rollback --confirmar"),
-        "{stdout}"
-    );
+    let last = stdout.trim_end().lines().last().unwrap_or_default();
+    let hint = "Para aplicar: vostok task cancel SPEC-001 TASK-02 --rollback --confirm --version ";
+    assert!(last.starts_with(hint), "{stdout}");
     assert_eq!(snapshot(&project), before);
 }
 

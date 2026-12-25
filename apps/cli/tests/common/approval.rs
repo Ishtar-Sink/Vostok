@@ -1,6 +1,7 @@
 //! Aprova com a versão que o comando que mostra imprimiu.
 
 use assert_cmd::assert::Assert;
+use assert_cmd::Command;
 
 use super::Project;
 
@@ -31,4 +32,21 @@ pub fn approve_shown(project: &Project, show: &[&str], approve: &[&str]) -> Asse
         .args(approve)
         .args(["--version", &version])
         .assert()
+}
+
+/// Aprova a spec com a versão impressa por `spec approve validate`.
+pub fn approve_spec(project: &Project, id: &str) -> Assert {
+    approve_shown(
+        project,
+        &["spec", "approve", "validate", id],
+        &["spec", "approve", "approve", id],
+    )
+}
+
+/// Comando `project approve` já com a versão que o `project validate` imprimiu.
+pub fn approve_project(project: &Project, id: &str) -> Command {
+    let version = shown_version(project, &["project", "validate", id]);
+    let mut command = project.vostok();
+    command.args(["project", "approve", id, "--version", &version]);
+    command
 }

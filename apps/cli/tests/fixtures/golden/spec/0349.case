@@ -16,6 +16,10 @@ approve
 approve
 @vostok 8
 SPEC-009
+@vostok 9
+--version
+@vostok 12
+0891cbb3166d
 @cwd 9
 <OUTSIDE>
 @stdin 0

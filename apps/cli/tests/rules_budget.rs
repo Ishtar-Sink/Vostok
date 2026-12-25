@@ -6,6 +6,7 @@ use std::fs;
 use std::path::PathBuf;
 use std::process::Output;
 
+use common::approval::version_in;
 use common::{failure_stderr, Project};
 
 fn context_map(project: &Project) -> PathBuf {
@@ -39,6 +40,22 @@ fn run(project: &Project, args: &[&str]) -> Output {
 
 fn stdout(output: &Output) -> String {
     String::from_utf8_lossy(&output.stdout).into_owned()
+}
+
+fn write_args<'a>(category: &'a str, input: &'a str, version: &'a str) -> [&'a str; 6] {
+    ["rules", "write", category, input, "--version", version]
+}
+
+fn shown(project: &Project, category: &str, input: &str) -> String {
+    version_in(&stdout(&run(
+        project,
+        &["rules", "preview", category, input],
+    )))
+}
+
+fn write_shown(project: &Project, category: &str, input: &str) -> Output {
+    let version = shown(project, category, input);
+    run(project, &write_args(category, input, &version))
 }
 
 fn big_rule() -> String {
@@ -110,9 +127,7 @@ fn ct11_validate_warns_a_repeated_item_and_passes() {
 fn ct14_load_refuses_without_writing() {
     let project = Project::new();
     let input = rules_file(&project, "grande.txt", &big_rule());
-    assert!(run(&project, &["rules", "write", "grande", &input])
-        .status
-        .success());
+    assert!(write_shown(&project, "grande", &input).status.success());
     let before = fs::read(context_map(&project)).expect("ler o mapa");
     let stderr = failure_stderr(
         project
@@ -135,16 +150,16 @@ fn ct15_write_refuses_without_writing() {
         "curta.txt",
         "titulo: Grande\nproposito: Regras grandes.\n- Regra curta.\n",
     );
-    assert!(run(&project, &["rules", "write", "grande", &small])
-        .status
-        .success());
+    assert!(write_shown(&project, "grande", &small).status.success());
     assert!(run(&project, &["rules", "load", "grande", "plan-tasks"])
         .status
         .success());
     let category = project.harness().join("rules/project/grande.md");
     let before = fs::read(&category).expect("ler a categoria");
     let input = rules_file(&project, "grande.txt", &big_rule());
-    let stderr = failure_stderr(project.vostok().args(["rules", "write", "grande", &input]));
+    let version = shown(&project, "grande", &input);
+    let args = write_args("grande", &input, &version);
+    let stderr = failure_stderr(project.vostok().args(args));
     assert!(
         stderr.contains("Erro: a mudança deixaria o mapa da skill plan-tasks com "),
         "{stderr}"

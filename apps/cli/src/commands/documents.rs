@@ -10,12 +10,11 @@ use std::path::{Path, PathBuf};
 use anyhow::{anyhow, bail, Context, Result};
 use clap::{Args, Subcommand};
 
+use crate::commands::documents_shown::{deliver, validate_icon, Brand};
 use crate::embedded;
 use crate::harness::Harness;
 
 const MIN_CONTRAST: f64 = 4.5;
-const ICON_EXTENSIONS: [&str; 3] = ["svg", "png", "webp"];
-const ICON_MAX_BYTES: u64 = 256 * 1024;
 const SECONDARY_HUE_SHIFT: f64 = -60.0;
 const DARK_PRIMARY_MIN_LIGHTNESS: f64 = 65.0;
 const MAX_NEUTRAL_SATURATION: f64 = 40.0;
@@ -78,19 +77,25 @@ pub enum DocumentsCommand {
 pub struct BrandArgs {
     /// Cor principal (#rgb ou #rrggbb).
     #[arg(long, conflicts_with = "reset")]
-    primary: Option<String>,
+    pub(crate) primary: Option<String>,
     /// Cor secundária; sem ela, a principal com o matiz girado em -60°.
     #[arg(long, requires = "primary")]
-    secondary: Option<String>,
+    pub(crate) secondary: Option<String>,
     /// Nome do repositório nos documentos.
     #[arg(long, conflicts_with = "reset")]
-    name: Option<String>,
+    pub(crate) name: Option<String>,
     /// Ícone (.svg, .png ou .webp, até 256 KB), relativo à raiz do projeto.
     #[arg(long, conflicts_with = "reset")]
-    icon: Option<String>,
+    pub(crate) icon: Option<String>,
+    /// Mostra o que seria gravado e a versão, sem gravar.
+    #[arg(long, conflicts_with = "reset")]
+    pub(crate) preview: bool,
+    /// Versão impressa pelo `--preview`; obrigatória para gravar.
+    #[arg(long, conflicts_with_all = ["reset", "preview"])]
+    pub(crate) version: Option<String>,
     /// Volta à identidade padrão do harness.
     #[arg(long)]
-    reset: bool,
+    pub(crate) reset: bool,
 }
 
 pub fn run(command: DocumentsCommand) -> Result<()> {
@@ -407,7 +412,7 @@ fn update(group: &str, key: &str, value: impl Into<String>) -> Update {
 }
 
 /// Pares `chave: "valor"` de um grupo de primeiro nível.
-fn group_values(content: &str, group: &str) -> Vec<(String, String)> {
+pub(crate) fn group_values(content: &str, group: &str) -> Vec<(String, String)> {
     let header = format!("{group}:");
     let mut inside = false;
     let mut values = Vec::new();
@@ -431,7 +436,7 @@ fn group_values(content: &str, group: &str) -> Vec<(String, String)> {
     values
 }
 
-fn lookup<'a>(values: &'a [(String, String)], key: &str) -> Option<&'a str> {
+pub(crate) fn lookup<'a>(values: &'a [(String, String)], key: &str) -> Option<&'a str> {
     values
         .iter()
         .find(|(name, _)| name == key)
@@ -479,7 +484,7 @@ fn rewrite_line(line: &str, group: &str, updates: &[Update]) -> String {
 
 fn brand(args: BrandArgs) -> Result<()> {
     if !args.reset && args.primary.is_none() && args.name.is_none() && args.icon.is_none() {
-        bail!("Uso: vostok documents brand --primary <cor> [--secondary <cor>] [--name <nome>] [--icon <caminho>] | --reset");
+        bail!("Uso: vostok documents brand --preview|--version <hash> --primary <cor> [--secondary <cor>] [--name <nome>] [--icon <caminho>] | --reset");
     }
     let harness = Harness::from_current_dir()?;
     let path = harness.config_file("documents.yml");
@@ -556,18 +561,19 @@ fn brand(args: BrandArgs) -> Result<()> {
     }
 
     let base = if content.lines().any(|line| line.trim_end() == "brand:") {
-        content
+        content.clone()
     } else {
         format!("{}\n{BRAND_BLOCK}", content.trim_end_matches('\n'))
     };
-    fs::write(&path, rewrite(&base, &updates))
-        .with_context(|| format!("não foi possível gravar {}", path.display()))?;
-
-    for line in warnings.iter().chain(&changes) {
-        println!("{line}");
-    }
-    println!("Identidade gravada em vostok/config/documents.yml");
-    Ok(())
+    let next = rewrite(&base, &updates);
+    let report = warnings.into_iter().chain(changes).collect();
+    let brand = Brand {
+        path,
+        content,
+        next,
+        report,
+    };
+    deliver(&args, &harness, &brand)
 }
 
 fn note_change(changes: &mut Vec<String>, theme: &str, token: &str, before: &str, after: &str) {
@@ -585,26 +591,6 @@ fn embedded_documents() -> Result<String> {
 fn parse_color(flag: &str, text: &str) -> Result<Rgb> {
     parse_hex(text.trim())
         .ok_or_else(|| anyhow!("{flag}: '{text}' não é uma cor; use #rgb ou #rrggbb"))
-}
-
-fn validate_icon(harness: &Harness, icon: &str) -> Result<()> {
-    let extension = Path::new(icon)
-        .extension()
-        .and_then(|ext| ext.to_str())
-        .map(str::to_ascii_lowercase)
-        .unwrap_or_default();
-    if !ICON_EXTENSIONS.contains(&extension.as_str()) {
-        bail!("--icon: '{icon}' precisa ser .svg, .png ou .webp");
-    }
-    let project_root = harness.root.parent().unwrap_or(&harness.root);
-    let metadata = fs::metadata(project_root.join(icon))
-        .ok()
-        .filter(|metadata| metadata.is_file())
-        .ok_or_else(|| anyhow!("--icon: '{icon}' não existe a partir da raiz do projeto"))?;
-    if metadata.len() > ICON_MAX_BYTES {
-        bail!("--icon: '{icon}' passa de 256 KB");
-    }
-    Ok(())
 }
 
 // --- detect ---

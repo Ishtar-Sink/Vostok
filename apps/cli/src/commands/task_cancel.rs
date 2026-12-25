@@ -8,7 +8,7 @@ use crate::commands::task::{
     escape_pipes, id_list, markdown_files, status_of, task_entries, task_id_of, utc_now,
     waiting_of, write_waiting, Statuses, TaskDoc, Tasks,
 };
-use crate::commands::task_cancel_rollback;
+use crate::commands::task_cancel_rollback::{self, RollbackRequest};
 use crate::harness::Harness;
 use crate::support::{config_get, frontmatter_get, frontmatter_set, yaml_escape};
 
@@ -80,6 +80,9 @@ pub struct CancelArgs {
     /// Aplica o rollback listado.
     #[arg(long = "confirm", visible_alias = "confirmar", requires = "rollback")]
     pub confirm: bool,
+    /// Com --confirm, a versão impressa pela lista do rollback.
+    #[arg(long, requires = "confirm")]
+    pub version: Option<String>,
 }
 
 /// `vostok task cancel`: cancela as tarefas citadas ou cuida do rollback delas.
@@ -91,7 +94,11 @@ pub(crate) fn run(tasks: &Tasks, args: CancelArgs) -> Result<()> {
         }
     }
     if args.rollback {
-        return task_cancel_rollback::run(tasks, &args.spec_id, &ids, args.confirm);
+        let request = RollbackRequest {
+            confirm: args.confirm,
+            version: args.version.as_deref(),
+        };
+        return task_cancel_rollback::run(tasks, &args.spec_id, &ids, &request);
     }
     cancel(tasks, &args.spec_id, &ids, args.reason.as_deref())
 }

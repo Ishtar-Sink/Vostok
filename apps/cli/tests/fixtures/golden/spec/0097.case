@@ -18,9 +18,10 @@ SPEC-002
 <OUTSIDE>
 @stdin 0
 
-@stdout 205
+@stdout 227
 Spec SPEC-002 marcada como refinada: <ROOT>/packages/harness/work/specs/refined/SPEC-002-analise.md
 Status do rascunho alterado para 'refined': <ROOT>/packages/harness/work/specs/draft/SPEC-002-analise.md
+Versão: 91cb7f92a6c7
 
 @stderr 0
 

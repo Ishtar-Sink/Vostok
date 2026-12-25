@@ -18,6 +18,10 @@ write
 testing
 @vostok 20
 <ROOT>/ih-update.txt
+@vostok 9
+--version
+@vostok 12
+bed6e8eed142
 @cwd 9
 <OUTSIDE>
 @stdin 0

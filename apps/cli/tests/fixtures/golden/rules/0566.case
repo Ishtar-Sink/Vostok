@@ -18,6 +18,10 @@ write
 testing
 @vostok 19
 <ROOT>/ih-rules.txt
+@vostok 9
+--version
+@vostok 12
+8edf40fd504f
 @cwd 9
 <OUTSIDE>
 @stdin 0

@@ -18,8 +18,9 @@ SPEC-008
 <OUTSIDE>
 @stdin 0
 
-@stdout 74
+@stdout 96
 Plano de SPEC-008 válido: <ROOT>/packages/harness/work/plans/SPEC-008.md
+Versão: 10064a608fb5
 
 @stderr 0
 

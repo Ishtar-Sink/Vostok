@@ -22,8 +22,9 @@ SPEC-006
 <OUTSIDE>
 @stdin 0
 
-@stdout 96
+@stdout 118
 Spec SPEC-006 pode ser aprovada: <ROOT>/packages/harness/work/specs/refined/SPEC-006-aprovar.md
+Versão: 21acafe3e54d
 
 @stderr 0
 

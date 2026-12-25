@@ -16,6 +16,10 @@ approve
 approve
 @vostok 8
 SPEC-006
+@vostok 9
+--version
+@vostok 12
+a0a8a37fdb59
 @cwd 9
 <OUTSIDE>
 @stdin 0

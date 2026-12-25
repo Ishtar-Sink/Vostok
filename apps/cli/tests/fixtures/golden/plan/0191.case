@@ -24,8 +24,9 @@ TASK-02 com mais arquivos
 <OUTSIDE>
 @stdin 0
 
-@stdout 89
+@stdout 111
 Ajuste 2 registrado no plano de SPEC-008: <ROOT>/packages/harness/work/plans/SPEC-008.md
+Versão: d8a442564760
 
 @stderr 0
 

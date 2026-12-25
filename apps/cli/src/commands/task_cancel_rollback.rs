@@ -3,6 +3,7 @@
 
 use std::collections::BTreeSet;
 use std::fs;
+use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
@@ -10,8 +11,15 @@ use anyhow::{bail, Result};
 
 use crate::changes;
 use crate::commands::review;
+use crate::commands::shown_version::{self, version_line, version_of};
 use crate::commands::task::{status_of, task_id_of, TaskDoc, Tasks};
 use crate::harness::Harness;
+use crate::support::sha256_hex;
+
+/// Caracteres do commit de origem na lista do rollback.
+const SHORT_COMMIT: usize = 7;
+/// Marca, na versão do rollback, do arquivo da lista que não existe no disco.
+const REMOVED_MARK: &str = "removido";
 
 /// O que o rollback faz com um arquivo; `Restore` leva o commit de origem.
 pub(crate) enum RollbackAction {
@@ -36,6 +44,43 @@ impl Rollback {
     pub(crate) fn is_empty(&self) -> bool {
         self.items.is_empty() && self.skipped.is_empty()
     }
+}
+
+/// De quem é o rollback: o texto das mensagens e o comando que mostra a lista.
+pub(crate) struct RollbackScope {
+    of: String,
+    at: String,
+    show: String,
+}
+
+impl RollbackScope {
+    /// Todas as tarefas da spec, pelo `vostok spec cancel`.
+    pub(crate) fn spec(spec_id: &str) -> Self {
+        Self {
+            of: format!("da {spec_id}"),
+            at: format!("na {spec_id}"),
+            show: format!("vostok spec cancel {spec_id} --rollback"),
+        }
+    }
+
+    /// Só as tarefas citadas, pelo `vostok task cancel`.
+    pub(crate) fn tasks(spec_id: &str, task_ids: &[String]) -> Self {
+        let listed = task_ids.join(", ");
+        Self {
+            of: format!("de {listed} da {spec_id}"),
+            at: format!("em {listed} da {spec_id}"),
+            show: format!(
+                "vostok task cancel {spec_id} {} --rollback",
+                task_ids.join(" ")
+            ),
+        }
+    }
+}
+
+/// O que foi pedido: só a lista, ou aplicar com a versão mostrada.
+pub(crate) struct RollbackRequest<'a> {
+    pub(crate) confirm: bool,
+    pub(crate) version: Option<&'a str>,
 }
 
 fn git_ok(root: &Path, args: &[&str]) -> bool {
@@ -124,20 +169,26 @@ fn action_for(root: &Path, path: &str, baseline: Option<&str>) -> Option<Rollbac
     }
 }
 
-pub(crate) fn print(plan: &Rollback) {
-    for item in &plan.items {
-        match &item.action {
-            RollbackAction::Restore(commit) => {
-                let short: String = commit.chars().take(7).collect();
-                println!("- `{}` (restaurar de {short}): {}", item.path, item.task);
-            }
-            RollbackAction::Remove => println!("- `{}` (remover): {}", item.path, item.task),
+/// Rótulo da ação, com o commit de origem cortado em `commit_chars` caracteres.
+fn action_label(action: &RollbackAction, commit_chars: usize) -> String {
+    match action {
+        RollbackAction::Restore(commit) => {
+            let commit: String = commit.chars().take(commit_chars).collect();
+            format!("restaurar de {commit}")
         }
+        RollbackAction::Remove => "remover".to_string(),
+    }
+}
+
+fn print(plan: &Rollback) {
+    for item in &plan.items {
+        let action = action_label(&item.action, SHORT_COMMIT);
+        println!("- `{}` ({action}): {}", item.path, item.task);
     }
     print_skipped(plan);
 }
 
-pub(crate) fn print_skipped(plan: &Rollback) {
+fn print_skipped(plan: &Rollback) {
     if plan.skipped.is_empty() {
         return;
     }
@@ -147,8 +198,27 @@ pub(crate) fn print_skipped(plan: &Rollback) {
     }
 }
 
+/// Versão da lista: por arquivo, o caminho, a ação com o commit completo e o SHA-256 do conteúdo
+/// atual, ou a marca de removido (RF-12).
+fn version(root: &Path, plan: &Rollback) -> Result<String> {
+    let mut lines = String::new();
+    for item in &plan.items {
+        let content = match fs::read(root.join(&item.path)) {
+            Ok(bytes) => sha256_hex(&bytes),
+            Err(error) if error.kind() == ErrorKind::NotFound => REMOVED_MARK.to_string(),
+            Err(error) => bail!(
+                "falha ao ler {} para a versão do rollback: {error}; nada foi alterado",
+                item.path
+            ),
+        };
+        let action = action_label(&item.action, usize::MAX);
+        lines.push_str(&format!("{}\t{action}\t{content}\n", item.path));
+    }
+    Ok(version_of(lines.as_bytes()))
+}
+
 /// Restaura ou remove cada arquivo do rollback.
-pub(crate) fn apply(root: &Path, plan: &Rollback) -> Result<()> {
+fn apply(root: &Path, plan: &Rollback) -> Result<()> {
     for item in &plan.items {
         match &item.action {
             RollbackAction::Restore(commit) => {
@@ -164,33 +234,57 @@ pub(crate) fn apply(root: &Path, plan: &Rollback) -> Result<()> {
     Ok(())
 }
 
-/// `vostok task cancel <SPEC> <TASK...> --rollback [--confirmar]`: lista ou aplica o rollback das tarefas.
-pub(crate) fn run(tasks: &Tasks, spec_id: &str, task_ids: &[String], confirm: bool) -> Result<()> {
+/// Lista o rollback com a versão ou, com `--confirm` e a versão atual, desfaz os arquivos; o
+/// rollback vazio não pede versão (RF-12, RF-13, CB-04, CB-05).
+pub(crate) fn show_or_apply(
+    root: &Path,
+    plan: &Rollback,
+    scope: &RollbackScope,
+    request: &RollbackRequest,
+) -> Result<()> {
+    let count = plan.items.len();
+    if count == 0 {
+        println!("Nenhum arquivo {} com mudança sem commit.", scope.of);
+        print_skipped(plan);
+        return Ok(());
+    }
+    let version = version(root, plan)?;
+    if !request.confirm {
+        println!(
+            "Rollback {}: {count} arquivo(s) com mudança sem commit.",
+            scope.of
+        );
+        print(plan);
+        println!("{}", version_line(&version));
+        println!("Para aplicar: {} --confirm --version {version}", scope.show);
+        return Ok(());
+    }
+    shown_version::require(&version, request.version, &scope.show)?;
+    apply(root, plan)?;
+    println!("Rollback aplicado {}: {count} arquivo(s).", scope.at);
+    print(plan);
+    Ok(())
+}
+
+/// `vostok task cancel <SPEC> <TASK...> --rollback [--confirm --version <hash>]`: lista ou aplica o
+/// rollback das tarefas.
+pub(crate) fn run(
+    tasks: &Tasks,
+    spec_id: &str,
+    task_ids: &[String],
+    request: &RollbackRequest,
+) -> Result<()> {
     for task_id in task_ids {
         tasks.find_task(spec_id, task_id)?;
     }
     let root = tasks.project_root()?;
     let plan = plan(&tasks.harness, &root, spec_id, task_ids)?;
-    let count = plan.items.len();
-    let listed = task_ids.join(", ");
-    if count == 0 {
-        println!("Nenhum arquivo de {listed} da {spec_id} com mudança sem commit.");
-        print_skipped(&plan);
-        return Ok(());
-    }
-    if !confirm {
-        println!("Rollback de {listed} da {spec_id}: {count} arquivo(s) com mudança sem commit.");
-        print(&plan);
-        println!(
-            "Para aplicar: vostok task cancel {spec_id} {} --rollback --confirmar",
-            task_ids.join(" ")
-        );
-        return Ok(());
-    }
-    apply(&root, &plan)?;
-    println!("Rollback aplicado em {listed} da {spec_id}: {count} arquivo(s).");
-    print(&plan);
-    Ok(())
+    show_or_apply(
+        &root,
+        &plan,
+        &RollbackScope::tasks(spec_id, task_ids),
+        request,
+    )
 }
 
 /// Recusa o cancelamento quando uma tarefa iniciada de `files` deixou arquivos do Mudar sem commit.

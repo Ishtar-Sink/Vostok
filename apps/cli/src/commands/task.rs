@@ -10541,7 +10541,7 @@ fn labeled_block(block: &str, labels: &[VerifyLabel], dir: &Path) -> String {
 }
 
 /// Texto entre aspas simples para o shell.
-fn shell_quoted(text: &str) -> String {
+pub(crate) fn shell_quoted(text: &str) -> String {
     format!("'{}'", text.replace('\'', "'\\''"))
 }
 

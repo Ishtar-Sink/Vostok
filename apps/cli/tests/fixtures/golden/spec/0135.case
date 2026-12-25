@@ -18,9 +18,10 @@ SPEC-006
 <OUTSIDE>
 @stdin 0
 
-@stdout 205
+@stdout 227
 Spec SPEC-006 marcada como refinada: <ROOT>/packages/harness/work/specs/refined/SPEC-006-aprovar.md
 Status do rascunho alterado para 'refined': <ROOT>/packages/harness/work/specs/draft/SPEC-006-aprovar.md
+Versão: 21acafe3e54d
 
 @stderr 0
 

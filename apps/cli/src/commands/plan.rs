@@ -11,6 +11,7 @@ use anyhow::{bail, Context, Result};
 use clap::Subcommand;
 
 use super::loops::{self, counter_key, Counters, Observation, Scope, Signal, Target};
+use super::plan_shown::{print_plan_version, require_plan_version, ApproveCommand};
 use super::task::{
     before_section, created_of, dashdash_commands, dashdash_warning, delivery_errors,
     evidence_item, evidence_name_problem, evidence_rule_errors, evidence_title_errors,
@@ -61,16 +62,6 @@ pub enum AdjustCommand {
         #[arg(long)]
         revisor: bool,
     },
-}
-
-#[derive(Debug, Subcommand)]
-pub enum ApproveCommand {
-    /// Cria os arquivos das tarefas.
-    CreateTasks { spec_id: String },
-    /// Valida as tarefas criadas.
-    Validate { spec_id: String },
-    /// Marca a spec como planejada e remove o plano.
-    MarkPlanned { spec_id: String },
 }
 
 const PLAN_USAGE: &str = "Uso: vostok plan create|extend|score|validate <SPEC_ID>";
@@ -152,8 +143,8 @@ fn run_adjust(workspace: &Workspace, command: AdjustCommand) -> Result<()> {
 
 fn run_approve(workspace: &Workspace, command: ApproveCommand) -> Result<()> {
     match command {
-        ApproveCommand::CreateTasks { spec_id } => {
-            workspace.create_tasks(require(&spec_id, APPROVE_USAGE)?)
+        ApproveCommand::CreateTasks { spec_id, version } => {
+            workspace.create_tasks(require(&spec_id, APPROVE_USAGE)?, version.as_deref())
         }
         ApproveCommand::Validate { spec_id } => {
             workspace.approve_validate(require(&spec_id, APPROVE_USAGE)?)
@@ -1101,6 +1092,7 @@ impl Workspace {
             ));
         }
         println!("Plano de {spec_id} válido: {}", plan.display());
+        print_plan_version(&plan)?;
         Ok(())
     }
 
@@ -1165,6 +1157,7 @@ impl Workspace {
             "Ajuste {count} registrado no plano de {spec_id}: {}",
             plan.display()
         );
+        print_plan_version(&plan)?;
         Ok(())
     }
 
@@ -1209,7 +1202,7 @@ impl Workspace {
         Ok(blockers)
     }
 
-    fn create_tasks(&self, spec_id: &str) -> Result<()> {
+    fn create_tasks(&self, spec_id: &str, version: Option<&str>) -> Result<()> {
         let plan = self.plan_to_approve(spec_id)?;
         let spec = self.find_spec(spec_id)?;
         let blockers = self.plan_blockers(spec_id, &plan, &spec)?;
@@ -1239,6 +1232,7 @@ impl Workspace {
                 target.display()
             );
         }
+        require_plan_version(spec_id, &plan_content, version)?;
         let pending = self.task_setting("status.pending")?;
         let file_templates = self.folder_templates()?;
 

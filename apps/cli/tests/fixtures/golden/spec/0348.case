@@ -18,9 +18,10 @@ SPEC-009
 <OUTSIDE>
 @stdin 0
 
-@stdout 203
+@stdout 225
 Spec SPEC-009 marcada como refinada: <ROOT>/packages/harness/work/specs/refined/SPEC-009-estudo.md
 Status do rascunho alterado para 'refined': <ROOT>/packages/harness/work/specs/draft/SPEC-009-estudo.md
+Versão: 0891cbb3166d
 
 @stderr 0
 

@@ -22,7 +22,7 @@ testing
 <OUTSIDE>
 @stdin 0
 
-@stdout 325
+@stdout 347
 --- <ROOT>/packages/harness/rules/project/testing.md	<MTIME>
 +++ <TMP>	<MTIME>
 @@ -2,5 +2,6 @@
@@ -33,6 +33,7 @@ testing
 +[project/testing-01]: Removida em 2026-09-30.
  [project/testing-02]: Cada módulo tem testes.
 +[project/testing-03]: Testes de integração rodam no CI.
+Versão: bed6e8eed142
 
 @stderr 0
 

@@ -71,10 +71,11 @@ prune() {
 
 # Aprova as specs informadas de um cenário (SPEC-001 sem argumentos).
 approve() {
-  local dir="$1" id
+  local dir="$1" id version
   shift
   for id in "${@:-SPEC-001}"; do
-    V "$dir" spec approve approve "$id" > /dev/null
+    version="$(V "$dir" spec approve validate "$id" | sed -n 's/^Versão: //p' | tail -n 1)"
+    V "$dir" spec approve approve "$id" --version "$version" > /dev/null
   done
 }
 
@@ -93,8 +94,9 @@ plan() {
 # Aprova o plano da SPEC-001 com tarefas preenchidas pela fixture e marca a spec como planejada.
 # A TASK-01 é detalhada de acordo com a spec; as demais usam os valores padrão de fill-refined.py.
 planned() {
-  local dir="$1" task
-  V "$dir" plan approve create-tasks SPEC-001 > /dev/null
+  local dir="$1" task version
+  version="$(V "$dir" plan validate SPEC-001 | sed -n 's/^Versão: //p')"
+  V "$dir" plan approve create-tasks SPEC-001 --version "$version" > /dev/null
   F "$dir/vostok/work/tasks/SPEC-001/TASK-01.md" \
    'TASK_READ=- `vostok/config/memory.yml`\n- `vostok/memory/`' \
    'TASK_CHANGE=- `scripts/export-memory.sh` (criar): exporta um tipo de memória em JSON.' \
@@ -328,7 +330,7 @@ Testes unitários com Vitest, em arquivos `*.test.ts` dentro de `tests/`.
 Todo teste novo é determinístico, sem depender de rede nem do horário.
 Cada teste verifica um único comportamento.
 TXT
-  V "$1" rules write testing "$rules" > /dev/null
+  V "$1" rules write testing "$rules" --version "$(V "$1" rules preview testing "$rules" | sed -n 's/^Versão: //p')" > /dev/null
   V "$1" rules load testing execute-task,finish-task > /dev/null
   rm -f "$rules"
 }

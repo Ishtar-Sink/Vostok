@@ -24,9 +24,10 @@ RF-01 ajustado
 <OUTSIDE>
 @stdin 0
 
-@stdout 164
+@stdout 186
 Ajuste 1 registrado em SPEC-008: <ROOT>/packages/harness/work/specs/refined/SPEC-008-planejar.md
 Aprovação de SPEC-008 derrubada: o status voltou para 'refined'.
+Versão: 4122ca79b0d1
 
 @stderr 0
 

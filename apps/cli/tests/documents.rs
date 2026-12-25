@@ -5,6 +5,7 @@ mod common;
 use std::collections::HashMap;
 use std::fs;
 
+use common::approval::approve_shown;
 use common::{failure_stderr, Project};
 
 const MIN_CONTRAST: f64 = 4.5;
@@ -83,18 +84,20 @@ fn contrast(a: &str, b: &str) -> f64 {
     (la.max(lb) + 0.05) / (la.min(lb) + 0.05)
 }
 
+/// Roda o `brand`, mostrando antes a prévia quando a chamada precisa de versão.
 fn run_brand(project: &Project, args: &[&str]) -> String {
-    let output = project
-        .vostok()
-        .arg("documents")
-        .arg("brand")
-        .args(args)
-        .assert()
-        .success()
-        .get_output()
-        .stdout
-        .clone();
-    String::from_utf8(output).unwrap()
+    let assert = if args.contains(&"--reset") {
+        project
+            .vostok()
+            .args(["documents", "brand"])
+            .args(args)
+            .assert()
+    } else {
+        let show = [&["documents", "brand", "--preview"], args].concat();
+        let write = [&["documents", "brand"], args].concat();
+        approve_shown(project, &show, &write)
+    };
+    String::from_utf8(assert.success().get_output().stdout.clone()).unwrap()
 }
 
 #[test]

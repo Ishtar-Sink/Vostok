@@ -6,7 +6,7 @@ use std::fs;
 use std::path::PathBuf;
 use std::process::Command;
 
-use common::{failure_stderr, Project};
+use common::{approval::approve_shown, failure_stderr, Project};
 
 fn write_spec(project: &Project, dir: &str, id: &str, status: &str) -> PathBuf {
     let folder = project.harness().join("work/specs").join(dir);
@@ -459,11 +459,11 @@ fn read_source(project: &Project, path: &str) -> String {
 }
 
 fn rollback(project: &Project, id: &str, confirm: bool) -> assert_cmd::assert::Assert {
-    let mut args = vec!["spec", "cancel", id, "--rollback"];
-    if confirm {
-        args.push("--confirmar");
+    let show = ["spec", "cancel", id, "--rollback"];
+    if !confirm {
+        return project.vostok().args(show).assert();
     }
-    project.vostok().args(args).assert()
+    approve_shown(project, &show, &[&show[..], &["--confirm"]].concat())
 }
 
 /// Spec planejada com a TASK-01 no status pedido, com o baseline no HEAD e `src/a.txt` alterado.
@@ -555,7 +555,7 @@ fn rollback_list_shows_uncommitted_files_without_changing_anything() {
         "{stdout}"
     );
     assert!(
-        stdout.contains("Para aplicar: vostok spec cancel SPEC-001 --rollback --confirmar"),
+        stdout.contains("Para aplicar: vostok spec cancel SPEC-001 --rollback --confirm --version"),
         "{stdout}"
     );
     assert!(!stdout.contains("src/fora.txt"), "{stdout}");
@@ -585,9 +585,9 @@ fn rollback_keeps_the_committed_file_without_new_change() {
     write_source(&project, "src/a.txt", "commitado");
     git(&project, &["add", "-A"]);
     git(&project, &["commit", "-qm", "onda"]);
+    let confirm = ["spec", "cancel", "SPEC-001", "--rollback", "--confirm"];
 
-    let stdout = stdout_of(rollback(&project, "SPEC-001", true));
-
+    let stdout = stdout_of(project.vostok().args(confirm).assert());
     assert!(
         stdout.contains("Nenhum arquivo da SPEC-001 com mudança sem commit."),
         "{stdout}"

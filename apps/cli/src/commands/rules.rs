@@ -5,7 +5,6 @@
 use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::process::Command;
 
 use anyhow::{bail, Context, Result};
 use clap::Subcommand;
@@ -13,6 +12,7 @@ use clap::Subcommand;
 use super::context::{is_blank_or_comment, is_map_item, map_item};
 use super::rules_budget::{self, map_entries, skill_heading, top_level_block, Block, MapEntry};
 use super::rules_edit::{self, TextCommand};
+use super::rules_shown;
 use crate::harness::Harness;
 use crate::support::{
     config_get, exit_failure, fail, is_kebab_case, join_records, records, render, script_title,
@@ -37,6 +37,8 @@ pub enum RulesCommand {
     Write {
         category: String,
         rules_file: String,
+        #[arg(long)]
+        version: Option<String>,
     },
     /// Mostra o que o `write` mudaria, sem gravar.
     Preview {
@@ -71,7 +73,8 @@ pub fn run(command: RulesCommand) -> Result<()> {
         RulesCommand::Write {
             category,
             rules_file,
-        } => rules.write(&category, Path::new(&rules_file)),
+            version,
+        } => rules.write(&category, Path::new(&rules_file), version.as_deref()),
         RulesCommand::Preview {
             category,
             rules_file,
@@ -205,9 +208,10 @@ impl Rules {
 
     // --- write e preview ---
 
-    fn write(&self, category: &str, input: &Path) -> Result<()> {
+    fn write(&self, category: &str, input: &Path, version: Option<&str>) -> Result<()> {
         let built = self.build_category(category, input)?;
         let target = self.category_path(category);
+        rules_shown::require_shown(category, input, &target, version)?;
         fs::create_dir_all(self.rules_dir())?;
         if fs::read(&target).is_ok_and(|current| current == built.as_bytes()) {
             println!("Nenhuma mudança em {RULES_DIR}/{category}.md.");
@@ -224,15 +228,7 @@ impl Rules {
     fn preview(&self, category: &str, input: &Path) -> Result<()> {
         let built = self.build_category(category, input)?;
         let target = self.category_path(category);
-        match fs::read(&target) {
-            Err(_) => {
-                println!("Categoria nova: {RULES_DIR}/{category}.md");
-                print!("{built}");
-            }
-            Ok(current) if current == built.as_bytes() => println!("Nenhuma mudança."),
-            Ok(_) => print!("{}", unified_diff(&target, &built)?),
-        }
-        Ok(())
+        rules_shown::preview(category, input, &target, &built)
     }
 
     /// Conteúdo da categoria depois de aplicar o arquivo de regras, sem gravar.
@@ -862,27 +858,6 @@ fn new_category(category: &str, template: &str, request: RulesRequest) -> String
         }
     }
     join_records(&out)
-}
-
-/// Diferença unificada (`diff -u`) entre a categoria atual e a nova, pelo `diff` do sistema.
-fn unified_diff(current: &Path, built: &str) -> Result<String> {
-    let temp = std::env::temp_dir().join(format!("tmp.{}", unique_suffix()));
-    write(&temp, built)?;
-    let output = Command::new("diff")
-        .arg("-u")
-        .arg(current)
-        .arg(&temp)
-        .output();
-    let _ = fs::remove_file(&temp);
-    let output = output.context("não foi possível executar o diff")?;
-    Ok(String::from_utf8_lossy(&output.stdout).into_owned())
-}
-
-fn unique_suffix() -> String {
-    let nanos = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map_or(0, |elapsed| elapsed.subsec_nanos());
-    format!("{}{nanos}", std::process::id())
 }
 
 // --- Sinais do projeto ---

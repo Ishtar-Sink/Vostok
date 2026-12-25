@@ -24,8 +24,9 @@ RF-01 | ajustado; CB-01 novo
 <OUTSIDE>
 @stdin 0
 
-@stdout 99
+@stdout 121
 Ajuste 3 registrado em SPEC-001: <ROOT>/packages/harness/work/specs/refined/SPEC-001-painel-a-b.md
+Versão: fb018674bcb5
 
 @stderr 0
 

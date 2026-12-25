@@ -92,8 +92,9 @@ impl Workspace {
     }
 
     fn approve(&self) {
-        self.run(&["project", "mark-proposed", "PRJ-001"]);
-        self.run(&["project", "approve", "PRJ-001"]);
+        let shown = self.run(&["project", "mark-proposed", "PRJ-001"]);
+        let version = common::approval::version_in(&shown);
+        self.run(&["project", "approve", "PRJ-001", "--version", &version]);
     }
 
     fn spec_file(&self, id: &str) -> PathBuf {

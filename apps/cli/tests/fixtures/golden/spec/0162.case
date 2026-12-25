@@ -18,9 +18,10 @@ SPEC-008
 <OUTSIDE>
 @stdin 0
 
-@stdout 207
+@stdout 229
 Spec SPEC-008 marcada como refinada: <ROOT>/packages/harness/work/specs/refined/SPEC-008-planejar.md
 Status do rascunho alterado para 'refined': <ROOT>/packages/harness/work/specs/draft/SPEC-008-planejar.md
+Versão: 90de537d1d44
 
 @stderr 0
 

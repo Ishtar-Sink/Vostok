@@ -24,9 +24,10 @@ RF-01 ajustado
 <OUTSIDE>
 @stdin 0
 
-@stdout 163
+@stdout 185
 Ajuste 1 registrado em SPEC-006: <ROOT>/packages/harness/work/specs/refined/SPEC-006-aprovar.md
 Aprovação de SPEC-006 derrubada: o status voltou para 'refined'.
+Versão: a0a8a37fdb59
 
 @stderr 0
 

@@ -18,8 +18,9 @@ SPEC-009
 <OUTSIDE>
 @stdin 0
 
-@stdout 74
+@stdout 96
 Plano de SPEC-009 válido: <ROOT>/packages/harness/work/plans/SPEC-009.md
+Versão: 885351e61b5a
 
 @stderr 0
 

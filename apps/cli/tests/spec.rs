@@ -6,7 +6,7 @@ mod common;
 use std::fs;
 
 use common::golden::assert_group;
-use common::{failure_stderr, Project};
+use common::{approval::approve_spec, failure_stderr, Project};
 
 #[test]
 fn golden_spec() {
@@ -160,7 +160,7 @@ fn approve_records_the_status_history() {
             .to_string()
     };
     let before = hash(&fs::read_to_string(&file).unwrap());
-    spec(&["approve", "approve", "SPEC-001"]);
+    approve_spec(&project, "SPEC-001").success();
     let content = fs::read_to_string(&file).unwrap();
     let history = content
         .lines()
@@ -223,7 +223,7 @@ fn run_spec(project: &Project, args: &[&str]) {
 fn adjust_history_records_the_return_to_refined() {
     let project = Project::new();
     let file = refined_spec(&project);
-    run_spec(&project, &["approve", "approve", "SPEC-001"]);
+    approve_spec(&project, "SPEC-001").success();
     run_spec(
         &project,
         &["adjust", "record", "SPEC-001", "Ajuste de teste"],
@@ -241,7 +241,7 @@ fn adjust_history_records_the_return_to_refined() {
 fn adjust_history_manual_adjust_records_the_return_to_refined() {
     let project = Project::new();
     let file = refined_spec(&project);
-    run_spec(&project, &["approve", "approve", "SPEC-001"]);
+    approve_spec(&project, "SPEC-001").success();
     let content = fs::read_to_string(&file).unwrap();
     fs::write(
         &file,
@@ -277,7 +277,7 @@ fn chat_aval_spec_approve_without_aval_file() {
         .open(project.harness().join("config/main.yml"))
         .unwrap();
     std::io::Write::write_all(&mut config, b"approval_lock: true\n").unwrap();
-    run_spec(&project, &["approve", "approve", "SPEC-001"]);
+    approve_spec(&project, "SPEC-001").success();
     let content = fs::read_to_string(&file).unwrap();
     assert!(content.contains("\nstatus: approved\n"), "{content}");
     assert!(!content.contains("approved_by"), "{content}");
@@ -288,7 +288,7 @@ fn chat_aval_spec_approve_without_aval_file() {
 fn chat_aval_spec_with_approved_by_painel_is_read() {
     let project = Project::new();
     let file = refined_spec(&project);
-    run_spec(&project, &["approve", "approve", "SPEC-001"]);
+    approve_spec(&project, "SPEC-001").success();
     let content = fs::read_to_string(&file).unwrap();
     fs::write(
         &file,
@@ -515,7 +515,7 @@ fn components_cited_paths_with_spaces_templates_or_in_code_blocks_do_not_count()
 
 fn planned_spec(project: &Project) -> std::path::PathBuf {
     let file = refined_spec(project);
-    run_spec(project, &["approve", "approve", "SPEC-001"]);
+    approve_spec(project, "SPEC-001").success();
     let content = fs::read_to_string(&file).unwrap();
     fs::write(
         &file,
@@ -599,7 +599,7 @@ fn ids_adjust_planned_spec_without_ids_is_refused() {
 fn ids_adjust_approved_spec_does_not_record_changed_ids() {
     let project = Project::new();
     let file = refined_spec(&project);
-    run_spec(&project, &["approve", "approve", "SPEC-001"]);
+    approve_spec(&project, "SPEC-001").success();
     adjust_with_ids(&project, "RF-01").assert().success();
     let content = fs::read_to_string(&file).unwrap();
     assert!(content.contains("\nstatus: refined\n"), "{content}");
@@ -665,9 +665,8 @@ fn spec_task_text(project: &Project, id: &str) -> String {
 }
 
 fn approve_stdout(project: &Project) -> String {
-    let mut command = project.vostok();
-    command.args(["spec", "approve", "approve", "SPEC-001"]);
-    String::from_utf8(command.assert().success().get_output().stdout.clone()).unwrap()
+    let output = approve_spec(project, "SPEC-001").success();
+    String::from_utf8(output.get_output().stdout.clone()).unwrap()
 }
 
 #[test]
@@ -781,7 +780,7 @@ fn reopened_cycle_after_three_reapprovals() {
 fn reapproval_spec_without_changed_ids_goes_to_approved() {
     let project = Project::new();
     let file = refined_spec(&project);
-    run_spec(&project, &["approve", "approve", "SPEC-001"]);
+    approve_spec(&project, "SPEC-001").success();
     let content = fs::read_to_string(&file).unwrap();
     assert!(content.contains("\nstatus: approved\n"), "{content}");
     assert!(!content.contains("changed_ids:"), "{content}");
@@ -934,7 +933,7 @@ fn adjust_validate_stderr(project: &Project) -> String {
 /// Spec aprovada cujas tarefas criaram `src/novo.ext` e apagaram `src/velho.ext`, com o RF-01 ajustado.
 fn retrato_ajustado(project: &Project) -> std::path::PathBuf {
     let file = retrato_spec(project);
-    run_spec(project, &["approve", "approve", "SPEC-001"]);
+    approve_spec(project, "SPEC-001").success();
     tarefas_executadas(project, &file);
     muda_rf01(&file);
     adjust_with_ids(project, "RF-01").assert().success();
@@ -947,7 +946,7 @@ const VELHO_ROW: &str = "| `src/velho.ext` | remover | Motivo. |";
 fn retrato_gravado_na_aprovacao() {
     let project = Project::new();
     let file = retrato_spec(&project);
-    run_spec(&project, &["approve", "approve", "SPEC-001"]);
+    approve_spec(&project, "SPEC-001").success();
     assert_eq!(approved_disk(&file), RETRATO_ORIGINAL);
 }
 
@@ -955,7 +954,7 @@ fn retrato_gravado_na_aprovacao() {
 fn retrato_ajuste_da_spec_em_execucao_e_registrado() {
     let project = Project::new();
     let file = retrato_spec(&project);
-    run_spec(&project, &["approve", "approve", "SPEC-001"]);
+    approve_spec(&project, "SPEC-001").success();
     tarefas_executadas(&project, &file);
     muda_rf01(&file);
     let stdout = stdout_of(&mut adjust_with_ids(&project, "RF-01"));
@@ -1022,7 +1021,7 @@ fn retrato_reaprovacao_com_ids_mantem_as_entradas() {
         &format!("{VELHO_ROW}\n{}", component_row("src/outro.ext", "alterar")),
     );
     run_spec(&project, &["adjust", "record-manual", "SPEC-001"]);
-    run_spec(&project, &["approve", "approve", "SPEC-001"]);
+    approve_spec(&project, "SPEC-001").success();
     let content = fs::read_to_string(&file).unwrap();
     assert!(content.contains("\nstatus: planned\n"), "{content}");
     assert_eq!(
@@ -1035,14 +1034,14 @@ fn retrato_reaprovacao_com_ids_mantem_as_entradas() {
 fn retrato_nova_aprovacao_sem_tarefas_mantem_as_entradas() {
     let project = Project::new();
     let file = retrato_spec(&project);
-    run_spec(&project, &["approve", "approve", "SPEC-001"]);
+    approve_spec(&project, "SPEC-001").success();
     existing(&project, &["src/novo.ext", "src/outro.ext"]);
     replace_in(&file, VELHO_ROW, &component_row("src/outro.ext", "alterar"));
     run_spec(
         &project,
         &["adjust", "record", "SPEC-001", "Componente trocado"],
     );
-    run_spec(&project, &["approve", "approve", "SPEC-001"]);
+    approve_spec(&project, "SPEC-001").success();
     assert_eq!(
         approved_disk(&file),
         "[src/novo.ext=ausente, src/velho.ext=existe, src/outro.ext=existe]"
@@ -1053,7 +1052,7 @@ fn retrato_nova_aprovacao_sem_tarefas_mantem_as_entradas() {
 fn retrato_spec_antiga_com_tarefas_aceita_o_ajuste() {
     let project = Project::new();
     let file = retrato_spec(&project);
-    run_spec(&project, &["approve", "approve", "SPEC-001"]);
+    approve_spec(&project, "SPEC-001").success();
     sem_retrato(&file);
     tarefas_executadas(&project, &file);
     muda_rf01(&file);
@@ -1066,7 +1065,7 @@ fn retrato_spec_antiga_com_tarefas_aceita_o_ajuste() {
 fn retrato_spec_antiga_sem_tarefas_confere_o_disco() {
     let project = Project::new();
     let file = retrato_spec(&project);
-    run_spec(&project, &["approve", "approve", "SPEC-001"]);
+    approve_spec(&project, "SPEC-001").success();
     sem_retrato(&file);
     existing(&project, &["src/novo.ext"]);
     let stderr = adjust_validate_stderr(&project);
@@ -1080,12 +1079,12 @@ fn retrato_spec_antiga_sem_tarefas_confere_o_disco() {
 fn retrato_spec_antiga_ajustada_duas_vezes() {
     let project = Project::new();
     let file = retrato_spec(&project);
-    run_spec(&project, &["approve", "approve", "SPEC-001"]);
+    approve_spec(&project, "SPEC-001").success();
     sem_retrato(&file);
     tarefas_executadas(&project, &file);
     muda_rf01(&file);
     adjust_with_ids(&project, "RF-01").assert().success();
-    run_spec(&project, &["approve", "approve", "SPEC-001"]);
+    approve_spec(&project, "SPEC-001").success();
     assert_eq!(approved_disk(&file), RETRATO_ORIGINAL);
     replace_in(&file, "O sistema deve B.", "O sistema deve B, ajustado.");
     adjust_with_ids(&project, "RF-02").assert().success();
@@ -1114,7 +1113,7 @@ fn retrato_spec_sem_componentes_grava_lista_vazia() {
         "| - | - | - |",
     );
     run_spec(&project, &["adjust", "record-manual", "SPEC-001"]);
-    run_spec(&project, &["approve", "approve", "SPEC-001"]);
+    approve_spec(&project, "SPEC-001").success();
     assert_eq!(approved_disk(&file), "[]");
 }
 

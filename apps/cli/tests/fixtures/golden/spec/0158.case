@@ -18,9 +18,10 @@ SPEC-007
 <OUTSIDE>
 @stdin 0
 
-@stdout 227
+@stdout 249
 Spec SPEC-007 marcada como refinada: <ROOT>/packages/harness/work/specs/refined/SPEC-007-rascunho-protegido.md
 Status do rascunho alterado para 'refined': <ROOT>/packages/harness/work/specs/draft/SPEC-007-rascunho-protegido.md
+Versão: fb283de2ad4c
 
 @stderr 0
 

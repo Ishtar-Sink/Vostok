@@ -15,6 +15,9 @@ use clap::Subcommand;
 use crate::changes;
 use crate::commands::autonomy;
 use crate::commands::loops::{self, Counters, Loop, Observation, Scope, Signal, Target};
+use crate::commands::spec_shown::{
+    content_hash, front_matter_body, print_spec_version, require_spec_version,
+};
 use crate::commands::task::{task_entries, TaskDoc};
 use crate::commands::task_cancel::is_closed;
 use crate::commands::task_detail::autonomy::wave_gate;
@@ -58,8 +61,11 @@ pub enum SpecCommand {
         #[arg(long)]
         rollback: bool,
         /// Com --rollback, aplica o rollback listado.
-        #[arg(long, requires = "rollback")]
-        confirmar: bool,
+        #[arg(long = "confirm", visible_alias = "confirmar", requires = "rollback")]
+        confirm: bool,
+        /// Com --confirm, a versão impressa pela lista do rollback.
+        #[arg(long, requires = "confirm")]
+        version: Option<String>,
     },
     /// Cria a spec refinada com as seções do tipo.
     Refine {
@@ -139,7 +145,12 @@ pub enum ApproveCommand {
         detalhe: bool,
     },
     /// Aprova a spec.
-    Approve { spec_id: String },
+    Approve {
+        spec_id: String,
+        /// Versão impressa por `spec approve validate`.
+        #[arg(long)]
+        version: Option<String>,
+    },
 }
 
 pub fn run(command: SpecCommand) -> Result<()> {
@@ -155,10 +166,15 @@ pub fn run(command: SpecCommand) -> Result<()> {
             spec_id,
             motivo,
             rollback,
-            confirmar,
+            confirm,
+            version,
         } => {
             if rollback {
-                cancel_rollback(&specs, &spec_id, confirmar)
+                let request = task_cancel_rollback::RollbackRequest {
+                    confirm,
+                    version: version.as_deref(),
+                };
+                cancel_rollback(&specs, &spec_id, &request)
             } else {
                 cancel(&specs, &spec_id, motivo.as_deref())
             }
@@ -184,7 +200,9 @@ pub fn run(command: SpecCommand) -> Result<()> {
         SpecCommand::Approve(ApproveCommand::Validate { spec_id, detalhe }) => {
             validate_approval(&specs, &spec_id, detalhe)
         }
-        SpecCommand::Approve(ApproveCommand::Approve { spec_id }) => approve(&specs, &spec_id),
+        SpecCommand::Approve(ApproveCommand::Approve { spec_id, version }) => {
+            approve(&specs, &spec_id, version.as_deref())
+        }
         SpecCommand::Autonomy(AutonomyCommand::Grant {
             spec_id,
             ate,
@@ -638,7 +656,7 @@ fn mark_refined(specs: &Specs, spec_id: &str) -> Result<()> {
         "Status do rascunho alterado para '{refined_status}': {}",
         draft.display()
     );
-    Ok(())
+    print_spec_version(&refined)
 }
 
 fn find_draft(specs: &Specs, spec_id: &str) -> Result<PathBuf> {
@@ -1116,30 +1134,6 @@ fn open_pending(specs: &Specs, file: &Path) -> Result<Vec<String>> {
         .collect())
 }
 
-/// SHA-256 do conteúdo depois do front-matter, sem `\r` no fim das linhas.
-fn content_hash(file: &Path) -> Result<String> {
-    Ok(sha256_hex(
-        front_matter_body(&fs::read_to_string(file)?).as_bytes(),
-    ))
-}
-
-fn front_matter_body(content: &str) -> String {
-    let mut inside = false;
-    let mut body = String::new();
-    for (index, raw) in content.split_terminator('\n').enumerate() {
-        let line = raw.strip_suffix('\r').unwrap_or(raw);
-        if index == 0 && line == "---" {
-            inside = true;
-        } else if inside && line == "---" {
-            inside = false;
-        } else if !inside {
-            body.push_str(line);
-            body.push('\n');
-        }
-    }
-    body
-}
-
 // --- adjust ---
 
 fn find_adjustable(specs: &Specs, spec_id: &str) -> Result<PathBuf> {
@@ -1272,7 +1266,8 @@ fn record(
             changed.join(", ")
         );
     }
-    drop_approval(specs, &refined, spec_id)
+    drop_approval(specs, &refined, spec_id)?;
+    print_spec_version(&refined)
 }
 
 /// Resumo de um ajuste do agente: sem espaços nas pontas de cada linha e numa linha só.
@@ -1677,27 +1672,17 @@ fn refuse_running_tasks(specs: &Specs, spec_id: &str) -> Result<()> {
     )
 }
 
-fn cancel_rollback(specs: &Specs, spec_id: &str, apply: bool) -> Result<()> {
+fn cancel_rollback(
+    specs: &Specs,
+    spec_id: &str,
+    request: &task_cancel_rollback::RollbackRequest,
+) -> Result<()> {
     if find_spec_any(specs, spec_id)?.is_none() {
         bail!("spec {spec_id} não encontrada");
     }
     let plan = spec_rollback_plan(specs, spec_id)?;
-    let count = plan.items.len();
-    if count == 0 {
-        println!("Nenhum arquivo da {spec_id} com mudança sem commit.");
-        task_cancel_rollback::print_skipped(&plan);
-        return Ok(());
-    }
-    if !apply {
-        println!("Rollback da {spec_id}: {count} arquivo(s) com mudança sem commit.");
-        task_cancel_rollback::print(&plan);
-        println!("Para aplicar: vostok spec cancel {spec_id} --rollback --confirmar");
-        return Ok(());
-    }
-    task_cancel_rollback::apply(&specs.project_root()?, &plan)?;
-    println!("Rollback aplicado na {spec_id}: {count} arquivo(s).");
-    task_cancel_rollback::print(&plan);
-    Ok(())
+    let scope = task_cancel_rollback::RollbackScope::spec(spec_id);
+    task_cancel_rollback::show_or_apply(&specs.project_root()?, &plan, &scope, request)
 }
 
 /// Rollback de todas as tarefas da spec.
@@ -2734,10 +2719,10 @@ fn validate_approval(specs: &Specs, spec_id: &str, detalhe: bool) -> Result<()> 
         let path = short_output::from_project(&refined, &specs.harness.root);
         println!("Spec {spec_id} pode ser aprovada: {path}; problemas: 0.");
     }
-    Ok(())
+    print_spec_version(&refined)
 }
 
-fn approve(specs: &Specs, spec_id: &str) -> Result<()> {
+fn approve(specs: &Specs, spec_id: &str, version: Option<&str>) -> Result<()> {
     let refined = find_approvable(specs, spec_id)?;
     let blockers = approval_blockers(specs, spec_id, &refined)?;
     if !blockers.is_empty() {
@@ -2747,6 +2732,7 @@ fn approve(specs: &Specs, spec_id: &str) -> Result<()> {
             short_output::refusal(spec_id, &refined, root, &blockers, true, true)
         );
     }
+    require_spec_version(spec_id, &refined, version)?;
 
     let changed = id_list_field(&refined, "changed_ids");
     if !changed.is_empty() {

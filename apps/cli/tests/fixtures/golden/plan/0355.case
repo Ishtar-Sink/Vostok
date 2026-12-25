@@ -16,6 +16,10 @@ approve
 create-tasks
 @vostok 8
 SPEC-009
+@vostok 9
+--version
+@vostok 12
+b5b6e452ecfc
 @cwd 9
 <OUTSIDE>
 @stdin 0

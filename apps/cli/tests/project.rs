@@ -6,7 +6,7 @@ use std::fs;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
-use common::{failure_stderr, Project};
+use common::{approval::approve_project, failure_stderr, Project};
 use vostok::commands::project;
 
 fn stdout_of(command: &mut assert_cmd::Command) -> String {
@@ -665,7 +665,7 @@ fn draft_count(project: &Project) -> usize {
 fn approve_creates_the_child_drafts_and_keeps_the_decomposition() {
     let p = Project::new();
     proposed_valid(&p);
-    let out = stdout_of(p.vostok().args(["project", "approve", "PRJ-001"]));
+    let out = stdout_of(&mut approve_project(&p, "PRJ-001"));
     assert!(out.contains("P-01 → SPEC-001 criada em"));
     assert!(out.contains("P-02 → SPEC-002 criada em"));
     assert!(out.contains("P-03 → SPEC-003 criada em"));
@@ -715,7 +715,7 @@ fn approve_creates_the_child_drafts_and_keeps_the_decomposition() {
 fn approve_twice_is_refused() {
     let p = Project::new();
     proposed_valid(&p);
-    stdout_of(p.vostok().args(["project", "approve", "PRJ-001"]));
+    stdout_of(&mut approve_project(&p, "PRJ-001"));
     let before = project_file(&p, "PRJ-001", "decomposicao.md");
     let err = failure_stderr(p.vostok().args(["project", "approve", "PRJ-001"]));
     assert!(err.contains(
@@ -736,7 +736,7 @@ fn approve_refuses_a_hand_edited_decomposition() {
         "| Spec P-01 |",
         "| Spec P-01 editada |",
     );
-    let err = failure_stderr(p.vostok().args(["project", "approve", "PRJ-001"]));
+    let err = failure_stderr(&mut approve_project(&p, "PRJ-001"));
     assert!(err.contains(
         "decomposicao.md de PRJ-001 tem edição manual sem registro; registre com vostok project adjust record-manual PRJ-001"
     ));
@@ -746,7 +746,7 @@ fn approve_refuses_a_hand_edited_decomposition() {
         p.vostok()
             .args(["project", "adjust", "record-manual", "PRJ-001"]),
     );
-    stdout_of(p.vostok().args(["project", "approve", "PRJ-001"]));
+    stdout_of(&mut approve_project(&p, "PRJ-001"));
     assert!(read(draft_of(&p, "SPEC-001")).contains("# Spec P-01 editada"));
 }
 
@@ -2112,7 +2112,7 @@ fn loops_repeated_approve_counts_reopened_cycle() {
     new_project(&p, "Loja");
     valid_decomposition(&p, "PRJ-001");
     stdout_of(p.vostok().args(["project", "mark-proposed", "PRJ-001"]));
-    stdout_of(p.vostok().args(["project", "approve", "PRJ-001"]));
+    stdout_of(&mut approve_project(&p, "PRJ-001"));
     assert!(!voltas(&p).contains("ciclo-reaberto"), "{}", voltas(&p));
 
     let err = failure_stderr(p.vostok().args(["project", "approve", "PRJ-001"]));
@@ -2219,7 +2219,7 @@ fn loops_project_brake_hidden_under_the_project_aval() {
     new_project(&p, "Loja");
     valid_decomposition(&p, "PRJ-001");
     stdout_of(p.vostok().args(["project", "mark-proposed", "PRJ-001"]));
-    stdout_of(p.vostok().args(["project", "approve", "PRJ-001"]));
+    stdout_of(&mut approve_project(&p, "PRJ-001"));
     let err = repeat_approve_until_brake(&p);
     assert!(
         err.contains("- ciclo-reaberto em portão project-approve: 4 de 2"),

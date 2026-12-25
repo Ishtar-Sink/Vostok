@@ -1,6 +1,7 @@
 //! Projeto de teste do detalhamento por dependências (SPEC-109): plano de 6 tarefas em 3 ondas e
 //! plano de extensão, com os helpers de `tests/plan.rs`.
 
+use super::approval::approve_shown;
 use super::Project;
 
 pub const FACTS_HEADER: &str = "| ID | Arquivos a criar | Arquivos a alterar | Contrato público | Inferência | Risco alto |\n|---|---|---|---|---|---|";
@@ -109,11 +110,12 @@ pub fn two_roots_project() -> Project {
 }
 
 pub fn create_tasks(project: &Project) {
-    project
-        .vostok()
-        .args(["plan", "approve", "create-tasks", "SPEC-001"])
-        .assert()
-        .success();
+    approve_shown(
+        project,
+        &["plan", "validate", "SPEC-001"],
+        &["plan", "approve", "create-tasks", "SPEC-001"],
+    )
+    .success();
 }
 
 pub fn extension_plan(project: &Project, rows: &str, facts: &str, components: &str) {

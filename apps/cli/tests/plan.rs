@@ -3,7 +3,7 @@
 mod common;
 
 use common::golden::assert_group;
-use common::{failure_stderr, Project};
+use common::{approval::approve_shown, detail_fixture::create_tasks, failure_stderr, Project};
 
 #[test]
 fn golden_plan() {
@@ -593,11 +593,7 @@ fn profile_legacy_plan_creates_tasks_with_the_equivalent_profile() {
             "| TASK-01 | 0 | 2 | sim | não | sim |",
         ),
     );
-    project
-        .vostok()
-        .args(["plan", "approve", "create-tasks", "SPEC-001"])
-        .assert()
-        .success();
+    create_tasks(&project);
     let task = std::fs::read_to_string(
         project
             .root()
@@ -625,11 +621,7 @@ fn profile_new_plan_creates_tasks_with_profile_and_persona() {
         ),
     );
     score(&project);
-    project
-        .vostok()
-        .args(["plan", "approve", "create-tasks", "SPEC-001"])
-        .assert()
-        .success();
+    create_tasks(&project);
     let task = std::fs::read_to_string(
         project
             .root()
@@ -1323,11 +1315,7 @@ fn waves_create_tasks_writes_the_wave_field() {
         ),
     );
     score(&project);
-    project
-        .vostok()
-        .args(["plan", "approve", "create-tasks", "SPEC-001"])
-        .assert()
-        .success();
+    create_tasks(&project);
     let read = |id: &str| {
         std::fs::read_to_string(
             project
@@ -1384,11 +1372,7 @@ fn waves_plan_without_the_column_stays_valid() {
         .args(["plan", "validate", "SPEC-001"])
         .assert()
         .success();
-    project
-        .vostok()
-        .args(["plan", "approve", "create-tasks", "SPEC-001"])
-        .assert()
-        .success();
+    create_tasks(&project);
     let task = |id: &str| {
         std::fs::read_to_string(
             project
@@ -1479,11 +1463,7 @@ fn closes_after_plan_is_valid_and_keeps_the_waves() {
 fn closes_after_plan_create_tasks_writes_the_field() {
     let project = closes_pair();
     score(&project);
-    project
-        .vostok()
-        .args(["plan", "approve", "create-tasks", "SPEC-001"])
-        .assert()
-        .success();
+    create_tasks(&project);
     let second = task_state(&project, "TASK-02");
     assert!(second.contains("\ncloses_after: [TASK-01]\n"), "{second}");
     let first = task_state(&project, "TASK-01");
@@ -1511,11 +1491,7 @@ fn closes_after_plan_without_the_column_writes_empty_lists() {
         ),
     );
     score(&project);
-    project
-        .vostok()
-        .args(["plan", "approve", "create-tasks", "SPEC-001"])
-        .assert()
-        .success();
+    create_tasks(&project);
     let first = task_state(&project, "TASK-01");
     assert!(first.contains("\ncloses_after: []\n"), "{first}");
 }
@@ -1901,11 +1877,7 @@ fn created_folder_task() -> Project {
         ),
     );
     score(&project);
-    project
-        .vostok()
-        .args(["plan", "approve", "create-tasks", "SPEC-001"])
-        .assert()
-        .success();
+    create_tasks(&project);
     project
 }
 
@@ -2776,7 +2748,7 @@ fn extend_approve_creates_only_the_new_tasks() {
         .iter()
         .map(|id| file_hashes(&tasks.join(id)))
         .collect();
-    run_ok(&project, &["plan", "approve", "create-tasks", "SPEC-001"]);
+    create_tasks(&project);
     fill_extension_task(&project, "TASK-03", "RF-03");
     run_ok(&project, &["plan", "approve", "validate", "SPEC-001"]);
     let stdout = run_ok(&project, &["plan", "approve", "mark-planned", "SPEC-001"]);
@@ -2840,7 +2812,7 @@ fn extend_approve_mark_planned_ignores_the_existing_tasks() {
         "vostok/work/tasks/SPEC-001/TASK-02/execucao.md",
         "### Ler\n\n#{TASK_READ}\n",
     );
-    run_ok(&project, &["plan", "approve", "create-tasks", "SPEC-001"]);
+    create_tasks(&project);
     fill_extension_task(&project, "TASK-03", "RF-03");
     run_ok(&project, &["plan", "approve", "validate", "SPEC-001"]);
     run_ok(&project, &["plan", "approve", "mark-planned", "SPEC-001"]);
@@ -2917,7 +2889,7 @@ fn existing_creator_extension(depends: &str) -> Project {
         &extension_components(&["TASK-03"]),
     );
     score(&project);
-    run_ok(&project, &["plan", "approve", "create-tasks", "SPEC-001"]);
+    create_tasks(&project);
     fill_extension_task(&project, "TASK-03", "RF-03");
     let execution = project.root().join(format!("{folder}/TASK-03/execucao.md"));
     let text = std::fs::read_to_string(&execution).unwrap().replace(
@@ -3113,11 +3085,7 @@ fn creates_once_original_task_without_change_list_keeps_create() {
 fn creates_once_extension_after_create_tasks_keeps_the_facts() {
     let project = creating_extension(None);
     assert!(fact_line(&plan_text(&project), "TASK-02").starts_with("| TASK-02 | 1 | 0 |"));
-    project
-        .vostok()
-        .args(["plan", "approve", "create-tasks", "SPEC-001"])
-        .assert()
-        .success();
+    create_tasks(&project);
     write_file(
         &project,
         "vostok/work/tasks/SPEC-001/TASK-02/execucao.md",
@@ -3166,11 +3134,7 @@ fn two_folder_tasks() -> Project {
         ),
     );
     score(&project);
-    project
-        .vostok()
-        .args(["plan", "approve", "create-tasks", "SPEC-001"])
-        .assert()
-        .success();
+    create_tasks(&project);
     project
 }
 
@@ -3299,14 +3263,15 @@ fn loops_plan_validate_success_resets_the_streak() {
 }
 
 fn create_tasks_output(project: &Project) -> String {
-    let output = project
-        .vostok()
-        .args(["plan", "approve", "create-tasks", "SPEC-001"])
-        .assert()
-        .success()
-        .get_output()
-        .stdout
-        .clone();
+    let output = approve_shown(
+        project,
+        &["plan", "validate", "SPEC-001"],
+        &["plan", "approve", "create-tasks", "SPEC-001"],
+    )
+    .success()
+    .get_output()
+    .stdout
+    .clone();
     String::from_utf8(output).unwrap()
 }
 

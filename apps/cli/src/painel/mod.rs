@@ -7,6 +7,7 @@ mod post_guard;
 mod projects;
 mod questions;
 mod questions_index;
+mod quick_tasks;
 pub mod read;
 mod review_body;
 pub mod review_queue;

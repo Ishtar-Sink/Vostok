@@ -104,7 +104,7 @@ pub(super) struct Layout<'a> {
     painel: &'a Painel,
     spec_dirs: Vec<PathBuf>,
     plans: PathBuf,
-    tasks: PathBuf,
+    pub(super) tasks: PathBuf,
     pub(super) archive: PathBuf,
 }
 
@@ -158,7 +158,7 @@ impl<'a> Layout<'a> {
 pub fn route(painel: &Painel, parts: &[&str], query: &str) -> Option<Reply> {
     let layout = Layout::new(painel);
     let reply = match parts {
-        ["api", "visao"] => Ok(json(layout.overview())),
+        ["api", "visao"] => Ok(json(super::quick_tasks::overview(&layout))),
         ["api", "conferencia"] => Ok(json(layout.review_queue())),
         ["api", "versao"] => Ok(json(format!(
             "{{\"versao\":\"{}\"}}",
@@ -170,7 +170,7 @@ pub fn route(painel: &Painel, parts: &[&str], query: &str) -> Option<Reply> {
         ["api", "projetos"] => Ok(json(layout.projects())),
         ["api", "projetos", id] => layout.project(id),
         ["api", "planos", id] => layout.plan(id),
-        ["api", "tarefas", spec, task] => layout.task(spec, task),
+        ["api", "tarefas", spec, id] if !super::quick_tasks::owns(spec) => layout.task(spec, id),
         ["api", "tarefas", spec, task, "mudancas"] => layout.task_changes(spec, task),
         ["api", "configuracoes"] => layout.all_settings(),
         ["api", "configuracoes", "evidencias"] => layout.evidence_settings(),
@@ -182,7 +182,7 @@ pub fn route(painel: &Painel, parts: &[&str], query: &str) -> Option<Reply> {
             let relative: Vec<String> = rest.iter().map(|part| percent_decode(part)).collect();
             layout.file(&relative.join("/"))
         }
-        _ => return super::questions::route(painel, parts),
+        _ => return super::quick_tasks::route(&layout, painel, parts),
     };
     Some(reply.unwrap_or_else(|reply| reply))
 }
@@ -359,7 +359,7 @@ impl Layout<'_> {
     }
 
     /// Specs abertas com as tarefas, specs arquivadas e a atividade recente do registro de execução.
-    fn overview(&self) -> String {
+    pub(super) fn overview(&self) -> String {
         let harness = self.harness();
         let open: Vec<String> = self
             .specs()
@@ -380,7 +380,7 @@ impl Layout<'_> {
             .map(|(dir, file)| {
                 let tasks_dir = dir.join("tasks");
                 let waves = computed_waves(&tasks_dir);
-                let tasks: Vec<String> = task_dirs(&tasks_dir).iter().map(|task| task_summary(task, &harness, &waves)).collect();
+                let tasks: Vec<String> = task_dirs(&tasks_dir).iter().map(|task| task_row(task, &harness, &waves)).collect();
                 let statuses: Vec<String> = task_dirs(&tasks_dir)
                     .iter()
                     .map(|task| pair_value(&estado_pairs(&task.join("estado.yml")), "status"))
@@ -466,7 +466,7 @@ impl Layout<'_> {
         let harness = self.harness();
         task_dirs(&tasks_dir)
             .iter()
-            .map(|dir| task_summary(dir, &harness, &waves))
+            .map(|dir| task_row(dir, &harness, &waves))
             .collect()
     }
 
@@ -540,7 +540,7 @@ impl Layout<'_> {
         let harness = self.harness();
         let tasks: Vec<String> = task_dirs(&tasks_dir)
             .iter()
-            .map(|dir| task_summary(dir, &harness, &waves))
+            .map(|dir| task_row(dir, &harness, &waves))
             .collect();
         let decisions_file = if archived {
             self.archive.join(safe_id).join("decisoes.md")
@@ -572,7 +572,7 @@ impl Layout<'_> {
 
     /// Pasta da tarefa e se ela está arquivada; 404 sem `estado.yml`.
     fn task_dir(&self, spec: &str, task: &str) -> Result<(PathBuf, bool), Reply> {
-        let open = self.tasks.join(spec).join(task);
+        let open = crate::commands::quick::task_ref::folder_of(&self.tasks, spec, task);
         let archived = !open.is_dir();
         let dir = if archived {
             self.archive.join(spec).join("tasks").join(task)
@@ -586,7 +586,7 @@ impl Layout<'_> {
     }
 
     /// Diff da tarefa desde o commit base, ou a congelada na conclusão (SPEC-063).
-    fn task_changes(&self, spec: &str, task: &str) -> Result<Reply, Reply> {
+    pub(super) fn task_changes(&self, spec: &str, task: &str) -> Result<Reply, Reply> {
         let spec = safe_segment(spec)?;
         let task = safe_segment(task)?;
         self.task_dir(spec, task)?;
@@ -599,7 +599,7 @@ impl Layout<'_> {
         Ok(json(report.to_string()))
     }
 
-    fn task(&self, spec: &str, task: &str) -> Result<Reply, Reply> {
+    pub(super) fn task(&self, spec: &str, task: &str) -> Result<Reply, Reply> {
         let spec = safe_segment(spec)?;
         let task = safe_segment(task)?;
         let (dir, archived) = self.task_dir(spec, task)?;
@@ -647,12 +647,12 @@ impl Layout<'_> {
         let facts = super::overview_data::TaskFacts::read(&self.harness(), &dir);
         Ok(json(format!(
             "{{\"spec\":{},\"archived\":{archived},\"state\":{},\"files\":{{{}}},\"evidence\":[{}],\"reviews\":[{}],\"diff_reviews\":[{}],\"loops\":{},{}}}",
-            json_string(spec),
+            super::quick_tasks::spec_json(spec),
             json_object(&with_task_facts(
                 registered_pairs(&dir.join("estado.yml")),
                 &dir,
                 &self.harness(),
-                &computed_waves(dir.parent().unwrap_or(dir.as_path()))
+                &computed_waves(super::quick_tasks::waves_dir(&dir, spec))
             )),
             files.join(","),
             evidence.join(","),
@@ -1289,7 +1289,7 @@ fn with_task_facts(
     estado
 }
 
-fn task_summary(dir: &Path, harness: &Harness, waves: &BTreeMap<String, usize>) -> String {
+pub(super) fn task_row(dir: &Path, harness: &Harness, waves: &BTreeMap<String, usize>) -> String {
     let estado = with_task_facts(estado_pairs(&dir.join("estado.yml")), dir, harness, waves);
     let keys = [
         "id",

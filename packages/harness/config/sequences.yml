@@ -7,3 +7,5 @@ decisions: 1
 issues: 1
 knowledge: 1
 projects: 1
+# Último número usado pela tarefa avulsa; as outras chaves guardam o próximo.
+quick_tasks: 0

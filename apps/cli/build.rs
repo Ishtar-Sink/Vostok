@@ -174,6 +174,9 @@ fn is_distributable(path: &Path, root: &Path) -> bool {
     }
 }
 
+/// Sequências que guardam o último número usado e começam em 0.
+const LAST_USED_SEQUENCES: &[&str] = &["quick_tasks"];
+
 /// As sequências de IDs recomeçam em 1 num projeto novo.
 fn neutralize_sequences(path: &Path) {
     let Ok(content) = fs::read_to_string(path) else {
@@ -185,7 +188,7 @@ fn neutralize_sequences(path: &Path) {
             Some((key, _))
                 if !line.starts_with('#') && !line.starts_with(' ') && !key.is_empty() =>
             {
-                format!("{key}: 1")
+                format!("{key}: {}", u8::from(!LAST_USED_SEQUENCES.contains(&key)))
             }
             _ => line.to_string(),
         })

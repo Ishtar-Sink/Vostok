@@ -369,7 +369,7 @@ fn ct02_sequences_start_at_one() {
         .lines()
         .filter(|line| !line.starts_with('#') && line.contains(':'))
     {
-        assert!(line.ends_with(": 1"), "sequência não zerada: {line}");
+        assert!(line.ends_with(": 1") || line == "quick_tasks: 0", "{line}");
     }
 }
 

@@ -58,7 +58,7 @@ fn categories_are_the_nine_in_the_order_of_the_screen() {
 fn every_key_has_category_level_and_subgroup_only_on_the_advanced() {
     let found = problems(settings_catalog::catalog());
     assert!(found.is_empty(), "{}", found.join("\n"));
-    assert_eq!(settings_catalog::catalog().len(), 233);
+    assert_eq!(settings_catalog::catalog().len(), 235);
 }
 
 #[test]

@@ -185,3 +185,6 @@ finalize_documents:
   executive: executivo.html
   technical: tecnico.html
   evidence: evidencias.html
+
+# Máximo de tarefas concluídas da spec para a finalização leve (0 desliga); sem a chave, 2.
+finalize_light_max_tasks: 2

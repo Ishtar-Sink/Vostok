@@ -7,6 +7,7 @@ pub mod approval;
 pub mod cancel_fixture;
 pub mod closing;
 pub mod detail_fixture;
+pub mod finalize_light;
 pub mod github;
 pub mod golden;
 pub mod metrics;

@@ -17,7 +17,7 @@ use crate::commands::cycle::arguments::{filled, given, usage};
 use crate::commands::evidence_fields::{evidence_lines, must_items};
 use crate::commands::evidence_marks::{given_marks, settle, MarkCheck, Marks};
 use crate::commands::loops::{self, Counters, Loop, Observation, Scope, Signal, Target};
-use crate::commands::quick::task_ref;
+use crate::commands::quick::{document, task_ref};
 use crate::commands::rehearsal::{self, Finding, Record, Recorded};
 use crate::commands::review_file::{parse_reviews, write_reviews};
 use crate::commands::task_cancel::{cancelled_status, spec_delivered, wave_status};
@@ -32,8 +32,8 @@ pub(crate) use crate::commands::task_detail::{dependencies_of, id_list};
 use crate::support::{
     condition_near, config_get, config_list, containing_line, evidence_subitem, excerpt_holding,
     find_lines, frontmatter_get, frontmatter_lines, frontmatter_set, is_indented, markdown_section,
-    markdown_subsection, render, sha256_hex, snippets_of, template_leftovers, unsearchable,
-    yaml_escape, EvidenceFields, EVIDENCE_PROOF_FIELD, EVIDENCE_SHOWS_FIELD,
+    markdown_subsection, sha256_hex, snippets_of, template_leftovers, unsearchable, yaml_escape,
+    EvidenceFields, EVIDENCE_PROOF_FIELD, EVIDENCE_SHOWS_FIELD,
 };
 
 #[derive(Debug, Subcommand)]
@@ -7551,7 +7551,7 @@ impl<'a> TaskDoc<'a> {
             ("TASK_CARD_DESCRIPTION", field("description")),
             ("TASK_CARD_CRITERIA", criteria),
         ]);
-        let text = format!("{}\n", render(&layout.readme_template, &values).trim_end());
+        let text = document::readme(self.file, &layout.readme_template, values)?;
         let path = self.part(&layout.readme);
         if read(&path).unwrap_or_default() != text {
             write(&path, &text)?;

@@ -145,6 +145,11 @@ pub(crate) const CLASSES: &[Class] = &[
         DOCUMENTS,
         FINALIZATION_FILES,
     ),
+    advanced(
+        "specs.finalize_light_max_tasks",
+        DOCUMENTS,
+        FINALIZATION_FILES,
+    ),
     advanced("tasks.id.prefix", FORMATS, TASKS),
     advanced("tasks.id.digits", FORMATS, TASKS),
     advanced("tasks.quick_id.prefix", FORMATS, TASKS),
@@ -315,4 +320,5 @@ pub(crate) const CLASSES: &[Class] = &[
     advanced("sequences.issues", PANEL, NUMBERING),
     advanced("sequences.knowledge", PANEL, NUMBERING),
     advanced("sequences.projects", PANEL, NUMBERING),
+    advanced("sequences.quick_tasks", PANEL, NUMBERING),
 ];

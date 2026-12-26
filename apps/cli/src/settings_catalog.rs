@@ -386,7 +386,7 @@ const CATALOG: &[CatalogEntry] = &[
     text("specs.finalize_content_template", SPECS, "Template do conteúdo final", "Template do conteúdo dos documentos finais, relativo à pasta dos templates."),
     text("specs.finalize_documents.executive", SPECS, "Documento executivo", "Nome do documento HTML executivo de cada spec."),
     text("specs.finalize_documents.technical", SPECS, "Documento técnico", "Nome do documento HTML técnico de cada spec."),
-    text("specs.finalize_documents.evidence", SPECS, "Documento de evidências", "Nome do documento HTML de evidências de cada spec."),
+    text("specs.finalize_documents.evidence", SPECS, "Documento de evidências", "Nome do documento HTML de evidências de cada spec."), number("specs.finalize_light_max_tasks", SPECS, "Tarefas da finalização leve", "Máximo de tarefas concluídas da spec para a CLI montar os documentos finais; 0 desliga."),
     // --- tasks.yml ---
     structural(text("tasks.id.prefix", TASKS, "Prefixo do ID", "Prefixo do ID das tarefas. Ex.: TASK em TASK-01."), WARN_IDS),
     structural(number("tasks.id.digits", TASKS, "Dígitos do ID", "Quantidade de dígitos do número do ID das tarefas."), WARN_IDS), structural(text("tasks.quick_id.prefix", TASKS, "Prefixo do ID da avulsa", "Prefixo do ID das tarefas avulsas. Ex.: QT em QT-001."), WARN_IDS), structural(number("tasks.quick_id.digits", TASKS, "Dígitos do ID da avulsa", "Quantidade de dígitos do número do ID das tarefas avulsas."), WARN_IDS),
@@ -574,7 +574,7 @@ const CATALOG: &[CatalogEntry] = &[
     number("sequences.decisions", SEQUENCES, "Próxima decisão", "Próximo número de decisão da memória."),
     number("sequences.issues", SEQUENCES, "Próximo problema", "Próximo número de problema da memória."),
     number("sequences.knowledge", SEQUENCES, "Próximo conhecimento", "Próximo número de conhecimento da memória."),
-    number("sequences.projects", SEQUENCES, "Próximo projeto", "Próximo número de projeto."),
+    number("sequences.projects", SEQUENCES, "Próximo projeto", "Próximo número de projeto."), number("sequences.quick_tasks", SEQUENCES, "Última tarefa avulsa", "Número da última tarefa avulsa criada."),
 ];
 
 /// Todas as entradas do catálogo, na ordem dos arquivos, já com categoria, nível e subgrupo.

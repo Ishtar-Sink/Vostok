@@ -19,6 +19,14 @@ mod wave_show;
 /// Comandos do ciclo da tarefa: cada tarefa seguinte acrescenta uma variante aqui, sem mexer no task.rs.
 #[derive(Debug, clap::Subcommand)]
 pub enum CycleCommand {
+    /// Cria a tarefa avulsa QT-NNN, sem spec e sem plano.
+    New {
+        #[arg(value_name = "TÍTULO")]
+        title: String,
+        /// O que foi pedido, nas palavras do usuário.
+        #[arg(long, value_name = "PEDIDO", allow_hyphen_values = true)]
+        request: String,
+    },
     /// Aceita um arquivo mudado fora de "Mudar", com o motivo do usuário.
     AcceptPath {
         #[arg(value_name = "SPEC")]
@@ -102,6 +110,7 @@ pub enum WaveCommand {
 
 pub fn run(command: CycleCommand) -> anyhow::Result<()> {
     match command {
+        CycleCommand::New { title, request } => crate::commands::quick::new::run(&title, &request),
         CycleCommand::AcceptPath {
             spec,
             task,

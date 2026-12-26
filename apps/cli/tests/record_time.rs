@@ -3,7 +3,7 @@
 
 mod common;
 
-use common::Project;
+use common::{finalize_light::full_project, Project};
 use std::fs;
 use vostok::commands::record_time::{record_day, record_seconds};
 
@@ -161,7 +161,7 @@ fn write_spec(project: &Project) {
 
 /// SPEC-001 implementada com a TASK-01 concluída numa linha de registro com data e hora.
 fn finished_project() -> Project {
-    let project = Project::new();
+    let project = full_project();
     write_spec(&project);
     let tasks = project.harness().join("work/tasks/SPEC-001");
     fs::create_dir_all(&tasks).unwrap();

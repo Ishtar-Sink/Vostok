@@ -14,7 +14,11 @@ use clap::Subcommand;
 
 use crate::changes::change_item;
 use crate::commands::finalize_cancelled::{self, CancelledTask};
+use crate::commands::finalize_files::{copy_dir, copy_file, mkdir_p, remove_path};
+use crate::commands::finalize_light as light;
+use crate::commands::finalize_light_content as light_content;
 use crate::commands::metrics::consumption::{self, plural};
+use crate::commands::quick::task_ref::is_quick_id;
 use crate::commands::record_time::{record_day, seconds_of};
 use crate::commands::task::{accepted_diff_name, accepted_regressions, review_kinds_of};
 use crate::harness::Harness;
@@ -38,12 +42,12 @@ pub enum FinalizeCommand {
 }
 
 const CONTENT_FILE: &str = "content.md";
-const EVIDENCE_HOW: &str = "Como chegar";
-const EVIDENCE_READ: &str = "Como ler";
-const EVIDENCE_PROOF: &str = "Prova";
+pub(crate) const EVIDENCE_HOW: &str = "Como chegar";
+pub(crate) const EVIDENCE_READ: &str = "Como ler";
+pub(crate) const EVIDENCE_PROOF: &str = "Prova";
 /// Seção que marca o template de conteúdo do estudo de conteúdo (SPEC-025); sem ela, vale o modelo anterior.
 const COVERAGE_SECTION: &str = "Mapa de cobertura";
-const NOT_APPLICABLE: &str = "Não se aplica.";
+pub(crate) const NOT_APPLICABLE: &str = "Não se aplica.";
 /// Máximo de palavras da frase "Resultado" do executivo.
 const MAX_RESULT_WORDS: usize = 30;
 const MAX_NUMBERS: usize = 3;
@@ -98,43 +102,43 @@ impl fmt::Display for Reported {
 impl std::error::Error for Reported {}
 
 /// Lista de problemas no formato dos scripts: um título e um item `  - ` por problema.
-fn problem_list(title: &str, problems: &[String]) -> String {
+pub(crate) fn problem_list(title: &str, problems: &[String]) -> String {
     let items: Vec<String> = problems.iter().map(|p| format!("  - {p}")).collect();
     format!("{title}\n{}", items.join("\n"))
 }
 
 // --- Spec e tarefas ---
 
-struct Task {
-    path: PathBuf,
+pub(crate) struct Task {
+    pub(crate) path: PathBuf,
     content: String,
     /// Arquivo de estado da tarefa em pasta; `None` no arquivo único.
     state: Option<PathBuf>,
-    executive: String,
-    technical: String,
+    pub(crate) executive: String,
+    pub(crate) technical: String,
 }
 
 impl Task {
-    fn field(&self, key: &str) -> Option<String> {
+    pub(crate) fn field(&self, key: &str) -> Option<String> {
         match &self.state {
             Some(state) => state_field(state, key),
             None => frontmatter_get(&self.path, key).ok(),
         }
     }
 
-    fn is_folder(&self) -> bool {
+    pub(crate) fn is_folder(&self) -> bool {
         self.state.is_some()
     }
 
-    fn id(&self) -> String {
+    pub(crate) fn id(&self) -> String {
         self.field("id").unwrap_or_default()
     }
 
-    fn title(&self) -> String {
+    pub(crate) fn title(&self) -> String {
         self.field("title").unwrap_or_default()
     }
 
-    fn status(&self) -> String {
+    pub(crate) fn status(&self) -> String {
         self.field("status").unwrap_or_default()
     }
 
@@ -144,13 +148,13 @@ impl Task {
 }
 
 /// Nomes dos arquivos e dos títulos da tarefa em pasta, lidos de `config/tasks.yml`.
-struct TaskFiles {
-    state: String,
+pub(crate) struct TaskFiles {
+    pub(crate) state: String,
     execution: String,
     verification: String,
     criteria: String,
-    executive: String,
-    technical: String,
+    pub(crate) executive: String,
+    pub(crate) technical: String,
     record: String,
     evidence_dir: String,
     execution_section: String,
@@ -160,7 +164,7 @@ struct TaskFiles {
 }
 
 impl TaskFiles {
-    fn read(config: &Path) -> Self {
+    pub(crate) fn read(config: &Path) -> Self {
         let get = |key: &str, default: &str| {
             config_get(config, key)
                 .ok()
@@ -184,7 +188,7 @@ impl TaskFiles {
     }
 
     /// Tarefa em pasta: tem o arquivo de estado.
-    fn is_folder(&self, path: &Path) -> bool {
+    pub(crate) fn is_folder(&self, path: &Path) -> bool {
         path.join(&self.state).is_file()
     }
 }
@@ -228,7 +232,7 @@ fn load_task_file(path: PathBuf) -> Task {
 
 /// Monta o texto da tarefa em pasta com os mesmos títulos do arquivo único, para as leituras serem
 /// iguais nos dois formatos.
-fn load_task_folder(folder: PathBuf, files: &TaskFiles) -> Task {
+pub(crate) fn load_task_folder(folder: PathBuf, files: &TaskFiles) -> Task {
     let part = |name: &str| {
         let text = fs::read_to_string(folder.join(name)).unwrap_or_default();
         text.trim_matches('\n').to_string()
@@ -277,19 +281,22 @@ fn state_field(state: &Path, key: &str) -> Option<String> {
 }
 
 /// Uma spec que pode ser finalizada, com as tarefas e os caminhos da configuração.
-struct Finalization {
-    harness: Harness,
-    root: PathBuf,
-    id: String,
-    spec: PathBuf,
-    tasks_dir: PathBuf,
-    tasks: Vec<Task>,
-    cancelled: Vec<Task>,
+pub(crate) struct Finalization {
+    pub(crate) harness: Harness,
+    pub(crate) root: PathBuf,
+    pub(crate) id: String,
+    pub(crate) spec: PathBuf,
+    pub(crate) tasks_dir: PathBuf,
+    pub(crate) tasks: Vec<Task>,
+    pub(crate) cancelled: Vec<Task>,
 }
 
 impl Finalization {
     /// Confere o ID, acha a spec refinada e recusa se ela não puder ser finalizada.
     fn open(harness: Harness, id: &str) -> Result<Self> {
+        if is_quick_id(id) {
+            return light::open_quick(harness, id);
+        }
         let prefix = config_get(&harness.config_file("specs.yml"), "id.prefix")?;
         if !is_spec_id(id, &prefix) {
             bail!("ID de spec inválido: '{id}'");
@@ -403,11 +410,11 @@ impl Finalization {
         )
     }
 
-    fn spec_setting(&self, key: &str) -> Result<String> {
+    pub(crate) fn spec_setting(&self, key: &str) -> Result<String> {
         config_get(&self.harness.config_file("specs.yml"), key)
     }
 
-    fn task_setting(&self, key: &str) -> Result<String> {
+    pub(crate) fn task_setting(&self, key: &str) -> Result<String> {
         config_get(&self.harness.config_file("tasks.yml"), key)
     }
 
@@ -416,17 +423,17 @@ impl Finalization {
     }
 
     /// Caminho relativo à raiz do projeto, quando está dentro dela.
-    fn rel(&self, path: &Path) -> String {
+    pub(crate) fn rel(&self, path: &Path) -> String {
         let path = path.display().to_string();
         let root = format!("{}/", self.root.display());
         path.strip_prefix(&root).unwrap_or(&path).to_string()
     }
 
-    fn content_dir(&self) -> Result<PathBuf> {
+    pub(crate) fn content_dir(&self) -> Result<PathBuf> {
         Ok(self.harness.path("finalize")?.join(&self.id))
     }
 
-    fn content_path(&self) -> Result<PathBuf> {
+    pub(crate) fn content_path(&self) -> Result<PathBuf> {
         Ok(self.content_dir()?.join(CONTENT_FILE))
     }
 
@@ -434,7 +441,7 @@ impl Finalization {
         self.harness.path("templates")
     }
 
-    fn content_template(&self) -> Result<PathBuf> {
+    pub(crate) fn content_template(&self) -> Result<PathBuf> {
         Ok(self
             .templates_dir()?
             .join(self.spec_setting("finalize_content_template")?))
@@ -451,6 +458,9 @@ impl Finalization {
     }
 
     fn spec_docs_dir(&self) -> Result<PathBuf> {
+        if is_quick_id(&self.id) {
+            return light::docs_dir(self);
+        }
         let base = self.harness.path("spec_docs")?;
         let base = if base.is_dir() {
             crate::support::lexical(&base)
@@ -470,7 +480,7 @@ impl Finalization {
         }
     }
 
-    fn task_evidence_dir(&self, task: &Task) -> Result<PathBuf> {
+    pub(crate) fn task_evidence_dir(&self, task: &Task) -> Result<PathBuf> {
         if task.is_folder() {
             let files = TaskFiles::read(&self.harness.config_file("tasks.yml"));
             return Ok(task.path.join(files.evidence_dir));
@@ -488,7 +498,7 @@ impl Finalization {
     }
 
     /// Evidências listadas em "Evidências" da tarefa: nome e tipo (automática ou manual).
-    fn evidence_items(&self, task: &Task) -> Result<Vec<(String, String)>> {
+    pub(crate) fn evidence_items(&self, task: &Task) -> Result<Vec<(String, String)>> {
         Ok(self
             .task_subsection(task, "evidence_subsection")?
             .lines()
@@ -514,7 +524,7 @@ impl Finalization {
     }
 
     /// Itens de "Mudar" de todas as tarefas, sem repetição: ação e caminho.
-    fn changed_items(&self) -> Result<Vec<(String, String)>> {
+    pub(crate) fn changed_items(&self) -> Result<Vec<(String, String)>> {
         let mut items: Vec<(String, String)> = Vec::new();
         for task in &self.tasks {
             for item in self
@@ -607,7 +617,7 @@ fn file_stem(path: &Path) -> String {
         .unwrap_or_default()
 }
 
-fn file_name(path: &Path) -> String {
+pub(crate) fn file_name(path: &Path) -> String {
     path.file_name()
         .map(|name| name.to_string_lossy().into_owned())
         .unwrap_or_default()
@@ -660,7 +670,7 @@ impl EvidenceNotes {
 }
 
 /// Comando da primeira linha do log de uma evidência (`$ comando`); `None` sem log legível nesse formato.
-fn log_command(path: &Path) -> Option<String> {
+pub(crate) fn log_command(path: &Path) -> Option<String> {
     let text = fs::read_to_string(path).ok()?;
     let command = text.lines().next()?.strip_prefix("$ ")?.trim();
     (!command.is_empty()).then(|| command.to_string())
@@ -1858,6 +1868,9 @@ impl Finalization {
             ))
             .into());
         }
+        if light::applies(self)? {
+            return light_content::create(self, &file);
+        }
         let template = fs::read_to_string(self.content_template()?)
             .context("não foi possível ler o template do conteúdo")?;
         let values = HashMap::from([("SPEC_ID", self.id.clone())]);
@@ -1986,9 +1999,10 @@ impl Finalization {
             &self.task_setting("id.prefix")?,
             study,
         ));
-        if study {
+        let authored = !light::is_marked(&content);
+        if authored && study {
             errors.extend(study_errors(&content, &self.requirement_ids()));
-        } else {
+        } else if authored {
             let deliveries = part_section(&content_part(&content, "Executivo"), "Entregas");
             errors.extend(delivery_errors(&deliveries));
         }
@@ -2182,7 +2196,7 @@ fn study_errors(content: &str, requirements: &[String]) -> Vec<String> {
 
 /// Título `## <TASK>-<número> / EV-<número> / <arquivo>` do bloco de uma evidência, pela posição dela na
 /// tarefa.
-fn evidence_heading(task_id: &str, index: usize, name: &str) -> String {
+pub(crate) fn evidence_heading(task_id: &str, index: usize, name: &str) -> String {
     format!("## {task_id} / EV-{:02} / {name}", index + 1)
 }
 
@@ -2964,7 +2978,7 @@ fn awk_open_error(path: &Path, error: &io::Error) -> String {
 }
 
 /// Texto do erro do sistema, sem o "(os error N)" do Rust.
-fn strerror(error: &io::Error) -> String {
+pub(crate) fn strerror(error: &io::Error) -> String {
     let text = error.to_string();
     match text.find(" (os error ") {
         Some(index) => text[..index].to_string(),
@@ -3253,6 +3267,7 @@ impl Finalization {
         let tasks: String = self
             .tasks
             .iter()
+            .filter(|_| !light::content_is_light(self))
             .filter(|task| task.is_folder() && !task.technical.is_empty())
             .map(|task| {
                 format!(
@@ -4113,7 +4128,7 @@ impl Finalization {
         let problems = self.archive_problems()?;
         if !problems.is_empty() {
             bail!(problem_list(
-                &format!("a spec {} não pode ser arquivada:", self.id),
+                &format!("{} não pode ser arquivada:", light::subject(&self.id)),
                 &problems
             ));
         }
@@ -4134,11 +4149,7 @@ impl Finalization {
             remove_path(&decisions)?;
         }
         remove_path(&self.content_dir()?)?;
-        println!(
-            "Spec {} arquivada em {}, com status 'archived'.",
-            self.id,
-            self.rel(&archive)
-        );
+        println!("{}", light::archived_line(self, &archive));
         println!("Executivo e técnico publicados em {}.", self.rel(&docs));
         Ok(())
     }
@@ -4187,9 +4198,11 @@ impl Finalization {
         }
         let documents = self.archive_documents().map_err(|e| format!("{e}\n"))?;
         let content = self.content_path().map_err(|e| format!("{e}\n"))?;
-        copy_file(&self.spec, &archive.join("spec.md"))?;
+        if !is_quick_id(&self.id) {
+            copy_file(&self.spec, &archive.join("spec.md"))?;
+        }
         copy_file(&content, &archive.join("content.md"))?;
-        copy_dir(&self.tasks_dir, &archive.join("tasks"))?;
+        copy_dir(&self.tasks_dir, &light::tasks_target(self, archive))?;
         let decisions = crate::commands::decision::decisions_path(&self.harness, &self.id)
             .map_err(|e| format!("{e}\n"))?;
         if decisions.is_file() {
@@ -4208,6 +4221,9 @@ impl Finalization {
         for document in &documents[..2] {
             copy_file(document, &docs.join(file_name(document)))?;
         }
+        if is_quick_id(&self.id) {
+            return Ok(());
+        }
         let spec = archive.join("spec.md");
         let archived = self
             .spec_setting("status.archived")
@@ -4223,74 +4239,6 @@ impl Finalization {
             .map(|kind| self.document_path(kind))
             .collect()
     }
-}
-
-/// `mkdir -p`, com a mensagem do `mkdir` para o primeiro trecho do caminho que não pôde ser criado.
-fn mkdir_p(path: &Path) -> std::result::Result<(), String> {
-    let mut prefix = PathBuf::new();
-    for component in path.components() {
-        prefix.push(component);
-        if prefix.is_dir() {
-            continue;
-        }
-        let failure = if prefix.exists() {
-            "Not a directory".to_string()
-        } else {
-            match fs::create_dir(&prefix) {
-                Ok(()) => continue,
-                Err(error) => strerror(&error),
-            }
-        };
-        return Err(format!(
-            "mkdir: cannot create directory ‘{}’: {failure}\n",
-            prefix.display()
-        ));
-    }
-    Ok(())
-}
-
-fn copy_file(source: &Path, target: &Path) -> std::result::Result<(), String> {
-    fs::copy(source, target).map(|_| ()).map_err(|error| {
-        format!(
-            "cp: cannot copy '{}' to '{}': {}\n",
-            source.display(),
-            target.display(),
-            strerror(&error)
-        )
-    })
-}
-
-/// Copia o conteúdo de uma pasta, inclusive arquivos ocultos e pastas vazias.
-fn copy_dir(source: &Path, target: &Path) -> std::result::Result<(), String> {
-    let error = |path: &Path, error: io::Error| {
-        format!(
-            "cp: cannot copy '{}': {}\n",
-            path.display(),
-            strerror(&error)
-        )
-    };
-    fs::create_dir_all(target).map_err(|e| error(target, e))?;
-    for entry in fs::read_dir(source).map_err(|e| error(source, e))? {
-        let entry = entry.map_err(|e| error(source, e))?;
-        let path = entry.path();
-        let destination = target.join(entry.file_name());
-        if path.is_dir() {
-            copy_dir(&path, &destination)?;
-        } else {
-            copy_file(&path, &destination)?;
-        }
-    }
-    Ok(())
-}
-
-/// Remove um arquivo ou uma pasta inteira; não falha se o caminho não existir.
-fn remove_path(path: &Path) -> Result<()> {
-    let result = match fs::symlink_metadata(path) {
-        Ok(meta) if meta.is_dir() => fs::remove_dir_all(path),
-        Ok(_) => fs::remove_file(path),
-        Err(_) => return Ok(()),
-    };
-    result.with_context(|| format!("não foi possível remover {}", path.display()))
 }
 
 /// Troca o valor de uma chave do front-matter ou a acrescenta no fim dele, se não existir.

@@ -715,7 +715,7 @@ fn archived_samples(harness: &Harness) -> Vec<BTreeMap<Signal, u32>> {
     dirs.iter()
         .filter_map(|dir| {
             let id = dir.file_name()?.to_str()?.to_string();
-            if project::is_project_id(&id) {
+            if project::is_project_id(&id) || crate::commands::quick::task_ref::is_quick_id(&id) {
                 return None;
             }
             Some(spec_sample(harness, &id, dir))

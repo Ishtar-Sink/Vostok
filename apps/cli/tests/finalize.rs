@@ -7,7 +7,7 @@ use std::fs;
 use std::path::PathBuf;
 
 use common::golden::assert_group;
-use common::{failure_stderr, Project};
+use common::{failure_stderr, finalize_light::full_project, Project};
 
 #[test]
 fn golden_finalize() {
@@ -36,7 +36,7 @@ fn write_task(project: &Project, id: &str, status: &str) {
 
 #[test]
 fn every_subcommand_requires_a_spec_id() {
-    let project = Project::new();
+    let project = full_project();
     for subcommand in ["sources", "create", "validate", "build", "archive"] {
         project
             .vostok()
@@ -48,14 +48,14 @@ fn every_subcommand_requires_a_spec_id() {
 
 #[test]
 fn invalid_spec_id_is_refused() {
-    let project = Project::new();
+    let project = full_project();
     let stderr = failure_stderr(project.vostok().args(["finalize", "sources", "spec-1"]));
     assert_eq!(stderr, "Erro: ID de spec inválido: 'spec-1'\n");
 }
 
 #[test]
 fn unknown_spec_is_refused() {
-    let project = Project::new();
+    let project = full_project();
     let stderr = failure_stderr(project.vostok().args(["finalize", "build", "SPEC-999"]));
     assert_eq!(
         stderr,
@@ -65,7 +65,7 @@ fn unknown_spec_is_refused() {
 
 #[test]
 fn spec_without_tasks_is_refused() {
-    let project = Project::new();
+    let project = full_project();
     write_spec(&project, "implemented");
     let stderr = failure_stderr(project.vostok().args(["finalize", "create", "SPEC-001"]));
     assert!(stderr.starts_with("Erro: a spec SPEC-001 não pode ser finalizada:\n"));
@@ -75,7 +75,7 @@ fn spec_without_tasks_is_refused() {
 
 #[test]
 fn every_pending_task_is_listed() {
-    let project = Project::new();
+    let project = full_project();
     write_spec(&project, "approved");
     write_task(&project, "TASK-01", "done");
     write_task(&project, "TASK-02", "in_progress");
@@ -90,7 +90,7 @@ fn every_pending_task_is_listed() {
 
 #[test]
 fn validate_without_content_points_to_create() {
-    let project = Project::new();
+    let project = full_project();
     write_spec(&project, "implemented");
     write_task(&project, "TASK-01", "done");
     let stderr = failure_stderr(project.vostok().args(["finalize", "validate", "SPEC-001"]));
@@ -103,7 +103,7 @@ fn validate_without_content_points_to_create() {
 
 #[test]
 fn evidence_document_lists_the_accepted_regression_differences() {
-    let project = Project::new();
+    let project = full_project();
     write_spec(&project, "implemented");
     let tasks = project.harness().join("work/tasks/SPEC-001");
     fs::create_dir_all(&tasks).unwrap();
@@ -161,7 +161,7 @@ fn evidence_document_lists_the_accepted_regression_differences() {
 /// Monta uma tarefa concluída com a evidência `saida.txt` e, se pedido, o baseline dela, e devolve o
 /// `evidencias.html` gerado.
 fn evidence_html_with_baseline(baseline: Option<&str>) -> String {
-    let project = Project::new();
+    let project = full_project();
     write_spec(&project, "implemented");
     let tasks = project.harness().join("work/tasks/SPEC-001");
     fs::create_dir_all(&tasks).unwrap();
@@ -228,7 +228,7 @@ fn evidence_before_after_shows_only_the_final_output_without_baseline() {
 /// Projeto com a SPEC-001 implementada, a TASK-01 com duas evidências (`saida.txt`, automática, e
 /// `tela.txt`, manual) gravadas e o conteúdo criado por `finalize create`.
 fn two_evidence_project() -> Project {
-    let project = Project::new();
+    let project = full_project();
     write_spec(&project, "implemented");
     let tasks = project.harness().join("work/tasks/SPEC-001");
     fs::create_dir_all(&tasks).unwrap();
@@ -449,7 +449,7 @@ fn built_folder_project_with(prepare: impl FnOnce(&std::path::Path)) -> Project 
 
 /// Como `built_folder_project_with`, parando antes do `build`, com o conteúdo criado e preenchido.
 fn filled_folder_project(prepare: impl FnOnce(&std::path::Path)) -> Project {
-    let project = Project::new();
+    let project = full_project();
     write_spec(&project, "implemented");
     prepare(&write_folder_task(&project, "TASK-01"));
     project
@@ -469,7 +469,7 @@ fn filled_folder_project(prepare: impl FnOnce(&std::path::Path)) -> Project {
 
 #[test]
 fn finalize_folder_sources_lists_the_executive_and_the_technical_of_each_task() {
-    let project = Project::new();
+    let project = full_project();
     write_spec(&project, "implemented");
     write_folder_task(&project, "TASK-01");
     let output = project
@@ -538,7 +538,7 @@ fn finalize_folder_archive_moves_the_task_folders_with_their_evidence() {
 
 #[test]
 fn finalize_folder_mixed_formats_are_refused() {
-    let project = Project::new();
+    let project = full_project();
     write_spec(&project, "implemented");
     write_folder_task(&project, "TASK-01");
     write_task(&project, "TASK-02", "done");
@@ -675,7 +675,7 @@ fn validate_stderr(project: &Project) -> String {
 
 #[test]
 fn content_validate_refuses_an_empty_new_section() {
-    let project = Project::new();
+    let project = full_project();
     write_spec(&project, "implemented");
     let path = filled_content(&project);
     set_section(&path, "Objetivo", "<!-- vazio -->");
@@ -685,7 +685,7 @@ fn content_validate_refuses_an_empty_new_section() {
 
 #[test]
 fn content_validate_refuses_code_in_the_executive() {
-    let project = Project::new();
+    let project = full_project();
     write_spec(&project, "implemented");
     let path = filled_content(&project);
     set_section(&path, "Valor e impacto", "Ficou em `src/novo.rs`.");
@@ -699,7 +699,7 @@ fn content_validate_refuses_code_in_the_executive() {
 
 #[test]
 fn content_validate_requires_every_requirement_in_the_coverage_map() {
-    let project = Project::new();
+    let project = full_project();
     let refined = project.harness().join("work/specs/refined");
     fs::create_dir_all(&refined).unwrap();
     fs::write(
@@ -1037,7 +1037,7 @@ const MET_ALL: &str =
     "| CA-01 | Atendido: um | TASK-01 / saida.txt |\n| CA-02 | Atendido: dois | TASK-02 / fluxo.webm |\n";
 
 fn green_project_with(task1_rows: &str, task1_attempts: u32, map: &str) -> Project {
-    let project = Project::new();
+    let project = full_project();
     write_metrics_spec(&project, CYCLE);
     let folder = metrics_task(
         &project,
@@ -1156,7 +1156,7 @@ fn metrics_partial_criterion_is_amber() {
 
 #[test]
 fn metrics_without_coverage_map_counts_criteria_to_check() {
-    let project = Project::new();
+    let project = full_project();
     write_metrics_spec(&project, CYCLE);
     metrics_task(&project, "TASK-01", 1, &["saida.txt"], "", "");
     let block = metrics_block(&project);
@@ -1176,7 +1176,7 @@ fn metrics_without_coverage_map_counts_criteria_to_check() {
 
 #[test]
 fn metrics_cycle_without_history_shows_only_existing_dates() {
-    let project = Project::new();
+    let project = full_project();
     write_metrics_spec(&project, "approved_at: 2026-11-13T22:37:19Z\n");
     metrics_task(&project, "TASK-01", 1, &["saida.txt"], "", "");
     let block = metrics_block(&project);
@@ -1189,7 +1189,7 @@ fn metrics_cycle_without_history_shows_only_existing_dates() {
         "{block}"
     );
 
-    let project = Project::new();
+    let project = full_project();
     write_metrics_spec(&project, "");
     metrics_task(&project, "TASK-01", 1, &["saida.txt"], "", "");
     let block = metrics_block(&project);
@@ -1198,7 +1198,7 @@ fn metrics_cycle_without_history_shows_only_existing_dates() {
 
 #[test]
 fn metrics_tasks_without_wave_and_evidence_to_check() {
-    let project = Project::new();
+    let project = full_project();
     write_metrics_spec(&project, CYCLE);
     let folder = metrics_task(&project, "TASK-01", 1, &["saida.txt"], "", "");
     fs::write(
@@ -1276,7 +1276,7 @@ fn set_review_kinds(project: &Project, line: Option<&str>) {
 
 /// Spec com a TASK-01 de uma evidência `saida.txt` do tipo dado, a lista de tipos dada e o mapa preenchido.
 fn review_free_project(kinds: Option<&str>, kind: &str, reviews: &str) -> Project {
-    let project = Project::new();
+    let project = full_project();
     write_metrics_spec(&project, CYCLE);
     let folder = metrics_task(&project, "TASK-01", 1, &["saida.txt"], "", reviews);
     if kind != "automática" {
@@ -1600,7 +1600,7 @@ fn revisao_sem_ajustes_sem_linha() {
 
 #[test]
 fn executive_cycle_bar_shows_only_existing_marks() {
-    let project = Project::new();
+    let project = full_project();
     write_metrics_spec(&project, "approved_at: 2026-11-13T22:37:19Z\n");
     metrics_task(&project, "TASK-01", 1, &["saida.txt"], "", "");
     coverage(&project, MET_ALL);
@@ -1753,7 +1753,7 @@ fn evidence_doc_current_format_keeps_prova_and_trecho() {
 fn evidence_doc_without_log_command_uses_the_written_how() {
     let (_project, html) = evidence_doc(NEW_FIELDS, "depois\n");
     assert!(html.contains("<p><b>Como chegar</b>rodar.</p>"), "{html}");
-    let project = Project::new();
+    let project = full_project();
     write_spec(&project, "implemented");
     evidence_task(NEW_FIELDS, "depois\n")(&write_folder_task(&project, "TASK-01"));
     project
@@ -1794,7 +1794,7 @@ fn write_decisions(project: &Project, spec_id: &str, rows: &str) {
 
 #[test]
 fn autonomy_decisions_sources_lists_the_recorded_decisions() {
-    let project = Project::new();
+    let project = full_project();
     write_spec(&project, "implemented");
     write_folder_task(&project, "TASK-01");
     write_decisions(
@@ -1824,7 +1824,7 @@ fn autonomy_decisions_sources_lists_the_recorded_decisions() {
 
 #[test]
 fn autonomy_decisions_sources_without_file_has_no_block() {
-    let project = Project::new();
+    let project = full_project();
     write_spec(&project, "implemented");
     write_folder_task(&project, "TASK-01");
     let output = project

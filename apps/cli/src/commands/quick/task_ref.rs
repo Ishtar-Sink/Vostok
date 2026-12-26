@@ -128,7 +128,7 @@ pub(crate) fn joined(first: &str, second: &str, separator: &str) -> String {
     }
 }
 
-fn is_quick_folder(file: &Path) -> bool {
+pub(crate) fn is_quick_folder(file: &Path) -> bool {
     file.file_name()
         .and_then(OsStr::to_str)
         .is_some_and(is_quick_id)

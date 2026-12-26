@@ -4,7 +4,7 @@ mod common;
 
 use std::fs;
 
-use common::{failure_stderr, Project};
+use common::{failure_stderr, finalize_light::full_project, Project};
 
 const SPEC: &str = "---\nid: SPEC-001\ntitle: Exemplo\nstatus: implemented\ntype: feature\n---\n\n# Exemplo\n\n## Requisitos funcionais\n\n| ID | Requisito |\n|---|---|\n| RF-01 | Cobrar o pedido |\n| RF-02 | Emitir o recibo |\n| RF-03 | Registrar o pagamento |\n";
 
@@ -76,7 +76,7 @@ fn fill_variables(content: &str) -> String {
 
 #[test]
 fn cancelled_finalize_sources_accept_done_and_cancelled() {
-    let project = Project::new();
+    let project = full_project();
     ct10(&project, "cancelled");
     let out = stdout_of(project.vostok().args(["finalize", "sources", "SPEC-001"]));
     let lines: Vec<&str> = out.lines().collect();
@@ -96,7 +96,7 @@ fn cancelled_finalize_sources_accept_done_and_cancelled() {
 
 #[test]
 fn cancelled_finalize_pending_task_is_still_refused() {
-    let project = Project::new();
+    let project = full_project();
     ct10(&project, "pending");
     let err = failure_stderr(project.vostok().args(["finalize", "sources", "SPEC-001"]));
     assert!(
@@ -107,7 +107,7 @@ fn cancelled_finalize_pending_task_is_still_refused() {
 
 #[test]
 fn cancelled_finalize_build_lists_the_cancelled_task_in_the_documents() {
-    let project = Project::new();
+    let project = full_project();
     ct10(&project, "cancelled");
     project
         .vostok()
@@ -141,7 +141,7 @@ fn cancelled_finalize_build_lists_the_cancelled_task_in_the_documents() {
 
 #[test]
 fn cancelled_finalize_project_progress_leaves_cancelled_out() {
-    let project = Project::new();
+    let project = full_project();
     project
         .vostok()
         .args(["project", "new", "Loja"])

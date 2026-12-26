@@ -2,6 +2,26 @@
 
 Mudanças de cada versão publicada do vostok. A versão mais recente fica no topo.
 
+## [0.19.0] - 2026-12-26
+
+### Recursos
+
+- Tarefa avulsa: `vostok task new` cria um trabalho pequeno sem spec nem plano, com número próprio (`QT-NNN`), pedido, critério de pronto e uma única aprovação. Ela passa pelo mesmo baseline, testes, regressão e evidências, pode ser conduzida e commitada sozinha, aparece na tela Trabalho com página própria e vira spec com `vostok task promote` quando cresce. A skill nova é a `create-task`. (SPEC-108)
+- Documentos finais leves: tarefas avulsas e specs de até duas tarefas são encerradas com documentos montados pela CLI a partir dos textos das tarefas, com limite configurável. (SPEC-108)
+- Skills de suporte guiadas pela CLI: `vostok persona create|finalize`, `vostok rules add|edit`, `vostok bug new|publish`, `vostok suggest new|publish`, `vostok issue fixes|status|comment` e `vostok spec new|list --issue` gravam os arquivos, numeram as regras, recusam dados pessoais e segredos e publicam só o texto que o usuário viu. (SPEC-114)
+
+### Melhorias
+
+- Aprovar vale só para o que foi mostrado: spec, plano, projeto, regras, identidade visual e o rollback de um cancelamento mostram uma linha `Versão:` e exigem esse valor em `--version`; se o conteúdo mudou, nada é gravado. Rode `vostok update` para receber as skills que já passam a versão. (SPEC-107)
+- `vostok documents brand --preview` mostra cores, nome e ícone antes de gravar, e o `spec cancel` aceita `--confirm`, como o `task cancel`; `--confirmar` segue valendo. (SPEC-107)
+- `suggest-harness` substitui as skills `suggest-harness-feature` e `suggest-harness-improvement`, que saem do projeto no `vostok update`. (SPEC-114)
+
+### Correções
+
+- O cartão "Resultado" do executivo mostra o nome da primeira entrega no lugar da palavra "negrito", e o negrito com código dentro sai formatado nos documentos finais. (SPEC-129)
+- `vostok decision report` lista as decisões também depois que a spec é arquivada. (SPEC-129)
+- Listas de YAML com itens acentuados são lidas corretamente. (SPEC-114)
+
 ## [0.18.0] - 2026-12-22
 
 ### Recursos

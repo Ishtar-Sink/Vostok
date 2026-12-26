@@ -2,6 +2,7 @@
 
 pub(crate) mod autonomy;
 mod brief;
+mod quick_brief;
 mod record;
 
 pub(crate) use record::record_one;
@@ -62,12 +63,26 @@ pub(crate) fn run(tasks: &Tasks, command: DetailCommand) -> Result<()> {
             spec_id,
             task_id,
             parte,
+        } if task_ref::is_quick_id(&spec_id) => {
+            return quick_brief::run(tasks, &spec_id, &task_id, parte)
+        }
+        DetailCommand::Brief {
+            spec_id,
+            task_id,
+            parte,
         } => return brief::run(tasks, &spec_id, &task_id, parte),
         DetailCommand::Validate { spec_id, task_ids } if task_ref::is_quick_id(&spec_id) => {
             return detailing::validate(tasks, &spec_id, &task_ids)
         }
         DetailCommand::Validate { spec_id, task_ids } => {
             return record::validate(tasks, &spec_id, &task_ids)
+        }
+        DetailCommand::Record {
+            spec_id,
+            task_ids,
+            antecipado,
+        } if task_ref::is_quick_id(&spec_id) => {
+            return detailing::record(tasks, &spec_id, &task_ids, antecipado)
         }
         DetailCommand::Record {
             spec_id,

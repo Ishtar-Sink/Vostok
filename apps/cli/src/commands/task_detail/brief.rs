@@ -14,9 +14,9 @@ use crate::output_budget::{print_parts, Parts};
 use crate::support::{config_get, markdown_section, markdown_subsection};
 
 const DEFAULT_TASKS_PER_SUBAGENT: usize = 2;
-const DEFAULT_BRIEF_WINDOW: usize = 40;
+pub(super) const DEFAULT_BRIEF_WINDOW: usize = 40;
 const KEY_TASKS_PER_SUBAGENT: &str = "detail_tasks_per_subagent";
-const KEY_BRIEF_WINDOW: &str = "detail_brief_window";
+pub(super) const KEY_BRIEF_WINDOW: &str = "detail_brief_window";
 const CONTRACTS_SECTION: &str = "Contratos e interfaces";
 const COMPONENTS_SECTION: &str = "Componentes afetados";
 const SENTENCE_MARKER: &str = "**Em uma frase**";
@@ -30,7 +30,7 @@ struct Citation {
 }
 
 /// Caminhos e identificadores entre crases das linhas cobertas e dos componentes ligados.
-struct Citations {
+pub(super) struct Citations {
     paths: Vec<Citation>,
     identifiers: Vec<String>,
 }
@@ -71,7 +71,7 @@ fn spec_text(harness: &Harness, spec: &str) -> Result<String> {
     }
 }
 
-fn setting(harness: &Harness, key: &str, default: usize) -> usize {
+pub(super) fn setting(harness: &Harness, key: &str, default: usize) -> usize {
     config_get(&harness.config_file("tasks.yml"), key)
         .ok()
         .and_then(|value| value.parse::<usize>().ok())
@@ -79,7 +79,13 @@ fn setting(harness: &Harness, key: &str, default: usize) -> usize {
         .unwrap_or(default)
 }
 
-fn header(tasks: &Tasks, spec: &str, task: &str, file: &Path, title: &str) -> Result<String> {
+pub(super) fn header(
+    tasks: &Tasks,
+    spec: &str,
+    task: &str,
+    file: &Path,
+    title: &str,
+) -> Result<String> {
     let profile = crate::models::task_profile(&tasks.harness, file);
     let (personas, model) = personas_and_model(tasks, &profile)?;
     let dependencies = dependencies_with_status(&tasks.tasks_root.join(spec), file);
@@ -269,7 +275,7 @@ fn is_identifier(span: &str) -> bool {
         && span.chars().any(|c| c == '_' || c.is_ascii_uppercase())
 }
 
-fn citations_of(rows: &[String], components: &[(String, bool)]) -> Citations {
+pub(super) fn citations_of(rows: &[String], components: &[(String, bool)]) -> Citations {
     let mut citations = Citations {
         paths: Vec::new(),
         identifiers: Vec::new(),
@@ -295,7 +301,7 @@ fn citations_of(rows: &[String], components: &[(String, bool)]) -> Citations {
     citations
 }
 
-fn snippets_block(harness: &Harness, citations: &Citations, window: usize) -> String {
+pub(super) fn snippets_block(harness: &Harness, citations: &Citations, window: usize) -> String {
     if citations.paths.is_empty() {
         return "## Trechos\n\nNenhum caminho citado nas linhas cobertas.\n".to_string();
     }

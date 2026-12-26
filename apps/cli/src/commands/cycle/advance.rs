@@ -138,7 +138,7 @@ fn advanced(
 ) -> Advanced {
     let next = match &stop {
         Some(stop) => stop.next.clone(),
-        None => call.fill(next::FINISHED),
+        None => call.fill(next::finished(call.task)),
     };
     let task = TaskResult {
         id: call.task.to_string(),
@@ -222,7 +222,7 @@ fn finish(call: &Call) -> Result<()> {
 
 /// O `--pedido` é global no `Cli`; o processo daqui recebe os mesmos argumentos da chamada.
 pub(super) fn pedido_of_process() -> Option<String> {
-    crate::cli::Cli::try_parse_from(std::env::args_os())
+    crate::cli::Cli::try_parse_from(crate::commands::quick::task_ref::expanded_args().ok()?)
         .ok()?
         .pedido
 }

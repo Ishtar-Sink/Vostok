@@ -5,6 +5,11 @@ id:
   prefix: TASK
   digits: 2
 
+# ID da tarefa avulsa. Ex.: QT-001.
+quick_id:
+  prefix: QT
+  digits: 3
+
 # Status da tarefa, na ordem do ciclo: criada (pending), aprovada pelo usuário (approved), na fila com o
 # baseline coletado (queued), em execução (in_progress), aguardando a conferência do usuário
 # (awaiting_review), pronta para finalizar (executed), em validação (validating), bloqueada à espera do

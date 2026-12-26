@@ -17,6 +17,7 @@ use crate::commands::cycle::arguments::{filled, given, usage};
 use crate::commands::evidence_fields::{evidence_lines, must_items};
 use crate::commands::evidence_marks::{given_marks, settle, MarkCheck, Marks};
 use crate::commands::loops::{self, Counters, Loop, Observation, Scope, Signal, Target};
+use crate::commands::quick::task_ref;
 use crate::commands::rehearsal::{self, Finding, Record, Recorded};
 use crate::commands::review_file::{parse_reviews, write_reviews};
 use crate::commands::task_cancel::{cancelled_status, spec_delivered, wave_status};
@@ -909,16 +910,12 @@ impl Tasks {
 
     /// Caminho da tarefa: a pasta `TASK-NN/` com o estado, ou o arquivo único `TASK-NN.md`.
     pub(crate) fn task_file(&self, spec: &str, task: &str) -> PathBuf {
-        let folder = self.tasks_root.join(spec).join(task);
-        if is_task_folder(&folder) {
-            folder
-        } else {
-            self.tasks_root.join(spec).join(format!("{task}.md"))
-        }
+        task_ref::task_path(&self.tasks_root, spec, task)
     }
 
     /// Caminho da tarefa, sem validar os IDs (`load-task.sh` e `check-done.sh`).
     fn existing_task(&self, spec: &str, task: &str) -> Result<PathBuf> {
+        task_ref::check_pair(spec, task)?;
         let file = self.task_file(spec, task);
         if !file.exists() {
             bail!(
@@ -926,22 +923,24 @@ impl Tasks {
                 file.display()
             );
         }
-        task_entries(file.parent().unwrap_or(Path::new("")))?;
+        task_ref::siblings(&file)?;
         TaskDoc::at(&file).check()?;
         Ok(file)
     }
 
     /// Caminho da tarefa. Falha se os IDs forem inválidos ou a tarefa não existir.
     pub(crate) fn find_task(&self, spec: &str, task: &str) -> Result<PathBuf> {
-        if !is_spec_id(spec) {
-            bail!("ID de spec inválido: '{spec}'");
+        if !task_ref::check_pair(spec, task)? {
+            if !is_spec_id(spec) {
+                bail!("ID de spec inválido: '{spec}'");
+            }
+            self.check_task_id(task)?;
         }
-        self.check_task_id(task)?;
         let file = self.task_file(spec, task);
         if !file.exists() {
             bail!("tarefa {task} não encontrada em {spec}");
         }
-        task_entries(file.parent().unwrap_or(Path::new("")))?;
+        task_ref::siblings(&file)?;
         TaskDoc::at(&file).check()?;
         Ok(file)
     }
@@ -1221,11 +1220,11 @@ impl Tasks {
     }
 
     fn run_reviews(&self, ids: &[String]) -> Result<()> {
-        let (spec, tasks) = match ids.split_first() {
-            Some((first, rest)) if is_spec_id(first) => (Some(first.clone()), rest),
-            _ => (None, ids),
-        };
-        if tasks.iter().any(|task| self.check_task_id(task).is_err()) {
+        let (spec, tasks) = task_ref::split_ids(ids)?;
+        if tasks
+            .iter()
+            .any(|task| !task_ref::is_quick_id(task) && self.check_task_id(task).is_err())
+        {
             return Err(usage(REVIEWS_USAGE));
         }
         let spec = match spec {
@@ -1248,7 +1247,7 @@ impl Tasks {
                 }
             }
         };
-        print!("{}", self.reviews_report(&spec, tasks)?);
+        print!("{}", self.reviews_report(&spec, &tasks)?);
         Ok(())
     }
 
@@ -3211,7 +3210,7 @@ impl Tasks {
         if !is_task_folder(file) {
             return Ok(false);
         }
-        let active = self.tasks_root.join(&entry.spec).join(&entry.task);
+        let active = task_ref::folder_of(&self.tasks_root, &entry.spec, &entry.task);
         let origin_dir = if active.join(REVIEWS_FILE).is_file() {
             active
         } else {
@@ -3720,7 +3719,7 @@ impl Tasks {
             println!("{}", rehearsal::DISABLED);
             return Ok(());
         }
-        if !is_spec_id(spec) {
+        if !task_ref::is_quick_id(spec) && !is_spec_id(spec) {
             bail!("ID de spec inválido: '{spec}'");
         }
         let spec_dir = self.tasks_root.join(spec);
@@ -3764,7 +3763,7 @@ impl Tasks {
             }
         }
         let mut created_elsewhere: Vec<String> = Vec::new();
-        if spec_dir.is_dir() {
+        if spec_dir.is_dir() && !task_ref::is_quick_id(spec) {
             let prefix = format!("{}-", self.cfg("id.prefix")?);
             for file in task_entries(&spec_dir)? {
                 if task_id_of(&file).starts_with(&prefix) {
@@ -5821,10 +5820,7 @@ impl Tasks {
         let mut problems = Vec::new();
         let mut files = Vec::new();
         for (task, fields) in batch {
-            let file = match self
-                .check_task_id(task)
-                .and_then(|()| self.adjustable_task(spec, task))
-            {
+            let file = match self.adjustable_task(spec, task) {
                 Ok(file) => file,
                 Err(error) => {
                     problems.push(error.to_string());
@@ -6082,7 +6078,7 @@ impl Tasks {
 
     /// Libera as tarefas em espera da `finished` e mantém bloqueadas as que ainda esperam outra.
     fn release_dependents(&self, file: &Path, finished: &str) -> Result<()> {
-        for other in task_entries(file.parent().unwrap_or(Path::new("")))? {
+        for other in task_ref::siblings(file)? {
             let waiting = waiting_of(&other);
             if !waiting.iter().any(|id| id == finished) {
                 continue;
@@ -6185,7 +6181,9 @@ impl Tasks {
             }
         }
 
-        let entries = task_entries(file.parent().unwrap_or(Path::new("")))?;
+        let Some(entries) = task_ref::spec_siblings(&file)? else {
+            return Ok(());
+        };
         let statuses: Vec<String> = entries.iter().map(|other| status_of(other)).collect();
         let unfinished: Vec<String> = entries
             .iter()
@@ -6207,7 +6205,7 @@ impl Tasks {
     /// Verdadeiro quando todas as tarefas da onda de `file` estão concluídas.
     fn wave_finished(&self, file: &Path) -> Result<bool> {
         let wave = TaskDoc::at(file).get("wave").unwrap_or_default();
-        Ok(task_entries(file.parent().unwrap_or(Path::new("")))?
+        Ok(task_ref::siblings(file)?
             .iter()
             .filter(|other| TaskDoc::at(other).get("wave").unwrap_or_default() == wave)
             .all(|other| self.status.closed(&status_of(other))))
@@ -8188,10 +8186,7 @@ fn falha_found(entry: &EvidenceEntry, output: &[u8]) -> bool {
 
 /// Spec da tarefa: a pasta pai da pasta `TASK-NN/` ou do arquivo `TASK-NN.md`.
 fn spec_of(file: &Path) -> String {
-    file.parent()
-        .and_then(Path::file_name)
-        .map(|name| name.to_string_lossy().into_owned())
-        .unwrap_or_default()
+    task_ref::spec_of(file)
 }
 
 /// Linha do histórico de uma evidência copiada do índice.
@@ -8748,9 +8743,7 @@ fn number_or_zero(text: &str) -> u64 {
 }
 
 pub(crate) fn is_spec_id(id: &str) -> bool {
-    id.split_once('-').is_some_and(|(prefix, number)| {
-        !prefix.is_empty() && prefix.chars().all(|c| c.is_ascii_uppercase()) && is_number(number)
-    })
+    task_ref::is_spec_id(id)
 }
 
 fn has_text(text: &str) -> bool {

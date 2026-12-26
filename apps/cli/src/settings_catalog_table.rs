@@ -147,6 +147,8 @@ pub(crate) const CLASSES: &[Class] = &[
     ),
     advanced("tasks.id.prefix", FORMATS, TASKS),
     advanced("tasks.id.digits", FORMATS, TASKS),
+    advanced("tasks.quick_id.prefix", FORMATS, TASKS),
+    advanced("tasks.quick_id.digits", FORMATS, TASKS),
     advanced("tasks.status.pending", FORMATS, TASKS),
     advanced("tasks.status.approved", FORMATS, TASKS),
     advanced("tasks.status.queued", FORMATS, TASKS),

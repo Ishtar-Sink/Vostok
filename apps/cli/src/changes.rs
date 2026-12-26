@@ -94,7 +94,7 @@ pub(crate) fn task_state(harness: &Harness, spec: &str, task: &str) -> Result<Ta
 
 /// Pasta da tarefa viva ou, se não houver, a arquivada.
 fn task_folder(harness: &Harness, tasks: &Path, spec: &str, task: &str) -> Result<PathBuf> {
-    let live = tasks.join(spec).join(task);
+    let live = crate::commands::quick::task_ref::checked_folder(tasks, spec, task)?;
     if live.join("estado.yml").is_file() {
         return Ok(live);
     }

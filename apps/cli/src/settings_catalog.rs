@@ -389,7 +389,7 @@ const CATALOG: &[CatalogEntry] = &[
     text("specs.finalize_documents.evidence", SPECS, "Documento de evidências", "Nome do documento HTML de evidências de cada spec."),
     // --- tasks.yml ---
     structural(text("tasks.id.prefix", TASKS, "Prefixo do ID", "Prefixo do ID das tarefas. Ex.: TASK em TASK-01."), WARN_IDS),
-    structural(number("tasks.id.digits", TASKS, "Dígitos do ID", "Quantidade de dígitos do número do ID das tarefas."), WARN_IDS),
+    structural(number("tasks.id.digits", TASKS, "Dígitos do ID", "Quantidade de dígitos do número do ID das tarefas."), WARN_IDS), structural(text("tasks.quick_id.prefix", TASKS, "Prefixo do ID da avulsa", "Prefixo do ID das tarefas avulsas. Ex.: QT em QT-001."), WARN_IDS), structural(number("tasks.quick_id.digits", TASKS, "Dígitos do ID da avulsa", "Quantidade de dígitos do número do ID das tarefas avulsas."), WARN_IDS),
     status("tasks.status.pending", TASKS, "Status de criada", "Valor do status da tarefa criada."),
     status("tasks.status.approved", TASKS, "Status de aprovada", "Valor do status da tarefa aprovada pelo usuário."),
     status("tasks.status.queued", TASKS, "Status de na fila", "Valor do status da tarefa na fila, com o baseline coletado."),

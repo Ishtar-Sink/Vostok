@@ -73,7 +73,8 @@ pub fn location(harness: &Harness, target: &Target) -> Result<PathBuf> {
 fn task_location(harness: &Harness, spec: &str, task_id: &str) -> Result<PathBuf> {
     task::init_layout(harness);
     let tasks = harness.path("tasks")?.join(spec);
-    let folder = tasks.join(task_id);
+    let folder =
+        crate::commands::quick::task_ref::checked_folder(&harness.path("tasks")?, spec, task_id)?;
     if task::is_task_folder(&folder) {
         return Ok(folder.join(&task::layout().state));
     }

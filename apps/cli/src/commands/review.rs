@@ -9,6 +9,7 @@ use clap::Subcommand;
 use crate::changes::{change_item, report};
 use crate::commands::context::{is_blank_or_comment, is_map_item, map_item, map_key};
 use crate::commands::loops::{self, Observation, Scope, Signal, Target};
+use crate::commands::quick::task_ref;
 use crate::harness::Harness;
 use crate::models;
 use crate::support::{config_get, markdown_table_rows, sha256_hex, utc_datetime};
@@ -650,18 +651,8 @@ pub(crate) fn change_paths_of(
     spec_id: &str,
     task_id: &str,
 ) -> Result<Vec<String>> {
-    let dir = harness.path("tasks")?.join(spec_id);
-    let candidates = [
-        dir.join(task_id).join("execucao.md"),
-        dir.join(format!("{task_id}.md")),
-    ];
-    let Some(file) = candidates.iter().find(|path| path.is_file()) else {
-        bail!(
-            "a tarefa {task_id} não foi encontrada: {}",
-            dir.join(task_id).display()
-        );
-    };
-    let text = fs::read_to_string(file)
+    let file = task_ref::execution_file(&harness.path("tasks")?, spec_id, task_id)?;
+    let text = fs::read_to_string(&file)
         .map_err(|error| anyhow!("não foi possível ler {}: {error}", file.display()))?;
     let mut inside = false;
     let mut paths = Vec::new();
@@ -752,7 +743,7 @@ fn personas(harness: &Harness, spec_id: &str, task_id: &str) -> Result<()> {
 /// Pasta da tarefa; a tarefa no arquivo único antigo é recusada.
 fn task_folder(harness: &Harness, spec_id: &str, task_id: &str) -> Result<PathBuf> {
     let dir = harness.path("tasks")?.join(spec_id);
-    let folder = dir.join(task_id);
+    let folder = task_ref::checked_folder(&harness.path("tasks")?, spec_id, task_id)?;
     if !folder.is_dir() && dir.join(format!("{task_id}.md")).is_file() {
         bail!(
             "a {task_id} está no formato antigo de arquivo único; rode vostok task migrate {spec_id} antes"

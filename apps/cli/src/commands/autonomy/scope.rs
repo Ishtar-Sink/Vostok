@@ -7,6 +7,7 @@ use anyhow::{anyhow, bail, Result};
 use super::level::{self, Standing};
 use super::record::{Level, Record, Target};
 use super::store;
+use crate::commands::quick::task_ref;
 use crate::commands::spec::{self, Specs};
 use crate::commands::{project, task};
 use crate::harness::Harness;
@@ -35,6 +36,9 @@ fn level_of(harness: &Harness, id: &str) -> Result<Level> {
 /// Nomes das tarefas da spec, em ordem: as pastas de tarefa e os arquivos `TASK-NN.md`.
 pub fn tasks_of(harness: &Harness, spec_id: &str) -> Vec<String> {
     task::init_layout(harness);
+    if task_ref::is_quick_id(spec_id) {
+        return vec![spec_id.to_string()];
+    }
     let Ok(dir) = harness.path("tasks").map(|tasks| tasks.join(spec_id)) else {
         return Vec::new();
     };
@@ -67,6 +71,7 @@ pub fn specs_with_tasks(harness: &Harness) -> Vec<String> {
         .flatten()
         .filter(|entry| entry.path().is_dir())
         .map(|entry| entry.file_name().to_string_lossy().into_owned())
+        .filter(|name| !task_ref::is_quick_id(name))
         .collect();
     names.sort();
     names

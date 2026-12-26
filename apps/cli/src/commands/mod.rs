@@ -36,6 +36,7 @@ pub mod project_shown;
 pub mod project_state;
 pub mod project_wave;
 pub mod question;
+pub mod quick;
 pub mod record_time;
 pub mod rehearsal;
 pub mod report_new;

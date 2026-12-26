@@ -1,4 +1,5 @@
 use crate::cli::Command;
+use crate::commands::quick::task_ref::is_quick_id;
 use crate::commands::review::ReviewCommand;
 use crate::commands::task::{AdjustCommand, ApproveCommand, TaskCommand};
 
@@ -8,7 +9,8 @@ pub(super) const STARTED: &str = "executar os passos de vostok task brief {spec}
 pub(super) const QUEUED: &str =
     "aguardar a vez da tarefa e iniciá-la com vostok task begin {spec} {task}";
 const CHECKED: &str = "vostok task evidence {spec} {task} --antecipada";
-pub(super) const FINISHED: &str = "vostok task status {spec} para a próxima tarefa da onda";
+const FINISHED: &str = "vostok task status {spec} para a próxima tarefa da onda";
+const QUICK_FINISHED: &str = "vostok task commit propose {task} para commitar a tarefa avulsa";
 const ADJUSTED: &str = "com a tarefa pending, pedir a aprovação ao usuário (vostok task approve approve {spec} {task}); em execução, seguir os passos mudados";
 const REVIEWED: &str = "corrigir os achados bloqueia e rodar vostok review brief {flow} {spec} {task} --persona {persona} --rodada {round}; sem achado bloqueia, seguir a skill";
 
@@ -19,6 +21,15 @@ fn filled(value: &Option<String>) -> Option<&str> {
 fn for_task(template: &str, spec: &Option<String>, task: &Option<String>) -> Option<String> {
     let (spec, task) = (filled(spec)?, filled(task)?);
     Some(template.replace("{spec}", spec).replace("{task}", task))
+}
+
+/// A avulsa concluída não tem onda: o próximo passo é o commit dela.
+pub(super) fn finished(task: &str) -> &'static str {
+    if is_quick_id(task) {
+        QUICK_FINISHED
+    } else {
+        FINISHED
+    }
 }
 
 /// O próximo passo depende só dos argumentos: um comando recusado nunca chega a imprimi-lo.
@@ -37,7 +48,7 @@ pub fn after(command: &Command) -> Option<String> {
             for_task(CHECKED, spec_id, task_id)
         }
         Command::Task(TaskCommand::Finish { spec_id, task_id }) => {
-            for_task(FINISHED, spec_id, task_id)
+            for_task(finished(filled(task_id)?), spec_id, task_id)
         }
         Command::Task(TaskCommand::Adjust(AdjustCommand::Record {
             spec_id, task_id, ..

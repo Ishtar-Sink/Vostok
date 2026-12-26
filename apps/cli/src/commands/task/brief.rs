@@ -6,6 +6,7 @@ use std::fs;
 use anyhow::{bail, Result};
 
 use super::{markdown_section, status_of, trim_newlines, TaskDoc, Tasks};
+use crate::commands::quick::task_ref;
 use crate::output_budget::{print_parts, Parts};
 
 /// Roteiro fixo do briefing; `<SPEC_ID>` e `<TASK_ID>` são trocados pelos IDs da tarefa.
@@ -31,16 +32,17 @@ impl Tasks {
     /// Briefing do subagente: regras, persona, roteiro e tarefa com o registro de execução.
     pub(super) fn brief(&self, spec: &str, task: &str, parte: Option<u32>) -> Result<()> {
         let file = self.find_task(spec, task)?;
+        let ids = task_ref::joined(spec, task, " ");
         let status = status_of(&file);
         let has_baseline = self.evidence_dir(&file)?.join("baseline").is_dir();
         if status == self.status.queued {
-            bail!("a tarefa {task} está na fila; execute antes: vostok task begin {spec} {task}");
+            bail!("a tarefa {task} está na fila; execute antes: vostok task begin {ids}");
         }
         if status != self.status.in_progress || !has_baseline {
             let hint = if has_baseline {
                 String::new()
             } else {
-                format!("; execute: vostok task baseline {spec} {task}")
+                format!("; execute: vostok task baseline {ids}")
             };
             bail!("a tarefa {task} está com status '{status}'; o briefing só sai para tarefa '{}' com baseline coletado{hint}", self.status.in_progress);
         }
@@ -78,8 +80,8 @@ impl Tasks {
             ),
         }
         let route = BRIEF_ROUTE
-            .replace("<SPEC_ID>", spec)
-            .replace("<TASK_ID>", task);
+            .replace("<SPEC_ID>/<TASK_ID>", &task_ref::joined(spec, task, "/"))
+            .replace("<SPEC_ID> <TASK_ID>", &ids);
         sections.push(text);
         sections.push(format!("\n# Roteiro\n\n{route}\n"));
         sections.push(format!("# Tarefa\n\n{}", self.load_text(spec, task)?));
@@ -89,9 +91,9 @@ impl Tasks {
         }
         print_parts(
             &Parts {
-                title: &format!("# Briefing da {task} da {spec}"),
+                title: &format!("# Briefing da {}", task_ref::joined(task, spec, " da ")),
                 blocks: &sections,
-                command: &format!("vostok task brief {spec} {task}"),
+                command: &format!("vostok task brief {ids}"),
             },
             parte,
         )

@@ -3,10 +3,12 @@ use std::process::ExitCode;
 use clap::Parser;
 
 use vostok::cli::{self, Cli};
+use vostok::commands::quick::task_ref;
 
 fn main() -> ExitCode {
     restore_default_sigpipe();
-    match cli::run(Cli::parse()) {
+    let outcome = task_ref::expanded_args().and_then(|args| cli::run(Cli::parse_from(args)));
+    match outcome {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
             if let Some(code) = vostok::commands::cycle::outcome::exit_status(&error) {

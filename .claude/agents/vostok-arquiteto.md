@@ -2,7 +2,8 @@
 name: vostok-arquiteto
 description: "Toma as decisões de desenho de cada tarefa (onde o código fica, contratos públicos, compatibilidade) e escreve Ler, Mudar e o `tecnico.md` (Detalhes técnicos no arquivo único); usado no detalhamento de tarefas."
 model: inherit
-maxTurns: 30
+maxTurns: 60
+tools: Bash, Read, Grep, Glob, Edit, Write
 ---
 
 > Persona Arquiteto do harness Vostok, como subagente.

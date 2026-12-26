@@ -3,9 +3,9 @@ name: plan-tasks
 description: "Planeja as tarefas de uma especificação (spec) aprovada, com status approved. Cria um plano para revisão em work/plans/, com a visão geral, a tabela de tarefas, as dependências, os IDs cobertos e o perfil de execução de cada tarefa, calculado pelo vostok. Use quando o usuário pedir para planejar, propor, granularizar ou quebrar em tarefas uma spec aprovada. Não use para ajustar um plano existente (skill adjust-plan) nem para aprová-lo (skill approve-plan)."
 allowed-tools: Read Edit Glob Bash(vostok *)
 metadata:
-  version: "1.0.0"
+  version: "1.3.0"
   author: "Victor Batalha"
-  scripts: "vostok context load, vostok spec list, vostok plan create, vostok plan score, vostok plan validate, vostok review brief"
+  scripts: "vostok context load, vostok spec list, vostok plan create, vostok plan score, vostok plan validate, vostok review brief, vostok project status"
   templates: "templates/plan/plan.md"
 ---
 
@@ -39,9 +39,13 @@ Esta skill atua como Planejador, carregada(s) no passo 1 pelo `vostok context lo
 [plan-tasks-05]: Nunca edite o front-matter, a seção "Perfis de execução" nem o "Histórico de ajustes" do plano.
 [plan-tasks-06]: Todo ID da spec que precisa de cobertura (RF e CT em `feature`, `improvement` e `fix`; PQ em `study`; S em `analysis`) é coberto por pelo menos uma tarefa. CB pode ser citado em "Cobre" como cobertura opcional.
 [plan-tasks-07]: Não crie arquivos de tarefa. Eles só existem depois que o usuário aprova o plano (skill `approve-plan`).
-[plan-tasks-08]: Indique na coluna "Persona" a persona que executa cada tarefa, pela [tabela de personas](#tabela-de-personas).
+[plan-tasks-08]: Indique na coluna "Persona" a persona que executa cada tarefa, pela [tabela de personas](references/formatos.md#tabela-de-personas).
 [plan-tasks-09]: Divida o trabalho para permitir paralelismo, mesmo que o usuário execute em sequência: dependência só quando uma tarefa precisa do resultado de outra, e tarefas que podem rodar juntas não dividem arquivos sem necessidade (RF-15).
 [plan-tasks-10]: Nunca aplique sem o usuário a correção do revisor que cria ou remove tarefa de forma que mude o escopo da spec, ou que mude a cobertura de um critério de aceite.
+
+## Sob o aval
+
+Vale só com o aval da condução autônoma dado pelo usuário. As instruções ficam no bloco "# Sob o aval" que o `vostok context load --skill plan-tasks` imprime quando há aval ativo, com os itens numerados que as regras desta skill citam. Sem o aval, a skill segue como nas regras acima.
 
 ## Checklist
 
@@ -78,6 +82,8 @@ Use a spec sem perguntar em qualquer um destes casos:
 - O pedido vem logo depois de a spec ser aprovada nesta conversa.
 - Existe uma única candidata, mesmo que outras specs aprovadas já tenham plano.
 
+Sob o aval, a spec é a que está em condução, pelo ID; outra candidata nunca é planejada por ser a única (seção [Sob o aval](#sob-o-aval)).
+
 Nos demais casos:
 
 1. Nenhuma candidata: **PARE** e informe que não há specs aprovadas sem plano atualizado.
@@ -86,6 +92,8 @@ Nos demais casos:
 Spec citada com outro status: **PARE** e informe o status atual. `draft` ou `refined` precisam ser refinadas e aprovadas antes; `planned` já tem tarefas: crie o plano de extensão (passo 3) quando o pedido é acrescentar tarefas ou a reaprovação indicou `vostok plan extend`.
 
 Spec citada com plano atualizado: **PARE** e informe que o plano já existe, com o caminho, sem alterá-lo. Não inicie um ajuste ([plan-tasks-02]).
+
+Spec com `parent` no front-matter: antes de criar o plano, execute `vostok project status <PRJ_ID>` e leia `vostok/work/projects/<PRJ_ID>/projeto.md` e `correlacao.md`. Os contratos que a spec produz para as specs irmãs entram nas tarefas, e nenhuma tarefa depende de tarefa de outra spec.
 
 ### 3. Criar o plano
 
@@ -101,12 +109,12 @@ O comando cria o plano a partir do template e recusa specs que não estão aprov
 
 ### 4. Preencher o plano
 
-Leia a spec aprovada inteira e o plano criado. Substitua as variáveis `#{...}`:
+Leia a spec aprovada inteira, o plano criado e [references/formatos.md](references/formatos.md), com os formatos das tabelas. Substitua as variáveis `#{...}`:
 
 - **`#{PLAN_OVERVIEW}`:** um ou dois parágrafos em prosa: como o trabalho foi dividido, a ordem sugerida e o que pode ser feito em paralelo.
-- **`#{PLAN_TASKS}`:** uma linha por tarefa, na [tabela de tarefas](#tabela-de-tarefas).
-- **`#{PLAN_COMPONENTS}`:** uma linha por tarefa, na [tabela de componentes](#tabela-de-componentes), com os caminhos de "Componentes afetados" da spec que ela assume, ou `-`. Todo componente da spec fica em pelo menos uma tarefa.
-- **`#{PLAN_FACTS}`:** uma linha por tarefa, na [tabela de fatos](#tabela-de-fatos).
+- **`#{PLAN_TASKS}`:** uma linha por tarefa, na [tabela de tarefas](references/formatos.md#tabela-de-tarefas).
+- **`#{PLAN_COMPONENTS}`:** uma linha por tarefa, na [tabela de componentes](references/formatos.md#tabela-de-componentes), com os caminhos de "Componentes afetados" da spec que ela assume, ou `-`. Todo componente da spec fica em pelo menos uma tarefa.
+- **`#{PLAN_FACTS}`:** uma linha por tarefa, na [tabela de fatos](references/formatos.md#tabela-de-fatos).
 
 Para dividir o trabalho:
 
@@ -157,76 +165,21 @@ Com a tabela de achados do revisor:
 2. Aplique no plano as correções com "Muda o escopo" igual a `não`, sem editar o front-matter, a seção "Perfis de execução" nem o "Histórico de ajustes" (regra plan-tasks-05).
 3. Valide com `vostok plan adjust validate <SPEC_ID>` e registre com `vostok plan adjust record <SPEC_ID> "<resumo>" --revisor`, que recalcula os perfis e as ondas. A correção que deixa o plano inválido e não se acerta pela mensagem da validação é desfeita e vai para o usuário.
 4. Num achado com uma parte que muda o escopo e outra que não, aplique só a segunda.
-5. As correções com `sim` não são aplicadas: vão para o usuário numa única pergunta, com o template `question`.
-6. Se aplicou alguma correção, dispare o revisor uma segunda vez; o que a segunda rodada ainda apontar vai para o usuário na resposta, sem terceira rodada. Com `Nenhum achado.`, não há segunda rodada.
+5. As correções com `sim` não são aplicadas: vão para o usuário numa única pergunta, com o template `question`. Sob o aval, o achado que muda o escopo segue o item 6 da seção [Sob o aval](#sob-o-aval).
+6. Se aplicou alguma correção, rode `vostok review brief plan <SPEC_ID> --rodada <N+1>`, com N a rodada que terminou (o roteiro mostra `- Rodada: N de M`). Com o roteiro, dispare o revisor de novo, com a mesma mensagem e a opção `--rodada`, e repita os itens 1 a 6. Com `Limite de M rodada(s) de revisão para plan atingido.`, não há nova rodada: o que a última rodada apontou e não foi aplicado vai para o usuário na resposta. Com `Nenhum achado.`, a revisão termina.
 
 ### 8. Responder ao usuário
 
 Responda com o template `completion`:
 
-- **O que foi feito:** o caminho do plano e o [resumo do plano](#resumo-do-plano). Se o plano foi recriado, informe o aviso do comando.
+- **O que foi feito:** o caminho do plano e o [resumo do plano](references/formatos.md#resumo-do-plano). Se o plano foi recriado, informe o aviso do comando.
 - **Revisão:** depois de "O que foi feito", as correções aplicadas pelo revisor, uma por linha, ou "Nenhum achado" ou "Revisão desligada"; e a pergunta das correções que mudam o escopo, se houver. O resumo do plano mostra a tabela depois das correções.
 - **Verificação:** os comandos executados e o resultado.
 - **Pendências:** informe que o plano pode ser ajustado (skill `adjust-plan`) ou aprovado (skill `approve-plan`), e que o perfil é a sugestão de modelo da tarefa.
+- **Versão:** Termine a resposta com a linha `Versão: <hash>` impressa pelo último `vostok plan validate` ou `vostok plan adjust record` da revisão, copiada sem mudar nem recalcular. Ela é a última linha, depois de qualquer pergunta.
 
 Esta resposta encerra a persona da skill: o chat volta à persona Coordenador.
 
 ## Formatos de resposta
 
-Respostas ao usuário usam os templates de `templates/responses/`. Formatos próprios desta skill:
-
-### Tabela de tarefas
-
-`Tipo` é `tarefa`, `historia` ou `bug`. Em "Persona", o nome da persona que executa a tarefa (como `desenvolvedor`) ou `-`. Sem dependências, use `-` em "Dependências"; sem espera de fechamento, `-` em "Fecha depois de", que vem logo depois de "Dependências". Deixe `-` em "Perfil" e em "Onda": o `vostok plan score` os preenche.
-
-```markdown
-| TASK-01 | Título curto | O que a tarefa entrega, em uma frase. | tarefa | desenvolvedor | - | - | - | - | - | RF-01, CT-01 |
-| TASK-02 | Título curto | O que a tarefa entrega, em uma frase. | historia | desenvolvedor | - | TASK-01 | - | - | - | RF-02, CT-02 |
-```
-
-### Tabela de personas
-
-```markdown
-| Persona | Quando usar |
-|---|---|
-| desenvolvedor | Implementação de código, configuração e testes. Padrão. |
-| ui-ux-designer | Tarefa com interface: telas, componentes visuais ou textos de interface. |
-| arquiteto | Estudo, desenho ou documento técnico, sem código de produção. |
-| qa | Tarefa só de testes, validação ou evidências. |
-```
-
-### Tabela de componentes
-
-Uma linha por tarefa, com os caminhos separados por vírgula, ou `-` quando a tarefa não assume componente da spec.
-
-```markdown
-| TASK-01 | `src/a.rs`, `src/b.rs` |
-| TASK-02 | - |
-```
-
-### Tabela de fatos
-
-Deixe `-` em "Arquivos a criar" e "Arquivos a alterar": o `vostok plan score` os calcula pelos componentes da tarefa. Informe só os demais campos, `sim` ou `não`.
-
-```markdown
-| TASK-01 | - | - | não | não | não |
-| TASK-02 | - | - | sim | não | sim |
-```
-
-### Resumo do plano
-
-A visão geral em prosa, a tabela de tarefas com os perfis e as ondas gravados, a lista dos arquivos em comum por onda (ou a informação de que não há nenhum) e a descrição de cada perfil usado, lida da seção "Perfis de execução" do plano.
-
-```markdown
-Visão geral do plano.
-
-| ID | Título | Persona | Perfil | Dependências | Fecha depois de | Onda | Cobre |
-|---|---|---|---|---|---|---|
-| TASK-01 | Título curto | desenvolvedor | mecanica | - | - | 1 | RF-01, CT-01 |
-
-Arquivos em comum por onda (executar em sequência):
-
-- onda 1: `caminho` (TASK-01, TASK-02)
-
-- **mecanica:** descrição do perfil.
-```
+Respostas ao usuário usam os templates de `templates/responses/`. Os formatos próprios desta skill (tabelas de tarefas, de personas, de componentes e de fatos, e o resumo do plano) estão em [references/formatos.md](references/formatos.md).

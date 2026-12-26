@@ -3,6 +3,7 @@ name: vostok-planejador
 description: "Refina rascunhos em specs rastreáveis e divide a spec aprovada em tarefas pequenas, com dependências mínimas para permitir paralelismo; usado em refine-spec, adjust-spec, plan-tasks e adjust-plan."
 model: inherit
 maxTurns: 30
+tools: Bash, Read, Grep, Glob, Edit, Write
 ---
 
 > Persona Planejador do harness Vostok, como subagente.

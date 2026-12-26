@@ -3,7 +3,7 @@ name: init-harness
 description: "Inicializa o harness num projeto: investiga o código (manifestos, configurações de lint e de teste, estrutura de pastas), propõe regras por categoria citando a origem de cada uma, pergunta numa única rodada o que não se aplica, quais regras valem e onde cada categoria é carregada, e grava só o confirmado em rules/project/ e no mapa de contexto. Numa reexecução, mostra o que mudaria e altera só o que o usuário confirmar. Use quando o usuário pedir para inicializar o harness, levantar as regras do projeto, configurar as regras ou rodar o init."
 allowed-tools: Read Write Glob Grep Bash(vostok *)
 metadata:
-  version: "1.0.0"
+  version: "1.1.0"
   author: "Victor Batalha"
   scripts: "vostok context load, vostok rules detect, vostok rules preview, vostok rules write, vostok rules load, vostok rules validate"
   templates: "templates/rules/category.md templates/responses/question.md templates/responses/completion.md templates/responses/blocker.md"
@@ -27,12 +27,13 @@ Levanta as regras do projeto a partir do que o código mostra, confirma com o us
 ## Regras
 
 [init-harness-01]: Investigue o projeto antes de perguntar. Toda regra proposta a partir do código cita a origem; regra sem origem é pergunta ao usuário, nunca afirmação.
-[init-harness-02]: Uma única rodada de perguntas, com o template `question`, com tudo junto: o que não se aplica, as regras de cada categoria e o carregamento de cada uma.
+[init-harness-02]: Uma única rodada de perguntas, com o template `question`, com tudo junto: o que não se aplica, as regras de cada categoria e o carregamento de cada uma. A única mensagem a mais é a confirmação da versão do passo 5, sem perguntas novas.
 [init-harness-03]: Grave só o que o usuário confirmar. Sem confirmação, não grave, não altere e não registre nada.
 [init-harness-04]: Categoria que o usuário disser que não se aplica não ganha arquivo nem entrada no mapa.
 [init-harness-05]: Não crie regra que não veio do código nem de uma resposta do usuário.
 [init-harness-06]: Grave categorias e carregamento só pelos comandos `vostok rules write` e `vostok rules load`. Não edite `rules/project/*.md` nem o `config/context.yml` à mão.
 [init-harness-07]: Não faça commit nem stage ([agent/boundaries-01], [agent/boundaries-02]).
+[init-harness-08]: O `--version` do `rules write` leva a última versão mostrada ao usuário para a categoria, com o mesmo arquivo de regras do `preview`. Nunca calcule nem invente uma versão, e nunca use a que o usuário não viu.
 
 ## Checklist
 
@@ -81,33 +82,42 @@ Percorra as oito categorias base, na ordem: `architecture`, `stack`, `code-style
 
 Acrescente categorias extras pelo que a investigação encontrou (`api`, `database`, `frontend` e outras), sempre com a origem. Sinal sem regra concreta não vira categoria.
 
-Para uma categoria que já existe, monte o arquivo de regras só com o que mudaria (regras novas e `remover: NN`) e veja o efeito:
+Para cada categoria, monte o arquivo de regras (numa que já existe, só com o que mudaria: regras novas e `remover: NN`) e veja o efeito:
 
 ```bash
 vostok rules preview <categoria> <arquivo-de-regras>
 ```
 
-O arquivo de regras é temporário (`mktemp`), fora do projeto, e tem uma regra por linha. Linhas opcionais: `titulo: <título>`, `proposito: <frase>` e `remover: NN`.
+O arquivo de regras é temporário (`mktemp`), fora do projeto, e tem uma regra por linha. Linhas opcionais: `titulo: <título>`, `proposito: <frase>` e `remover: NN`. Guarde o arquivo e a linha `Versão:` impressa de cada categoria: o passo 5 usa os dois.
 
 ### 4. Rodada de perguntas
 
 **PARE.** Envie uma única mensagem com o template `question`, uma pergunta por assunto:
 
 1. Quais categorias **não se aplicam** (as oito base e as extras propostas).
-2. Para cada categoria que se aplica, as regras propostas com a origem, para o usuário aceitar, cortar ou acrescentar. Numa categoria existente, mostre o que mudaria (saída do `vostok rules preview`).
+2. Para cada categoria que se aplica, as regras propostas com a origem, para o usuário aceitar, cortar ou acrescentar. Mostre o que seria gravado (saída do `vostok rules preview`).
 3. Para cada categoria, **onde é carregada**: sempre (`required`) ou em quais skills do mapa (liste as skills existentes do catálogo).
+
+Termine a resposta com a linha `Versão: <hash>` de cada categoria mostrada, uma por linha, no formato `Versão: <hash> (<categoria>)`, com o valor impresso pelo `preview`.
 
 Se uma resposta ficar em aberto, a categoria correspondente não é gravada e a pendência vai na resposta final. Não faça uma segunda rodada. Se o usuário não confirmar nada, **nenhum arquivo é alterado**: pule para o passo 8.
 
 ### 5. Gravar o confirmado
 
-Para cada categoria confirmada, escreva o arquivo de regras temporário só com as regras aceitas e execute:
+Para cada categoria confirmada ([init-harness-08]):
+
+- **Aceita como mostrada:** use o mesmo arquivo de regras do `preview` e a versão mostrada.
+- **Sem a versão mostrada na conversa** (o usuário cortou ou acrescentou regra, não houve `preview` ou a conversa foi compactada): escreva o arquivo de regras só com as regras aceitas e execute `vostok rules preview <categoria> <arquivo-de-regras>`. Depois **PARE** e, numa única mensagem para todas essas categorias, com o template `question`, mostre o que seria gravado, termine com as linhas `Versão: <hash> (<categoria>)` e pergunte se confirma. Só grave depois da resposta.
+
+Execute:
 
 ```bash
-vostok rules write <categoria> <arquivo-de-regras>
+vostok rules write <categoria> <arquivo-de-regras> --version <hash>
 ```
 
-O comando cria o arquivo pelo template, numera os IDs e, numa categoria existente, acrescenta as regras novas, marca as removidas e não repete as que já estão lá. Não grave as categorias que não se aplicam. Se o comando recusar, **PARE** e responda com o template `blocker`.
+Com a recusa `a versão <hash> não é a atual`, o arquivo ou a categoria mudou depois de mostrado: rode o `preview` de novo, mostre a mudança, terminando com a versão nova, e pergunte outra vez.
+
+O comando cria o arquivo pelo template, numera os IDs e, numa categoria existente, acrescenta as regras novas, marca as removidas e não repete as que já estão lá. Não grave as categorias que não se aplicam. Em outra recusa, **PARE** e responda com o template `blocker`.
 
 ### 6. Registrar o carregamento
 

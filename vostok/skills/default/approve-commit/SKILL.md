@@ -1,11 +1,11 @@
 ---
 name: approve-commit
-description: "Faz commits a pedido do usuário, já liberados, e libera ou desfaz os commits apontados pela verificação de commits (vostok commit check): commits feitos sem liberação, pelo agente ou pelo próprio usuário. Liberar grava o estado atual do repositório como referência; desfazer remove os commits novos da branch atual mantendo as alterações na pasta de trabalho. Use quando o usuário pedir para fazer commit, ou para liberar, aprovar, aceitar, desfazer ou reverter os commits apontados."
+description: "Faz commits a pedido do usuário, já liberados, e libera ou desfaz os commits apontados pela verificação de commits (vostok commit check): commits feitos sem liberação, pelo agente ou pelo próprio usuário. Liberar grava o estado atual do repositório como referência; desfazer remove os commits novos da branch atual mantendo as alterações na pasta de trabalho. Use quando o usuário pedir para fazer commit, ou para liberar, aprovar, aceitar, desfazer ou reverter os commits apontados. Vale também para a tarefa avulsa QT-NNN."
 allowed-tools: Read Bash(vostok *)
 metadata:
-  version: "1.0.0"
+  version: "1.1.0"
   author: "Victor Batalha"
-  scripts: "vostok context load, vostok commit check, vostok commit show, vostok commit approve, vostok commit revert, vostok commit commit"
+  scripts: "vostok context load, vostok commit check, vostok commit show, vostok commit approve, vostok commit revert, vostok commit commit, vostok task commit propose, vostok task commit apply"
   templates: "templates/responses/question.md templates/responses/completion.md"
 ---
 
@@ -22,12 +22,17 @@ metadata:
 
 ## Regras
 
-[approve-commit-01]: Só execute esta skill a pedido do usuário, numa mensagem dele posterior à que mostrou os commits. Nunca libere nem desfaça na mesma resposta em que os commits foram apontados.
+[approve-commit-01]: Só execute esta skill a pedido do usuário, numa mensagem dele posterior à que mostrou os commits. Nunca libere nem desfaça na mesma resposta em que os commits foram apontados. Sob o aval da própria spec, o Coordenador commita pela seção [Sob o aval](#sob-o-aval) só os arquivos dessa spec, com `vostok commit commit`, e o push só com `push: true` em `external_effects`, registrado com `--efeito push` ([agent/boundaries-05]).
 [approve-commit-02]: O pedido tem que dizer o que fazer: liberar ou desfazer. "Ok", "segue" ou um pedido sobre outro assunto não são liberação; na dúvida, pergunte (passo 3).
 [approve-commit-03]: Nunca edite nem apague o arquivo de referência. Só o comando o altera.
 [approve-commit-04]: Desfaça só pelo `vostok commit revert`. Se ele recusar, não use `git reset`, `git revert` nem outro comando: mostre o motivo e deixe a decisão com o usuário.
-[approve-commit-05]: Commite só pelo `vostok commit commit` e só quando a mensagem do usuário pedir commit. Nunca use `git commit`, `git commit-tree` nem outro comando que crie commits.
+[approve-commit-05]: Commite só pelo `vostok commit commit` ou, com a proposta de tarefas concluídas, pelo `vostok task commit apply`, e só quando a mensagem do usuário pedir commit. Nunca use `git commit`, `git commit-tree` nem outro comando que crie commits. Sob o aval da própria spec, o Coordenador commita pela seção [Sob o aval](#sob-o-aval) só os arquivos dessa spec, com `vostok commit commit`, e o push só com `push: true` em `external_effects`, registrado com `--efeito push` ([agent/boundaries-05]).
 [approve-commit-06]: O commit tem só o que o usuário pediu. Não coloque em stage nem passe caminhos fora do pedido; na dúvida sobre o escopo, pergunte antes de commitar.
+[approve-commit-07]: Tarefa avulsa concluída (`QT-NNN`): a proposta é `vostok task commit propose QT-NNN` e a aplicação é `vostok task commit apply QT-NNN --commit <K> --versao <hash> --pedido "<palavras do usuário>"`, sem lista de tarefas nem `--onda`.
+
+## Sob o aval
+
+Vale só com o aval da condução autônoma dado pelo usuário. As instruções ficam no bloco "# Sob o aval" que o `vostok context load --skill approve-commit` imprime quando há aval ativo, com os itens numerados que as regras desta skill citam. Sem o aval, a skill segue como nas regras acima.
 
 ## Checklist
 
@@ -87,7 +92,23 @@ Execute `vostok commit check` e confirme que ele passa. Responda com o template 
 
 ## Fazer commits
 
-Um commit por chamada, com a mensagem pela entrada padrão. Para commits atômicos, chame uma vez por grupo de arquivos:
+Commit de tarefas `done` (uma onda, a spec ou as tarefas citadas): use a proposta da CLI, que calcula os commits e os arquivos pelas tarefas concluídas, no lugar de montar os grupos à mão. Execute:
+
+```bash
+vostok task commit propose <SPEC_ID> [TASK_ID...] [--onda N]
+```
+
+O comando imprime os commits propostos, os arquivos de cada um, o que ficou de fora e a `Versão:` da proposta. Mostre a proposta ao usuário com o template `question` e, com o ok dele, execute para cada commit, com a mensagem pela entrada padrão:
+
+```bash
+vostok task commit apply <SPEC_ID> [TASK_ID...] [--onda N] --commit <K> --versao <hash> --pedido "<palavras do usuário>" <<'MSG'
+tipo(escopo): mensagem
+MSG
+```
+
+Só aplica a proposta que o usuário viu: se a proposta mudou, o comando recusa; rode o `propose` de novo e mostre outra vez. Siga a linha `Próximo:` que o comando imprime; com `Parar:` e uma recusa, **PARE** e responda com o template `blocker`. Sob o aval que cobre as tarefas, o `apply` dispensa o `--pedido`.
+
+Commit de arquivos que não vêm de tarefas concluídas: um commit por chamada, com a mensagem pela entrada padrão. Para commits atômicos, chame uma vez por grupo de arquivos:
 
 ```bash
 vostok commit commit caminho/a caminho/b <<'MSG'
@@ -96,5 +117,7 @@ MSG
 ```
 
 Com caminhos, relativos à raiz do projeto, o comando commita só eles, com o conteúdo atual da pasta de trabalho, inclusive arquivos novos e removidos. Sem caminhos, commita o que está em stage, para quando um arquivo precisa ser dividido entre commits. O comando recusa se já houver commits sem liberação: nesse caso, siga os passos 2 a 5 antes. Se ele recusar por outro motivo, **PARE** e responda com o template `blocker`.
+
+Para repassar opções ao `git commit`, escreva-as depois de `--`: `vostok commit commit <caminhos> -- <opções>`, como `vostok commit commit caminho/a -- --no-verify`. Uma opção com valor vai na forma `--opção=valor`. O comando recusa, antes do commit, as opções que conflitam com ele, como `--amend`, `-m` e `-a`. Só repasse uma opção que o usuário pediu, inclusive sob o aval: um hook que falha é uma parada, nunca motivo para usar `--no-verify` por conta própria.
 
 Depois do último commit, execute `vostok commit check` e responda com o template `completion`, com os commits feitos (hash e mensagem).

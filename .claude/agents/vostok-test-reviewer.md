@@ -3,6 +3,7 @@ name: vostok-test-reviewer
 description: "Revisa os testes automatizados (cargo test, Vitest com Testing Library) quanto à cobertura de cada RF, CB e CT e à ausência de falso positivo; usado no detalhamento de tarefas e na revisão da diff depois do check."
 model: inherit
 maxTurns: 30
+tools: Bash, Read, Grep, Glob, Edit, Write
 ---
 
 > Persona Revisor de Testes do harness Vostok, como subagente.

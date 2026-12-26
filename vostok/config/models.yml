@@ -19,3 +19,18 @@ profiles:
 #   julgamento:
 #     claude-code: sonnet
 overrides:
+
+# Turnos máximos de cada persona nas definições de subagente do Claude Code (`maxTurns`), de 1 a 500.
+# Persona sem entrada usa 30. O valor chega às definições no próximo `vostok update`. Ex.:
+#   max_turns:
+#     revisor: 45
+max_turns:
+  revisor: 45
+  planejador: 30
+  arquiteto: 60
+  engenheiro: 60
+  qa-lead: 30
+  test-reviewer: 30
+  desenvolvedor: 60
+  ui-ux-designer: 60
+  qa: 30

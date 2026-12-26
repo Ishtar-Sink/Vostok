@@ -17,6 +17,7 @@ status:
   executed: executed
   queued: queued
   awaiting_review: awaiting_review
+  cancelled: cancelled   # tarefa cancelada com motivo (vostok task cancel)
 
 # Máximo de falhas nos testes antes de a tarefa ficar bloqueada ([agent/anti-loop-02]).
 max_attempts: 2
@@ -156,6 +157,11 @@ evidence_optional_fields:
   - Cobre
   - Onde olhar
   - Reproduzir
+  - Objetivo
+  - Feito
+  - Deve
+  - Falha se
+  - Bordas
 
 # Persistência das evidências no projeto (`vostok task persist`). Com `persist_dir` vazio, ela fica
 # desligada e a conclusão funciona como antes. O caminho parte da raiz do projeto, com <SPEC> e <TASK>
@@ -284,7 +290,7 @@ task_evidence_dir: evidencias
 task_folder_template_dir: task
 
 # Tipos de evidência que exigem aval do usuário. Ausente: todos. Lista vazia: nenhum.
-evidence_review_kinds: [automática, "automática, da verificação", diff, print]
+evidence_review_kinds: [print]
 
 evidence_title_field: Título
 
@@ -292,3 +298,30 @@ evidence_title_max: 60
 
 # O que a impressão da rodada da Verificação compara para reaproveitá-la: mudar (arquivos de "Mudar"), arvore (árvore do projeto, sem a pasta de trabalho do harness) ou nunca (sem reaproveitamento).
 verification_reuse: mudar
+
+# Reaproveitamento das evidências pela chave (comando e entradas): ligado ou desligado. Ausente: ligado.
+evidence_reuse: ligado
+
+# Espaço das pastas de build, medido por vostok build space e conferido no fim de cada onda.
+build_space:
+  # Limite, em GB, da soma das pastas de build do checkout e das worktrees do git.
+  limit_gb: 20
+  # Pastas de build, cada uma com `path` (relativo à raiz do projeto) e `clean` (comando de limpeza,
+  # rodado na raiz do checkout). Vazia: cada `target` ao lado de um Cargo.toml, limpa com cargo clean.
+  dirs: []
+
+# Detalhamento por dependências, passada única por perfil e modelo do perfil (SPEC-109).
+detail_by_dependency: true
+
+detail_single_pass: [mecanica, padrao]
+
+detail_model_by_profile: true
+
+detail_tasks_per_subagent: 2     # tarefas por subagente de passada única
+
+detail_brief_window: 40          # linhas do intervalo de cada trecho
+
+# ID da tarefa avulsa. Ex.: QT-001.
+quick_id:
+  prefix: QT
+  digits: 3

@@ -3,6 +3,7 @@ name: vostok-desenvolvedor
 description: "Executa uma tarefa aprovada seguindo os passos: baseline, testes e depois código, sem commit nem stage; usado em execute-task, inclusive como subagente de uma onda."
 model: inherit
 maxTurns: 60
+tools: Bash, Read, Grep, Glob, Edit, Write
 ---
 
 > Persona Desenvolvedor do harness Vostok, como subagente.

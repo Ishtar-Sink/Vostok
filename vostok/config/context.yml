@@ -4,7 +4,8 @@
 # Pastas (carregadas por inteiro) e arquivos específicos, relativos à raiz do harness,
 # na ordem em que aparecem aqui.
 required:
-  - context
+  - context/connectors.md
+  - context/glossario.md
   - rules/agent
   - rules/project/language.md
   - templates/responses
@@ -19,7 +20,7 @@ required:
 skills:
   adjust-plan:
     - config/tasks.yml
-    - skills/default/plan-tasks/SKILL.md
+    - skills/default/plan-tasks/references/formatos.md
   adjust-spec:
     - rules/project/naming-convention.md
     - skills/default/refine-spec/references/sections.md
@@ -27,7 +28,7 @@ skills:
     - rules/project/stack.md
   adjust-task:
     - config/tasks.yml
-    - skills/default/approve-plan/SKILL.md
+    - skills/default/approve-plan/references/formatos.md
   approve-plan:
     - config/tasks.yml
     - rules/project/architecture.md
@@ -77,17 +78,34 @@ skills:
     - rules/project/development-methodology.md
   report-harness-bug: []
   validate-harness-bug: []
-  suggest-harness-improvement:
-    - config/main.yml
-    - templates/suggestion/improvement.md
-  suggest-harness-feature:
-    - config/main.yml
-    - templates/suggestion/feature.md
   triage-harness-issue: []
   customize-documents:
     - config/documents.yml
   review-evidence:
-    - rules/agent/writing.md
-    - context/glossario.md
     - config/tasks.yml
   update-vostok-projects: []
+  cancel-spec:
+    - config/specs.yml
+  create-project:
+    - templates/project/projeto.md
+    - templates/project/insumos.md
+  decompose-project:
+    - config/hierarchy.yml
+    - templates/project/decomposicao.md
+  adjust-project:
+    - templates/project/decomposicao.md
+  approve-project:
+    - config/hierarchy.yml
+  refine-project:
+    - rules/project/naming-convention.md
+    - skills/default/refine-spec/references/sections.md
+    - templates/project/correlacao.md
+  cancel-task:
+    - config/tasks.yml
+  suggest-harness:
+    - config/main.yml
+  publish-version:
+    - rules/project/release-local.md
+  create-task:
+    - config/tasks.yml
+    - skills/default/approve-plan/references/formatos.md

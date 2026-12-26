@@ -1,0 +1,31 @@
+# Mapas de revisão por persona.
+#
+# diff_reviewers: personas que revisam a diff de uma tarefa executada.
+#   quando: padrões de caminho dos arquivos de "Mudar" (`*` qualquer sequência,
+#     `?` um caractere; sem `/`, o padrão compara só com o nome do arquivo).
+#   momento: after_check (padrão), logo depois do `vostok task check`, ou
+#     before_done, antes de a tarefa ser marcada como done.
+#   bloqueia: false (padrão) ou true; com true, um achado de severidade
+#     "bloqueia" impede a finalização até ser decidido.
+#
+# load_personas: personas carregadas no detalhamento e na execução da tarefa.
+#   quando: padrões de caminho, como em diff_reviewers.
+#   etapas: approve-plan, execute-task ou as duas (padrão).
+#
+# A persona é procurada em personas/<nome>.md e em personas/custom/<nome>.md.
+# Sem este arquivo, ou com load_personas vazio, vale o ui-ux-designer abaixo.
+#
+# Exemplo de diff_reviewers:
+#
+# diff_reviewers:
+#   performance-mobile:
+#     quando: ["*.kt", "*.swift", "*.cpp", "*.h", "*.tsx"]
+#     momento: after_check
+#     bloqueia: true
+
+diff_reviewers:
+
+load_personas:
+  ui-ux-designer:
+    quando: ["*.html", "*.css", "*.scss", "*.tsx", "*.jsx", "*.vue", "*.svelte"]
+    etapas: [approve-plan, execute-task]

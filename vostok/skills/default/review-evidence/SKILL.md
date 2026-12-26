@@ -1,11 +1,11 @@
 ---
 name: review-evidence
-description: "Trata de uma vez o lote de tarefas cujas evidências o usuário conferiu: monta o lote com vostok task reviews, pergunta uma única vez pelo que ficou sem decisão, finaliza em sequência as tarefas aceitas pelos passos da finish-task, corrige as recusadas pelos passos da execute-task e responde com a tabela do lote. Use quando o usuário avisar que conferiu evidências no painel, como \"conferi\", \"conferi a TASK-03 e a TASK-05\" ou \"conferi a SPEC-052\", para tratar o lote de tarefas de uma vez."
+description: "Trata de uma vez o lote de tarefas cujas evidências o usuário conferiu: monta o lote com vostok task reviews, pergunta uma única vez pelo que ficou sem decisão, finaliza em sequência as tarefas aceitas pelos passos da finish-task, corrige as recusadas pelos passos da execute-task e responde com a tabela do lote. Use quando o usuário avisar que conferiu evidências no painel, como \"conferi\", \"conferi a TASK-03 e a TASK-05\" ou \"conferi a SPEC-052\", para tratar o lote de tarefas de uma vez. Vale também para a tarefa avulsa QT-NNN."
 allowed-tools: Read Edit Write Glob Grep Bash
 metadata:
-  version: "1.0.0"
+  version: "1.2.0"
   author: "Victor Batalha"
-  scripts: "vostok context load, vostok task reviews, vostok task evidence, vostok task status"
+  scripts: "vostok context load, vostok task reviews, vostok task evidence, vostok task advance, vostok task wave advance, vostok task status"
   templates: "templates/responses/question.md templates/responses/blocker.md templates/responses/completion.md"
 ---
 
@@ -33,6 +33,8 @@ Esta skill atua como QA, carregada no passo 1 pelo `vostok context load`. Na cor
 [review-evidence-04]: Uma tarefa bloqueada (falha de teste, regressão ou critério sem comprovação) para só ela: as demais do lote seguem, e o bloqueio vai para a resposta (RN-04).
 [review-evidence-05]: Os passos e as regras da `finish-task` e da `execute-task` valem dentro do lote. Esta skill só os orquestra e não pula nenhum deles (RN-05).
 [review-evidence-06]: Não faça commit nem stage, e não finalize a spec. Commit e finalização da spec são pedidos separados do usuário.
+[review-evidence-07]: As marcas dos itens do `Deve:` são do usuário: registre só as que ele disse, item a item, e nunca marque por conta própria nem a partir de um aval genérico. A evidência sem `Deve:` é conferida como hoje, sem `--marcas` (RF-40, RF-42).
+[review-evidence-08]: Tarefa avulsa citada (`QT-NNN`): monte o lote com `vostok task reviews QT-NNN` e use só o ID dela onde esta skill escreve `<SPEC_ID> <TASK_ID>`. Não há onda, `wave advance` nem `vostok task status`: a resposta informa o status da avulsa.
 
 ## Checklist
 
@@ -66,14 +68,14 @@ Execute, com a spec e as tarefas citadas, se houver:
 vostok task reviews [SPEC_ID] [TASK_ID...]
 ```
 
-O comando imprime uma tabela por spec, com uma linha por tarefa: status, evidências a conferir, aceitas (com a origem) e recusadas (com a origem e o motivo). Ele já considera as decisões feitas no painel.
+O comando imprime uma tabela por spec, com uma linha por tarefa: status, evidências a conferir, aceitas (com a origem) e recusadas (com a origem e o motivo). Ele já considera as decisões feitas no painel. O fim da saída é o `Plano do lote`, com a ordem, a ação (`finalizar`, `corrigir`, `perguntar`, `aguardar` ou `fora do lote`) e o motivo de cada tarefa, que o comando calcula pelo status, pelas decisões de conferência e pelo `closes_after`.
 
 - Código de saída 2: há mais de uma spec em execução e nenhuma foi citada. **PARE** e pergunte qual, com o template `question`, uma opção por spec da lista do comando (FA-01).
 - `Nenhuma tarefa aguardando conferência.`: informe isso numa resposta curta e encerre (FA-02).
 
 ### 3. Separar as tarefas
 
-Com a tabela do passo 2, separe as tarefas do lote:
+A ação de cada tarefa vem do `Plano do lote` do passo 2; as definições abaixo explicam cada uma e valem para conferir o plano:
 
 - **Aceita:** coluna "A conferir" e coluna "Recusadas" com `-`.
 - **Recusada:** coluna "Recusadas" com algum item. Uma tarefa com recusa e evidência a conferir é recusada e também entra na pergunta do passo 4 (CB-02).
@@ -84,19 +86,27 @@ Com a tabela do passo 2, separe as tarefas do lote:
 
 Sem evidência a conferir no lote, pule para o passo 5.
 
-Faça uma única pergunta, com o template `question`, só pelas evidências da coluna "A conferir", agrupadas por tarefa no formato da `execute-task`: um bloco por tarefa (`TASK-NN — título`) e, em cada bloco, cada evidência pelo ID e pelo título (`EV-02 Menu da conta aberto a 1280 px`), com o que olhar nela (o subitem `Trecho`). Não anexe nem cole o arquivo: o usuário confere no painel.
+Faça uma única pergunta, com o template `question`, só pelas evidências da coluna "A conferir", agrupadas por tarefa no formato da `execute-task`: um bloco por tarefa (`TASK-NN — título`) e, em cada bloco, cada evidência pelo ID e pelo título (`EV-02 Menu da conta aberto a 1280 px`), com o que olhar nela (o subitem `Trecho`). Na evidência que tem os subitens `Objetivo:`, `Feito:`, `Deve:`, `Falha se:` ou `Bordas:`, mostre também cada um que ela tem, em linha própria: o objetivo, o que foi feito, os itens do `Deve:` com a numeração do arquivo (1, 2, 3...), o que conta como falha e os casos de borda; o subitem que a evidência não tem fica de fora. Não anexe nem cole o arquivo: o usuário confere no painel.
 
 Com a resposta:
 
-- Evidência aceita: `vostok task evidence <SPEC_ID> <TASK_ID> --reviewed <EV-NN> --motivo "<palavras do usuário>"`.
-- Evidência recusada: `vostok task evidence <SPEC_ID> <TASK_ID> --rejected <EV-NN> --motivo "<motivo do usuário>"`. A tarefa passa a ser recusada.
+- Evidência aceita, sem `Deve:`: `vostok task evidence <SPEC_ID> <TASK_ID> --reviewed <EV-NN> --motivo "<palavras do usuário>"`.
+- Evidência recusada, sem `Deve:`: `vostok task evidence <SPEC_ID> <TASK_ID> --rejected <EV-NN> --motivo "<motivo do usuário>"`. A tarefa passa a ser recusada.
+- Evidência aceita, com `Deve:`: o usuário diz a marca de cada item, `ok`, `falhou` ou `na` (não se aplica), e o aceite pede todos os itens marcados e nenhuma com `falhou`. Grave com `vostok task evidence <SPEC_ID> <TASK_ID> --reviewed <EV-NN> --marcas "1:ok,2:na" --motivo "<palavras do usuário>"`, no formato `item:marca` separado por vírgula (por exemplo `--marcas "1:ok,2:falhou,3:na"`), num comando por evidência. Falta de marca no aceite: pergunte as marcas que faltam com o template `question`, sem registrar nada.
+- Evidência recusada, com `Deve:`: marque o que o usuário disse e grave com `vostok task evidence <SPEC_ID> <TASK_ID> --rejected <EV-NN> --marcas "1:ok,2:falhou" --motivo "<motivo do usuário>"`; o comando grava o motivo começando pelos itens que falharam. A tarefa passa a ser recusada.
 - O usuário diz que conferiu no painel: rode o `vostok task reviews` do passo 2 de novo e separe as tarefas outra vez, sem registrar nada.
-- Aval genérico ("pode marcar", "tudo certo"): confirme com o template `question` a quais tarefas e evidências ele vale antes de registrar, como na `execute-task`.
+- Aval genérico ("pode marcar", "tudo certo"): confirme com o template `question` a quais tarefas e evidências ele vale antes de registrar, como na `execute-task`. Na evidência com `Deve:`, o aval genérico não basta: pergunte as marcas dos itens.
 - Tarefa que a resposta não citou: fica como `aguardando decisão` e não é tratada neste pedido (CB-04).
 
 ### 5. Finalizar as aceitas
 
-Finalize cada tarefa aceita, uma por vez, na ordem dos IDs, pelos passos 3 a 8 da `finish-task`: testes, regressão, evidências, persistência, critérios, documentos da tarefa e conclusão.
+Finalize as tarefas aceitas na ordem do `Plano do lote`, uma por vez, com o comando abaixo, que roda os passos 3 a 8 da `finish-task` (testes, regressão, evidências, persistência, critérios e conclusão) e para onde eles pedem o agente ou o usuário:
+
+```bash
+vostok task advance <SPEC_ID> <TASK_ID> --pedido "<palavras do usuário>"
+```
+
+Siga a linha `Próximo:` que o comando imprime e rode o comando de novo depois de cada parada; os documentos da tarefa e a revisão da diff seguem a `finish-task`. Com o lote sendo a onda inteira, `vostok task wave advance <SPEC_ID> <N> --pedido "<palavras do usuário>"` faz o mesmo com todas as tarefas prontas num só comando.
 
 - Espera de fechamento (`closes_after`): se a tarefa esperada está no lote, finalize-a antes. Se ela não está no lote ou não pode ser finalizada, a tarefa que espera fica como `aguardando decisão`, com a tarefa esperada no motivo (CB-03).
 - Tarefa que bloqueia (falha nos testes depois do máximo de tentativas, regressão ou critério sem comprovação): pare só ela, guarde o bloqueio para a resposta e siga para a próxima (RN-04, FA-03). Não retome nem aceite diferença sem a decisão do usuário.

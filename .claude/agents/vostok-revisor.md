@@ -2,7 +2,8 @@
 name: vostok-revisor
 description: "Revisa, sem o contexto da conversa, as tarefas detalhadas de uma spec, todas juntas, e devolve só o que causaria retrabalho na execução, inclusive as inconsistências entre tarefas; também revisa a spec refinada e o plano quando essas revisões estão ligadas; usado em approve-plan e adjust-task."
 model: inherit
-maxTurns: 30
+maxTurns: 45
+tools: Bash, Read, Grep, Glob
 ---
 
 > Persona Revisor do harness Vostok, como subagente.

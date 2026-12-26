@@ -1,0 +1,14 @@
+id: #{PROJECT_ID}
+title: "#{PROJECT_TITLE_YAML}"
+status: draft
+created_at: #{DATETIME}
+decomposition_hash: null
+approved_hash: null
+research: informados
+research_reason: null
+rounds:
+  decompose: 0
+  refine: 0
+  analyze: 0
+  refine_open: null
+autonomy: null

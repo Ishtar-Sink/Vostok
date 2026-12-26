@@ -3,9 +3,9 @@ name: approve-plan
 description: "Aprova o plano de tarefas de uma especificação (spec) aprovada. Cria um arquivo por tarefa na pasta de tarefas da spec, em work/tasks/, detalha cada uma com a execução para o agente (arquivos, passos, verificação) e a descrição para pessoas (resumo executivo, detalhes técnicos e card para board), remove o plano e marca a spec como planned. Use quando o usuário pedir para aprovar o plano de tarefas ou disser que aprova o plano."
 allowed-tools: Read Edit Glob Bash(vostok *)
 metadata:
-  version: "1.4.0"
+  version: "1.12.0"
   author: "Victor Batalha"
-  scripts: "vostok context load, vostok plan approve create-tasks, vostok plan approve validate, vostok plan approve mark-planned, vostok task load, vostok task status, vostok review brief"
+  scripts: "vostok context load, vostok plan validate, vostok plan approve create-tasks, vostok task detail ready, vostok task detail brief, vostok task detail validate, vostok plan approve validate, vostok plan approve mark-planned, vostok task load, vostok task status, vostok task rehearse, vostok review brief, vostok review personas"
   templates: "templates/task/task.md"
 ---
 
@@ -15,7 +15,7 @@ Transforma o plano de tarefas aprovado pelo usuário em arquivos de tarefa detal
 
 ## Persona
 
-Esta skill atua como Arquiteto, Engenheiro e QA Lead, mais UI/UX Designer nas tarefas com interface, carregada(s) no passo 1 pelo `vostok context load`. Ao terminar, inclusive numa parada, o chat volta à persona Coordenador; nenhum estado de persona ativa é gravado.
+Esta skill atua como Arquiteto, Engenheiro e QA Lead, mais as personas de `load_personas` (em `config/reviews.yml`) aplicáveis a cada tarefa, como o UI/UX Designer nas tarefas com interface, carregada(s) no passo 1 pelo `vostok context load`. Ao terminar, inclusive numa parada, o chat volta à persona Coordenador; nenhum estado de persona ativa é gravado.
 
 ## Termos
 
@@ -29,7 +29,7 @@ Esta skill atua como Arquiteto, Engenheiro e QA Lead, mais UI/UX Designer nas ta
 
 ## Regras
 
-[approve-plan-01]: Só aprove a pedido do usuário. Nunca aprove por iniciativa própria, nem como parte de outro fluxo.
+[approve-plan-01]: Só aprove a pedido do usuário ou sob o aval da própria spec, pela seção [Sob o aval](#sob-o-aval). Fora dele, nunca aprove por iniciativa própria, nem como parte de outro fluxo.
 [approve-plan-02]: Nunca aprove um plano sobre o qual tenha dúvida de ser o correto. Na dúvida, pergunte (passo 2).
 [approve-plan-03]: Não resolva impedimentos por conta própria. Responda com o template `blocker`; mudanças no plano são feitas pela skill `adjust-plan`.
 [approve-plan-04]: Nunca edite o plano, a spec nem o front-matter das tarefas. Nas tarefas, só substitua as variáveis `#{...}`.
@@ -40,7 +40,12 @@ Esta skill atua como Arquiteto, Engenheiro e QA Lead, mais UI/UX Designer nas ta
 [approve-plan-09]: Nos "Detalhes técnicos", cite os arquivos que a tarefa divide com outras da mesma onda, para o Coordenador executá-las em sequência.
 [approve-plan-10]: Recuse em "Concluída quando" o critério que só se comprova na finalização da spec (documentos finais, conferência dos critérios de aceite da spec, `vostok finalize`). Se nenhum critério de aceite da spec cobre o critério recusado, **PARE** e responda com o template `blocker`, propondo o ajuste da spec pela skill `adjust-spec`.
 [approve-plan-11]: Os critérios de "Concluída quando" dizem em palavras o que fica comprovado, com os IDs só no parêntese final, e cada "Como comprovar" traz o comando exato ou o lugar exato para conferir.
-[approve-plan-12]: Nunca aplique sem o usuário a correção do revisor que muda a cobertura da tarefa, o escopo ou um critério de aceite da spec.
+[approve-plan-12]: Nunca aplique sem o usuário a correção do revisor ou do ensaio que muda a cobertura da tarefa, o escopo ou um critério de aceite da spec. Sob o aval, o achado que muda o escopo segue o item 6 da seção [Sob o aval](#sob-o-aval).
+[approve-plan-13]: O `--version` leva a última versão mostrada ao usuário nesta conversa: a linha `Versão:` da resposta que mostrou o plano. Nunca calcule nem invente uma versão, e nunca use a que o usuário não viu.
+
+## Sob o aval
+
+Vale só com o aval da condução autônoma dado pelo usuário. As instruções ficam no bloco "# Sob o aval" que o `vostok context load --skill approve-plan` imprime quando há aval ativo, com os itens numerados que as regras desta skill citam. Sem o aval, a skill segue como nas regras acima.
 
 ## Checklist
 
@@ -84,15 +89,23 @@ Nos demais casos:
 
 ### 3. Criar as tarefas
 
-Se o plano não é de extensão e a pasta `vostok/work/tasks/<SPEC_ID>/` já existe, ou se é de extensão e a pasta de alguma tarefa dele já existe, uma aprovação anterior foi interrompida: não execute o `vostok plan approve create-tasks` e vá para o passo 4 com as tarefas existentes do plano.
+Se o plano não é de extensão e a pasta `vostok/work/tasks/<SPEC_ID>/` já existe, ou se é de extensão e a pasta de alguma tarefa dele já existe, uma aprovação anterior foi interrompida: não execute o `vostok plan approve create-tasks` e vá para o passo 4, que retoma só as tarefas listadas pelo `vostok task detail ready <SPEC_ID>`.
 
-Senão, execute:
+Senão, escolha a versão ([approve-plan-13]):
+
+- **Mostrada na conversa:** use a última versão mostrada ao usuário para este plano.
+- **Sem a versão mostrada na conversa** (conversa nova ou compactada): execute `vostok plan validate <SPEC_ID>`, **PARE**, mostre o resumo do plano (visão geral e tabela de tarefas), termine com a linha `Versão: <hash>` impressa e pergunte de novo, com o template `question`, se o usuário aprova. Só crie as tarefas depois da resposta.
+- **Sob o aval:** execute `vostok plan validate <SPEC_ID>` e use a versão impressa, no mesmo fluxo.
+
+Execute:
 
 ```bash
-vostok plan approve create-tasks <SPEC_ID>
+vostok plan approve create-tasks <SPEC_ID> --version <hash>
 ```
 
-O comando confere os impedimentos e cria um arquivo por tarefa, com o front-matter e os campos conhecidos do card. Se ele recusar, **PARE** e responda com o template `blocker`, com a mensagem do comando:
+Com a recusa `a versão <hash> não é a atual`, o plano mudou depois de mostrado: não repita com a versão nova por conta própria. Execute `vostok plan validate <SPEC_ID>`, mostre o resumo de novo, terminando com a versão nova, e pergunte outra vez.
+
+O comando confere os impedimentos e cria um arquivo por tarefa, com o front-matter e os campos conhecidos do card. Em outra recusa, **PARE** e responda com o template `blocker`, com a mensagem do comando:
 
 | Impedimento | Como resolver |
 |---|---|
@@ -105,95 +118,21 @@ O comando confere os impedimentos e cria um arquivo por tarefa, com o front-matt
 
 Num plano de extensão, detalhe só as tarefas do plano; as existentes não são lidas para mudança.
 
-Tarefa com interface (lista "Mudar" com arquivos `.html`, `.css`, `.scss`, `.tsx`, `.jsx`, `.vue`, `.svelte` ou telas e templates visuais): antes de detalhá-la, execute `vostok context load --skill approve-plan --persona ui-ux-designer` e inclua os critérios e as evidências visuais da persona. A tarefa com interface exige ao menos um `(print)` (ou manual de imagem), e o print é conferido pelo usuário na finalização.
+O detalhamento, inclusive o dos subagentes, escreve só `execucao.md`, `verificacao.md`, `criterios.md`, `executivo.md` e `tecnico.md`; nunca cria, edita nem regrava `estado.yml`, `registro.md` ou `README.md`, que são gravados só pelo vostok.
 
-Leia a spec aprovada e o plano. Para cada tarefa, investigue os arquivos do projeto que ela toca e substitua as variáveis `#{...}` de `execucao.md`, `verificacao.md` e `criterios.md` (no formato antigo, do arquivo único). Substitua também `#{TASK_EXECUTIVE}` (até 5 linhas, resultado na primeira frase e sem termos do harness, regra approve-plan-07) e `#{TASK_TECHNICAL}` (na **Forma do técnico**, com a abordagem, as decisões com alternativas, riscos, referências da spec e arquivos em comum com a onda, regra approve-plan-09): a aprovação recusa a tarefa com eles no template. Não escreva card nem README: o `vostok` os gera.
+**Tarefas a detalhar:** execute `vostok task detail ready <SPEC_ID>` e detalhe só as tarefas da lista "Prontas para detalhar"; as de "A detalhar, esperando dependências" ficam com as variáveis `#{...}` e são detalhadas depois, pela skill `finish-task`, quando todas as dependências delas ficarem `done`. Com `detail_by_dependency: false` em `config/tasks.yml`, o comando lista todas as tarefas do plano, como antes. Com `Nenhuma tarefa pronta para detalhar.`, siga para o passo 5. Para cada tarefa pronta, execute `vostok task detail brief <SPEC_ID> <TASK_ID>` e detalhe com as personas, o modelo e o comando de contexto que ele imprime: com `(passada única)`, um único subagente `vostok-engenheiro` detalha a tarefa; nos demais casos, o trio arquiteto, engenheiro e QA Lead. Dê a cada subagente de passada única no máximo `detail_tasks_per_subagent` tarefas, número que o briefing imprime em `Tarefas por subagente de passada única: N`; com mais tarefas prontas, dispare outro subagente para as seguintes.
 
-**Execução** (para o agente):
+**Pedido ao subagente:** a mensagem a cada subagente que detalha tarefas traz este recado: "Rode `vostok task detail brief <SPEC_ID> <TASK_ID>` e leia primeiro só os trechos que ele lista; leia além dos trechos quando a tarefa pedir e diga no retorno o que leu a mais. Investigue o que cada tarefa precisa e grave cada um dos cinco arquivos dela assim que ele fechar; valide com `vostok task detail validate <SPEC_ID> <TASK_ID>` ao gravar o último, antes de passar para a próxima tarefa; nunca encurte a investigação para gravar antes. Se parar antes de terminar, por qualquer motivo, devolva a linha `Parcial: <TASK_ID>: <o que falta>; ...` só com as tarefas ainda não gravadas." A mensagem ao subagente que revisa ou ajusta manda, numa parada antes do fim, devolver a mesma linha com cada tarefa e o que falta. Com a linha `Parcial:` no retorno, continue o mesmo subagente com uma mensagem que pede só as tarefas da linha e, em cada uma, só os arquivos que a linha cita, sem disparar outro, sem refazer os já gravados nem completar na própria sessão. Nunca rode o `vostok plan approve validate` antes de todos os subagentes voltarem sem a linha `Parcial:`.
 
-- **`#{TASK_READ}`:** lista de `` - `caminho` `` com o que ler antes de mudar: arquivos afetados, vizinhos que servem de exemplo e a spec. Para arquivo com mais de 400 linhas, o item cita a função, o teste ou a faixa de linhas que importam (`` - `caminho` (fn nome, teste nome) ``): quem executa lê por busca e trecho, nunca o arquivo inteiro.
-- **`#{TASK_CHANGE}`:** lista no formato `` - `caminho` (ação): motivo ``, com caminhos relativos à raiz do projeto e ação `criar`, `alterar` ou `remover`. `criar` só para caminhos que ainda não existem; as demais, só para caminhos existentes ou criados por uma tarefa de que esta depende, direta ou indiretamente.
-- **`#{TASK_STEPS}`:** passos numerados, na ordem, em formato fixo: cada passo com o caminho, a ação e a conferência, para que um modelo mais simples siga sem decidir nada. Decisões de desenho vão para os "Detalhes técnicos" do plano, não para os passos.
+Personas da tarefa (`load_personas` em `config/reviews.yml`): depois de escrever o "Mudar" de uma tarefa e antes dos passos, execute `vostok review personas <SPEC_ID> <TASK_ID>`. Para cada persona de `load_personas` listada com a etapa `approve-plan`, execute `vostok context load --skill approve-plan --persona <nome>` e inclua os critérios e as evidências da persona. Sem `config/reviews.yml`, o padrão executa `vostok context load --skill approve-plan --persona ui-ux-designer` nas tarefas com arquivos de interface (`.html`, `.css`, `.scss`, `.tsx`, `.jsx`, `.vue`, `.svelte`), como antes. Com o `ui-ux-designer` listado, a tarefa exige ao menos um `(print)` (ou manual de imagem), e o print é conferido pelo usuário na finalização. As personas de `diff_reviewers` listadas não mudam o detalhamento: elas revisam a diff na execução.
 
-  ```markdown
-  1. `apps/cli/src/commands/task.rs` (alterar): em `fn start`, marque `in_progress` antes do baseline. Confira: `cargo test --test task -- start_progress_`.
-  ```
-- **`#{TASK_BASELINE}`:** lista de `` - `comando` ``, ao menos um, com os comandos rodados antes da mudança e de novo depois, para comparar o resultado. O baseline detecta regressão: mede o que já existe, que a tarefa toca e não pode quebrar. Para cada `alterar` de "Mudar", inclua os testes, o lint e a checagem de tipos que cobrem esses arquivos, e as saídas atuais que eles produzem. Para cada `remover`, inclua o que referencia o caminho (build, imports, links). Meça isso e nunca a entrega da tarefa: nem os caminhos `criar` (o `vostok plan approve validate` recusa), nem o texto ou os testes que a tarefa acrescenta; quando a saída lista testes, filtre os nomes novos da tarefa e tire o resumo de contagem (`grep -v '^test result'` ou equivalente), que muda com os testes novos. Prefira comandos focados no que a tarefa toca à suíte inteira, e ordene saídas que mudam de ordem entre execuções. Só comandos estáveis: sem data, sem caminho temporário e sem nada que mude entre execuções. Na finalização, linhas novas com o mesmo código de saída não bloqueiam (acréscimo), salvo as que contêm um texto de `regression_alert` em `config/tasks.yml` (`FAILED`, `error`, `warning`, `panicked`); linha que some, saída reordenada ou código diferente bloqueiam. Um comando que a tarefa muda de propósito, como uma contagem que ela aumenta, leva o motivo: `` - `ls rules/agent | wc -l` (muda): o número de regras passa de 5 para 6 ``. Todo comando que mede algo que os passos renomeiam ou removem (um teste, uma função, um arquivo, uma linha da saída) também leva `(muda): motivo`, citando o que é renomeado ou removido: `` - `cargo test --test task -- start_ 2>&1 | grep '^test ' | sort` (muda): o teste start_antigo é renomeado para start_novo ``. A diferença aparece com o motivo sem bloquear; nunca use `(muda)` para esconder uma regressão.
-- **`#{TASK_VERIFY}`:** bloco `bash` com os comandos que comprovam a tarefa (testes, validações) e o resultado esperado. Os comandos são focados nos caminhos de "Mudar": a suíte inteira fica para a tarefa de integração. Rode cada comando de teste uma vez no planejamento e confira que ele seleciona só esse escopo e que os filtros e o reporter fazem efeito. Um comando cuja saída é evidência leva antes a linha `# evidência: <arquivo>`; o item de evidência `(automática, da verificação)` reaproveita essa saída em vez de repetir o comando. O bloco roda com `set -e` e `pipefail`, e o primeiro comando com erro para o bloco; um `grep` sem ocorrência sai com código 1, inclusive em `a=$(grep ... | wc -l)`: use `grep -c` ou `|| true`; o `vostok plan approve validate` avisa desses casos.
+Leia a spec aprovada e o plano. Para cada tarefa, investigue os arquivos do projeto que ela toca e substitua as variáveis `#{...}` de `execucao.md`, `verificacao.md` e `criterios.md` (no formato antigo, do arquivo único). Substitua também `#{TASK_EXECUTIVE}` (até 5 linhas, resultado na primeira frase e sem termos do harness, regra approve-plan-07) e `#{TASK_TECHNICAL}` (na **Forma do técnico** de `references/formatos.md`, com a abordagem, as decisões com alternativas, riscos, referências da spec e arquivos em comum com a onda, regra approve-plan-09): a aprovação recusa a tarefa com eles no template. Não escreva card nem README: o `vostok` os gera.
 
-  ```bash
-  # evidência: brief-tests.txt
-  cargo test --manifest-path apps/cli/Cargo.toml --test task -- brief_
-  cargo clippy --manifest-path apps/cli/Cargo.toml -- -D warnings
-  ```
-- **`#{TASK_EVIDENCE}`:** lista com um item por evidência: `` - `arquivo` (automática): `comando` `` (a saída do comando vira o arquivo) ou `` - `arquivo` (manual): o que o usuário deve anexar ``. `arquivo` é só o nome do arquivo, sem caminho, sem começar por `.` e diferente de `baseline` e `validation`: a evidência é gravada com esse nome na pasta de evidências da tarefa. Com `persist_dir` configurado em `config/tasks.yml`, a cópia das evidências para o projeto é feita pelo `vostok task persist`: o item nunca leva o destino da cópia. Prefira a automática; use a manual só quando não houver comando que a produza. A evidência mostra o comportamento entregue: o produto executando o caso do CT, gravado como log com comando, data, commit e código de saída, nunca a leitura do texto que a tarefa escreveu (`grep`, `sed` ou `cat` de um caminho de "Mudar" é recusado). Formatos: `(automática)`, com o comando; `(automática, da verificação)`, para a saída de um comando rotulado da Verificação; `(diff): caminho`, para entrega de texto; `(print): comando`, para tela (o comando grava a imagem em `$VOSTOK_EVIDENCE/<arquivo>`); e `(manual)`. Subitem opcional `Espera:`, com um texto curto que o `vostok task evidence` procura na saída. Subitem opcional `` Requer: `caminho` ``, com os caminhos `criar` da tarefa de que a evidência depende, separados por vírgula: sem eles, ela não roda no baseline e grava `não executada: <caminho> ainda não existe` (por exemplo, `` Requer: `src/app/registro.ts` `` para um teste ponta a ponta da tela nova). No baseline, cada evidência tem o tempo-limite de `evidence_baseline_timeout` em `config/tasks.yml`; subitem opcional `Tempo-limite: <segundos>` (0 sem limite) só para evidência legitimamente lenta, porque vira uma exceção que o usuário aprova com a tarefa. Antes de escrever uma evidência automática, rode o comando e confira que a saída de hoje não é a esperada. O `vostok task baseline` grava a saída de cada evidência automática antes da mudança, e o `vostok task evidence` avisa quando a saída final é igual. Sem evidência, escreva `Não se aplica.` Sob cada evidência, recuados com dois espaços, escreva os subitens que explicam como interpretá-la para quem não executou a tarefa:
-  - `Título:` o resultado, em frase afirmativa e em linguagem simples, com até 60 caracteres (`evidence_title_max` em `config/tasks.yml`): "Valor inválido é recusado e nada é gravado", não "Testes de validação".
-  - `Mostra:` opcional, o que a evidência mostra numa frase em linguagem de usuário, sem IDs, com até 200 caracteres. Com `Mostra:`, o `Prova:` fica opcional; com os dois, vale o `Mostra:`.
-  - `Prova:` o que a evidência prova e os critérios ou IDs que ela cobre, com os IDs só no fim. Obrigatório quando não há `Mostra:`.
-  - `Cobre:` opcional, os IDs cobertos separados por vírgula (`RF-01, CT-01`); com ele, os IDs saem do texto de `Mostra:`.
-  - `Onde olhar:` opcional, texto livre sobre onde olhar: no log, a linha e a posição; no print, a região da tela; no vídeo, o tempo no formato `m:ss` e o que acontece nele (`0:05 aparece "Configurações salvas"`).
-  - `Trecho:` o que procurar na saída (a linha, o valor ou a mensagem que comprova); cada texto entre crases aparece igual na saída, sem crase dentro dele e sem símbolo solto, como `+`, que acha quase qualquer linha. A busca diferencia maiúsculas; espaços repetidos contam como um; as quatro linhas do cabeçalho do log (comando, data, commit, código de saída) e as cores ANSI são ignoradas; a linha igual ao texto vence e, sem ela, vale a que contém o texto como palavra inteira (`exit=` não acha `exit=0`). Por isso, o texto não termina em `=` nem em `:`: escreva `ms=...` para aceitar qualquer valor ou o texto com o valor, como `fail=0`; o `vostok plan approve validate` e o `vostok task adjust validate` recusam o texto terminado em `=` ou `:`; `...` separa partes da mesma linha, na ordem. O `vostok task evidence --antecipada` lista o texto que não apareceu, e o agente corrige o texto antes de pedir a conferência.
-  - `Falha:` o que apareceria se a tarefa tivesse falhado, no formato "se aparecer `X`, então Y quebrou". Os textos entre crases seguem a regra do `Trecho:` e as regras de `rules/agent/evidence.md`: nunca um texto do `Trecho:` nem parte dele, e o valor errado por extenso, com a condição fora das crases. Certo: "se aparecer `rm_na_referencia=1`, a bateria apagou a referência". Errado: "se `rm_na_referencia` for maior que 0", que o painel acusa em toda evidência certa. O texto também não termina em `=` nem em `:`, porque nunca acusaria: a Falha leva o valor errado literal, como `fail=1`.
-  - `Reproduzir:` opcional, um comando entre crases, curto e pronto para copiar, quando o comando da evidência for longo ou montar um ambiente.
-  - `Artefato:` opcional, o artefato medido (versão, build type, SHA-256).
-  - `Como:` opcional, uma frase de até 160 caracteres sobre o que o script ou o comando faz, que o painel mostra em "Como foi feita". Escreva só quando o comando não se explica sozinho (um script do projeto, uma fixture montada no próprio comando, variáveis de ambiente que mudam o comportamento); omita em comandos óbvios, como `cargo test` ou `pnpm ... vitest run`, e em `(diff)` e `(manual)`, que o painel já explica pelo tipo e pelo comando.
-
-  ```markdown
-  - `cargo-test.txt` (automática): `cargo test`
-    - Título: Aceite válido é gravado e inválido é recusado
-    - Mostra: o aceite com dados válidos é gravado, e o inválido é recusado com a mensagem do campo.
-    - Cobre: RF-01, CT-01
-    - Onde olhar: no fim do log, `test result: ok` sem testes ignorados.
-    - Trecho: as linhas `test accepted_valid ... ok` e `test result: ok`.
-    - Falha: se aparecer `FAILED`, o aceite quebrou; se aparecer `running 0 tests`, o filtro não achou os testes.
-  ```
-- **`#{TASK_DONE}`:** checklist dos critérios objetivos de conclusão. Cada critério diz em palavras o que fica comprovado, como quem usa o resultado o descreveria (ex.: "Valor fora da faixa é recusado e nada é gravado"), sem sigla no meio da frase; os IDs cobertos vão só no parêntese final. Cada critério é um item `- [ ] critério (IDs).`, seguido de uma linha em branco e da comprovação numa citação recuada com dois espaços, `  > Como comprovar: ...`, com uma linha em branco entre os critérios. "Como comprovar" é escrito para uma pessoa entender: diz em linguagem simples o que conferir e qual o resultado esperado, com o comando exato para rodar ou o lugar exato para olhar (ex.: "abrir `config/tasks.yml` e ver `max_attempts: 2`", "rodar a suíte e ver 'Falhou: 0'"), citando o caso da suíte ou o arquivo de evidência só como apoio. O agente que executa a tarefa marca `[x]` em cada item só depois de conferir a comprovação. Nenhum critério depende da finalização da spec: um critério que só se comprova nela é recusado ([approve-plan-10]); o que a spec exige nesse momento fica nos critérios de aceite dela, conferidos pela skill `finalize-spec`.
-
-**Descrição** (para pessoas; `executivo.md` e `tecnico.md` na tarefa em pasta e as variáveis abaixo no arquivo único):
-
-- **`#{TASK_EXECUTIVE_SUMMARY}`:** até 5 linhas, em linguagem de negócio: o resultado na primeira frase, depois o benefício, o risco e o que a tarefa bloqueia ou desbloqueia. Não cite o perfil de execução nem termos do harness (onda, baseline, Coordenador), nem arquivos ou comandos.
-- **`#{TASK_TECHNICAL_DETAILS}`:** a abordagem, os componentes afetados, as decisões com as alternativas descartadas, os riscos técnicos, as referências da spec (RF, CT e decisões) e os arquivos em comum com tarefas da mesma onda.
-
-**Forma do técnico:** o técnico abre com a frase e o panorama em prosa, e detalha o resto em tabelas; use este modelo:
-
-```markdown
-**Em uma frase**
-
-Uma frase com o que a tarefa faz.
-
-**Como funciona**
-
-Dois ou três parágrafos curtos, sem código, com o panorama: o que acontece, em que ordem e por quê.
-
-**O que muda**
-
-| Onde | O que muda | Por quê |
-|---|---|---|
-| `caminho`, função | O que muda nesse ponto | Motivo, com os IDs da spec |
-
-**Decisões**
-
-| Decisão | Descartado | Motivo |
-|---|---|---|
-| O que foi escolhido | A alternativa descartada | Por que ela foi descartada |
-
-**Riscos**
-
-- Um risco por item, com o que o cobre.
-
-**Referências**
-
-Os IDs da spec cobertos e os arquivos em comum com tarefas da mesma onda.
-```
-
-Sem passos encadeados por ponto e vírgula e sem blocos de código no meio da abordagem.
-
-- **`#{TASK_CARD_DESCRIPTION}`:** uma ou duas frases sobre o que a tarefa entrega, pronta para o card.
-- **`#{TASK_CARD_CRITERIA}`:** checklist de critérios de aceite, cada item como `  - [ ] critério`, indentado sob "Critérios de aceite".
+Os formatos de cada variável (Ler, Mudar, Passos, Baseline, Verificação, Evidências, Concluída quando, executivo e a **Forma do técnico**) estão em [references/formatos.md](references/formatos.md), carregado pelo `vostok context load --skill approve-plan` do passo 1: siga-os à risca.
 
 ### 5. Validar
 
-Execute:
+Só com todos os subagentes do passo 4 de volta, sem linha `Parcial:` pendente, execute:
 
 ```bash
 vostok plan approve validate <SPEC_ID>
@@ -215,17 +154,37 @@ O comando valida de novo, muda o status da spec para `planned` e remove o plano.
 
 A revisão vem depois do `mark-planned` porque o ajuste de tarefa exige a spec `planned`.
 
+Antes da revisão, ensaie as tarefas. Execute:
+
+```bash
+vostok task rehearse <SPEC_ID> <TASK_ID>...
+```
+
+Ensaie só as tarefas detalhadas: execute `vostok task rehearse <SPEC_ID> <TASK_ID>...` com as tarefas detalhadas no passo 4, inclusive num plano de extensão.
+
+O ensaio roda uma vez o Baseline, as evidências automáticas com comando e os comandos rotulados da Verificação de cada tarefa, sem mudar a tarefa, e aponta os defeitos que só aparecem rodando.
+
+Com a saída `Ensaio desligado para task.`, siga para a revisão abaixo e diga na resposta "Ensaio desligado". Com `Nenhum achado.`, siga para a revisão abaixo e diga na resposta "Nenhum achado" no ensaio.
+
+Com a tabela de achados do ensaio, com as colunas `#`, `Tarefa`, `Local`, `Tipo`, `Problema`, `Prova` e `Correção sugerida`, trate cada achado como os do revisor:
+
+1. O achado `defeito` quebra a execução ou a regressão: aplique nos arquivos da tarefa a "Correção sugerida" que não muda a cobertura, o escopo nem um critério de aceite da spec, sem editar o front-matter (regra approve-plan-04).
+2. O achado `a conferir` é um sinal que você julga pela "Prova" e não exige correção: corrija só o que a prova mostra como problema e descarte o resto sem registrar.
+3. Valide cada tarefa alterada com `vostok task adjust validate <SPEC_ID> <TASK_ID>` e registre com `vostok task adjust record <SPEC_ID> <TASK_ID> "<resumo>" --ensaio`. A correção que deixa a tarefa inválida e não se acerta pela mensagem da validação é desfeita e vai para o usuário.
+4. A correção que muda a cobertura, o escopo ou um critério de aceite da spec não é aplicada: vai para o usuário na mesma pergunta das correções do revisor, com o template `question` (regra approve-plan-12).
+5. O ensaio não tem nova rodada: siga para a revisão abaixo, que lê as tarefas já corrigidas.
+
 Execute:
 
 ```bash
-vostok review brief task <SPEC_ID>
+vostok review brief task <SPEC_ID> <TASK_ID>...
 ```
 
-Num plano de extensão, passe os IDs das tarefas do plano, os que o `vostok plan approve create-tasks` listou no passo 3 ou, numa aprovação retomada, os das tarefas existentes do plano que foram para o passo 4: `vostok review brief task <SPEC_ID> <TASK_ID>...`. As tarefas originais entram na seção "## Contexto" do roteiro.
+Revise só as tarefas detalhadas no passo 4: execute `vostok review brief task <SPEC_ID> <TASK_ID>...` com os IDs delas; as demais tarefas da spec, inclusive as a detalhar e as originais de um plano de extensão, entram na seção "## Contexto" do roteiro.
 
 Com a saída `Revisão desligada para task.`, siga para o passo 8 e diga na resposta que a revisão está desligada.
 
-Senão, dispare um único subagente `vostok-revisor`, com a mensagem "Rode `<o comando acima>` e siga o que ele imprime.", sem a conversa. Ele lê a spec e todas as tarefas juntas e aponta também as inconsistências entre elas. Sem subagentes na ferramenta, faça a revisão na própria sessão, pelo roteiro impresso, e avise na resposta que ela não foi feita sem contexto.
+Senão, dispare um único subagente `vostok-revisor`, com a mensagem "Rode `<o comando acima>` e siga o que ele imprime. Se parar antes de terminar, devolva a linha `Parcial: <TASK_ID>: <o que falta>; ...`.", sem a conversa; com a linha `Parcial:` no retorno, continue o mesmo subagente pedindo só o que falta (passo 4). Ele lê a spec e todas as tarefas juntas e aponta também as inconsistências entre elas. Sem subagentes na ferramenta, faça a revisão na própria sessão, pelo roteiro impresso, e avise na resposta que ela não foi feita sem contexto.
 
 Com a tabela de achados, que traz a coluna "Tarefa":
 
@@ -233,14 +192,15 @@ Com a tabela de achados, que traz a coluna "Tarefa":
 2. Aplique nos arquivos da tarefa de cada achado as correções com "Muda o escopo" igual a `não`, sem editar o front-matter (regra approve-plan-04). Um achado entre tarefas corrige cada tarefa revisada que ele cita. Uma tarefa de "## Contexto" não recebe correção: o achado que só ela resolveria vai para o usuário.
 3. Valide cada tarefa alterada com `vostok task adjust validate <SPEC_ID> <TASK_ID>` e registre com `vostok task adjust record <SPEC_ID> <TASK_ID> "<resumo>" --revisor`. A correção que deixa a tarefa inválida e não se acerta pela mensagem da validação é desfeita e vai para o usuário.
 4. Num achado com uma parte que muda o escopo e outra que não, aplique só a segunda.
-5. As correções com `sim` não são aplicadas: vão para o usuário numa única pergunta, com o template `question`.
-6. Se aplicou alguma correção, dispare o revisor uma segunda vez com `vostok review brief task <SPEC_ID> <TASK_ID>...`, só com as tarefas corrigidas; as demais entram em "## Contexto". O que a segunda rodada ainda apontar vai para o usuário na resposta, sem terceira rodada. Com `Nenhum achado.`, não há segunda rodada.
+5. As correções com `sim` não são aplicadas: vão para o usuário numa única pergunta, com o template `question`. Sob o aval, o achado que muda o escopo segue o item 6 da seção [Sob o aval](#sob-o-aval).
+6. Se aplicou alguma correção, rode `vostok review brief task <SPEC_ID> <TASK_ID>... --rodada <N+1>`, só com as tarefas corrigidas, com N a rodada que terminou (o roteiro mostra `- Rodada: N de M`); as demais entram em "## Contexto". Com o roteiro, dispare o revisor de novo, com a mesma mensagem e a opção `--rodada`, e repita os itens 1 a 6. Com `Limite de M rodada(s) de revisão para task atingido.`, não há nova rodada: o que a última rodada apontou e não foi aplicado vai para o usuário na resposta. Com `Nenhum achado.`, a revisão termina.
 
 ### 8. Responder ao usuário
 
 Responda com o template `completion`:
 
 - **O que foi feito:** a pasta das tarefas, a [lista de tarefas](#lista-de-tarefas), a remoção do plano e o novo status da spec.
+- **Ensaio:** logo antes de "Revisão", as correções aplicadas pelo ensaio, uma por linha, com a tarefa e o local, ou "Nenhum achado" ou "Ensaio desligado"; as correções do ensaio que mudam o escopo entram na pergunta da revisão, ou numa pergunta própria com a revisão desligada.
 - **Revisão:** depois de "O que foi feito", uma tabela com a tarefa, o número de correções aplicadas e o que ficou para o usuário, ou "Nenhum achado" ou "Revisão desligada"; e a pergunta das correções que mudam o escopo, se houver.
 - **Verificação:** os comandos executados e o resultado.
 - **Pendências:** informe que cada tarefa é carregada para execução com `vostok task load <SPEC_ID> <TASK_ID>` e que o perfil é a sugestão de modelo de cada tarefa.

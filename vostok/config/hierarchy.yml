@@ -1,0 +1,17 @@
+# Mapa de níveis da hierarquia, de cima para baixo (SPEC-098). O pai de um nível é o anterior da lista.
+# Níveis futuros (história, subtarefa) entram aqui sem migração.
+
+levels:
+  - kind: project
+    prefix: PRJ
+    dir: projects
+    scope: global
+  - kind: spec
+    prefix: SPEC
+    dir: specs
+    scope: global
+  - kind: task
+    prefix: TASK
+    dir: tasks
+    scope: parent
+max_depth: 5

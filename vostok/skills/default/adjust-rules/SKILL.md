@@ -3,9 +3,9 @@ name: adjust-rules
 description: "Ajusta as regras do projeto, em rules/project/, e o mapa de carregamento do contexto, em config/context.yml. Aplica um ou vários ajustes pedidos numa mesma mensagem: criar, alterar ou remover uma regra, criar uma categoria de regras e incluir, mover ou retirar uma regra do mapa de uma skill ou do contexto obrigatório. Também grava a regra sugerida pelo agente depois que o usuário a aprova. Use quando o usuário pedir para criar, mudar, remover ou carregar uma regra ou categoria de regras do projeto, ou aprovar uma sugestão de regra."
 allowed-tools: Read Edit Bash(vostok *)
 metadata:
-  version: "1.0.0"
+  version: "1.1.0"
   author: "Victor Batalha"
-  scripts: "vostok context load, vostok rules next-id, vostok rules remove, vostok rules create-category, vostok rules load, vostok rules unload, vostok rules validate, vostok commit check"
+  scripts: "vostok context load, vostok rules add, vostok rules edit, vostok rules remove, vostok rules create-category, vostok rules load, vostok rules unload, vostok rules validate, vostok commit check"
   templates: "templates/rules/category.md templates/responses/question.md templates/responses/blocker.md templates/responses/completion.md"
 ---
 
@@ -28,13 +28,14 @@ Aplica às regras do projeto e ao mapa de contexto todos os ajustes que o usuár
 ## Regras
 
 [adjust-rules-01]: Só crie, altere ou remova uma regra, uma categoria ou uma entrada do mapa a pedido do usuário ou por sugestão aprovada. Nunca por iniciativa própria.
-[adjust-rules-02]: O ID de uma regra nunca é reaproveitado. Para remover, use `vostok rules remove`; para o ID de uma regra nova, use `vostok rules next-id`. Nunca apague a linha de uma regra.
+[adjust-rules-02]: O ID de uma regra nunca é reaproveitado nem trocado. Regra nova sai de `vostok rules add`, mudança de texto de `vostok rules edit` e remoção de `vostok rules remove`. Nunca escreva, edite ou apague a linha de uma regra à mão.
 [adjust-rules-03]: Uma categoria pertence a um único arquivo, com o nome em kebab-case. Crie arquivos de categoria só com `vostok rules create-category`.
 [adjust-rules-04]: Ligar ou desligar uma regra de uma skill é só editar o mapa (com `vostok rules load` e `vostok rules unload`). Nunca liste arquivos de contexto no SKILL.md.
 [adjust-rules-05]: Todo ajuste do pedido é aplicado ou vira pergunta. Nenhum é descartado sem aviso.
 [adjust-rules-06]: No máximo 1 rodada de perguntas, sempre antes de qualquer edição.
 [adjust-rules-07]: Não amplie o pedido. O que não foi pedido e for necessário (registrar a categoria nova no mapa, por exemplo) é inferência e aparece na resposta.
 [adjust-rules-08]: Termine sempre com `vostok rules validate` e corrija o que ele apontar antes de responder.
+[adjust-rules-09]: Siga o `Próximo:` e o `Parar:` dos comandos, dentro do que foi pedido ([adjust-rules-07]). Os códigos 3 e 4 não são erro; o 1 é erro, com o `Próximo:` impresso antes do `Erro:`.
 
 ## Checklist
 
@@ -66,8 +67,8 @@ Leia as categorias envolvidas em `vostok/rules/project/` e o `vostok/config/cont
 
 | Ajuste | Como aplicar |
 |---|---|
-| Criar regra | Acrescentar a linha ao fim da categoria, com o ID de `vostok rules next-id`. |
-| Alterar regra | Editar o texto da linha, mantendo o ID. |
+| Criar regra | `vostok rules add`. |
+| Alterar regra | `vostok rules edit`. |
 | Remover regra | `vostok rules remove`. |
 | Criar categoria | `vostok rules create-category`, depois as regras dela. |
 | Incluir ou mover a categoria no mapa | `vostok rules load` e, para mover, `vostok rules unload` do lugar antigo. |
@@ -101,19 +102,23 @@ Não edite nada antes da resposta, nem os ajustes claros. Depois dela, aplique t
 Aplique na ordem do pedido. Os comandos, a partir da raiz do projeto:
 
 ```bash
-vostok rules next-id <categoria>
+vostok rules add <categoria> "<texto>"
+vostok rules edit <categoria> <NN> "<texto>"
 vostok rules remove <categoria> <NN>
 vostok rules create-category <categoria> "<título>" "<propósito>"
 vostok rules load <categoria> always|<skill>[,<skill>...]
 vostok rules unload <categoria> always|<skill>[,<skill>...]
 ```
 
-- `vostok rules next-id` imprime o próximo ID livre (`project/<categoria>-NN`), contando as regras removidas. Escreva a regra nova, numa linha, no fim do arquivo, com o formato `[project/<categoria>-NN]: regra.` ([adjust-rules-02]).
+- `vostok rules add` grava a regra no fim da categoria com o próximo ID livre e imprime o ID. Numa categoria sem arquivo ele recusa e o `Próximo:` manda criar: só siga se o pedido inclui criar a categoria; senão, responda com o template `blocker`.
+- `vostok rules edit` troca o texto de uma regra ativa e mantém o ID; regra removida ou inexistente é recusada. O `Próximo: vostok rules validate` é atendido pelo passo 6, depois de aplicados todos os ajustes.
 - `vostok rules remove` marca a regra como `Removida em AAAA-MM-DD.` com a data do dia. Remover a última regra de um arquivo também só a marca, e o próximo ID continua a sequência.
 - `vostok rules create-category` cria o arquivo pelo template `templates/rules/category.md`, com o título e o propósito, sem regras. O propósito é uma frase só.
 - `vostok rules load` e `vostok rules unload` editam o mapa: `always` é o bloco `required`, e cada skill é a entrada dela em `skills`. Mover uma regra de lugar é um `vostok rules unload` e um `vostok rules load`. `vostok rules load` de algo já carregado não duplica, e `vostok rules unload` do que não está carregado recusa.
 
 Se um comando recusar, **PARE** e responda com o template `blocker`, com a mensagem do comando.
+
+A recusa `a mudança deixaria o mapa ... acima do teto` não grava nada: leve ao usuário a skill, o tamanho e as saídas (carregar a categoria em menos skills, encurtar as regras ou mover parte para `references/` lido sob demanda) e não escolha por ele.
 
 ### 6. Validar
 
@@ -124,6 +129,8 @@ vostok rules validate
 ```
 
 Se ele apontar problemas, corrija cada um (arquivo e linha vêm na mensagem) e execute de novo, até terminar sem erros ([adjust-rules-08]). Se falhar pela terceira vez, **PARE** e responda com o template `blocker`.
+
+Um `Erro: o mapa da skill ... acima do teto` vindo de uma regra editada é tratado como a recusa do passo 5, sem apagar regras por conta própria. Um `Aviso: o item ... já está no required` não falha a validação: cite-o na resposta e proponha tirar o item do mapa com `vostok rules unload`.
 
 ### 7. Responder ao usuário
 

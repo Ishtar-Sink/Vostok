@@ -2,7 +2,8 @@
 name: vostok-engenheiro
 description: "Escreve os passos concretos e o baseline de cada tarefa, sem decisões abertas para quem executa; usado no detalhamento de tarefas em approve-plan e adjust-task."
 model: inherit
-maxTurns: 30
+maxTurns: 60
+tools: Bash, Read, Grep, Glob, Edit, Write
 ---
 
 > Persona Engenheiro do harness Vostok, como subagente.

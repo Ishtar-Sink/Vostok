@@ -1,4 +1,4 @@
-version: 0.9.0
+version: 0.19.1
 files:
   .gitignore: 4316524ecc23bf22672396e7b3fcd74218f889c59e18ef064c77932d80cf6348
   context/glossario.md: de6fcc0a90d618fd2b5ee8b80ec14045b584d9db5126886beb35f217d647734a
@@ -7,41 +7,53 @@ files:
   personas/desenvolvedor.md: cfd27bf1bcecfd876a385846965d85915f181044bf045a672621b1dc94c499b2
   personas/engenheiro.md: f927731b4b83a24865d8983408019a592d37b4e3dd9584a5cb0b71d3693a3659
   personas/planejador.md: 56dd29d831a658fd7c7d506d485fc8b9ab24415e86e53a2f4ed01163c669b042
-  personas/qa-lead.md: f79053e80976521dc19caac9aa62b620dc02703225465d247459eca4d2e7cad0
+  personas/qa-lead.md: 981098ee8ac5c633574051debf39b508c3969201ca3ce75b44418e491a0858e3
   personas/qa.md: 88bb4231d0c692dde8b15edc763c98154ddd5495273f9987abd2f600aef30b0c
   personas/revisor.md: 29241bbc9d302910a9a2e0f708bad12ff5fb9a1d767b1bfd88726fc343976f04
   personas/ui-ux-designer.md: aa78bdbd0351f58f2d2172a1fe418cbafec78252290effbca9acea9a3bbb819b
-  rules/agent/anti-loop.md: 08eedac049dc5513c46f604f526bb790c7a54f91ddff58a81bacf1e823204bfc
-  rules/agent/boundaries.md: 98bf3197bcbc8423e5b9605385a083496b0ad6c6454b9a3d3b5515b600530638
+  rules/agent/anti-loop.md: 02b66e0220d11f26df07513204aa5c63024236ff5d8d821e75613b1b7166da53
+  rules/agent/boundaries.md: f870c1e06ee81e7e0b8bebe691688ba66a3f0b31d50a68edf18c051401e0b93d
   rules/agent/evidence.md: a43bbceeb662ef9c1bee699f710baeac7463c7fb62e17729deaca8962e76a5db
   rules/agent/memory.md: aaf6b3fc220efd1068744f355a776556183631c186ee87094144b5e382c920b7
   rules/agent/responses.md: 2817ac661efa0ddef18dc854e56029aebd6e0dfc914669f510ad8bedd7c5c177
   rules/agent/rule-suggestions.md: 5170f5242eabc020d73d1adb86e8f30301f05006ab859b29300284d2b25a45c8
   rules/agent/template-usage.md: 5d0049d44b4ddf6c04bc0f22d85dd759e8871413adb13d12afbddc59d0782d6d
   rules/agent/writing.md: ae726a4bda0ce4d8f772a06d97741ad4d7b441641ba3fecfa85a12841080f2fc
-  skills/default/adjust-plan/SKILL.md: 395c558dbbb16f51a573c6037d2f255a33dacda13716afb47faf6b71079a1e35
-  skills/default/adjust-rules/SKILL.md: c7641a99c2758b90d635834eb3600691e7ec1e855a4f5cf2003bc8aecb98ad94
-  skills/default/adjust-spec/SKILL.md: af4c0cc58770da9c1b8c98bf62d7269a6174351a6e5aee26556c7b7e7e40f45f
-  skills/default/adjust-task/SKILL.md: 74befc08f52805bb048d5551543c44e8b473bd07a7dc346887b69eb391b1665d
-  skills/default/approve-commit/SKILL.md: e8bf5175fcfef40148a364dbf03584cf5a51ff5194b3307374ed822d66eac443
-  skills/default/approve-plan/SKILL.md: 20231ddf19c299e1a67540ff3495916114476881e7b81377cab6c94275523fed
-  skills/default/approve-spec/SKILL.md: 80dd53b384c95655b8d761e5804e2518c46ca8917f4ffc793c0f5f82c9013547
-  skills/default/approve-task/SKILL.md: aa60060ebd981c4cb1696e82fe7bc50905f8da8a9d1ccd9dde18ec9f0d176dab
+  skills/default/adjust-plan/SKILL.md: ee9e64ff387c0cb28e0e034fc36e481578f00467dc72a189d544c4ecaf277f68
+  skills/default/adjust-project/SKILL.md: ed6b436c6d5bf2199430fcb5fa0588cb5e3dc3c4a1128c85fae114743bacc434
+  skills/default/adjust-rules/SKILL.md: f10a1e41179f49e27ad233654d0f6633d5da54b8c33656491eb7df3e92d343dc
+  skills/default/adjust-spec/SKILL.md: f89dc70f690e76d753ebfdac7ab12ddb92ba4155316302b25d6867a4daf6a51c
+  skills/default/adjust-task/SKILL.md: ca323d98df43984510279453ce865d0c91be0e981971f745cd6cb64e657a1e51
+  skills/default/approve-commit/SKILL.md: c379e006911d128334325b997f32b09be00792d33e0c19d77d0ad2d5c2775c61
+  skills/default/approve-plan/SKILL.md: f0c55bbb9f2b748c7937ae665578986fb78f7ef08f23d3f62045a913c6fbc7d0
+  skills/default/approve-plan/references/formatos.md: 89b0520f1478fc5707c45df1a5cb4b7d7fa9e684096f304a6f6d8f16b394b56e
+  skills/default/approve-project/SKILL.md: ba118369a90681c3adada0cd59f50819e51fede6917a75ac800908e407959df8
+  skills/default/approve-spec/SKILL.md: 3380a2808a62a0e9401df398643bfbcfafc609fa11413d90ea8750c8890b9fb7
+  skills/default/approve-task/SKILL.md: 20215276e848df19d0e3acff478b9c7a194dea406e9b28cdb4cb49dc77282820
+  skills/default/cancel-spec/SKILL.md: f7b2169611e4650c50e25ffbe4483a98651f12a51443c891be013b09e2b01e82
+  skills/default/cancel-task/SKILL.md: b888105553d4c9c16ffa75b1322d15b294b0291c41d1cbcb8423e173fc70bdf6
+  skills/default/conduct-spec/SKILL.md: 070ea5545e79cc77c56bfa82180ab73105e38853d5e226db3729cf169c54dd8b
+  skills/default/conduct/SKILL.md: c42723a4687579853abec763e828a4b6a4fdd4f64a538cd334b2ea2b46cf82c9
+  skills/default/create-persona/SKILL.md: 1e6b1eadc52a701e808e50aca315b8c24a22496adfae4d9e955f2eb732fae8e6
+  skills/default/create-project/SKILL.md: 11f04baed03753ffc2fb55f71e06964cf9192493303fe3d69bd5988c869cde05
   skills/default/create-skill/SKILL.md: 600e4466aff0e628cc9cb3d90096a840edde2a3d5f95a1b6d9fb8460ec605501
   skills/default/create-spec/SKILL.md: 4625415449aa29927fa23ab710a43e6659726809b892955bf040ee6db13649ed
-  skills/default/customize-documents/SKILL.md: fc4be6a890d245e758e2ecb5dec2888cdbfd39e5091877aec57c1684ddf95c0e
-  skills/default/execute-task/SKILL.md: 5a9d067aa8e2f0c83b136429a60231c30b68b4092af5cd341e3be0af114639f9
-  skills/default/finalize-spec/SKILL.md: 12a684dad2337205709e5595058acc206a4a03eef66506e40e1086b4248b9e1d
-  skills/default/finish-task/SKILL.md: ec1ff85915f72274ab2660d760e5906bb5ee3d09df3734aa7a06c7acebe8f17b
-  skills/default/init-harness/SKILL.md: 93fd525efbb75bcda4e0a871e980334dd7a96f08eca254bcc0effdb11b6e7702
-  skills/default/plan-tasks/SKILL.md: 34e18b37b518c0d9bdd91e04d6f95d71abb86f9ead48d1e4f191b61c5c8490c0
-  skills/default/refine-spec/SKILL.md: b119efdba066661c306dfc8e52e1f86457584d1a76b00837760fd206f1cdce2d
+  skills/default/create-task/SKILL.md: 362c6081dcc00f218f2372cd4d2cd3d098babbb0e3e337387bc46ab4f62f2457
+  skills/default/customize-documents/SKILL.md: 1cd666a225919e96102ae5aab4ef061853a0b976d5ffd182777405bafa2a49e6
+  skills/default/decompose-project/SKILL.md: fc06603c319694d86a18190ddbd78ff353216e8c99c55150ebbd9013e16ff12c
+  skills/default/execute-task/SKILL.md: cfb4b314aebebbd3992465953b55b242bc6700debc9f27a54ef516145258eb56
+  skills/default/finalize-spec/SKILL.md: fc8801c9002369db90b92476e15a711a45073c9a54f1ddd5d23253308996cd54
+  skills/default/finish-task/SKILL.md: 2f0599ba08f7b9981dc9b34885e7a242fcb5cf2e96016ab75e67a768d1ae9d16
+  skills/default/init-harness/SKILL.md: b3bbaa533ba82148bbc4b53f3dd8cfce0f3819ee89a2e3869a97b54e8dfa43e4
+  skills/default/plan-tasks/SKILL.md: d1fcdd63edef8b07e3fa69fdb36ceabffc86ec4bb471faed869d4fba4c4dca03
+  skills/default/plan-tasks/references/formatos.md: 35f84aca59f614f7c002a9715c2eb7d379d257e160c7dd06256d45284234753a
+  skills/default/refine-project/SKILL.md: 05abfaa22258868a6b2d8941d419fd172ee8f18cf51bbb3fef685fb898e1556c
+  skills/default/refine-spec/SKILL.md: fcf79b73e43913495438030cf8a549419216a990bc4f89bc977b96864ea90466
   skills/default/refine-spec/references/sections.md: 0fc4f0f0e62395db2a835c1db2fe2abff7b10e981870b73926545e43baaf3eb9
-  skills/default/report-harness-bug/SKILL.md: 99d9f81600f39e3938adc61be5a4956f9a211e8aa75e1dc77e5aafe856f6878b
-  skills/default/review-evidence/SKILL.md: b24cb3c8caea95897a006dbc5b75f3886d5fe3a336b9655388b7fec29b556954
-  skills/default/suggest-harness-feature/SKILL.md: 13ce5662b39c639f116f4949e576c9fd96a542848031f6000d2967d1ac66bff4
-  skills/default/suggest-harness-improvement/SKILL.md: d686b0bc388b3606e19b3bd568faa6714b84e1efd70bab7f13fe133a7d66ad4e
-  skills/default/validate-harness-bug/SKILL.md: e802ea98d5434d2bb3d0b832c3119c948db649dfc3c62e5e0372e1ee1f419671
+  skills/default/report-harness-bug/SKILL.md: 4ed325df7ab8cf649db5f136e6a61469e3dcc6154830f2e7c7b7abc8fb9aec26
+  skills/default/review-evidence/SKILL.md: d0fcb316c726077897bd6679b7a47ab112166ab96b53c263d6db895c9f0c0fd9
+  skills/default/suggest-harness/SKILL.md: 0e4f727d2938fb6978f66fcdd5dae7bb5a98ea5de128922adc608c8f0ab1b084
+  skills/default/validate-harness-bug/SKILL.md: 1d97776e0185f837ba6cd9b4825eca65951d61f719d1261bc4b7b909de43a16b
   templates/bug/report.md: ffb178247760a7d7995ccc37293737eeb6f23f915f4c0b479f7a2e58fb4c8bb0
   templates/finalize/content.md: 58d58348798792d718257f08d44bda5d67645b981be9a5164055ee24540f8051
   templates/finalize/evidence-item.html: d6817619e91d29f81f643810bef0eff201b919ced1566b0bf7401ade3f374255
@@ -57,7 +69,13 @@ files:
   templates/memory/file.md: b7d729ae0b90f6b9a247359c7218a0b45590a8b13336bae370d3381d5d08ec0a
   templates/memory/issue.md: c2c3c539046f99bb139ba108e764196410c000327d13bdf77bc78a650f661f9f
   templates/memory/knowledge.md: 24db52f748583d9ad0633437c40b4b2b70797d5af93650f50cc1b380ef624c43
+  templates/persona/persona.md: 2be0896f4b973e04a3beb8857c9d7d957e89df565b9c45ea86bf7d6eda4929aa
   templates/plan/plan.md: b0cce94293b20dac7ca9aae964deefbaae4e1f48b81cdf779d3b24a778b3adcf
+  templates/project/correlacao.md: 6c29e9fba96a7f64bd1168e40a2d03ddaa0604b1dd069a4c035e3a7c8840a931
+  templates/project/decomposicao.md: 1b5ef564e941b8a7d690f5a657a1a9086e1d6970c71a161a90f12e16298fdad3
+  templates/project/estado.yml: 209f4b9afc784423825c90119400c35b0bccc71dc934cc7efde8bb0275db203e
+  templates/project/insumos.md: b65cf0ad72d58c88fb14372aaa5f0353a65a6b2494dd2f060fc52b29ef7cd9a9
+  templates/project/projeto.md: d735eb2bba1d9b228625e249e17d0b8ac6e9b82809f28101df9c72a336353aa7
   templates/responses/blocker.md: f27bff7355bb4a545d6e0f3a4e3b0f62f7c36d4402535321af3e012b92050ac0
   templates/responses/completion.md: fbce359a2d8e67da73e8559dd066a28066506d443af3a83adc83b82013eb5080
   templates/responses/decision-conflict.md: ef16fd54a8ce2a1bbcfe6c9cf2dc31174d3287db23fc694a3f7e4ffc83afa0db
@@ -97,6 +115,7 @@ files:
   templates/task/execucao.md: 6efb14e65c73631b0dde0121cdf9fde480d8fad70e37079f41db6e155b3fa7b1
   templates/task/executivo.md: d8016f9c80d9e0f776423819beb3718f811ce93b2b4805827fb8296cd304b165
   templates/task/persist-readme.md: f328a65a1feae0310ac295474f075e6612d57f01006dc49acc79356490988fba
+  templates/task/quick-readme.md: d083c2b318e3f998282025e286b6aa44ae1ddd0e27671441a05f51ed2bfcf131
   templates/task/readme.md: ffd2fb1e5bf724f7299da3662254796e033f947c92f51fb4c62cd22b07fd8938
   templates/task/registro.md: 3f42a7f39b7d92b863d8882fa0a24cb6d0a3989dbaec1323567263b64c7b0411
   templates/task/task.md: a8da82981222e582393187a87ab8caac00cca6f7a39ae7d9d08280d6a15c0492

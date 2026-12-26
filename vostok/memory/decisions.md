@@ -2,7 +2,7 @@
 type: decision
 title: "Decisões"
 description: "Decisões estruturantes do projeto e o motivo de cada uma. Consulte antes de decidir algo que afete arquitetura, stack, dados, contratos ou convenções, e quando houver ambiguidade."
-updated_at: 2026-11-13T22:34:11Z
+updated_at: 2026-12-19T19:13:19Z
 ---
 
 # Decisões
@@ -86,7 +86,7 @@ Entradas criadas por `add-memory.sh` e consultadas por `search-memory.sh`. Não 
 ## DEC-007: Painel grava a conferência e as configurações das evidências
 
 - **Data:** 2026-11-13
-- **Status:** ativa
+- **Status:** substituída
 - **Tags:** arquitetura, painel, configurações, evidências, escrita
 - **Origem:** Refinamento da SPEC-052 (configurações das evidências no painel), rodada 1, pergunta 1, e rodada 2; proposta confirmada pelo Victor com "Registrar" em 2026-11-13.
 - **Contexto:** A SPEC-052 traz de volta as configurações ao painel, aos poucos, começando pelas das evidências, depois do "big bang" da tela antiga, removida na 0.5.0. A DEC-006 só permite ao painel gravar a conferência de evidências.
@@ -94,3 +94,15 @@ Entradas criadas por `add-memory.sh` e consultadas por `search-memory.sh`. Não 
 - **Alternativas descartadas:** O painel só mostrar e um comando gravar: o usuário teria de sair do painel. Voltar à edição livre dos `.yml`: o "big bang" da tela antiga.
 - **Consequências:** Nova rota POST de configurações; a CLI ganha a validação por chave e uma gravação que mantém os comentários; cada grupo novo de configurações entra por spec própria.
 - **Substitui:** DEC-006
+
+## DEC-008: Painel grava as respostas das perguntas
+
+- **Data:** 2026-12-19
+- **Status:** ativa
+- **Tags:** arquitetura, painel, perguntas, respostas, escrita
+- **Origem:** Refinamento da SPEC-105 (perguntas e evidências ricas), rodada 1, pergunta 1; proposta confirmada pelo Victor com "Registrar" em 2026-12-19.
+- **Contexto:** A SPEC-105 traz perguntas ricas num formulário do painel, gravadas num arquivo por escopo. A DEC-007 só deixa o painel gravar a conferência das evidências e as configurações liberadas.
+- **Decisão:** O painel continua local (127.0.0.1), sem servidor externo, banco nem agente. Ele grava a conferência das evidências, as configurações liberadas e as respostas às perguntas, por rotas POST restritas com token de sessão, `Host` e `Origin` conferidos, sempre pela validação da CLI. Cada resposta guarda a origem (`painel` ou `chat`), e o chat continua respondendo as mesmas perguntas. Todo o resto continua recusado.
+- **Alternativas descartadas:** O painel só mostrar as perguntas e as respostas entrarem só pelo chat: o formulário perderia a função e não haveria paridade. Gravar as respostas no navegador com exportação, como o protótipo: não chegaria aos arquivos do harness.
+- **Consequências:** Nova rota POST de respostas; a CLI ganha a validação da resposta e da dependência entre perguntas; o painel e o chat retomam um do outro a partir da próxima pergunta sem resposta.
+- **Substitui:** DEC-007

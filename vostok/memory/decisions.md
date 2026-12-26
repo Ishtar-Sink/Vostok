@@ -2,7 +2,7 @@
 type: decision
 title: "Decisões"
 description: "Decisões estruturantes do projeto e o motivo de cada uma. Consulte antes de decidir algo que afete arquitetura, stack, dados, contratos ou convenções, e quando houver ambiguidade."
-updated_at: 2026-12-19T19:13:19Z
+updated_at: 2026-12-26T22:23:39Z
 ---
 
 # Decisões
@@ -98,7 +98,7 @@ Entradas criadas por `add-memory.sh` e consultadas por `search-memory.sh`. Não 
 ## DEC-008: Painel grava as respostas das perguntas
 
 - **Data:** 2026-12-19
-- **Status:** ativa
+- **Status:** substituída
 - **Tags:** arquitetura, painel, perguntas, respostas, escrita
 - **Origem:** Refinamento da SPEC-105 (perguntas e evidências ricas), rodada 1, pergunta 1; proposta confirmada pelo Victor com "Registrar" em 2026-12-19.
 - **Contexto:** A SPEC-105 traz perguntas ricas num formulário do painel, gravadas num arquivo por escopo. A DEC-007 só deixa o painel gravar a conferência das evidências e as configurações liberadas.
@@ -106,3 +106,15 @@ Entradas criadas por `add-memory.sh` e consultadas por `search-memory.sh`. Não 
 - **Alternativas descartadas:** O painel só mostrar as perguntas e as respostas entrarem só pelo chat: o formulário perderia a função e não haveria paridade. Gravar as respostas no navegador com exportação, como o protótipo: não chegaria aos arquivos do harness.
 - **Consequências:** Nova rota POST de respostas; a CLI ganha a validação da resposta e da dependência entre perguntas; o painel e o chat retomam um do outro a partir da próxima pergunta sem resposta.
 - **Substitui:** DEC-007
+
+## DEC-009: Painel grava também o aceite das histórias
+
+- **Data:** 2026-12-26
+- **Status:** ativa
+- **Tags:** arquitetura, painel, histórias, aceite, escrita
+- **Origem:** Refinamento conjunto do PRJ-001 (SPEC-115, nível história); proposta confirmada pelo usuário com "Registrar" em 2026-12-26.
+- **Contexto:** A SPEC-115 cria a história, que só o usuário aceita ou recusa. A DEC-008 não inclui essa decisão entre o que o painel grava, e o usuário quer decidir também pelo painel.
+- **Decisão:** O painel continua local, sem servidor externo, banco nem agente. Ele grava a conferência das evidências, as configurações liberadas, as respostas às perguntas e o aceite ou a recusa de uma história, pelas mesmas rotas restritas e sempre pela validação da CLI. Cada registro guarda a origem (`painel` ou `chat`). Todo o resto continua recusado.
+- **Alternativas descartadas:** Aceite só no chat, com a frase pronta para copiar no painel: mantinha a DEC-008, mas obrigava a trocar de tela para decidir.
+- **Consequências:** Nova rota POST para o aceite e a recusa de história; a página da história ganha os dois botões; o chat continua aceitando e recusando.
+- **Substitui:** DEC-008

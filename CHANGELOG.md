@@ -2,7 +2,9 @@
 
 Mudanças de cada versão publicada do vostok. A versão mais recente fica no topo.
 
-## [0.19.0] - 2026-12-26
+## [0.19.1] - 2026-12-26
+
+Reúne tudo o que mudou desde a 0.18.0; a 0.19.0 não foi publicada.
 
 ### Recursos
 
@@ -18,6 +20,7 @@ Mudanças de cada versão publicada do vostok. A versão mais recente fica no to
 
 ### Correções
 
+- O limite de saída da CLI sobe de 25.000 para 28.000 caracteres: o contexto de uma skill cabe numa resposta só também em projetos com caminho longo. Acima disso, a saída segue em partes.
 - O cartão "Resultado" do executivo mostra o nome da primeira entrega no lugar da palavra "negrito", e o negrito com código dentro sai formatado nos documentos finais. (SPEC-129)
 - `vostok decision report` lista as decisões também depois que a spec é arquivada. (SPEC-129)
 - Listas de YAML com itens acentuados são lidas corretamente. (SPEC-114)

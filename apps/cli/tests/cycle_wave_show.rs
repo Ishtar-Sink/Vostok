@@ -354,7 +354,11 @@ fn wave_show_with_thirty_tasks_fits_the_output_ceiling() {
         .collect();
     let project = project(&tasks);
     let out = stdout_of(show(&project, &["1"]).success());
-    assert!(out.len() < 25_000, "{} caracteres", out.len());
+    assert!(
+        out.len() < vostok::output_budget::OUTPUT_LIMIT,
+        "{} caracteres",
+        out.len()
+    );
     assert!(last_line(&out).starts_with("Próximo:"), "{out}");
 }
 

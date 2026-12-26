@@ -5,7 +5,9 @@ mod common;
 use common::Project;
 use vostok::embedded;
 
-const LIMIT: usize = 25_000;
+const LIMIT: usize = vostok::output_budget::OUTPUT_LIMIT;
+/// Tamanho de caminho parecido com o das pastas temporárias do macOS e de projetos aninhados.
+const LONG_PATH: usize = 200;
 const FORMATS: &str = "skills/default/approve-plan/references/formatos.md";
 const PLAN_FORMATS: &str = "skills/default/plan-tasks/references/formatos.md";
 const TRIMMED_SKILLS: [&str; 13] = [
@@ -167,4 +169,21 @@ fn ct27_adjust_plan_map_loads_the_plan_tasks_formats() {
     assert!(!out.contains("(parte "));
     let count = out.chars().count();
     assert!(count < LIMIT, "adjust-plan com {count} caracteres");
+}
+
+#[test]
+fn package_maps_fit_in_one_part_on_a_long_project_path() {
+    let base = tempfile::TempDir::new().expect("criar pasta temporária");
+    let missing = LONG_PATH.saturating_sub(base.path().as_os_str().len());
+    let root = base.path().join("p".repeat(missing));
+    embedded::extract_to(&root.join("vostok")).expect("extrair o harness");
+    for skill in TRIMMED_SKILLS {
+        let out = common::vostok_at(&root)
+            .args(["context", "load", "--skill", skill])
+            .output()
+            .expect("executar o vostok");
+        let text = String::from_utf8(out.stdout).expect("stdout em UTF-8");
+        assert!(out.status.success(), "{skill}");
+        assert!(!text.contains("(parte "), "{skill} saiu em partes");
+    }
 }

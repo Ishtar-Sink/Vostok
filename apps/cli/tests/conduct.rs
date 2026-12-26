@@ -379,7 +379,7 @@ fn conduct_propose_output_fits_the_budget_with_many_specs() {
 
     assert_eq!(code, 0, "{err}");
     let last = out.lines().last().unwrap();
-    if out.chars().count() <= 25_000 {
+    if out.chars().count() <= vostok::output_budget::OUTPUT_LIMIT {
         assert!(
             out.contains("Candidatos:") && out.contains("Versão: "),
             "{last}"

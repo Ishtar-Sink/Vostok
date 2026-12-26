@@ -10,7 +10,7 @@ use std::process::Output;
 use common::cancel_fixture::{write_spec, write_task, TaskSpec};
 use common::Project;
 
-const LIMIT: usize = 25_000;
+const LIMIT: usize = vostok::output_budget::OUTPUT_LIMIT;
 
 fn write_map(project: &Project, text: &str) {
     fs::write(project.harness().join("config/context.yml"), text).unwrap();
@@ -224,7 +224,7 @@ fn partes_saida_que_cabe_sai_sem_marca() {
 #[test]
 fn partes_task_brief_divide_entre_secoes() {
     let project = Project::new();
-    brief_task(&project, 270);
+    brief_task(&project, 310);
     let first = stdout(&brief(&project, &[]));
     assert_under_limit(&first);
     assert_eq!(

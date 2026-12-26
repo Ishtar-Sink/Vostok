@@ -13,7 +13,9 @@ use clap::CommandFactory;
 
 use crate::harness::Harness;
 
-pub const OUTPUT_LIMIT: usize = 25_000;
+/// O Claude Code guarda em arquivo a saída perto de 30.000 bytes e mostra só 2 KB; a folga cobre os
+/// acentos, que ocupam dois bytes.
+pub const OUTPUT_LIMIT: usize = 28_000;
 const CHILD_ENV: &str = "VOSTOK_OUTPUT_CHILD";
 const OUTPUT_DIR: &str = "saidas";
 const MAX_FILES: usize = 20;

@@ -1,4 +1,4 @@
-//! Testes do teto comum de saída: corte em 25.000 caracteres, arquivo com o resto e limpeza da pasta.
+//! Testes do teto comum de saída: corte em 28.000 caracteres, arquivo com o resto e limpeza da pasta.
 
 mod common;
 
@@ -10,7 +10,7 @@ use std::time::{Duration, SystemTime};
 use common::cancel_fixture::{write_spec, write_task, TaskSpec};
 use common::Project;
 
-const LIMIT: usize = 25_000;
+const LIMIT: usize = vostok::output_budget::OUTPUT_LIMIT;
 const CUT_PREFIX: &str = "Saída cortada em ";
 
 fn big_task(project: &Project, lines: usize) {

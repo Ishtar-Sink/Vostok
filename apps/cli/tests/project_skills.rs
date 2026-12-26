@@ -51,7 +51,7 @@ const REFINE_PROJECT_PHRASES: [&str; 8] = [
 const PAUSE_COMMAND: &str = "vostok project pause <PRJ_ID> --motivo \"<palavras do usuário>\"";
 const RESUME_COMMAND: &str = "vostok project resume <PRJ_ID>";
 const DESCRIPTION_LIMIT: usize = 1024;
-const CONTEXT_LIMIT: usize = 25_000;
+const CONTEXT_LIMIT: usize = vostok::output_budget::OUTPUT_LIMIT;
 
 fn installed() -> TempDir {
     let dir = TempDir::new().expect("criar pasta temporária");

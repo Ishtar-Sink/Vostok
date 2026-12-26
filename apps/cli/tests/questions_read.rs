@@ -305,7 +305,11 @@ fn list_with_sixty_questions_stays_under_the_output_limit() {
     }
     for extra in [&[][..], &["--json"][..]] {
         let out = list(&project, extra);
-        assert!(out.len() < 25_000, "{} caracteres", out.len());
+        assert!(
+            out.len() < vostok::output_budget::OUTPUT_LIMIT,
+            "{} caracteres",
+            out.len()
+        );
     }
     assert!(list(&project, &[]).contains("60 perguntas, 50 pendentes"));
 }

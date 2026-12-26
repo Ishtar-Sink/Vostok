@@ -80,7 +80,7 @@ fn ct13_validate_refuses_a_skill_map_above_the_limit() {
         out.contains("Erro: o mapa da skill adjust-task soma "),
         "{out}"
     );
-    assert!(out.contains("acima do teto de 25.000"), "{out}");
+    assert!(out.contains("acima do teto de 28.000"), "{out}");
     assert!(out.contains("references/"), "{out}");
 }
 
@@ -96,7 +96,7 @@ fn validate_refuses_the_required_above_the_limit() {
     let out = stdout(&output);
     assert_eq!(output.status.code(), Some(1), "{out}");
     assert!(out.contains("Erro: o required soma "), "{out}");
-    assert!(out.contains("acima do teto de 25.000"), "{out}");
+    assert!(out.contains("acima do teto de 28.000"), "{out}");
 }
 
 #[test]
@@ -179,6 +179,9 @@ fn ct16_fresh_project_validates_without_errors_or_warnings() {
         &["context", "load", "--skill", "adjust-plan"],
     ));
     let count = loaded.chars().count();
-    assert!(count < 25_000, "adjust-plan com {count} caracteres");
+    assert!(
+        count < vostok::output_budget::OUTPUT_LIMIT,
+        "adjust-plan com {count} caracteres"
+    );
     assert!(!loaded.contains("(parte "));
 }

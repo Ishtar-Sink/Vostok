@@ -203,7 +203,11 @@ fn brief_longo_divide_em_partes() {
     let project = long_project();
     let (ok, first, stderr) = brief(&project, "TASK-01", &[]);
     assert!(ok, "{stderr}");
-    assert!(first.chars().count() <= 25_000, "{}", first.chars().count());
+    assert!(
+        first.chars().count() <= vostok::output_budget::OUTPUT_LIMIT,
+        "{}",
+        first.chars().count()
+    );
     assert!(
         first.starts_with("# Briefing do detalhamento da TASK-01 da SPEC-001 (parte 1 de"),
         "{first}"

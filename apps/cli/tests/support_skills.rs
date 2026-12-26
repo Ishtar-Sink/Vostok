@@ -7,7 +7,7 @@ use std::path::Path;
 use tempfile::TempDir;
 
 const DESCRIPTION_LIMIT: usize = 1024;
-const CONTEXT_LIMIT: usize = 25_000;
+const CONTEXT_LIMIT: usize = vostok::output_budget::OUTPUT_LIMIT;
 const PACKAGE_CATALOG: &str = "packages/harness/context/skill-catalog.md";
 const PROJECT_CATALOG: &str = "vostok/context/skill-catalog.md";
 const FORBIDDEN: [&str; 4] = [

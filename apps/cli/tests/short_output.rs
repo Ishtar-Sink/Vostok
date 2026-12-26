@@ -279,7 +279,7 @@ fn short_memory_search_detail_is_cut_at_the_limit() {
         .clone();
     let detail = String::from_utf8(detail).unwrap();
     assert!(
-        detail.chars().count() <= 25_000,
+        detail.chars().count() <= vostok::output_budget::OUTPUT_LIMIT,
         "{}",
         detail.chars().count()
     );

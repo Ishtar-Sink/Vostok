@@ -77,8 +77,8 @@ pub fn after(command: &Command) -> Option<String> {
         Command::Review(ReviewCommand::Record {
             flow,
             spec_id,
-            task_id,
-            persona,
+            task_id: Some(task_id),
+            persona: Some(persona),
             rodada,
         }) => Some(
             REVIEWED
@@ -86,7 +86,7 @@ pub fn after(command: &Command) -> Option<String> {
                 .replace("{spec}", spec_id)
                 .replace("{task}", task_id)
                 .replace("{persona}", persona)
-                .replace("{round}", &(rodada + 1).to_string()),
+                .replace("{round}", &(rodada.unwrap_or(1) + 1).to_string()),
         ),
         _ => None,
     }

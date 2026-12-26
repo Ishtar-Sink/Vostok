@@ -105,3 +105,33 @@ pub fn spec_with(statuses: &[&str]) -> Project {
     }
     project
 }
+
+fn value_of<'a>(name: &str, delivered: &'a str) -> &'a str {
+    match name {
+        "EXEC_DELIVERED" => delivered,
+        "EXEC_VALUE_INDICATOR" | "TECH_NUMBERS" => "Não se aplica.",
+        "EXEC_NUMBERS" => "- **2** tarefas concluídas",
+        "TECH_OPERATION" => "1. Rodar `vostok finalize build`.",
+        "TECH_CODE_MAP" => {
+            "| Caminho | Papel | Testes |\n|---|---|---|\n| `src/novo.rs` | novo | `novo_` |"
+        }
+        "EVIDENCE_COVERAGE" => {
+            "| ID | O que foi verificado | Evidência |\n|---|---|---|\n| RF-01, RF-02 | saída | TASK-01 / saida.txt |\n| CA-01 | atendido: um | TASK-01 / saida.txt |\n| CA-02 | atendido: dois | TASK-01 / saida.txt |"
+        }
+        _ => "Texto.",
+    }
+}
+
+/// Troca cada variável `#{NOME}` pelo valor dela, sem mexer no comentário do modelo ao redor.
+pub fn fill_content(content: &str, delivered: &str) -> String {
+    let mut out = String::new();
+    let mut rest = content;
+    while let Some((before, tail)) = rest.split_once("#{") {
+        let (name, after) = tail.split_once('}').expect("variável sem fechamento");
+        out.push_str(before);
+        out.push_str(value_of(name, delivered));
+        rest = after;
+    }
+    out.push_str(rest);
+    out
+}

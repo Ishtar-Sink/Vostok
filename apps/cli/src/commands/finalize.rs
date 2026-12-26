@@ -14,6 +14,7 @@ use clap::Subcommand;
 
 use crate::changes::change_item;
 use crate::commands::finalize_cancelled::{self, CancelledTask};
+use crate::commands::finalize_checks::{self, CriterionResult};
 use crate::commands::finalize_files::{copy_dir, copy_file, mkdir_p, remove_path};
 use crate::commands::finalize_inline::inline;
 use crate::commands::finalize_light as light;
@@ -47,7 +48,7 @@ pub(crate) const EVIDENCE_HOW: &str = "Como chegar";
 pub(crate) const EVIDENCE_READ: &str = "Como ler";
 pub(crate) const EVIDENCE_PROOF: &str = "Prova";
 /// Seção que marca o template de conteúdo do estudo de conteúdo (SPEC-025); sem ela, vale o modelo anterior.
-const COVERAGE_SECTION: &str = "Mapa de cobertura";
+pub(crate) const COVERAGE_SECTION: &str = "Mapa de cobertura";
 pub(crate) const NOT_APPLICABLE: &str = "Não se aplica.";
 /// Máximo de palavras da frase "Resultado" do executivo.
 const MAX_RESULT_WORDS: usize = 30;
@@ -448,7 +449,7 @@ impl Finalization {
             .join(self.spec_setting("finalize_content_template")?))
     }
 
-    fn document_path(&self, kind: &str) -> Result<PathBuf> {
+    pub(crate) fn document_path(&self, kind: &str) -> Result<PathBuf> {
         Ok(self
             .content_dir()?
             .join(self.spec_setting(&format!("finalize_documents.{kind}"))?))
@@ -1097,14 +1098,6 @@ impl Situation {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum CriterionResult {
-    Met,
-    Partial,
-    NotMet,
-    Pending,
-}
-
 struct CycleMark {
     label: &'static str,
     seconds: i64,
@@ -1157,34 +1150,6 @@ fn status_time(history: &str, status: &str) -> Option<i64> {
             (name.trim() == status).then(|| seconds_of(date))?
         })
         .next_back()
-}
-
-/// IDs `CA-NN` dos critérios de aceite da spec: linhas `- [ ] CA-NN:` ou `- [x] CA-NN:`.
-fn criterion_ids(spec: &str) -> Vec<String> {
-    spec.lines()
-        .filter_map(|line| {
-            let rest = line
-                .strip_prefix("- [ ] ")
-                .or_else(|| line.strip_prefix("- [x] "))?;
-            let (id, _) = rest.split_once(':')?;
-            let number = id.strip_prefix("CA-")?;
-            (!number.is_empty() && number.bytes().all(|b| b.is_ascii_digit()))
-                .then(|| id.to_string())
-        })
-        .collect()
-}
-
-fn criterion_result(text: &str) -> CriterionResult {
-    let text = text.trim().to_lowercase();
-    if text.starts_with("não atendido") {
-        CriterionResult::NotMet
-    } else if text.starts_with("parcial") {
-        CriterionResult::Partial
-    } else if text.starts_with("atendido") {
-        CriterionResult::Met
-    } else {
-        CriterionResult::Pending
-    }
 }
 
 impl Finalization {
@@ -1293,24 +1258,15 @@ impl Finalization {
             }
         }
 
-        let ids = criterion_ids(&fs::read_to_string(&self.spec).unwrap_or_default());
+        let spec = fs::read_to_string(&self.spec).unwrap_or_default();
         let content = fs::read_to_string(self.content_path()?).ok();
         let coverage = content
             .as_deref()
             .map(|content| section_of(&content_part(content, "Evidências"), COVERAGE_SECTION))
             .unwrap_or_default();
-        let criteria: Vec<CriterionResult> = ids
-            .iter()
-            .map(|id| {
-                coverage
-                    .lines()
-                    .find_map(|line| {
-                        let cells: Vec<&str> = line.split('|').collect();
-                        (awk_trim(cells.get(1).copied().unwrap_or("")) == id)
-                            .then(|| criterion_result(cells.get(2).copied().unwrap_or("")))
-                    })
-                    .unwrap_or(CriterionResult::Pending)
-            })
+        let criteria: Vec<CriterionResult> = finalize_checks::criterion_results(&spec, &coverage)
+            .into_iter()
+            .map(|(_, result)| result.unwrap_or(CriterionResult::Pending))
             .collect();
 
         let volume = self.volume()?;
@@ -1340,7 +1296,7 @@ impl Finalization {
             extra_attempts,
             blocks,
             refusals,
-            criteria_total: ids.len(),
+            criteria_total: criteria.len(),
             criteria,
             coverage_found: content.is_some(),
             evidence_texts: texts,
@@ -1578,7 +1534,7 @@ fn table_cells(line: &str) -> Vec<&str> {
 const VALUE_INDICATOR_HEADER: [&str; 4] = ["Valor", "Antes", "Depois", "Rótulo"];
 
 /// Linha de dados do "Indicador de valor": valor, antes, depois e rótulo.
-fn value_indicator(part: &str) -> Option<[String; 4]> {
+pub(crate) fn value_indicator(part: &str) -> Option<[String; 4]> {
     let section = section_of(part, "Indicador de valor");
     let rows: Vec<&str> = prose_lines(&section)
         .filter(|line| line.starts_with('|') && !is_table_separator(line))
@@ -1857,7 +1813,7 @@ fn evidence_bar_html(metrics: &SpecMetrics) -> String {
 }
 
 /// Primeira linha de prosa de uma seção, em HTML de uma linha, dentro do elemento dado (vazio sem texto).
-fn first_line_html(part: &str, title: &str, wrap: impl Fn(&str) -> String) -> String {
+pub(crate) fn first_line_html(part: &str, title: &str, wrap: impl Fn(&str) -> String) -> String {
     let section = section_of(part, title);
     let first = prose_lines(&section).next();
     first.map_or(String::new(), |line| wrap(&inline_html(line)))
@@ -1920,7 +1876,7 @@ impl Finalization {
     }
 
     fn validate(&self) -> Result<()> {
-        self.require_valid_content()?;
+        finalize_checks::require_counted(self)?;
         println!(
             "Conteúdo de {} válido: {}",
             self.id,
@@ -1942,7 +1898,7 @@ impl Finalization {
 
     /// O template de conteúdo instalado segue o estudo de conteúdo: tem o mapa de cobertura. Um harness
     /// anterior ao `vostok update` continua com o modelo antigo, nas regras e nos documentos.
-    fn study_model(&self) -> bool {
+    pub(crate) fn study_model(&self) -> bool {
         self.content_template()
             .ok()
             .and_then(|path| fs::read_to_string(path).ok())
@@ -1968,7 +1924,7 @@ impl Finalization {
             .collect()
     }
 
-    fn require_valid_content(&self) -> Result<()> {
+    pub(crate) fn require_valid_content(&self) -> Result<()> {
         let errors = self.content_errors()?;
         if !errors.is_empty() {
             bail!(problem_list(
@@ -2010,6 +1966,8 @@ impl Finalization {
         let authored = !light::is_marked(&content);
         if authored && study {
             errors.extend(study_errors(&content, &self.requirement_ids()));
+            let spec = fs::read_to_string(&self.spec).unwrap_or_default();
+            errors.extend(finalize_checks::criteria_errors(&spec, &content));
         } else if authored {
             let deliveries = part_section(&content_part(&content, "Executivo"), "Entregas");
             errors.extend(delivery_errors(&deliveries));
@@ -2225,7 +2183,7 @@ fn evidence_heading_in(content: &str, task_id: &str, index: usize, name: &str) -
 }
 
 /// Título `## <TASK>-<número> / ` de um bloco de evidência.
-fn is_evidence_heading(line: &str, task_prefix: &str) -> bool {
+pub(crate) fn is_evidence_heading(line: &str, task_prefix: &str) -> bool {
     line.strip_prefix("## ")
         .and_then(|rest| rest.strip_prefix(task_prefix))
         .and_then(|rest| rest.strip_prefix('-'))
@@ -2242,7 +2200,7 @@ fn is_filled(line: &str, label: &str) -> bool {
 }
 
 /// Linhas de uma parte (`# Título`) do conteúdo, sem o título, até a próxima parte.
-fn content_part(content: &str, title: &str) -> String {
+pub(crate) fn content_part(content: &str, title: &str) -> String {
     let heading = format!("# {title}");
     let mut inside = false;
     let mut out = String::new();
@@ -2272,7 +2230,7 @@ fn part_section(part: &str, title: &str) -> String {
 }
 
 /// Seção de uma parte já capturada, como no `printf '%s\n' "$part" | finalize_part_section`.
-fn section_of(part: &str, title: &str) -> String {
+pub(crate) fn section_of(part: &str, title: &str) -> String {
     part_section(&format!("{part}\n"), title)
 }
 
@@ -2881,7 +2839,7 @@ fn where_html(note: &EvidenceNotes) -> String {
 
 /// Coluna de números da faixa do resumo: cada item `- **<valor>** <rótulo>` de `## Em números` vira um
 /// bloco. Sem a seção ou sem itens nesse formato, fica vazia e a faixa ocupa a largura toda.
-fn numbers_html(part: &str) -> String {
+pub(crate) fn numbers_html(part: &str) -> String {
     let facts: String = section_of(part, "Em números")
         .lines()
         .filter_map(|line| {
@@ -2901,7 +2859,7 @@ fn numbers_html(part: &str) -> String {
 }
 
 /// HTML capturado de uma seção da parte, como `$(... | finalize_block_html)`.
-fn section_html(part: &str, title: &str) -> String {
+pub(crate) fn section_html(part: &str, title: &str) -> String {
     captured(&block_html(&section_of(part, title)))
 }
 
@@ -2980,6 +2938,7 @@ impl Finalization {
         let technical = self.document_path("technical")?;
         self.generate(&technical, |errors| self.technical_html(errors))?;
         let assets = self.build_evidence()?;
+        finalize_checks::require_complete(self)?;
         let evidence = self.document_path("evidence")?;
         println!(
             "Documentos de {} gerados em {}:",
@@ -3112,7 +3071,7 @@ impl Finalization {
         ))
     }
 
-    fn content_part(&self, title: &str) -> Result<String> {
+    pub(crate) fn content_part(&self, title: &str) -> Result<String> {
         let content = fs::read_to_string(self.content_path()?).unwrap_or_default();
         Ok(captured(&content_part(&content, title)))
     }
@@ -3776,7 +3735,7 @@ impl Finalization {
                 )?;
                 let heading = evidence_heading_in(&content, &task_id, index, name)
                     .unwrap_or_else(|| legacy_evidence_heading(&task_id, name));
-                let label = html_escape(&format!("EV-{:02} {name}", index + 1));
+                let label = html_escape(&finalize_checks::piece_label(index, name));
                 let how = evidence_field(&content, &heading, EVIDENCE_HOW);
                 let reach = match log_command(&evidence_dir.join(name)) {
                     Some(command) => format!("<code>{}</code>", html_escape(&command)),

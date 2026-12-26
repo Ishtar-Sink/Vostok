@@ -10,11 +10,13 @@ use anyhow::{bail, Context, Result};
 use clap::Subcommand;
 
 use crate::commands::autonomy;
+use crate::commands::guide;
 use crate::commands::loops::{self, Counters, Observation, Scope, Signal, Target};
 use crate::commands::project_pause;
+use crate::commands::project_questions;
 use crate::commands::project_shown;
 use crate::commands::project_wave;
-use crate::commands::spec::{self, frontmatter_put};
+use crate::commands::spec::{self, frontmatter_put, markdown_files};
 use crate::harness::Harness;
 use crate::support::{
     clean_title, config_get, config_list, config_set, frontmatter_get, frontmatter_lines,
@@ -125,6 +127,8 @@ pub enum ProjectCommand {
     /// Aval de condução do projeto.
     #[command(subcommand)]
     Autonomy(ProjectAutonomyCommand),
+    #[command(flatten)]
+    Guide(guide::ProjectGuideCommand),
 }
 
 #[derive(Debug, Subcommand)]
@@ -159,6 +163,7 @@ pub enum ProjectAdjustCommand {
 pub fn run(command: ProjectCommand) -> Result<()> {
     let harness = Harness::from_current_dir()?;
     match command {
+        ProjectCommand::Guide(command) => guide::run_project(&harness, command),
         ProjectCommand::New { title } => create(&harness, title.as_deref().unwrap_or("")),
         ProjectCommand::List { status } => list(&harness, status.as_deref()),
         ProjectCommand::Status { project_id } => status(&harness, &project_id),
@@ -293,7 +298,7 @@ fn disk_specs(harness: &Harness) -> BTreeMap<String, SpecFile> {
             config_get(&harness.config_file("specs.yml"), "refined_dir")
                 .unwrap_or_else(|_| "refined".into()),
         );
-        for path in markdown_files(&specs_dir) {
+        for path in markdown_files(&specs_dir).into_iter().map(PathBuf::from) {
             let rank = if path.starts_with(&refined_dir) { 0 } else { 2 };
             if let Some(file) = read_spec(&path, rank) {
                 keep(file);
@@ -334,25 +339,6 @@ fn front_value(lines: &[&str], key: &str) -> Option<String> {
         .iter()
         .find_map(|line| line.strip_prefix(&prefix))
         .map(scalar)
-}
-
-/// Arquivos `.md` da pasta e das subpastas.
-fn markdown_files(dir: &Path) -> Vec<PathBuf> {
-    let mut files = Vec::new();
-    let mut pending = vec![dir.to_path_buf()];
-    while let Some(current) = pending.pop() {
-        for entry in fs::read_dir(&current).into_iter().flatten().flatten() {
-            let path = entry.path();
-            match entry.file_type() {
-                Ok(kind) if kind.is_dir() => pending.push(path),
-                Ok(kind) if kind.is_file() && path.extension().is_some_and(|ext| ext == "md") => {
-                    files.push(path)
-                }
-                _ => {}
-            }
-        }
-    }
-    files
 }
 
 /// Specs com `parent` igual ao projeto, ordenadas por ID (RF-05).
@@ -1195,6 +1181,7 @@ fn mark_proposed(harness: &Harness, project_id: &str) -> Result<()> {
             problem_lines(&problems)
         );
     }
+    project_questions::require_answered(harness, project_id)?;
     let ids = current_ids(harness, project_id)?;
     let summary = format!(
         "Decomposição proposta com {} specs {PROPOSED_MARKER}{})",
@@ -1385,9 +1372,8 @@ pub fn spec_files(harness: &Harness, spec_id: &str) -> Result<Vec<PathBuf>> {
             config_get(&harness.config_file("specs.yml"), "refined_dir")
                 .unwrap_or_else(|_| "refined".into()),
         );
-        let mut files = markdown_files(&specs_dir);
-        files.sort();
-        for path in files.into_iter().filter(|path| has_id(path)) {
+        let files = markdown_files(&specs_dir).into_iter().map(PathBuf::from);
+        for path in files.filter(|path| has_id(path)) {
             if path.starts_with(&refined_dir) {
                 refined.push(path);
             } else {
@@ -1832,6 +1818,7 @@ fn order_item(spec: &ProposedSpec, children: &[ChildSpec]) -> String {
 
 fn round(harness: &Harness, project_id: &str, step: &str, open: Option<u32>) -> Result<()> {
     let mut state = ProjectState::load(harness, project_id)?;
+    let open = project_questions::round_open(harness, project_id, step, open)?;
     let ceiling = if ROUND_STEPS.contains(&step) {
         project_rounds(harness, step)
     } else {

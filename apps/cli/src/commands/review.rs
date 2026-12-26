@@ -10,13 +10,12 @@ use crate::changes::{change_item, report};
 use crate::commands::context::{is_blank_or_comment, is_map_item, map_item, map_key};
 use crate::commands::loops::{self, Observation, Scope, Signal, Target};
 use crate::commands::quick::task_ref;
+use crate::commands::review_rounds::{self, applies, enabled, rounds};
 use crate::harness::Harness;
 use crate::models;
 use crate::support::{config_get, markdown_table_rows, sha256_hex, utc_datetime};
 
 const FLOWS: [&str; 3] = ["spec", "plan", "task"];
-const MAX_ROUNDS: u32 = 5;
-const DEFAULT_ROUNDS: u32 = 1;
 const TASK_PARTS: [&str; 4] = [
     "execucao.md",
     "verificacao.md",
@@ -35,7 +34,7 @@ const PLAN_LOOKUP: &str = "3. Procure: tarefa sem objetivo único, dependência 
 const TASK_LOOKUP: &str = "3. Procure: caminho de \"Ler\" ou \"Mudar\" que não existe ou que falta, passo ambíguo ou que deixa decisão, comando da \"Verificação\" que não roda ou não prova o requisito, texto do Trecho que não aparece na saída do comando, Baseline que mede a entrega, critério sem comprovação. Entre tarefas, procure: mesmo arquivo criado por duas tarefas, passo que usa o resultado de outra tarefa sem depender dela, duas tarefas da mesma onda mudando o mesmo arquivo, nome ou contrato diferente para a mesma coisa, ID da spec que nenhuma tarefa cobre.";
 
 const CONTEXT_INTRO: &str = "## Contexto\n\nLeia estas tarefas só para achar inconsistências com as revisadas; todo achado cita uma tarefa revisada.\n\n";
-const DEFAULT_TABLE: &str =
+pub(crate) const DEFAULT_TABLE: &str =
     "| # | Local | Problema | Correção | Muda o escopo |\n|---|---|---|---|---|";
 const TASK_TABLE: &str = "| # | Tarefa | Local | Problema | Correção | Muda o escopo |\n|---|---|---|---|---|---|\n\nUm achado entre tarefas cita todas as envolvidas na coluna Tarefa.";
 
@@ -43,7 +42,7 @@ const REVIEWS_FILE: &str = "reviews.yml";
 const SEVERITIES: [&str; 3] = ["bloqueia", "recomenda", "observa"];
 const DECISIONS: [&str; 3] = ["corrigir", "aceitar", "nova-tarefa"];
 const REVIEWS_DIR: &str = "revisoes";
-const NO_FINDINGS: &str = "Nenhum achado.";
+pub(crate) const NO_FINDINGS: &str = "Nenhum achado.";
 const FINDINGS_HEADER: &str = "| # | Severidade | Onde | Problema | Sugestão |";
 const NO_DECISION: &str = "-";
 const DIFF_ROUTE: &str = "1. Revise só a diff abaixo com o olhar da persona; leia o código em volta por busca e trecho.
@@ -114,21 +113,22 @@ pub enum ReviewCommand {
         /// IDs das tarefas revisadas (no fluxo task; sem ID, todas) ou a tarefa do fluxo diff.
         task_ids: Vec<String>,
         /// Rodada da revisão, a partir de 1; acima do limite de review_rounds, a revisão termina.
-        #[arg(long, value_name = "N", default_value_t = 1)]
-        rodada: u32,
+        #[arg(long, value_name = "N")]
+        rodada: Option<u32>,
         /// Persona que revisa a diff (só no fluxo diff).
         #[arg(long)]
         persona: Option<String>,
     },
-    /// Grava a tabela de achados da revisão da diff, lida da entrada padrão.
+    /// Grava os achados da revisão, lidos da entrada padrão.
     Record {
         flow: String,
         spec_id: String,
-        task_id: String,
-        #[arg(long)]
-        persona: String,
-        #[arg(long, value_name = "N", default_value_t = 1)]
-        rodada: u32,
+        #[arg(required_if_eq("flow", "diff"))]
+        task_id: Option<String>,
+        #[arg(long, required_if_eq("flow", "diff"))]
+        persona: Option<String>,
+        #[arg(long, value_name = "N")]
+        rodada: Option<u32>,
     },
     /// Grava a decisão do usuário sobre um achado bloqueia da revisão da diff.
     Decide {
@@ -157,7 +157,13 @@ pub fn run(command: ReviewCommand) -> Result<()> {
             persona,
         } => {
             if flow == "diff" {
-                brief_diff(&harness, &spec_id, &task_ids, persona.as_deref(), rodada)
+                brief_diff(
+                    &harness,
+                    &spec_id,
+                    &task_ids,
+                    persona.as_deref(),
+                    rodada.unwrap_or(1),
+                )
             } else if persona.is_some() {
                 bail!("--persona só vale no fluxo diff")
             } else {
@@ -170,7 +176,24 @@ pub fn run(command: ReviewCommand) -> Result<()> {
             task_id,
             persona,
             rodada,
-        } => record_diff(&harness, &flow, &spec_id, &task_id, &persona, rodada),
+        } => match (task_id, persona) {
+            (None, None) if applies(&flow) => {
+                review_rounds::record(&harness, &flow, &spec_id, rodada)
+            }
+            _ if applies(&flow) => bail!("no fluxo {flow} não há tarefa nem --persona"),
+            (Some(task), Some(persona)) => record_diff(
+                &harness,
+                &flow,
+                &spec_id,
+                &task,
+                &persona,
+                rodada.unwrap_or(1),
+            ),
+            _ => {
+                check_diff_flow(&flow)?;
+                bail!("informe a tarefa e --persona no fluxo diff")
+            }
+        },
         ReviewCommand::Decide {
             flow,
             spec_id,
@@ -191,7 +214,7 @@ fn brief(
     flow: &str,
     spec_id: &str,
     task_ids: &[String],
-    round: u32,
+    given: Option<u32>,
 ) -> Result<()> {
     if !FLOWS.contains(&flow) {
         bail!("fluxo inválido: '{flow}'; use spec, plan, task ou diff");
@@ -200,6 +223,10 @@ fn brief(
         println!("Revisão desligada para {flow}.");
         return Ok(());
     }
+    let round = match given {
+        Some(round) => round,
+        None => review_rounds::default_round(harness, flow, spec_id)?,
+    };
     if round == 0 {
         bail!("rodada inválida: {round}; use um número a partir de 1");
     }
@@ -260,40 +287,6 @@ fn lookup_of(flow: &str) -> &'static str {
     }
 }
 
-/// Ausente ou vazia vale 1; fora de 1 a 5 é recusado.
-fn rounds(harness: &Harness, flow: &str) -> Result<u32> {
-    let key = format!("review_rounds.{flow}");
-    let Ok(value) = config_get(&harness.config_file("main.yml"), &key) else {
-        return Ok(DEFAULT_ROUNDS);
-    };
-    let value = value.trim();
-    if value.is_empty() {
-        return Ok(DEFAULT_ROUNDS);
-    }
-    match value.parse::<u32>() {
-        Ok(number) if (1..=MAX_ROUNDS).contains(&number) => Ok(number),
-        _ => bail!(
-            "valor inválido em config/main.yml ({key}): '{value}'; use um número de 1 a {MAX_ROUNDS}"
-        ),
-    }
-}
-
-/// Ausente ou vazia: só a revisão de task fica ligada; true liga; false desliga; outro valor é recusado.
-fn enabled(harness: &Harness, flow: &str) -> Result<bool> {
-    let key = format!("review.{flow}");
-    match config_get(&harness.config_file("main.yml"), &key) {
-        Err(_) => Ok(flow == "task"),
-        Ok(value) => match value.as_str() {
-            "" => Ok(flow == "task"),
-            "true" => Ok(true),
-            "false" => Ok(false),
-            other => {
-                bail!("valor inválido em config/main.yml ({key}): '{other}'; use true ou false")
-            }
-        },
-    }
-}
-
 fn unique(ids: &[String]) -> Vec<String> {
     let mut seen: Vec<String> = Vec::new();
     for id in ids {
@@ -305,7 +298,7 @@ fn unique(ids: &[String]) -> Vec<String> {
 }
 
 /// Devolve os arquivos revisados e os de contexto (só no fluxo task com tarefas indicadas).
-fn files_of(
+pub(crate) fn files_of(
     harness: &Harness,
     flow: &str,
     spec_id: &str,
@@ -411,7 +404,7 @@ fn existing(path: PathBuf, what: &str) -> Result<PathBuf> {
     }
 }
 
-fn relative(root: &Path, file: &Path) -> String {
+pub(crate) fn relative(root: &Path, file: &Path) -> String {
     file.strip_prefix(root)
         .unwrap_or(file)
         .display()
@@ -1103,10 +1096,7 @@ fn record_diff(
         bail!("rodada {round} fora do limite de 1 a {limit} (review_rounds.task)");
     }
     let folder = task_folder(harness, spec_id, task_id)?;
-    let mut input = String::new();
-    std::io::Read::read_to_string(&mut std::io::stdin(), &mut input)
-        .map_err(|error| anyhow!("não foi possível ler a entrada padrão: {error}"))?;
-    let findings = parse_findings(&input)?;
+    let findings = parse_findings(&review_rounds::read_input()?)?;
     let (_, hash) = task_diff(harness, spec_id, task_id)?;
     let file = review_file(&folder, persona);
     let previous = file.is_file().then(|| read_review(&file).ok()).flatten();

@@ -14,6 +14,7 @@ use clap::Subcommand;
 
 use crate::changes;
 use crate::commands::autonomy;
+use crate::commands::guide::candidates::archived_spec;
 use crate::commands::loops::{self, Counters, Loop, Observation, Scope, Signal, Target};
 use crate::commands::spec_shown::{
     content_hash, front_matter_body, print_spec_version, require_spec_version,
@@ -22,7 +23,7 @@ use crate::commands::task::{task_entries, TaskDoc};
 use crate::commands::task_cancel::is_closed;
 use crate::commands::task_detail::autonomy::wave_gate;
 use crate::commands::{
-    child_autonomy, plan, project, review, short_output, spec_issue, task_cancel_rollback,
+    child_autonomy, guide, plan, project, review, short_output, spec_issue, task_cancel_rollback,
 };
 use crate::harness::Harness;
 use crate::support::{
@@ -86,6 +87,8 @@ pub enum SpecCommand {
     /// Aval de condução autônoma de uma spec, que vale só para ela.
     #[command(subcommand)]
     Autonomy(AutonomyCommand),
+    #[command(flatten)]
+    Guide(guide::SpecGuideCommand),
 }
 
 #[derive(Debug, Subcommand)]
@@ -158,6 +161,7 @@ pub fn run(command: SpecCommand) -> Result<()> {
         harness: Harness::from_current_dir()?,
     };
     match command {
+        SpecCommand::Guide(command) => guide::run_spec(&specs.harness, command),
         SpecCommand::New { title, issue } => {
             spec_issue::new(&specs, title.unwrap_or_default(), issue)
         }
@@ -1905,11 +1909,6 @@ pub(crate) fn lifecycle(specs: &Specs) -> Result<Vec<String>> {
 /// aprovação, e o aval gravado só nele se perderia.
 pub(crate) fn find_spec_any(specs: &Specs, spec_id: &str) -> Result<Option<PathBuf>> {
     Ok(find_by_id(&specs.refined_dir()?, spec_id).or(find_by_id(&specs.draft_dir()?, spec_id)))
-}
-
-fn archived_spec(specs: &Specs, spec_id: &str) -> Result<Option<PathBuf>> {
-    let file = specs.harness.path("archive")?.join(spec_id).join("spec.md");
-    Ok(file.is_file().then_some(file))
 }
 
 fn autonomy_config(harness: &Harness) -> PathBuf {

@@ -3,7 +3,9 @@
 mod common;
 
 use common::detail_fixture::write_file;
-use common::finalize_light::{full_project, passes, read, spec_with, write_spec, write_task};
+use common::finalize_light::{
+    fill_content, full_project, passes, read, spec_with, write_spec, write_task,
+};
 use common::Project;
 
 const CONTENT: &str = "vostok/work/finalize/SPEC-001/content.md";
@@ -12,36 +14,6 @@ const TECHNICAL: &str = "vostok/work/finalize/SPEC-001/tecnico.html";
 const TASK: &str = "vostok/work/tasks/SPEC-001/TASK-01";
 const TEMPLATE_COMMENT: &str = "começando pelo nome dela em **negrito**. -->";
 const CREATE: [&str; 3] = ["finalize", "create", "SPEC-001"];
-
-fn value_of<'a>(name: &str, delivered: &'a str) -> &'a str {
-    match name {
-        "EXEC_DELIVERED" => delivered,
-        "EXEC_VALUE_INDICATOR" | "TECH_NUMBERS" => "Não se aplica.",
-        "EXEC_NUMBERS" => "- **2** tarefas concluídas",
-        "TECH_OPERATION" => "1. Rodar `vostok finalize build`.",
-        "TECH_CODE_MAP" => {
-            "| Caminho | Papel | Testes |\n|---|---|---|\n| `src/novo.rs` | novo | `novo_` |"
-        }
-        "EVIDENCE_COVERAGE" => {
-            "| ID | O que foi verificado | Evidência |\n|---|---|---|\n| RF-01, RF-02 | saída | TASK-01 / saida.txt |"
-        }
-        _ => "Texto.",
-    }
-}
-
-/// Troca cada variável `#{NOME}` pelo valor dela, sem mexer no comentário do modelo ao redor.
-fn fill(content: &str, delivered: &str) -> String {
-    let mut out = String::new();
-    let mut rest = content;
-    while let Some((before, tail)) = rest.split_once("#{") {
-        let (name, after) = tail.split_once('}').expect("variável sem fechamento");
-        out.push_str(before);
-        out.push_str(value_of(name, delivered));
-        rest = after;
-    }
-    out.push_str(rest);
-    out
-}
 
 fn build(project: &Project) -> (String, String) {
     passes(project, &["finalize", "build", "SPEC-001"]);
@@ -61,7 +33,7 @@ fn full_executive(delivered: &str) -> String {
     passes(&project, &CREATE);
     let content = read(&project, CONTENT);
     assert!(content.contains(TEMPLATE_COMMENT), "{content}");
-    write_file(&project, CONTENT, &fill(&content, delivered));
+    write_file(&project, CONTENT, &fill_content(&content, delivered));
     build(&project).0
 }
 

@@ -15,6 +15,7 @@ use clap::Subcommand;
 use crate::changes::change_item;
 use crate::commands::finalize_cancelled::{self, CancelledTask};
 use crate::commands::finalize_files::{copy_dir, copy_file, mkdir_p, remove_path};
+use crate::commands::finalize_inline::inline;
 use crate::commands::finalize_light as light;
 use crate::commands::finalize_light_content as light_content;
 use crate::commands::metrics::consumption::{self, plural};
@@ -1630,12 +1631,19 @@ fn badge_html(metrics: &SpecMetrics) -> String {
     )
 }
 
-/// Primeira entrega de "O que foi entregue": o primeiro trecho em negrito, sem o ponto final.
+/// Primeira entrega de "O que foi entregue": o primeiro trecho em negrito fora dos comentários, sem as
+/// crases e sem o ponto final.
 fn first_delivery(part: &str) -> Option<String> {
     let section = section_of(part, "O que foi entregue");
-    let start = section.find("**")? + 2;
-    let end = start + section[start..].find("**")?;
-    let name = section[start..end].trim().trim_end_matches('.').trim();
+    let text = section
+        .lines()
+        .filter(|line| !is_comment_line(strip_cr(line)))
+        .collect::<Vec<_>>()
+        .join("\n");
+    let start = text.find("**")? + 2;
+    let end = start + text[start..].find("**")?;
+    let name = text[start..end].replace('`', "");
+    let name = name.trim().trim_end_matches('.').trim();
     (!name.is_empty()).then(|| name.to_string())
 }
 
@@ -2591,52 +2599,6 @@ fn html_escape_bytes(bytes: &[u8]) -> Vec<u8> {
         }
     }
     out
-}
-
-/// `**negrito**` de um texto já escapado.
-fn bold(text: &str) -> String {
-    let mut out = String::new();
-    let mut rest = text;
-    while let Some((start, end)) = bold_span(rest) {
-        out.push_str(&rest[..start]);
-        out.push_str("<strong>");
-        out.push_str(&rest[start + 2..end]);
-        out.push_str("</strong>");
-        rest = &rest[end + 2..];
-    }
-    out.push_str(rest);
-    out
-}
-
-/// Posição do primeiro `**texto**` sem `*` dentro: início do `**` de abertura e do de fechamento.
-fn bold_span(text: &str) -> Option<(usize, usize)> {
-    let bytes = text.as_bytes();
-    (0..bytes.len().saturating_sub(1)).find_map(|start| {
-        if &bytes[start..start + 2] != b"**" {
-            return None;
-        }
-        let close = start + 2 + bytes[start + 2..].iter().position(|b| *b == b'*')?;
-        (close > start + 2 && bytes.get(close + 1) == Some(&b'*')).then_some((start, close))
-    })
-}
-
-/// `código` e **negrito** de um texto já escapado. Crase sem par fica como está.
-fn inline(text: &str) -> String {
-    let parts: Vec<&str> = text.split('`').collect();
-    if parts.len().is_multiple_of(2) {
-        return bold(text);
-    }
-    parts
-        .iter()
-        .enumerate()
-        .map(|(index, part)| {
-            if index % 2 == 0 {
-                bold(part)
-            } else {
-                format!("<code>{part}</code>")
-            }
-        })
-        .collect()
 }
 
 fn table_row(line: &str, tag: &str) -> String {

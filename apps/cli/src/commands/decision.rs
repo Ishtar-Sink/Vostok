@@ -10,7 +10,7 @@ use clap::Subcommand;
 
 use super::decision_answer::{answers, ensure_scope, repeated_notice};
 use super::decision_config::{external_effects, required_checks};
-use crate::commands::loops::{self, Scope};
+use crate::commands::loops;
 use crate::commands::spec::{self, AutonomyState};
 use crate::harness::Harness;
 use crate::support::{is_kebab_case, markdown_cell, markdown_table_rows, utc_datetime};
@@ -97,7 +97,7 @@ pub fn run(command: DecisionCommand) -> Result<()> {
             );
             Ok(())
         }
-        DecisionCommand::Report { spec_id } => report(&harness, &spec_id),
+        DecisionCommand::Report { spec_id } => super::decision_report::report(&harness, &spec_id),
     }
 }
 
@@ -396,77 +396,4 @@ pub(crate) fn answer(
             repeated_notice(harness, spec_id, &existing, &signature)
         ),
     })
-}
-
-fn within(date: &str, since: &str, until: Option<&str>) -> bool {
-    date >= since && until.is_none_or(|until| date <= until)
-}
-
-fn report(harness: &Harness, spec_id: &str) -> Result<()> {
-    let autonomy = super::quick::aval::autonomy_of(harness, spec_id)?;
-    let Some(autonomy) = autonomy else {
-        bail!("a {spec_id} não teve aval de condução autônoma; não há relatório da condução");
-    };
-    let since = autonomy.data.as_str();
-    let until = autonomy.revogado.as_deref();
-    let mut head = format!(
-        "Aval: desde {}, até {}, dado em {}.",
-        autonomy.desde, autonomy.ate, autonomy.data
-    );
-    if let Some(revoked) = until {
-        head.push_str(&format!(" Revogado em {revoked}."));
-    }
-    println!("# Relatório da condução: {spec_id}\n\n{head}\n");
-
-    let content = fs::read_to_string(decisions_path(harness, spec_id)?).unwrap_or_default();
-    let rows: Vec<RowParts> = markdown_table_rows(&content)
-        .iter()
-        .filter_map(|row| row_parts(row))
-        .filter(|parts| within(&parts.date, since, until))
-        .collect();
-    println!("## Decisões\n");
-    if rows.is_empty() {
-        println!("Nenhuma decisão registrada no aval.");
-    } else {
-        println!("| # | Etapa | Decisão | Fonte |\n|---|---|---|---|");
-        for row in &rows {
-            println!(
-                "| {} | {} | {} | {} |",
-                row.number, row.stage, row.text, row.source
-            );
-        }
-    }
-
-    let all = loops::list(harness, &Scope::Spec(spec_id.into()));
-    let total = all.len();
-    let inside: Vec<_> = all
-        .into_iter()
-        .filter(|volta| within(&volta.date, since, until))
-        .collect();
-    println!("\n## Voltas\n");
-    if inside.is_empty() {
-        println!("Nenhuma volta registrada no aval.");
-    } else {
-        println!(
-            "| # | Data | Sinal | Alvo | Assinatura | Contagem | Teto | Freio |\n|---|---|---|---|---|---|---|---|"
-        );
-        for volta in &inside {
-            println!(
-                "| {} | {} | {} | {} | {} | {} | {} | {} |",
-                volta.number,
-                volta.date,
-                volta.signal.key(),
-                volta.target,
-                volta.signature,
-                volta.count,
-                volta.limit,
-                if volta.brake { "sim" } else { "não" }
-            );
-        }
-    }
-    println!(
-        "\nVoltas no aval: {} de {total} registradas na spec.",
-        inside.len()
-    );
-    Ok(())
 }

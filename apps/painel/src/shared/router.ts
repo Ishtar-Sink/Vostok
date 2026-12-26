@@ -11,7 +11,8 @@ export type Route =
   | { page: 'specs' }
   | { page: 'spec'; id: string; view: 'documento' | 'plano'; tab?: string }
   | { page: 'tasks' }
-  | { page: 'task'; spec: string; task: string; tab?: string }
+  /** `spec` nula é a tarefa avulsa (`QT-NNN`). */
+  | { page: 'task'; spec: string | null; task: string; tab?: string }
   | { page: 'documents' }
   | { page: 'settings' }
   | { page: 'questions'; scope: string; view: string | null }
@@ -42,6 +43,7 @@ export function parseRoute(pathname: string, search = ''): Route {
   // Endereço antigo do plano, de antes de ele virar uma aba da spec.
   if (first === 'planos' && parts.length === 2) return { page: 'spec', id: second, view: 'plano' };
   if (first === 'tarefas' && parts.length === 1) return { page: 'tasks' };
+  if (first === 'tarefas' && parts.length === 2 && /^QT-\d+$/.test(second)) return { page: 'task', spec: null, task: second, ...tabOf('task') };
   if (first === 'tarefas' && parts.length === 3) return { page: 'task', spec: second, task: third, ...tabOf('task') };
   if (first === 'refinar' && parts.length === 2 && /^(SPEC|PRJ)-\d+$/.test(second)) {
     return { page: 'questions', scope: second, view: new URLSearchParams(search).get('pergunta') };

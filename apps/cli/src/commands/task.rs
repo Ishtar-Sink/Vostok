@@ -17,7 +17,7 @@ use crate::commands::cycle::arguments::{filled, given, usage};
 use crate::commands::evidence_fields::{evidence_lines, must_items};
 use crate::commands::evidence_marks::{given_marks, settle, MarkCheck, Marks};
 use crate::commands::loops::{self, Counters, Loop, Observation, Scope, Signal, Target};
-use crate::commands::quick::{document, task_ref};
+use crate::commands::quick::{detailing, document, task_ref};
 use crate::commands::rehearsal::{self, Finding, Record, Recorded};
 use crate::commands::review_file::{parse_reviews, write_reviews};
 use crate::commands::task_cancel::{cancelled_status, spec_delivered, wave_status};
@@ -945,7 +945,7 @@ impl Tasks {
         Ok(file)
     }
 
-    fn check_task_id(&self, task: &str) -> Result<()> {
+    pub(crate) fn check_task_id(&self, task: &str) -> Result<()> {
         let prefix = self.cfg("id.prefix")?;
         let valid = task
             .strip_prefix(&prefix)
@@ -1700,14 +1700,14 @@ impl Tasks {
     }
 
     fn selected_tasks(&self, spec: &str, ids: &[String], all: bool) -> Result<Vec<PathBuf>> {
-        if !is_spec_id(spec) {
+        if !is_spec_id(spec) && !task_ref::is_quick_id(spec) {
             bail!("ID de spec inválido: '{spec}'");
         }
         let dir = self.tasks_root.join(spec);
         if !dir.is_dir() {
             bail!("a spec {spec} não tem tarefas em {}", dir.display());
         }
-        if all {
+        if all && !task_ref::is_quick_id(spec) {
             if !ids.is_empty() {
                 bail!("use --all ou TASK_IDs, não os dois");
             }
@@ -1722,7 +1722,7 @@ impl Tasks {
         }
         let mut files: Vec<PathBuf> = Vec::new();
         for id in ids {
-            self.check_task_id(id)?;
+            detailing::check_task_id(self, spec, id)?;
             let file = self.task_file(spec, id);
             if !file.exists() {
                 bail!("tarefa {id} não encontrada em {spec}");
@@ -1751,7 +1751,7 @@ impl Tasks {
                     "{id}: edição manual sem registro; registre-a com: vostok task adjust record-manual {spec} {id}"
                 ));
             }
-            problems.extend(self.errors_of(spec, file, EvidenceNames::Strict)?);
+            problems.extend(detailing::approval_errors(self, spec, file)?);
         }
         Ok(problems)
     }
@@ -4305,7 +4305,7 @@ impl Tasks {
         if origem != "autonoma" {
             bail!("origem inválida: {origem}; a única aceita é autonoma. Nada foi registrado.");
         }
-        crate::commands::decision::require_autonomy(
+        crate::commands::quick::aval::require_autonomy(
             &self.harness,
             spec,
             "a conferência não foi registrada",
@@ -7612,7 +7612,7 @@ impl<'a> TaskDoc<'a> {
         for name in layout().execution_files() {
             bytes.extend(self.part_bytes(name)?);
         }
-        Ok(sha256_hex(&bytes))
+        Ok(sha256_hex(&document::with_sections(self.file, bytes)))
     }
 
     fn part_hash(&self, name: &str) -> Result<String> {
@@ -8005,7 +8005,7 @@ pub(crate) fn finish_gate(harness: &Harness, spec: &str) -> Result<()> {
         bail!("a spec {spec} não tem tarefas");
     }
     let mut problems = Vec::new();
-    for file in task_entries(&dir)? {
+    for file in crate::commands::quick::aval::entries(&dir)? {
         let id = if file.is_dir() {
             file.file_name()
         } else {

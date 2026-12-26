@@ -92,7 +92,7 @@ export function WorkTree({ work, expandSpecs }: { work: Work; expandSpecs: boole
   );
 }
 
-export function WorkList({ work }: { work: Work }) {
+export function WorkList({ work, caption = 'Lista do trabalho' }: { work: Work; caption?: string }) {
   const [sort, setSort] = useState<SortState | null>(null);
   const rows = sortRows(work.list, sort).slice(0, MAX_ROWS);
   const tasks = work.list.some((row) => row.level === 'task');
@@ -111,7 +111,7 @@ export function WorkList({ work }: { work: Work }) {
   return (
     <WorkTable tight={tasks}>
       <DataTable
-        caption="Lista do trabalho"
+        caption={caption}
         rows={rows}
         rowKey={(row) => row.key}
         rowHref={(row) => row.href}

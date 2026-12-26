@@ -8,6 +8,8 @@ use super::level::{Destinations, Standing, Step};
 use super::record::Target;
 use super::{rule, store};
 use crate::changes;
+use crate::commands::quick::task_ref::{folder_of, is_quick_id, joined};
+use crate::commands::quick::PROMOTED_STATUS;
 use crate::commands::{review, spec, task, task_cancel, task_detail};
 use crate::harness::Harness;
 use crate::support::config_get;
@@ -43,12 +45,15 @@ fn cycle(harness: &Harness) -> Result<Vec<String>> {
 
 fn task_path(harness: &Harness, spec: &str, task: &str) -> Result<PathBuf> {
     task::init_layout(harness);
-    let dir = harness.path("tasks")?.join(spec);
-    let folder = dir.join(task);
+    let tasks = harness.path("tasks")?;
+    let folder = folder_of(&tasks, spec, task);
     if folder.is_dir() {
         return Ok(folder);
     }
-    let single = dir.join(format!("{task}.md"));
+    if is_quick_id(task) {
+        bail!("a tarefa avulsa {task} não foi encontrada");
+    }
+    let single = tasks.join(spec).join(format!("{task}.md"));
     if single.is_file() {
         return Ok(single);
     }
@@ -77,7 +82,8 @@ fn position(cycle: &[String], status: &str, what: &str) -> Result<usize> {
 }
 
 fn ate_position(harness: &Harness, spec: &str, task: &str, ate: &str) -> Result<usize> {
-    let what = format!("o ate {ate} do aval de {spec}/{task} não é status de tarefa");
+    let id = joined(spec, task, "/");
+    let what = format!("o ate {ate} do aval de {id} não é status de tarefa");
     position(&cycle(harness)?, ate, &what)
 }
 
@@ -91,6 +97,9 @@ fn ended(
 ) -> Result<Option<String>> {
     if status == task_cancel::cancelled_status(harness) {
         return Ok(Some(format!("a {task} foi cancelada")));
+    }
+    if status == PROMOTED_STATUS {
+        return Ok(Some(format!("a {task} foi promovida")));
     }
     let cycle = cycle(harness)?;
     let Some(at) = cycle.iter().position(|name| name == status) else {
@@ -135,7 +144,7 @@ pub fn standing(harness: &Harness, spec_id: &str, task: &str) -> Result<Standing
 
 fn gate(skill: &str, spec: &str, task: &str, reason: String) -> Step {
     Step::Gate {
-        next: format!("{skill} {spec} {task}"),
+        next: format!("{skill} {}", joined(spec, task, " ")),
         reason,
     }
 }
@@ -189,7 +198,7 @@ fn done_step(harness: &Harness, spec: &str, task: &str) -> Result<Step> {
 pub fn next(harness: &Harness, spec_id: &str, task: &str) -> Result<Step> {
     let state = standing(harness, spec_id, task)?;
     if state != Standing::Active {
-        return Ok(Step::Stop(state.reason(&format!("{spec_id}/{task}"))));
+        return Ok(Step::Stop(state.reason(&joined(spec_id, task, "/"))));
     }
     let status = current_status(harness, spec_id, task)?;
     let reason = format!("a {task} está em {status}");

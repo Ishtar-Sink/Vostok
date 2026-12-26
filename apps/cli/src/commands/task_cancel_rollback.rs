@@ -10,6 +10,7 @@ use std::process::{Command, Stdio};
 use anyhow::{bail, Result};
 
 use crate::changes;
+use crate::commands::quick::task_ref;
 use crate::commands::review;
 use crate::commands::shown_version::{self, version_line, version_of};
 use crate::commands::task::{status_of, task_id_of, TaskDoc, Tasks};
@@ -65,6 +66,13 @@ impl RollbackScope {
 
     /// Só as tarefas citadas, pelo `vostok task cancel`.
     pub(crate) fn tasks(spec_id: &str, task_ids: &[String]) -> Self {
+        if task_ref::is_quick_id(spec_id) {
+            return Self {
+                of: format!("da {spec_id}"),
+                at: format!("na {spec_id}"),
+                show: format!("vostok task cancel {spec_id} --rollback"),
+            };
+        }
         let listed = task_ids.join(", ");
         Self {
             of: format!("de {listed} da {spec_id}"),
@@ -101,7 +109,7 @@ fn task_baseline(
     spec_id: &str,
     task_id: &str,
 ) -> Result<Option<String>> {
-    let dir = harness.path("tasks")?.join(spec_id).join(task_id);
+    let dir = task_ref::folder_of(&harness.path("tasks")?, spec_id, task_id);
     Ok(TaskDoc::at(&dir)
         .get("baseline_commit")
         .ok()
@@ -316,8 +324,8 @@ pub(crate) fn refuse_dirty(tasks: &Tasks, spec_id: &str, files: &[PathBuf]) -> R
         .map(|(id, status)| format!("{id} ({status})"))
         .collect();
     bail!(
-        "as tarefas iniciadas têm arquivos do Mudar sem commit: {}. Veja o rollback com vostok task cancel {spec_id} {} --rollback, ou faça o commit, e cancele de novo; nada foi alterado",
+        "as tarefas iniciadas têm arquivos do Mudar sem commit: {}. Veja o rollback com vostok task cancel {} --rollback, ou faça o commit, e cancele de novo; nada foi alterado",
         listed.join(", "),
-        ids.join(" ")
+        task_ref::joined(spec_id, &ids.join(" "), " ")
     )
 }

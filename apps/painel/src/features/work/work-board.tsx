@@ -23,6 +23,9 @@ const TASK_COLUMNS: [string, string][] = [
   ['cancelled', 'Canceladas'],
 ];
 
+/** Só a tarefa avulsa é promovida: a coluna entra quando há uma, para não aparecer como vazia nas specs. */
+const PROMOTED_COLUMN: [string, string] = ['promoted', 'Promovidas'];
+
 const SPEC_COLUMNS: [string, string][] = [
   ['refined', 'Aguardando aprovação'],
   ['approved', 'Aprovadas'],
@@ -115,7 +118,8 @@ function BoardColumn({ column, params }: { column: BoardColumnData; params: Work
 }
 
 export function WorkBoard({ work, params }: { work: Work; params: WorkParams }) {
-  const order = params.level === 'tarefas' ? TASK_COLUMNS : SPEC_COLUMNS;
+  const taskColumns = work.list.some((row) => row.status === PROMOTED_COLUMN[0]) ? [...TASK_COLUMNS, PROMOTED_COLUMN] : TASK_COLUMNS;
+  const order = params.level === 'tarefas' ? taskColumns : SPEC_COLUMNS;
   const columns = order.map(([status, label]) => ({ status, label, rows: work.list.filter((row) => row.status === status) }));
   const shown = columns.filter((column) => column.rows.length > 0);
   const empty = columns.filter((column) => column.rows.length === 0).map((column) => column.label);

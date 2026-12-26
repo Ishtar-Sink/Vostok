@@ -6,7 +6,7 @@ use super::level::Standing;
 use super::record::Target;
 use super::scope;
 use super::store;
-use crate::commands::decision;
+use crate::commands::quick::{aval, task_ref};
 use crate::commands::task::Tasks;
 use crate::harness::Harness;
 
@@ -31,8 +31,11 @@ pub fn task_avals(harness: &Harness, spec: &str) -> Result<Vec<String>> {
     Ok(found)
 }
 
-/// A própria spec está sob aval ativo.
+/// A própria spec está sob aval ativo; a avulsa não tem spec.
 pub fn spec_covers(harness: &Harness, spec: &str) -> Result<bool> {
+    if task_ref::is_quick_id(spec) {
+        return Ok(false);
+    }
     let standing = scope::effective_standing(harness, &Target::Spec(spec.to_string()))?;
     Ok(standing == Standing::Active)
 }
@@ -95,7 +98,7 @@ pub fn decision_scope(
     refused: &str,
 ) -> Result<()> {
     let Some(item) = item else {
-        return decision::require_autonomy(harness, spec, refused);
+        return aval::require_autonomy(harness, spec, refused);
     };
     let target = item_target(harness, spec, item)?;
     let belongs = match &target {
@@ -107,7 +110,7 @@ pub fn decision_scope(
         bail!("o item {item} não pertence à {spec}; {refused}");
     }
     if spec_covers(harness, spec)? {
-        return decision::require_autonomy(harness, spec, refused);
+        return aval::require_autonomy(harness, spec, refused);
     }
     let avals = task_avals(harness, spec)?;
     if let Target::Task { task, .. } = &target {
@@ -121,5 +124,5 @@ pub fn decision_scope(
             avals.join(", ")
         );
     }
-    decision::require_autonomy(harness, spec, refused)
+    aval::require_autonomy(harness, spec, refused)
 }

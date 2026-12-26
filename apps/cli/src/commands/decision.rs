@@ -403,7 +403,7 @@ fn within(date: &str, since: &str, until: Option<&str>) -> bool {
 }
 
 fn report(harness: &Harness, spec_id: &str) -> Result<()> {
-    let (_, autonomy, _) = spec::autonomy_state(harness, spec_id)?;
+    let autonomy = super::quick::aval::autonomy_of(harness, spec_id)?;
     let Some(autonomy) = autonomy else {
         bail!("a {spec_id} não teve aval de condução autônoma; não há relatório da condução");
     };

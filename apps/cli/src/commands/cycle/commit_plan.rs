@@ -10,6 +10,7 @@ use serde_json::Value;
 use crate::changes;
 use crate::commands::autonomy::{gate_command, scope};
 use crate::commands::commit::Repo;
+use crate::commands::quick::commit::{open_files, spec_blockers};
 use crate::commands::review::change_paths_of;
 use crate::commands::task::{is_task_folder, layout, status_of, TaskDoc, Tasks};
 use crate::commands::task_detail::id_list;
@@ -149,7 +150,7 @@ fn requested(context: &Context, infos: &[TaskInfo]) -> Result<Vec<String>> {
     Ok(selection.tasks.clone())
 }
 
-fn report_paths(report: &Value) -> Vec<String> {
+pub(crate) fn report_paths(report: &Value) -> Vec<String> {
     report["files"]
         .as_array()
         .into_iter()
@@ -242,14 +243,6 @@ fn done_files(context: &Context, info: &TaskInfo) -> Result<(Vec<PlannedFile>, V
     Ok((files, out))
 }
 
-fn open_files(context: &Context, info: &TaskInfo) -> Result<Vec<String>> {
-    if !is_task_folder(&info.file) {
-        return Ok(Vec::new());
-    }
-    let report = changes::report(context.harness, context.spec, &info.id)?;
-    Ok(report_paths(&report))
-}
-
 /// Tarefas ligadas por arquivo em comum, mesmo por uma terceira, num só grupo; sem arquivo, fora.
 fn groups(owned: &[(String, Vec<PlannedFile>)]) -> Vec<PlannedCommit> {
     let mut commits: Vec<PlannedCommit> = Vec::new();
@@ -305,7 +298,7 @@ fn collect(context: &Context, infos: &[TaskInfo], asked: &[String]) -> Result<Co
                 .left_out
                 .extend(out.into_iter().filter(|_| is_asked));
         } else if !status.closed(&info.status) {
-            let paths = open_files(context, info)?;
+            let paths = open_files(context.harness, context.spec, &info.id, &info.file)?;
             collected.open.push((info.id.clone(), paths));
             if wave && is_asked {
                 let reason = format!("a tarefa ainda está em {}", info.status);
@@ -331,7 +324,8 @@ pub fn plan(harness: &Harness, spec: &str, selection: &Selection) -> Result<Plan
     };
     let infos = task_infos(&context, &names);
     let asked = requested(&context, &infos)?;
-    let collected = collect(&context, &infos, &asked)?;
+    let mut collected = collect(&context, &infos, &asked)?;
+    collected.open.extend(spec_blockers(&context.tasks, spec)?);
     let (mut commits, mut blocked) = (Vec::new(), Vec::new());
     for commit in groups(&collected.owned) {
         if !commit.tasks.iter().any(|task| asked.contains(task)) {

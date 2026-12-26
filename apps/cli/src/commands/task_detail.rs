@@ -4,6 +4,8 @@ pub(crate) mod autonomy;
 mod brief;
 mod record;
 
+pub(crate) use record::record_one;
+
 use std::collections::HashSet;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -12,6 +14,7 @@ use anyhow::{bail, Result};
 
 use super::task::{is_task_folder, layout, status_of, task_entries, task_id_of, TaskDoc, Tasks};
 use super::task_cancel::{cancelled_status, is_closed};
+use crate::commands::quick::{detailing, task_ref};
 use crate::harness::Harness;
 use crate::models::PROFILES;
 use crate::support::{config_get, config_list, template_leftovers};
@@ -60,6 +63,9 @@ pub(crate) fn run(tasks: &Tasks, command: DetailCommand) -> Result<()> {
             task_id,
             parte,
         } => return brief::run(tasks, &spec_id, &task_id, parte),
+        DetailCommand::Validate { spec_id, task_ids } if task_ref::is_quick_id(&spec_id) => {
+            return detailing::validate(tasks, &spec_id, &task_ids)
+        }
         DetailCommand::Validate { spec_id, task_ids } => {
             return record::validate(tasks, &spec_id, &task_ids)
         }

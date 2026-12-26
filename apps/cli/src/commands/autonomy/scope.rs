@@ -60,8 +60,8 @@ pub fn tasks_of(harness: &Harness, spec_id: &str) -> Vec<String> {
     names
 }
 
-/// IDs das specs que têm pasta de tarefas, em ordem.
-pub fn specs_with_tasks(harness: &Harness) -> Vec<String> {
+/// Donos possíveis de um aval de tarefa, em ordem: as specs com tarefas e as avulsas.
+pub fn aval_owners(harness: &Harness) -> Vec<String> {
     let Ok(dir) = harness.path("tasks") else {
         return Vec::new();
     };
@@ -71,10 +71,17 @@ pub fn specs_with_tasks(harness: &Harness) -> Vec<String> {
         .flatten()
         .filter(|entry| entry.path().is_dir())
         .map(|entry| entry.file_name().to_string_lossy().into_owned())
-        .filter(|name| !task_ref::is_quick_id(name))
         .collect();
     names.sort();
     names
+}
+
+/// IDs das specs que têm pasta de tarefas, em ordem.
+pub fn specs_with_tasks(harness: &Harness) -> Vec<String> {
+    aval_owners(harness)
+        .into_iter()
+        .filter(|name| !task_ref::is_quick_id(name))
+        .collect()
 }
 
 fn find_task(harness: &Harness, task_id: &str) -> Result<Target> {
@@ -116,6 +123,10 @@ pub fn resolve(harness: &Harness, text: &str) -> Result<Target> {
     let text = text.trim();
     let target = match text.split_once('/') {
         Some((spec_id, task_id)) => compose(harness, spec_id, task_id)?,
+        None if task_ref::is_quick_id(text) => Target::Task {
+            spec: text.to_string(),
+            task: text.to_string(),
+        },
         None => match level_of(harness, text)? {
             Level::Project => Target::Project(text.to_string()),
             Level::Spec => Target::Spec(text.to_string()),

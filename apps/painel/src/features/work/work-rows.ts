@@ -9,6 +9,7 @@ import { groupByWave, waveNumber, type WaveGroup } from './work-waves';
 export type WorkLevel = 'project' | 'wave' | 'spec' | 'task';
 
 export const NO_PROJECT_KEY = 'sem-projeto';
+export const QUICK_KEY = 'tarefas-avulsas';
 
 /** Linhas só de rótulo: o grupo "Specs sem projeto" e a onda. Sem selo, pendência nem Abrir. */
 export const isHeading = (row: WorkRow): boolean => row.group === true || row.level === 'wave';
@@ -46,6 +47,8 @@ export interface Work {
   childrenOf: (key: string) => WorkRow[];
   /** Uma linha por item do nível escolhido, na ordem das specs. */
   list: WorkRow[];
+  /** As avulsas filtradas, mostradas à parte na Lista e no Quadro. */
+  quick?: WorkRow[];
   specs: number;
   tasks: number;
 }
@@ -54,9 +57,9 @@ const TYPE_LABELS: Record<string, string> = { feature: 'Recurso', improvement: '
 
 const countText = (count: number, one: string, many: string) => `${String(count)} ${count === 1 ? one : many}`;
 
-/** O que a coluna Progresso escreve ao lado do anel: "8 de 16 specs" ou "sem specs" no projeto, "N de M specs" na onda, "0 de 7 tarefas" ou "sem tarefas" na spec, "N specs" no grupo e nada na tarefa, em que o total é ela mesma. */
+/** O que a coluna Progresso escreve ao lado do anel: "8 de 16 specs" ou "sem specs" no projeto, "N de M specs" na onda, "0 de 7 tarefas" ou "sem tarefas" na spec, "N specs" ou "N tarefas" no grupo e nada na tarefa, em que o total é ela mesma. */
 export function progressText(row: WorkRow): string {
-  if (row.group) return countText(row.total, 'spec', 'specs');
+  if (row.group) return row.key === QUICK_KEY ? countText(row.total, 'tarefa', 'tarefas') : countText(row.total, 'spec', 'specs');
   if (row.level === 'task') return '';
   if (row.level === 'project' || row.level === 'wave') return row.total === 0 ? 'sem specs' : `${String(row.done)} de ${countText(row.total, 'spec', 'specs')}`;
   return row.total === 0 ? 'sem tarefas' : `${String(row.done)} de ${countText(row.total, 'tarefa', 'tarefas')}`;
@@ -186,9 +189,9 @@ export function taskRow(spec: string, task: TaskSummary, depth: number, archived
 }
 
 const USER_KINDS: readonly string[] = ['blocked', 'review', 'approval'];
-const waitsForUser = (pendency: Pendency | null) => pendency !== null && USER_KINDS.includes(pendency.kind);
-const plain = (text: string) => text.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
-const hits = (query: string, id: string, title: string) => plain(`${id} ${title}`).includes(query);
+export const waitsForUser = (pendency: Pendency | null) => pendency !== null && USER_KINDS.includes(pendency.kind);
+export const plain = (text: string) => text.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
+export const hits = (query: string, id: string, title: string) => plain(`${id} ${title}`).includes(query);
 
 function selectSpecs(entries: SpecEntry[], params: WorkParams, phases: Phases): SpecEntry[] {
   const query = plain(params.search.trim());

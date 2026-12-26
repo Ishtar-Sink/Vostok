@@ -27,6 +27,14 @@ pub enum CycleCommand {
         #[arg(long, value_name = "PEDIDO", allow_hyphen_values = true)]
         request: String,
     },
+    /// Promove a tarefa avulsa a um rascunho de spec; exige --pedido.
+    Promote {
+        #[arg(value_name = "QT")]
+        id: String,
+        /// Por que a avulsa vira spec.
+        #[arg(long, value_name = "PORQUÊ", allow_hyphen_values = true)]
+        reason: Option<String>,
+    },
     /// Aceita um arquivo mudado fora de "Mudar", com o motivo do usuário.
     AcceptPath {
         #[arg(value_name = "SPEC")]
@@ -111,6 +119,11 @@ pub enum WaveCommand {
 pub fn run(command: CycleCommand) -> anyhow::Result<()> {
     match command {
         CycleCommand::New { title, request } => crate::commands::quick::new::run(&title, &request),
+        CycleCommand::Promote { id, reason } => crate::commands::quick::promote::run(
+            &id,
+            reason.as_deref().unwrap_or_default(),
+            advance::pedido_of_process().as_deref(),
+        ),
         CycleCommand::AcceptPath {
             spec,
             task,

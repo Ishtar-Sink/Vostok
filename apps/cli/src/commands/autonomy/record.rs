@@ -2,6 +2,7 @@
 
 use anyhow::{bail, Result};
 
+use crate::commands::quick::task_ref;
 use crate::support::{yaml_escape, yaml_unescape};
 
 /// Chave do bloco do aval no front-matter da spec e no `estado.yml` do projeto e da tarefa.
@@ -70,7 +71,7 @@ impl Target {
     pub fn id(&self) -> String {
         match self {
             Target::Project(id) | Target::Spec(id) => id.clone(),
-            Target::Task { spec, task } => format!("{spec}/{task}"),
+            Target::Task { spec, task } => task_ref::joined(spec, task, "/"),
         }
     }
 }

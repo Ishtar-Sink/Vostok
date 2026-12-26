@@ -59,6 +59,7 @@ export function lineageItems(route: Route, specs: readonly LineageSpec[]): Linea
     case 'spec':
       return specItems(route.id, route.view, specs);
     case 'task':
+      if (route.spec === null) return [HOME, WORK, { id: route.task, label: route.task, level: 'task' }];
       return [
         HOME,
         WORK,

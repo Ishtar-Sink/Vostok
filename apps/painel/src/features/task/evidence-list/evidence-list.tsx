@@ -149,7 +149,7 @@ export function EvidenceList({ detail, headingId }: EvidenceListProps) {
   const current = entries.find((entry) => entry.name === openName);
 
   const open = (entry: EvidenceEntry) => {
-    if (entry.review?.status === 'a conferir' && detail.state.status === REVIEWING_STATUS && !detail.archived) {
+    if (entry.review?.status === 'a conferir' && detail.state.status === REVIEWING_STATUS && !detail.archived && detail.spec) {
       navigate(conferenceHref({ spec: detail.spec, task: detail.state.id, evidence: entry.id }));
       return;
     }
@@ -217,7 +217,7 @@ export function EvidenceList({ detail, headingId }: EvidenceListProps) {
           </section>
         );
       })}
-      {current ? <TaskReview spec={detail.spec} task={detail.state.id} taskStatus={detail.state.status} archived={detail.archived} entries={navigable} current={current} onNavigate={setOpenName} onClose={() => setOpenName(null)} /> : null}
+      {current ? <TaskReview spec={detail.spec ?? detail.state.id} task={detail.state.id} taskStatus={detail.state.status} archived={detail.archived} entries={navigable} current={current} onNavigate={setOpenName} onClose={() => setOpenName(null)} /> : null}
     </>
   );
 }

@@ -8,6 +8,7 @@ use crate::commands::commit::CommitCommand;
 use crate::commands::cycle::{
     commit_run, wave_advance, wave_close, CycleCommand, ProposalCommand, WaveCommand,
 };
+use crate::commands::quick::task_ref;
 use crate::commands::review;
 use crate::commands::task::{ApproveCommand, TaskCommand};
 use crate::harness::Harness;
@@ -91,6 +92,7 @@ pub fn guard(harness: &Harness, command: &Command, pedido: Option<&str>) -> Resu
             }
             check_commit(harness, paths)
         }
+        Command::Task(TaskCommand::Cycle(CycleCommand::Promote { .. })) => Ok(()),
         _ if pedido.is_some() => bail!("--pedido só vale em {GATES_WITH_PEDIDO}"),
         _ => Ok(()),
     }
@@ -130,10 +132,10 @@ fn one_task(
     gate::check_items(harness, spec, &items, gate_name, pedido)
 }
 
-/// Pares `SPEC/TASK` com aval de tarefa ativo, de todas as specs.
+/// Pares `SPEC/TASK` com aval de tarefa ativo, de todas as specs, e as avulsas.
 fn avaled_tasks(harness: &Harness) -> Result<Vec<(String, String)>> {
     let mut found = Vec::new();
-    for spec in scope::specs_with_tasks(harness) {
+    for spec in scope::aval_owners(harness) {
         for task in gate::task_avals(harness, &spec)? {
             found.push((spec.clone(), task));
         }
@@ -144,7 +146,7 @@ fn avaled_tasks(harness: &Harness) -> Result<Vec<(String, String)>> {
 fn names(pairs: &[(String, String)]) -> String {
     let ids: Vec<String> = pairs
         .iter()
-        .map(|(spec, task)| format!("{spec}/{task}"))
+        .map(|(spec, task)| task_ref::joined(spec, task, "/"))
         .collect();
     ids.join(", ")
 }

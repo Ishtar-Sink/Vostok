@@ -4,6 +4,7 @@ use std::path::{Path, PathBuf};
 
 use anyhow::{anyhow, bail, Result};
 
+use crate::commands::quick::{cancellation, task_ref};
 use crate::commands::task::{
     escape_pipes, id_list, markdown_files, status_of, task_entries, task_id_of, utc_now,
     waiting_of, write_waiting, Statuses, TaskDoc, Tasks,
@@ -113,6 +114,9 @@ fn cancel(tasks: &Tasks, spec_id: &str, ids: &[String], reason: Option<&str>) ->
     if reason.is_empty() {
         bail!("o cancelamento precisa do motivo em --motivo; nada foi alterado");
     }
+    if task_ref::is_quick_id(spec_id) {
+        return cancellation::run(tasks, spec_id, ids, &reason);
+    }
     refuse_spec_outside_planned(&tasks.harness, spec_id)?;
     let files = cited_tasks(tasks, spec_id, ids)?;
     let entries = task_entries(&tasks.tasks_root.join(spec_id))?;
@@ -194,7 +198,7 @@ fn refuse_all_cancelled(
     Ok(())
 }
 
-fn write_cancelled(tasks: &Tasks, file: &Path, reason: &str) -> Result<()> {
+pub(crate) fn write_cancelled(tasks: &Tasks, file: &Path, reason: &str) -> Result<()> {
     let cancelled = &tasks.status.cancelled;
     let doc = TaskDoc::at(file);
     doc.set("status", cancelled)?;

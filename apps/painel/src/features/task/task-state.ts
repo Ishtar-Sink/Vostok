@@ -24,7 +24,7 @@ const NEXT_BY_STATUS: Record<string, string> = {
 
 function nextOf(state: Record<string, string>, toReview: number): Pick<ItemState, 'nextLabel' | 'next'> {
   const waitingOn = listOf(state.waiting_on ?? '');
-  if (['done', 'cancelled'].includes(state.status)) return { nextLabel: 'Fim', next: `Tarefa ${statusLabel(state.status)}` };
+  if (['done', 'cancelled', 'promoted'].includes(state.status)) return { nextLabel: 'Fim', next: `Tarefa ${statusLabel(state.status)}` };
   if (state.status === 'blocked' || waitingOn.length > 0) {
     return { nextLabel: 'Parado', next: state.waiting_reason || (waitingOn.length > 0 ? `espera ${waitingOn.join(', ')}` : 'bloqueada') };
   }
@@ -70,11 +70,11 @@ function notesOf(status: string, counts: EvidenceCounts): { notes: string[]; cop
   return { notes: ['Evidências conferidas. A finalização começa com “conferi” no chat.'], copy: CONFERI_COPY };
 }
 
-/** A conferência abre na fila; fora de "aguardando conferência" a tarefa não está nela, e o botão mostra a aba Evidências. */
+/** A conferência abre na fila; fora de "aguardando conferência" e na avulsa, a tarefa não está nela, e o botão mostra a aba Evidências. */
 function waitOf({ spec, state }: TaskDetail, toReview: number): ItemState['wait'] {
   if (toReview === 0) return null;
   const label = `Conferir ${toReview} evidência${toReview === 1 ? '' : 's'}`;
-  return state.status === 'awaiting_review' ? { label, href: conferenceHref({ spec, task: state.id }) } : { label, section: 'evidencias' };
+  return state.status === 'awaiting_review' && spec ? { label, href: conferenceHref({ spec, task: state.id }) } : { label, section: 'evidencias' };
 }
 
 /** A faixa "O essencial" da tarefa, derivada do que a API já entrega. */

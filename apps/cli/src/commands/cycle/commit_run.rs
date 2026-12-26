@@ -12,8 +12,8 @@ use super::outcome::{Exit, Outcome, StopKind, TaskResult};
 use crate::commands::autonomy::record::Target;
 use crate::commands::autonomy::{gate, scope};
 use crate::commands::commit::{self, Repo};
-use crate::commands::project;
 use crate::commands::task::{status_of, Tasks};
+use crate::commands::{project, quick::task_ref::is_quick_id};
 use crate::harness::Harness;
 
 const MAX_UNPLACED: usize = 20;
@@ -119,7 +119,7 @@ fn load(harness: &Harness, spec: &str) -> Option<Stored> {
 
 fn propose_command(spec: &str, selection: &Selection) -> String {
     let mut command = format!("vostok task commit propose {spec}");
-    for task in &selection.tasks {
+    for task in selection.tasks.iter().filter(|task| *task != spec) {
         command.push_str(&format!(" {task}"));
     }
     if let Some(wave) = selection.wave {
@@ -134,7 +134,7 @@ fn apply_command(spec: &str, number: usize, version: &str) -> String {
 
 /// Todas as tarefas estão num aval de tarefa ativo ou sob um aval pai que alcança `done`.
 fn covered(harness: &Harness, spec: &str, tasks: &[String]) -> Result<bool> {
-    if project::spec_files(harness, spec)?.is_empty() {
+    if !is_quick_id(spec) && project::spec_files(harness, spec)?.is_empty() {
         return Ok(false);
     }
     let avals = gate::task_avals(harness, spec)?;

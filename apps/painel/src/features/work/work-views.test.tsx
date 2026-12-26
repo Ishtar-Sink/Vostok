@@ -10,6 +10,9 @@ import { ActionText } from './work-frame';
 import { buildWork, type Work, type WorkRow } from './work-rows';
 import { WorkList, WorkTree } from './work-views';
 
+/** Desenhar 300 linhas duas vezes passa dos 5 s padrão com a máquina ocupada. */
+const BIG_LIST_TIMEOUT_MS = 20_000;
+
 afterEach(cleanup);
 
 const build = (over: Partial<WorkParams> = {}) => buildWork(projects, overview, { ...DEFAULT_WORK_PARAMS, ...over });
@@ -96,7 +99,7 @@ describe('vistas do Trabalho', () => {
     cleanup();
     render(<WorkList work={bigWork(300)} />);
     expect(screen.queryByText(/Mostrando/)).toBeNull();
-  });
+  }, BIG_LIST_TIMEOUT_MS);
 
   it('as três vistas mostram o selo Arquivada na spec e na tarefa arquivadas', () => {
     const archivedOverview: Overview = { ...overview, archived: [{ ...overview.archived[0], tasks: [task('TASK-01', 'done')] }, overview.archived[1]] };

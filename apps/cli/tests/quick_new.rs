@@ -156,6 +156,8 @@ fn state_change_keeps_request_and_done_when() {
     let path = format!("{QUICK}/README.md");
     let filled = read(&project, &path).replace("#{TASK_DONE_WHEN}", "O rótulo mostra Y.");
     fs::write(project.root().join(&path), filled).unwrap();
+    let (code, _, stderr) = run(&project, &["task", "adjust", "record-manual", "QT-001"]);
+    assert_eq!(code, 0, "{stderr}");
 
     let (code, _, stderr) = run(
         &project,

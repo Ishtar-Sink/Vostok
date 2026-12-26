@@ -178,7 +178,7 @@ export interface EvidenceReview {
 }
 
 export interface TaskDetail {
-  spec: string;
+  spec: string | null;
   state: Record<string, string>;
   files: Record<string, string>;
   evidence: FileRef[];
@@ -217,13 +217,14 @@ export type Resource<T> = (
 ) & { retry: () => void };
 
 /** Busca um recurso da API e busca de novo a cada aviso do WebSocket; mantém o dado anterior
- *  enquanto a nova busca não chega, para a tela não piscar. */
-export function useResource<T>(url: string, version: number): Resource<T> {
+ *  enquanto a nova busca não chega, para a tela não piscar. Sem endereço, não busca. */
+export function useResource<T>(url: string | null, version: number): Resource<T> {
   const [state, setState] = useState<{ kind: 'loading' } | { kind: 'error'; message: string } | { kind: 'ready'; data: T }>({ kind: 'loading' });
   const [attempt, setAttempt] = useState(0);
   const retry = useCallback(() => setAttempt((value) => value + 1), []);
 
   useEffect(() => {
+    if (url === null) return undefined;
     let active = true;
     fetch(url)
       .then((response) => {
@@ -243,8 +244,7 @@ export function useResource<T>(url: string, version: number): Resource<T> {
 /** Espera antes de reconectar o WebSocket depois de uma queda. */
 const RECONNECT_MS = 2000;
 
-/** Número que muda a cada aviso `mudou` do WebSocket; as telas o usam para buscar de novo. */
-/** `connected` é `null` até a primeira conexão, para a tela distinguir "conectando" de uma queda. */
+/** Número que muda a cada aviso `mudou` do WebSocket, para as telas buscarem de novo; `connected` é `null` até a primeira conexão ("conectando", não uma queda). */
 export function useLiveVersion(): { version: number; connected: boolean | null } {
   const [version, setVersion] = useState(0);
   const [connected, setConnected] = useState<boolean | null>(null);

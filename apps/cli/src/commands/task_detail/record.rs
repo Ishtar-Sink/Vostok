@@ -130,7 +130,7 @@ fn refusal(tasks: &Tasks, spec: &str, id: &str, file: &Path, early: bool) -> Opt
     None
 }
 
-fn record_one(tasks: &Tasks, spec: &str, file: &Path) -> Result<()> {
+pub(crate) fn record_one(tasks: &Tasks, spec: &str, file: &Path) -> Result<()> {
     let (content, renames) = tasks.evidence_renames(file)?;
     if !renames.is_empty() {
         TaskDoc::at(file).write_text(&content)?;

@@ -8,7 +8,7 @@ import { LoopsPanel } from '../../shared/loops-panel';
 import { ItemHeader } from '../../shared/item-page/item-header';
 import { ItemNotices } from '../../shared/item-page/item-notices';
 import { ItemStateBand } from '../../shared/item-page/item-state-band';
-import { SpecLine } from '../../shared/item-page/spec-line';
+import { PromotedLine, SpecLine } from '../../shared/item-page/spec-line';
 import { taskLevel } from '../../shared/work-item/level-chip';
 import { countOf, ItemTabs, useItemTabs } from '../../shared/item-page/item-tabs';
 import { TaskDetails, TaskFacts } from './task-sections';
@@ -112,10 +112,14 @@ function WaveBar({ spec, task, wave, tasks, onReview }: { spec: string; task: st
   );
 }
 
-export function TaskPage({ spec, task, version }: { spec: string; task: string; version: number }) {
-  const detail = useResource<TaskDetail>(`/api/tarefas/${encodeURIComponent(spec)}/${encodeURIComponent(task)}`, version);
-  const specDetail = useResource<SpecDetail>(`/api/specs/${encodeURIComponent(spec)}`, version);
-  const references = useMemo(() => (specDetail.kind === 'ready' ? buildReferences(specDetail.data.markdown, specDetail.data.tasks, spec) : new Map()), [specDetail, spec]);
+/** Sem `spec`, a página é da tarefa avulsa: a spec não é pedida e o que depende dela fica de fora. */
+export function TaskPage({ spec, task, version }: { spec: string | null; task: string; version: number }) {
+  const owner = spec ?? task;
+  const address = spec === null ? encodeURIComponent(task) : `${encodeURIComponent(spec)}/${encodeURIComponent(task)}`;
+  const detail = useResource<TaskDetail>(`/api/tarefas/${address}`, version);
+  const specDetail = useResource<SpecDetail>(spec === null ? null : `/api/specs/${encodeURIComponent(spec)}`, version);
+  const specReady = spec !== null && specDetail.kind === 'ready' ? specDetail.data : null;
+  const references = useMemo(() => (specReady ? buildReferences(specReady.markdown, specReady.tasks, owner) : new Map()), [specReady, owner]);
   const { bind, popover } = useReferencePopover(references);
   const tabs = useItemTabs('task', ANCHORS);
 
@@ -124,7 +128,6 @@ export function TaskPage({ spec, task, version }: { spec: string; task: string; 
 
   const { state, files } = detail.data;
   const loops = detail.data.loops ?? [];
-  const specReady = specDetail.kind === 'ready' ? specDetail.data : null;
   const results: [string, string][] = [
     ['Testes', state.tests_result],
     ['Regressão', state.regression_result],
@@ -159,17 +162,17 @@ export function TaskPage({ spec, task, version }: { spec: string; task: string; 
         <p className={card.muted}>{conducted ? `Tarefa conduzida pelo aval da ${spec}, até ${statusLabel(conducted.ate)}.` : 'Sem aval: o agente pede confirmação a cada portão.'}</p>
         {loops.length === 0 ? <p className={card.muted}>Nenhuma volta registrada.</p> : null}
       </ItemCardSection>
-      <LoopsPanel loops={loops} spec={spec} linkTasks={false} />
+      <LoopsPanel loops={loops} spec={owner} linkTasks={false} />
     </ItemCard>
   );
   return (
     <div className={page.stack}>
       <ItemHeader level={taskLevel(state.type ?? '')} id={state.id} status={state.status} title={state.title} lead={state.description?.replace(/`/g, '')} archived={detail.data.archived}>
-        <SpecLine spec={spec} title={specReady?.meta.title} />
+        {spec === null ? <PromotedLine spec={state.promoted_to} /> : <SpecLine spec={spec} title={specReady?.meta.title} />}
       </ItemHeader>
       <ItemNotices notices={taskNotices(state)} />
       <ItemStateBand state={aval} onReveal={tabs.select} />
-      {specReady && <WaveBar spec={spec} task={state.id} wave={state.wave ?? ''} tasks={specReady.tasks} onReview={() => tabs.select('evidencias')} />}
+      {specReady && <WaveBar spec={owner} task={state.id} wave={state.wave ?? ''} tasks={specReady.tasks} onReview={() => tabs.select('evidencias')} />}
       <ItemTabs
         state={tabs}
         level="task"
@@ -178,10 +181,10 @@ export function TaskPage({ spec, task, version }: { spec: string; task: string; 
         tabs={[
           { id: 'resumo', label: 'Resumo', count: countOf(criteria), panel: <ItemCard><TaskParts parts={HUMAN} files={files} empty="Ainda não escrito." references={references} bind={bind} /></ItemCard> },
           { id: 'evidencias', label: 'Evidências', count: countOf(reviewList.length), panel: <EvidenceList detail={detail.data} headingId="evidencias-lista" /> },
-          { id: 'mudancas', label: 'Mudanças', panel: <><DiffReview reviews={diffReviews} /><TaskDiff spec={spec} task={state.id} status={state.status} version={version} /></> },
+          { id: 'mudancas', label: 'Mudanças', panel: <><DiffReview reviews={diffReviews} /><TaskDiff spec={owner} task={state.id} status={state.status} version={version} /></> },
           { id: 'agente', label: 'Para o agente', panel: agent },
           { id: 'conducao', label: 'Condução e aval', panel: conduction },
-          { id: 'dados', label: 'Dados', panel: <ItemCard><TaskFacts state={state} spec={spec} specTasks={specReady?.tasks ?? null} bind={bind} /><TaskDetails state={state} results={results} /></ItemCard> },
+          { id: 'dados', label: 'Dados', panel: <ItemCard><TaskFacts state={state} spec={owner} specTasks={specReady?.tasks ?? null} bind={bind} /><TaskDetails state={state} results={results} /></ItemCard> },
         ]}
       />
       {popover}

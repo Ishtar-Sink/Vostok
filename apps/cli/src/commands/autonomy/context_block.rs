@@ -4,6 +4,7 @@ use std::fs;
 
 use super::record::{Level, Record, Target};
 use super::{rule, store};
+use crate::commands::quick::task_ref::{is_quick_id, joined};
 use crate::commands::{project, spec, task};
 use crate::harness::Harness;
 use crate::support::config_get;
@@ -23,6 +24,8 @@ const INSTRUCTIONS: &str = r#"Cada aval acima vale só para o item citado na lin
 6. Achado do revisor com "Muda o escopo" igual a `sim`: tente cumprir o critério da spec ajustando só as tarefas (ou o plano, antes de elas existirem), nunca a spec, e registre o ajuste como decisão. Se a saída exigir mudar a spec, **PARE** e pergunte com o template `question`: sob o aval, a spec nunca muda sem o usuário.
 7. O relatório das decisões lista cada linha de `work/decisoes/<SPEC_ID>.md`, com as checagens, a fonte, os commits feitos sob o aval e o que ficou pendente."#;
 
+const QUICK_NOTE: &str = "Na tarefa avulsa, <SPEC_ID> é o próprio QT-NNN: confira o aval com `vostok conduct status QT-NNN` e revogue com `vostok conduct revoke QT-NNN`; os comandos `vostok spec autonomy` não a aceitam.";
+
 type Entry = (Level, String, String);
 
 /// Bloco com uma linha por aval ativo e as instruções comuns; `None` sem aval ativo.
@@ -31,6 +34,7 @@ pub fn render(harness: &Harness, skill: Option<&str>) -> Option<String> {
     if entries.is_empty() {
         return None;
     }
+    let has_quick = entries.iter().any(|(_, id, _)| is_quick_id(id));
     let mut block = format!("\n{TITLE}\n\n");
     for (_, _, line) in entries {
         block.push_str(&line);
@@ -38,6 +42,9 @@ pub fn render(harness: &Harness, skill: Option<&str>) -> Option<String> {
     }
     block.push('\n');
     block.push_str(&INSTRUCTIONS.replace(ETAPA_MARK, skill.unwrap_or(ETAPA_UNKNOWN)));
+    if has_quick {
+        block.push_str(&format!("\n\n{QUICK_NOTE}"));
+    }
     Some(block)
 }
 
@@ -100,7 +107,7 @@ fn sorted_entries(dir: &std::path::Path) -> Vec<std::path::PathBuf> {
     paths
 }
 
-/// Tarefas em pasta e em arquivo único de cada spec, sem ler o aval.
+/// Tarefas em pasta e em arquivo único de cada spec, e as avulsas, sem ler o aval.
 fn task_targets(harness: &Harness) -> Vec<Target> {
     task::init_layout(harness);
     let (Ok(root), Ok(prefix)) = (
@@ -116,6 +123,13 @@ fn task_targets(harness: &Harness) -> Vec<Target> {
         .filter(|path| path.is_dir())
     {
         let spec = name_of(&spec_dir);
+        if is_quick_id(&spec) {
+            targets.push(Target::Task {
+                spec: spec.clone(),
+                task: spec,
+            });
+            continue;
+        }
         for path in sorted_entries(&spec_dir) {
             let name = name_of(&path);
             let task = match path.is_dir() && task::is_task_folder(&path) {
@@ -182,6 +196,8 @@ fn check_command(target: &Target) -> String {
     match target {
         Target::Project(_) => "vostok spec autonomy status <SPEC_ID>".to_string(),
         Target::Spec(id) => format!("vostok spec autonomy status {id}"),
-        Target::Task { spec, task } => format!("vostok conduct status {spec}/{task}"),
+        Target::Task { spec, task } => {
+            format!("vostok conduct status {}", joined(spec, task, "/"))
+        }
     }
 }

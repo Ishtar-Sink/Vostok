@@ -27,6 +27,7 @@
 .parentLink:hover { text-decoration: underline; }
 .find { min-width: 0; flex: 1 1 160px; }
 .summary { margin: 0 0 var(--s3); color: var(--text-muted); font-size: var(--font-size-sm); }
+.groupTitle { margin: var(--s5) 0 var(--s3); color: var(--text); font-size: var(--font-size-md); font-weight: var(--font-weight-bold); }
 .hint { margin: 0; color: var(--text-muted); font-size: var(--font-size-xs); }
 .tableWrap td:has(> .open) { position: relative; min-width: 140px; padding: 0; }
 .tableWrap td:not([data-primary]) > span { white-space: normal; }

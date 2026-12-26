@@ -1,6 +1,6 @@
 ---
 name: approve-task
-description: "Aprova tarefas de uma especificação (spec) planejada, em work/tasks/: uma, várias ou todas as pendentes. Confere se cada tarefa está pendente, sem edição manual sem registro e válida, e grava a aprovação em todas ou em nenhuma. Use quando o usuário pedir para aprovar tarefas, citar IDs como TASK-01 para aprovação ou disser que aprova as tarefas."
+description: "Aprova tarefas de uma especificação (spec) planejada, em work/tasks/: uma, várias ou todas as pendentes. Confere se cada tarefa está pendente, sem edição manual sem registro e válida, e grava a aprovação em todas ou em nenhuma. Use quando o usuário pedir para aprovar tarefas, citar IDs como TASK-01 para aprovação ou disser que aprova as tarefas. Vale também para a tarefa avulsa QT-NNN."
 allowed-tools: Read Glob Bash(vostok *)
 metadata:
   version: "1.1.0"
@@ -28,6 +28,7 @@ Aprova as tarefas que o usuário escolheu, de forma determinística: todas as pe
 [approve-task-03]: Use `--all` só quando o usuário pedir explicitamente todas as tarefas ("aprova todas", "aprova todas as tarefas da SPEC-002"). "Aprova as tarefas" não é pedido de todas. Sob o aval, as tarefas `pending` da própria spec seguem a seção [Sob o aval](#sob-o-aval); as de outra spec, nunca.
 [approve-task-04]: Nunca edite as tarefas nem o front-matter nesta skill. Quem grava a aprovação é o comando.
 [approve-task-05]: Não resolva impedimentos por conta própria. Responda com o template `blocker`; mudanças na tarefa são feitas pela skill `adjust-task`.
+[approve-task-06]: Tarefa avulsa (`QT-NNN`, pasta `vostok/work/tasks/QT-NNN/`): onde esta skill escreve `<SPEC_ID> <TASK_ID ...>` vai só o ID dela, em `vostok task approve approve QT-NNN`. Não há spec, plano, onda nem dependências: a aprovação é única. O próximo passo é a skill `execute-task`. `vostok task status` não vale para a avulsa: informe o status da avulsa no lugar da seção "Status das tarefas".
 
 ## Sob o aval
 

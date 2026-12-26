@@ -1,6 +1,6 @@
 ---
 name: review-evidence
-description: "Trata de uma vez o lote de tarefas cujas evidências o usuário conferiu: monta o lote com vostok task reviews, pergunta uma única vez pelo que ficou sem decisão, finaliza em sequência as tarefas aceitas pelos passos da finish-task, corrige as recusadas pelos passos da execute-task e responde com a tabela do lote. Use quando o usuário avisar que conferiu evidências no painel, como \"conferi\", \"conferi a TASK-03 e a TASK-05\" ou \"conferi a SPEC-052\", para tratar o lote de tarefas de uma vez."
+description: "Trata de uma vez o lote de tarefas cujas evidências o usuário conferiu: monta o lote com vostok task reviews, pergunta uma única vez pelo que ficou sem decisão, finaliza em sequência as tarefas aceitas pelos passos da finish-task, corrige as recusadas pelos passos da execute-task e responde com a tabela do lote. Use quando o usuário avisar que conferiu evidências no painel, como \"conferi\", \"conferi a TASK-03 e a TASK-05\" ou \"conferi a SPEC-052\", para tratar o lote de tarefas de uma vez. Vale também para a tarefa avulsa QT-NNN."
 allowed-tools: Read Edit Write Glob Grep Bash
 metadata:
   version: "1.2.0"
@@ -34,6 +34,7 @@ Esta skill atua como QA, carregada no passo 1 pelo `vostok context load`. Na cor
 [review-evidence-05]: Os passos e as regras da `finish-task` e da `execute-task` valem dentro do lote. Esta skill só os orquestra e não pula nenhum deles (RN-05).
 [review-evidence-06]: Não faça commit nem stage, e não finalize a spec. Commit e finalização da spec são pedidos separados do usuário.
 [review-evidence-07]: As marcas dos itens do `Deve:` são do usuário: registre só as que ele disse, item a item, e nunca marque por conta própria nem a partir de um aval genérico. A evidência sem `Deve:` é conferida como hoje, sem `--marcas` (RF-40, RF-42).
+[review-evidence-08]: Tarefa avulsa citada (`QT-NNN`): monte o lote com `vostok task reviews QT-NNN` e use só o ID dela onde esta skill escreve `<SPEC_ID> <TASK_ID>`. Não há onda, `wave advance` nem `vostok task status`: a resposta informa o status da avulsa.
 
 ## Checklist
 

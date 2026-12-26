@@ -34,6 +34,9 @@ skills:
     - config/specs.yml
   cancel-task:
     - config/tasks.yml
+  create-task:
+    - config/tasks.yml
+    - skills/default/approve-plan/references/formatos.md
   create-skill:
     - rules/project/naming-convention.md
     - templates/skill/skill.md

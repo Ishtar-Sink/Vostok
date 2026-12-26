@@ -1,6 +1,6 @@
 ---
 name: cancel-task
-description: "Cancela tarefas de uma especificação (spec) planejada que ficaram impossíveis, só a pedido do usuário: confirma as tarefas e o motivo com ele, executa vostok task cancel com o motivo, que marca as tarefas como canceladas, mostra os IDs sem entrega e fecha a spec quando só restam tarefas concluídas, e, quando uma tarefa iniciada tem arquivos sem commit, mostra os arquivos do rollback e só o aplica com a confirmação do usuário. Use quando o usuário pedir para cancelar, descartar ou tirar tarefas de uma spec, ou /cancel-task. Não use para cancelar a spec inteira, que segue pela skill cancel-spec."
+description: "Cancela tarefas de uma especificação (spec) planejada que ficaram impossíveis, só a pedido do usuário: confirma as tarefas e o motivo com ele, executa vostok task cancel com o motivo, que marca as tarefas como canceladas, mostra os IDs sem entrega e fecha a spec quando só restam tarefas concluídas, e, quando uma tarefa iniciada tem arquivos sem commit, mostra os arquivos do rollback e só o aplica com a confirmação do usuário. Use quando o usuário pedir para cancelar, descartar ou tirar tarefas de uma spec, ou /cancel-task. Não use para cancelar a spec inteira, que segue pela skill cancel-spec. Vale também para a tarefa avulsa QT-NNN."
 allowed-tools: Read Bash(vostok *)
 metadata:
   version: "1.1.0"
@@ -30,6 +30,7 @@ Tira de uma spec planejada as tarefas que ficaram impossíveis: marca como cance
 [cancel-task-05]: Cancelar todas as tarefas da spec segue pela skill cancel-spec; tarefa `done` ou `cancelled` não é cancelada; não mude a spec, o plano nem as tarefas não citadas (RN-05, RN-06).
 [cancel-task-06]: Não faça commit nem stage ([agent/boundaries-01], [agent/boundaries-02]).
 [cancel-task-07]: A confirmação do rollback leva em `--version` a última versão mostrada ao usuário nesta conversa, a da lista que ele viu. Nunca calcule nem invente uma versão, e nunca use a que o usuário não viu.
+[cancel-task-08]: Tarefa avulsa (`QT-NNN`): onde esta skill escreve `<SPEC_ID> <TASK_ID...>` vai só o ID dela, com as mesmas confirmações. É cancelável com status diferente de `done`, `cancelled` e `promoted`. Não há spec, dependentes, IDs sem entrega, `cancel-spec` nem `vostok task status`, e o ID não é reaproveitado.
 
 ## Checklist
 
@@ -66,6 +67,8 @@ Com spec fora de `planned` ou tarefa `done` ou `cancelled`, **PARE** e responda 
 vostok task cancel <SPEC_ID> <TASK_ID...> --motivo "<motivo>"
 ```
 
+Na avulsa: `vostok task cancel QT-NNN --motivo "<motivo>"`.
+
 No sucesso, siga para o passo 8. Na recusa por tarefa iniciada com arquivos sem commit, siga para o passo 5. Na recusa por dependentes, **PARE** e pergunte com o template `question` se as dependentes entram no cancelamento (volte ao passo 3 com a lista nova) ou se o usuário ajusta as dependências antes. Na recusa por todas as tarefas ficarem canceladas, **PARE** e responda com o template `blocker`, indicando a skill `cancel-spec`. Em qualquer outra recusa, **PARE** e responda com o template `blocker` e a mensagem do comando.
 
 ### 5. Listar o rollback
@@ -87,6 +90,8 @@ Só com a primeira resposta, execute:
 ```bash
 vostok task cancel <SPEC_ID> <TASK_ID...> --rollback --confirm --version <hash>
 ```
+
+Na avulsa: `vostok task cancel QT-NNN --rollback --confirm --version <hash>`.
 
 e volte ao passo 4 com o mesmo motivo. Com a segunda, encerre sem mudar nada.
 

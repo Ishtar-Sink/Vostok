@@ -1,6 +1,6 @@
 ---
 name: conduct
-description: "Conduz uma tarefa, spec ou projeto sozinho até um status pelo aval do usuário: propõe o plano com vostok conduct propose, mostra no AskUserQuestion com a sugestão primeiro, dá o aval com vostok conduct grant só depois da resposta, segue o laço do vostok conduct next portão a portão, commita por onda, revoga o aval no pedido de parar e responde à pergunta de andamento sem agir. Use quando o usuário pedir para conduzir algo sozinho, como \"conduza a TASK-02 até executed\", \"conduza a SPEC-NNN até implemented\" ou \"conduza o PRJ-NNN\", para parar a condução ou perguntar como ela está."
+description: "Conduz uma tarefa, spec ou projeto sozinho até um status pelo aval do usuário: propõe o plano com vostok conduct propose, mostra no AskUserQuestion com a sugestão primeiro, dá o aval com vostok conduct grant só depois da resposta, segue o laço do vostok conduct next portão a portão, commita por onda, revoga o aval no pedido de parar e responde à pergunta de andamento sem agir. Use quando o usuário pedir para conduzir algo sozinho, como \"conduza a TASK-02 até executed\", \"conduza a SPEC-NNN até implemented\" ou \"conduza o PRJ-NNN\", para parar a condução ou perguntar como ela está. Vale também para a tarefa avulsa QT-NNN."
 allowed-tools: Read Edit Write Glob Grep Bash AskUserQuestion
 metadata:
   version: "1.1.0"
@@ -31,6 +31,7 @@ Esta skill é a porta de entrada da condução autônoma: o pedido do usuário, 
 [conduct-05]: Efeitos externos (push, tag, release, comentário ou fechamento de issue) seguem `[agent/boundaries-05]`.
 [conduct-06]: O `grant` só vem depois da resposta do usuário no AskUserQuestion, com a `Versão:` do plano mostrado.
 [conduct-07]: Sem contorno: a recusa de qualquer comando `vostok conduct` é mostrada ao usuário, sem outro caminho para o aval.
+[conduct-08]: Tarefa avulsa (`QT-NNN`) também é um escopo: `vostok conduct propose QT-NNN` e os demais `vostok conduct` com o mesmo ID. Os portões levam só o ID dela; o commit é `vostok task commit propose QT-NNN`, sem `--onda`. Não há spec, projeto, onda, `wave advance` nem `vostok loops status`; no freio das voltas, pergunte com a linha `Motivo:` do `next`. O relatório é `vostok decision report QT-NNN`.
 
 ## Checklist
 

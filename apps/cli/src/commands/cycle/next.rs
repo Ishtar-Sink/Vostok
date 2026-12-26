@@ -5,6 +5,8 @@ use crate::commands::task::{AdjustCommand, ApproveCommand, TaskCommand};
 
 const APPROVED: &str =
     "vostok task wave show {spec} para escolher a onda e ver os comandos de início";
+const QUICK_APPROVED: &str =
+    "vostok task start {task} --model <MODELO> para iniciar a tarefa avulsa";
 pub(super) const STARTED: &str = "executar os passos de vostok task brief {spec} {task} e, ao terminar, vostok task check {spec} {task}";
 pub(super) const QUEUED: &str =
     "aguardar a vez da tarefa e iniciá-la com vostok task begin {spec} {task}";
@@ -20,7 +22,26 @@ fn filled(value: &Option<String>) -> Option<&str> {
 
 fn for_task(template: &str, spec: &Option<String>, task: &Option<String>) -> Option<String> {
     let (spec, task) = (filled(spec)?, filled(task)?);
+    if is_quick_id(task) {
+        return Some(for_quick(template, task));
+    }
     Some(template.replace("{spec}", spec).replace("{task}", task))
+}
+
+/// Na avulsa, o par de IDs vira só o ID dela.
+fn for_quick(template: &str, id: &str) -> String {
+    template
+        .replace("{spec} {task}", id)
+        .replace("{spec}", id)
+        .replace("{task}", id)
+}
+
+fn approved(id: &str) -> String {
+    if is_quick_id(id) {
+        for_quick(QUICK_APPROVED, id)
+    } else {
+        APPROVED.replace("{spec}", id)
+    }
 }
 
 /// A avulsa concluída não tem onda: o próximo passo é o commit dela.
@@ -36,7 +57,7 @@ pub(super) fn finished(task: &str) -> &'static str {
 pub fn after(command: &Command) -> Option<String> {
     match command {
         Command::Task(TaskCommand::Approve(ApproveCommand::Approve { spec_id, .. })) => {
-            Some(APPROVED.replace("{spec}", filled(spec_id)?))
+            Some(approved(filled(spec_id)?))
         }
         Command::Task(TaskCommand::Start {
             spec_id,

@@ -1,6 +1,6 @@
 ---
 name: adjust-task
-description: "Ajusta uma tarefa de uma especificação (spec) planejada, em work/tasks/, em qualquer status menos done. Aplica um ou vários ajustes pedidos numa mesma mensagem (arquivos a ler ou mudar, passos, baseline, verificação, evidências, critérios de conclusão ou descrição), registra edições feitas à mão e mantém o histórico de ajustes da tarefa. Uma tarefa aprovada volta para aprovação; uma em execução volta para in_progress, sem nova aprovação. Use quando o usuário pedir para ajustar, corrigir, mudar ou detalhar algo de uma tarefa, ou comentar uma tarefa antes de executá-la."
+description: "Ajusta uma tarefa de uma especificação (spec) planejada, em work/tasks/, em qualquer status menos done. Aplica um ou vários ajustes pedidos numa mesma mensagem (arquivos a ler ou mudar, passos, baseline, verificação, evidências, critérios de conclusão ou descrição), registra edições feitas à mão e mantém o histórico de ajustes da tarefa. Uma tarefa aprovada volta para aprovação; uma em execução volta para in_progress, sem nova aprovação. Use quando o usuário pedir para ajustar, corrigir, mudar ou detalhar algo de uma tarefa, ou comentar uma tarefa antes de executá-la. Vale também para a tarefa avulsa QT-NNN."
 allowed-tools: Read Edit Glob Bash(vostok *)
 metadata:
   version: "1.9.0"
@@ -47,6 +47,7 @@ Esta skill atua como Arquiteto, Engenheiro e QA Lead, carregada(s) no passo 1 pe
 [adjust-task-15]: Tarefa que voltou a `pending` pela reaprovação de uma spec com `changed_ids` é detalhada de novo: reescreva, nos formatos de `approve-plan/references/formatos.md`, as partes que cobrem os IDs mudados, registre o ajuste e informe que ela precisa ser aprovada de novo (skill `approve-task`).
 [adjust-task-16]: Nunca aplique sem o usuário a correção do revisor ou do ensaio que muda a cobertura da tarefa, o escopo ou um critério de aceite da spec.
 [adjust-task-17]: Tarefa a detalhar segue o [caminho "detalhar"](#caminho-detalhar), não os passos 3 a 9: detalhar não é ajustar, não incrementa `adjustments` nem usa o `vostok task adjust record`. O detalhamento de tarefa com dependência fora de `done` (antecipado) só acontece a pedido do usuário.
+[adjust-task-18]: Tarefa avulsa (`QT-NNN`, pasta `vostok/work/tasks/QT-NNN/`): onde esta skill escreve `<SPEC_ID> <TASK_ID>` vai só o ID dela, como em `vostok task adjust record-manual QT-NNN` e `vostok task adjust record QT-NNN "<resumo>"`. "Pedido" e "Pronto quando", no `README.md`, também são alvos de ajuste. Não há spec, plano, onda, dependências (`depends`, `closes-after`), caminho "detalhar" (quem detalha a avulsa é a skill `create-task`), revisor da tarefa (`vostok review brief task`) nem `vostok task status`; o ensaio vale, com `vostok task rehearse QT-NNN`.
 
 ## Checklist
 

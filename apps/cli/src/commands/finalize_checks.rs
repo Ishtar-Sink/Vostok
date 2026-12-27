@@ -35,7 +35,7 @@ pub(crate) enum CriterionResult {
 }
 
 /// IDs `CA-NN` dos critérios de aceite da spec: linhas `- [ ] CA-NN:` ou `- [x] CA-NN:`.
-fn criterion_ids(spec: &str) -> Vec<String> {
+pub(crate) fn criterion_ids(spec: &str) -> Vec<String> {
     spec.lines()
         .filter_map(|line| {
             let rest = line

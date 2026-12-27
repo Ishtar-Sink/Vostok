@@ -206,7 +206,7 @@ fn load_tasks(dir: &Path, files: &TaskFiles) -> Result<Vec<Task>> {
                 .collect()
         })
         .unwrap_or_default();
-    let documents = md_files(dir);
+    let documents = super::task_later::without_list(md_files(dir));
     if !documents.is_empty() && !folders.is_empty() {
         let spec = file_name(dir);
         bail!("a spec {spec} tem tarefas nos dois formatos; execute: vostok task migrate {spec}");

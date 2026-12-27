@@ -150,6 +150,7 @@ fn template_values(harness: &Harness, id: &str, title: &str) -> HashMap<&'static
         ("TASK_TITLE_YAML", yaml_escape(title)),
         ("TASK_DESCRIPTION_YAML", yaml_escape(title)),
         ("TASK_PROFILE", QUICK_PROFILE.to_string()),
+        ("TASK_HIGH_RISK", "não".to_string()),
         ("TASK_PERSONA", QUICK_PERSONA.to_string()),
         ("TASK_TYPE", task_type),
         ("TASK_STATUS", status),

@@ -58,7 +58,7 @@ fn spec_target(command: &SpecCommand) -> Option<&str> {
 
 fn plan_target(command: &PlanCommand) -> Option<&str> {
     match command {
-        PlanCommand::Create { spec_id } | PlanCommand::Extend { spec_id } => Some(spec_id),
+        PlanCommand::Create { spec_id } | PlanCommand::Extend { spec_id, .. } => Some(spec_id),
         PlanCommand::Approve(
             PlanApprove::CreateTasks { spec_id, .. } | PlanApprove::MarkPlanned { spec_id },
         ) => Some(spec_id),

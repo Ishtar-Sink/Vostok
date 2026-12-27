@@ -11,7 +11,7 @@ const WARN_PATHS: &str = "Muda onde o harness procura os arquivos: o que já exi
 const WARN_NAMES: &str = "Muda o nome de uma seção, campo ou rótulo lido nos arquivos: specs e tarefas já criadas com o nome antigo deixam de ser lidas nesse ponto.";
 const WARN_MEMORY: &str = "Muda como a memória é lida: entradas e arquivos já criados com o valor antigo deixam de ser encontrados.";
 
-const MAIN: &str = "main.yml";
+pub(crate) const MAIN: &str = "main.yml";
 const SPECS: &str = "specs.yml";
 pub(crate) const TASKS: &str = "tasks.yml";
 const DOCUMENTS: &str = "documents.yml";
@@ -221,7 +221,7 @@ const fn block(
     entry(EntryKind::Block, key, file, label, help)
 }
 
-const fn yaml(
+pub(crate) const fn yaml(
     key: &'static str,
     file: &'static str,
     label: &'static str,
@@ -345,7 +345,7 @@ const CATALOG: &[CatalogEntry] = &[
     number("main.review_rounds.spec", MAIN, "Rodadas da revisão da spec", "Rodadas da revisão sem contexto da spec, de 1 a 5."),
     number("main.review_rounds.plan", MAIN, "Rodadas da revisão do plano", "Rodadas da revisão sem contexto do plano, de 1 a 5."),
     number("main.review_rounds.task", MAIN, "Rodadas da revisão das tarefas", "Rodadas da revisão sem contexto das tarefas, de 1 a 5."),
-    boolean("main.rehearsal.task", MAIN, "Ensaio das tarefas", "Ensaia as tarefas antes da revisão (vostok task rehearse)."),
+    boolean("main.rehearsal.task", MAIN, "Ensaio das tarefas", "Ensaia as tarefas antes da revisão (vostok task rehearse)."), detail::REVIEW_CODE,
     number("main.project_rounds.decompose", MAIN, "Rodadas da decomposição", "Teto de rodadas da etapa no projeto."),
     number("main.project_rounds.refine", MAIN, "Rodadas do refinamento conjunto", "Teto de rodadas da etapa no projeto."),
     number("main.project_rounds.analyze", MAIN, "Rodadas da análise entre specs", "Teto de rodadas da etapa no projeto."),
@@ -400,7 +400,7 @@ const CATALOG: &[CatalogEntry] = &[
     status("tasks.status.blocked", TASKS, "Status de bloqueada", "Valor do status da tarefa bloqueada à espera do usuário."),
     status("tasks.status.done", TASKS, "Status de concluída", "Valor do status da tarefa concluída."),
     status("tasks.status.cancelled", TASKS, "Status de cancelada", "Valor do status da tarefa cancelada com motivo (vostok task cancel)."),
-    detail::BY_DEPENDENCY, detail::SINGLE_PASS, detail::MODEL_BY_PROFILE, detail::TASKS_PER_SUBAGENT, detail::BRIEF_WINDOW,
+    detail::BY_DEPENDENCY, detail::SINGLE_PASS, detail::MODEL_BY_PROFILE, detail::TASKS_PER_SUBAGENT, detail::BRIEF_WINDOW, detail::CODE_MAX_LINES, detail::SUMMARY_MAX_CHARS, detail::PASS_MARKS, detail::FAIL_MARKS, detail::SKIP_MARKS,
     number("tasks.max_attempts", TASKS, "Máximo de falhas", "Falhas nos testes antes de a tarefa ficar bloqueada."),
     number("tasks.max_subagents", TASKS, "Subagentes por onda", "Subagentes ao mesmo tempo numa onda da execute-task, de 1 a 6."),
     options("tasks.verification_reuse", TASKS, "Reaproveitamento da verificação", "O que a impressão da Verificação compara: arquivos de Mudar, a árvore do projeto ou nunca reaproveita.", &["mudar", "arvore", "nunca"]),

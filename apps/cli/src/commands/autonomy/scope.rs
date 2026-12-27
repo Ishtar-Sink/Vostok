@@ -9,6 +9,7 @@ use super::record::{Level, Record, Target};
 use super::store;
 use crate::commands::quick::task_ref;
 use crate::commands::spec::{self, Specs};
+use crate::commands::task_later::LIST_FILE;
 use crate::commands::{project, task};
 use crate::harness::Harness;
 use crate::support::config_get;
@@ -53,7 +54,7 @@ pub fn tasks_of(harness: &Harness, spec_id: &str) -> Vec<String> {
                 return Some(name);
             }
             let stem = name.strip_suffix(".md")?;
-            path.is_file().then(|| stem.to_string())
+            (path.is_file() && name != LIST_FILE).then(|| stem.to_string())
         })
         .collect();
     names.sort();

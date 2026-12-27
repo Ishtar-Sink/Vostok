@@ -1,9 +1,9 @@
-//! Chaves do detalhamento das tarefas no catálogo do painel (SPEC-123).
+//! Chaves do detalhamento das tarefas no catálogo do painel (SPEC-123 e SPEC-130).
 
 use serde_json::{json, Value};
 
 use crate::models::PROFILES;
-use crate::settings_catalog::{boolean, list, number, CatalogEntry, TASKS};
+use crate::settings_catalog::{boolean, list, number, yaml, CatalogEntry, MAIN, TASKS};
 
 const DETAIL_SINGLE_PASS: &str = "detail_single_pass";
 
@@ -40,6 +40,48 @@ pub const BRIEF_WINDOW: CatalogEntry = number(
     TASKS,
     "Linhas de cada trecho do briefing",
     "Linhas do intervalo de cada trecho de código do briefing do detalhamento.",
+);
+
+pub const CODE_MAX_LINES: CatalogEntry = number(
+    "tasks.detail_code_max_lines",
+    TASKS,
+    "Linhas de código no roteiro",
+    "Máximo de linhas de um bloco de código no roteiro da tarefa. 0 desliga o limite.",
+);
+
+pub const SUMMARY_MAX_CHARS: CatalogEntry = yaml(
+    "tasks.summary_max_chars",
+    TASKS,
+    "Tamanho do resumo da tarefa",
+    "Máximo de caracteres do resumo: plan para o que vai mudar e done para o que ficou pronto.",
+);
+
+pub const PASS_MARKS: CatalogEntry = list(
+    "tasks.test_pass_marks",
+    TASKS,
+    "Marcas de teste que passou",
+    "Textos que marcam, na saída de um comando, o teste que passou.",
+);
+
+pub const FAIL_MARKS: CatalogEntry = list(
+    "tasks.test_fail_marks",
+    TASKS,
+    "Marcas de teste que falhou",
+    "Textos que marcam, na saída de um comando, o teste que falhou.",
+);
+
+pub const SKIP_MARKS: CatalogEntry = list(
+    "tasks.test_skip_marks",
+    TASKS,
+    "Marcas de teste pulado",
+    "Textos que marcam, na saída de um comando, o teste que não rodou.",
+);
+
+pub const REVIEW_CODE: CatalogEntry = boolean(
+    "main.review.code",
+    MAIN,
+    "Revisão do código",
+    "Revisa o código pronto de cada tarefa antes das evidências.",
 );
 
 /// Só a lista de perfis em passada única é restrita aos perfis conhecidos; as demais listas passam.

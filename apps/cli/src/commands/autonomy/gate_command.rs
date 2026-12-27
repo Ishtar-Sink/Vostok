@@ -8,13 +8,14 @@ use crate::commands::commit::CommitCommand;
 use crate::commands::cycle::{
     commit_run, wave_advance, wave_close, CycleCommand, ProposalCommand, WaveCommand,
 };
+use crate::commands::plan::PlanCommand;
 use crate::commands::quick::task_ref;
 use crate::commands::review;
 use crate::commands::task::{ApproveCommand, TaskCommand};
 use crate::harness::Harness;
 
 const GATES_WITH_PEDIDO: &str =
-    "task approve approve, task start, task begin, task finish, task accept-path, task advance, task wave close, task wave advance, task commit propose e task commit apply";
+    "task approve approve, task start, task begin, task finish, task accept-path, task advance, task wave close, task wave advance, task commit propose, task commit apply e plan extend";
 
 /// Confere o comando antes do despacho; só erro de escopo ou de uso do `--pedido` sai daqui.
 pub fn guard(harness: &Harness, command: &Command, pedido: Option<&str>) -> Result<()> {
@@ -92,7 +93,8 @@ pub fn guard(harness: &Harness, command: &Command, pedido: Option<&str>) -> Resu
             }
             check_commit(harness, paths)
         }
-        Command::Task(TaskCommand::Cycle(CycleCommand::Promote { .. })) => Ok(()),
+        Command::Task(TaskCommand::Cycle(CycleCommand::Promote { .. }))
+        | Command::Plan(PlanCommand::Extend { .. }) => Ok(()),
         _ if pedido.is_some() => bail!("--pedido só vale em {GATES_WITH_PEDIDO}"),
         _ => Ok(()),
     }

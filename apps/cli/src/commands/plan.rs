@@ -23,6 +23,8 @@ use super::task::{
 };
 use super::task::{depends_errors, subitem_errors, work_dir_of};
 use super::task_detail::{is_placeholder_body, placeholder_variables, waiting_detail};
+use super::task_flow::{self, Facts};
+use super::task_later::ExtendReason;
 use crate::harness::Harness;
 use crate::support::{
     config_get, config_list, frontmatter_get, frontmatter_lines, is_indented, markdown_cell,
@@ -35,7 +37,11 @@ pub enum PlanCommand {
     /// Cria o plano de uma spec aprovada.
     Create { spec_id: String },
     /// Cria o plano de extensão de uma spec planejada.
-    Extend { spec_id: String },
+    Extend {
+        spec_id: String,
+        #[command(flatten)]
+        reason: ExtendReason,
+    },
     /// Calcula e grava os perfis de execução (ou os níveis, em planos antigos).
     Score { spec_id: String },
     /// Valida o plano.
@@ -73,7 +79,7 @@ const ADJUST_USAGE: &str =
 const APPROVE_USAGE: &str = "Uso: vostok plan approve create-tasks|validate|mark-planned <SPEC_ID>";
 
 const TASKS_HEADING: &str = "Tarefas";
-const FACTS_HEADING: &str = "Fatos de esforço";
+pub(crate) const FACTS_HEADING: &str = "Fatos de esforço";
 const COMPONENTS_HEADING: &str = "Componentes por tarefa";
 const SHARED_HEADING: &str = "Arquivos em comum por onda";
 const OVERVIEW_HEADING: &str = "Visão geral";
@@ -115,7 +121,9 @@ pub fn run(command: PlanCommand) -> Result<()> {
     let workspace = Workspace::new(Harness::from_current_dir()?);
     match command {
         PlanCommand::Create { spec_id } => workspace.create(require(&spec_id, PLAN_USAGE)?),
-        PlanCommand::Extend { spec_id } => workspace.extend(require(&spec_id, PLAN_USAGE)?),
+        PlanCommand::Extend { spec_id, reason } => {
+            workspace.extend(require(&spec_id, PLAN_USAGE)?, &reason)
+        }
         PlanCommand::Score { spec_id } => workspace.score(require(&spec_id, PLAN_USAGE)?),
         PlanCommand::Validate { spec_id } => workspace.validate(require(&spec_id, PLAN_USAGE)?),
         PlanCommand::Adjust(command) => run_adjust(&workspace, command),
@@ -181,7 +189,7 @@ fn task_count(count: usize) -> String {
 /// Tarefa já criada da spec, lida para o plano de extensão.
 pub(crate) struct ExistingTask {
     id: String,
-    covers: Vec<String>,
+    pub(crate) covers: Vec<String>,
     wave: usize,
 }
 
@@ -208,7 +216,7 @@ impl Workspace {
         config_get(&self.harness.config_file("specs.yml"), key)
     }
 
-    fn task_setting(&self, key: &str) -> Result<String> {
+    pub(crate) fn task_setting(&self, key: &str) -> Result<String> {
         config_get(&self.harness.config_file("tasks.yml"), key)
     }
 
@@ -271,7 +279,7 @@ impl Workspace {
         Ok(self.harness.path("plans")?.join(format!("{spec_id}.md")))
     }
 
-    fn tasks_dir(&self, spec_id: &str) -> Result<PathBuf> {
+    pub(crate) fn tasks_dir(&self, spec_id: &str) -> Result<PathBuf> {
         Ok(self.harness.path("tasks")?.join(spec_id))
     }
 
@@ -913,7 +921,7 @@ impl Workspace {
         Ok(render_lines(&read(&template)?, &values))
     }
 
-    fn extend(&self, spec_id: &str) -> Result<()> {
+    fn extend(&self, spec_id: &str, reason: &ExtendReason) -> Result<()> {
         let spec = self.find_spec(spec_id)?;
         let planned_status = self.spec_setting("status.planned")?;
         let status = field(&spec, "status");
@@ -925,10 +933,7 @@ impl Workspace {
         self.check_plan_slot(spec_id, &plan, &spec)?;
 
         let existing = self.existing_tasks(spec_id)?;
-        let cover_ids = self.ids_to_cover(&spec, &existing)?;
-        if cover_ids.is_empty() {
-            bail!("nenhum ID da spec está sem tarefa; a spec {spec_id} não precisa de plano de extensão");
-        }
+        let cover_ids = self.extension_ids(&spec, &existing, reason)?;
         let prefix = self.task_setting("id.prefix")?;
         let digits: usize = self.task_setting("id.digits")?.parse().unwrap_or(0);
         let last_number = existing
@@ -951,7 +956,7 @@ impl Workspace {
         self.write_new_plan(&plan, &content)?;
         println!(
             "Plano de extensão de {spec_id} criado: cobre {}; próxima tarefa: {first_task}; primeira onda: {first_wave}.",
-            cover_ids.join(", ")
+            if cover_ids.is_empty() { "-".to_string() } else { cover_ids.join(", ") }
         );
         println!("{}", plan.display());
         Ok(())
@@ -987,24 +992,6 @@ impl Workspace {
     }
 
     /// IDs sem tarefa que cubra, mais os de `extend_ids` da spec, na ordem da spec.
-    pub(crate) fn ids_to_cover(&self, spec: &Path, tasks: &[ExistingTask]) -> Result<Vec<String>> {
-        let covered: HashSet<&str> = tasks
-            .iter()
-            .flat_map(|task| task.covers.iter().map(|id| id.trim()))
-            .collect();
-        let extend_ids: Vec<String> = bracket_ids(&field(spec, "extend_ids"))
-            .into_iter()
-            .map(|id| id.trim().to_string())
-            .collect();
-        let mut seen = HashSet::new();
-        Ok(self
-            .spec_ids(spec)?
-            .into_iter()
-            .filter(|id| !covered.contains(id.as_str()) || extend_ids.contains(id))
-            .filter(|id| seen.insert(id.clone()))
-            .collect())
-    }
-
     fn effort_level_rows(&self) -> Result<String> {
         let rows = self
             .task_list("effort_levels")?
@@ -1258,6 +1245,10 @@ impl Workspace {
                 ("TASK_DESCRIPTION_YAML", yaml_escape(&task.description)),
                 ("TASK_EFFORT", task.effort.clone()),
                 ("TASK_PROFILE", task.profile.clone()),
+                (
+                    "TASK_HIGH_RISK",
+                    task_flow::risk_value(&plan_content, &task.id),
+                ),
                 ("TASK_PERSONA", task.persona.clone()),
                 (
                     "TASK_WAVE",
@@ -2275,26 +2266,6 @@ struct Weights {
     judgment: Vec<Vec<String>>,
 }
 
-/// Fatos de esforço de uma tarefa, como gravados no plano.
-struct Facts {
-    create: i64,
-    change: i64,
-    contract: bool,
-    inference: bool,
-    risk: bool,
-}
-
-impl Facts {
-    fn has(&self, name: &str) -> bool {
-        match name {
-            "public_contract" => self.contract,
-            "inference" => self.inference,
-            "high_risk" => self.risk,
-            _ => false,
-        }
-    }
-}
-
 /// Níveis com o limite de pontuação, tipos aceitos, formato do ID e pesos.
 struct Effort {
     scale: Scale,
@@ -2953,7 +2924,7 @@ fn config_map(path: &Path, key: &str) -> HashMap<String, String> {
     map
 }
 
-fn table_rows(content: &str, heading: &str) -> Vec<String> {
+pub(crate) fn table_rows(content: &str, heading: &str) -> Vec<String> {
     markdown_table_rows(&markdown_section(content, heading).unwrap_or_default())
 }
 
@@ -3365,7 +3336,7 @@ pub(crate) fn task_path(dir: &Path, id: &str) -> PathBuf {
 }
 
 /// Valor de uma chave do front-matter, ou vazio se não existir.
-fn field(path: &Path, key: &str) -> String {
+pub(crate) fn field(path: &Path, key: &str) -> String {
     frontmatter_get(path, key).unwrap_or_default()
 }
 
@@ -3414,7 +3385,7 @@ fn command_output(text: &str) -> String {
     text.trim_end_matches('\n').to_string()
 }
 
-fn blank_trim(text: &str) -> &str {
+pub(crate) fn blank_trim(text: &str) -> &str {
     text.trim_matches([' ', '\t'])
 }
 

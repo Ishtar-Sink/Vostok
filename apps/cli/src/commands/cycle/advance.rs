@@ -221,7 +221,7 @@ fn finish(call: &Call) -> Result<()> {
 }
 
 /// O `--pedido` é global no `Cli`; o processo daqui recebe os mesmos argumentos da chamada.
-pub(super) fn pedido_of_process() -> Option<String> {
+pub(crate) fn pedido_of_process() -> Option<String> {
     crate::cli::Cli::try_parse_from(crate::commands::quick::task_ref::expanded_args().ok()?)
         .ok()?
         .pedido

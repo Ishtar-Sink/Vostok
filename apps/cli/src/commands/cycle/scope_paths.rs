@@ -9,6 +9,7 @@ use crate::commands::autonomy::{gate_command, scope};
 use crate::commands::review::change_paths_of;
 use crate::commands::task::{is_task_folder, TaskDoc, Tasks};
 use crate::commands::task_detail::id_list;
+use crate::commands::task_later;
 use crate::harness::Harness;
 use crate::support::config_get;
 
@@ -144,6 +145,7 @@ pub(crate) fn problem(
 /// Conclui e, só depois, avisa quando a conferência não foi feita; a recusa não chega ao aviso.
 pub(crate) fn finish(tasks: &Tasks, spec: &str, task: &str) -> Result<()> {
     tasks.finish(spec, task)?;
+    task_later::show_at_end(tasks, spec);
     let checked = tasks
         .find_task(spec, task)
         .and_then(|file| paths_of(tasks, spec, task, &file));
@@ -151,6 +153,18 @@ pub(crate) fn finish(tasks: &Tasks, spec: &str, task: &str) -> Result<()> {
         warn_skipped(task, &reason);
     }
     Ok(())
+}
+
+/// Aviso do espaço de build acima do limite; uma falha na medição nunca barra a conclusão.
+pub(crate) fn build_space_block(harness: &Harness) -> Option<String> {
+    use crate::commands::build::{human, measure, table};
+    let measure = measure(harness).ok().filter(|m| m.over())?;
+    Some(format!(
+        "## Espaço de build\n\n{}\n\nTotal: {} de {}. Sugestão: vostok build clean --maiores\nPara não limpar automaticamente, peça uma regra do projeto (skill adjust-rules).",
+        table(&measure),
+        human(measure.total),
+        measure.limit_text()
+    ))
 }
 
 fn refuse_path(paths: &TaskPaths, spec: &str, task: &str, path: &str) -> Result<()> {

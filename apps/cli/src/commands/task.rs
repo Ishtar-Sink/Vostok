@@ -49,6 +49,9 @@ pub enum TaskCommand {
     },
     /// Imprime as tabelas das tarefas e das ondas de uma spec.
     Status { spec_id: Option<String> },
+    /// Ideias de tarefa que ficam para depois da entrega.
+    #[command(subcommand)]
+    Later(crate::commands::task_later::LaterCommand),
     /// Lista o estado das conferências das tarefas de uma spec.
     Reviews { ids: Vec<String> },
     /// Confere os critérios de conclusão.
@@ -619,6 +622,7 @@ pub fn run(command: TaskCommand) -> Result<()> {
             tasks.rehearse(&spec, &task_ids)
         }
         TaskCommand::Cycle(command) => crate::commands::cycle::run(command),
+        TaskCommand::Later(command) => crate::commands::task_later::run(&tasks, command),
     }
 }
 
@@ -6177,7 +6181,7 @@ impl Tasks {
         println!("Tarefa {task} concluída: status '{done}'.");
         self.release_dependents(&file, task)?;
         if self.wave_finished(&file)? {
-            if let Some(block) = self.build_space_block() {
+            if let Some(block) = super::cycle::scope_paths::build_space_block(&self.harness) {
                 println!("\n{block}");
             }
         }
@@ -6210,18 +6214,6 @@ impl Tasks {
             .iter()
             .filter(|other| TaskDoc::at(other).get("wave").unwrap_or_default() == wave)
             .all(|other| self.status.closed(&status_of(other))))
-    }
-
-    /// Aviso do espaço de build acima do limite; uma falha na medição nunca barra a conclusão.
-    fn build_space_block(&self) -> Option<String> {
-        use crate::commands::build::{human, measure, table};
-        let measure = measure(&self.harness).ok().filter(|m| m.over())?;
-        Some(format!(
-            "## Espaço de build\n\n{}\n\nTotal: {} de {}. Sugestão: vostok build clean --maiores\nPara não limpar automaticamente, peça uma regra do projeto (skill adjust-rules).",
-            table(&measure),
-            human(measure.total),
-            measure.limit_text()
-        ))
     }
 
     fn resume(&self, spec: &str, task: &str, decision: &str, accept: Option<&str>) -> Result<()> {
@@ -7875,7 +7867,7 @@ pub(crate) fn apply_impact(harness: &Harness, impact: &Impact) -> Result<()> {
 /// Tarefas de uma pasta de spec, em ordem alfabética: arquivos `TASK-NN.md` ou pastas `TASK-NN/`.
 /// Recusa a spec com os dois formatos.
 pub(crate) fn task_entries(dir: &Path) -> Result<Vec<PathBuf>> {
-    let files = markdown_files(dir)?;
+    let files = super::task_later::without_list(markdown_files(dir)?);
     let mut folders: Vec<PathBuf> = fs::read_dir(dir)
         .with_context(|| format!("não foi possível ler {}", dir.display()))?
         .filter_map(|entry| entry.ok().map(|entry| entry.path()))

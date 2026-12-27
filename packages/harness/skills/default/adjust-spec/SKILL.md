@@ -5,7 +5,7 @@ allowed-tools: Read Edit Bash(vostok *)
 metadata:
   version: "1.6.0"
   author: "Victor Batalha"
-  scripts: "vostok context load, vostok spec list, vostok memory search, vostok spec adjust record-manual, vostok spec adjust validate, vostok spec adjust record, vostok review brief"
+  scripts: "vostok context load, vostok spec candidates, vostok spec impact, vostok memory search, vostok spec adjust record-manual, vostok spec adjust validate, vostok spec adjust record, vostok review brief, vostok review record"
   templates: "templates/spec/sections"
 ---
 
@@ -73,23 +73,10 @@ vostok context load --skill adjust-spec --persona planejador
 
 ### 2. Identificar a spec
 
-Use a spec sem perguntar em qualquer um destes casos:
+Execute `vostok spec candidates adjust-spec`, com o ID no fim quando o usuário cita a spec (ID, título ou arquivo) ou o pedido vem logo depois de ela ser refinada ou ajustada nesta conversa. A saída 4 não é erro.
 
-- O usuário a cita por ID, título ou arquivo.
-- O pedido vem logo depois de a spec ser refinada ou ajustada nesta conversa.
-- Existe uma única spec refinada, aprovada ou planejada.
-
-Para saber quais specs podem ser ajustadas, execute `vostok spec list refined`, `vostok spec list approved` e `vostok spec list planned` e considere só as linhas com arquivo em `refined/`. O rascunho de uma spec refinada também aparece na lista, com o mesmo ID.
-
-Nos demais casos:
-
-1. Liste as specs refinadas e aprovadas como acima.
-2. Nenhuma: **PARE** e informe que não há specs refinadas para ajustar.
-3. Mais de uma: **PARE** e pergunte qual ajustar, com o template `question`, com uma opção por spec (ID e título). Aceite também resposta livre. Não edite nada antes da resposta.
-
-Spec citada com status `draft`: **PARE** e informe o status atual. Só specs refinadas, aprovadas ou planejadas são ajustadas.
-
-Spec citada com status `planned`: siga. Leia também o `vostok task status <SPEC_ID>` e o `covers` do `estado.yml` de cada tarefa, para o passo 11.
+- Saída 0: use a spec indicada, sem perguntar.
+- Saída 4 ou recusa: **PARE**, informe o status e o que a saída diz. Com mais de um candidato, pergunte qual ajustar, com o template `question`, uma opção por spec (ID e título), aceitando resposta livre. Não edite nada antes da resposta.
 
 ### 3. Registrar edições manuais
 
@@ -148,7 +135,7 @@ Aplique os ajustes seguindo [sections.md](../refine-spec/references/sections.md)
 Atualize também as seções fixas:
 
 - **O que mudou:** continua comparando o rascunho com a versão atual da refinada. Acrescente ou ajuste as linhas dos assuntos afetados. Se o rascunho já foi removido (spec aprovada), acrescente uma linha por assunto alterado e não apague as existentes.
-- **Registro de decisões:** uma linha por ajuste que decide algo, uma por resposta e uma por inferência. O motivo indica a origem: `ajuste N`, `ajuste N, resposta 1A` ou `ajuste N, inferência A`, em que N é o número que o ajuste terá no histórico.
+- **Registro de decisões:** uma linha por ajuste que decide algo, uma por resposta e uma por inferência. O motivo indica a origem: `ajuste N`, `ajuste N, resposta 1A` ou `ajuste N, inferência A`, em que N é o da linha `Próximo ajuste: N` do passo 8; corrija o motivo se for outro.
 - **Pendências:** perguntas sem resposta. Remova as pendências resolvidas pelo ajuste.
 
 ### 8. Validar
@@ -159,7 +146,7 @@ Execute:
 vostok spec adjust validate <SPEC_ID>
 ```
 
-Numa spec `planned`, pule este passo: o `validate` ainda recusa essa spec e o `record` do passo 9 valida o ajuste. O comando lista os problemas sem alterar nada. Corrija-os e execute de novo. Se continuar falhando, **PARE** e responda com o template `blocker`.
+O comando vale também na spec `planned`, lista os problemas sem alterar nada e, sem eles, imprime `Próximo ajuste: N`. Corrija-os e execute de novo. Se continuar falhando, **PARE** e responda com o template `blocker`.
 
 Componente recusado porque a pasta contém caminhos citados na spec ou porque é uma pasta existente com a ação `alterar`: troque a linha pelos caminhos específicos, os citados na mensagem ou os que a investigação do projeto mostrou, mantendo a ação e o motivo, e execute o comando de novo. Faça isso sem perguntar ao usuário e sem nova rodada ([adjust-spec-05]); o que for acrescentado ou trocado além do pedido entra no "Registro de decisões" como inferência ([adjust-spec-06]).
 
@@ -193,14 +180,14 @@ Com a saída `Revisão desligada para spec.`, siga para o passo 11 e diga na res
 
 Senão, dispare o subagente `vostok-revisor` com a mensagem "Rode `vostok review brief spec <SPEC_ID>` e siga o que ele imprime.", sem a conversa. Sem subagentes na ferramenta, faça a revisão na própria sessão, pelo roteiro impresso, e avise na resposta que ela não foi feita sem contexto.
 
-Com a tabela de achados do revisor:
+Antes de aplicar qualquer correção, grave a resposta dele, inclusive `Nenhum achado.`, com `vostok review record spec <SPEC_ID>` na entrada padrão (`<<'EOF'`). Com a tabela de achados:
 
 1. Descarte o achado que não causaria retrabalho, como estilo ou preferência, sem registrar.
 2. Aplique na spec as correções com "Muda o escopo" igual a `não`.
-3. Valide com `vostok spec adjust validate <SPEC_ID>` e registre com `vostok spec adjust record <SPEC_ID> "<resumo>" --revisor`. A correção que deixa a spec inválida e não se acerta pela mensagem da validação é desfeita e vai para o usuário.
+3. Registre com `vostok spec adjust record <SPEC_ID> "<resumo>" --revisor` (na spec que já tem tarefas, com `--ids` e os IDs que a correção mudou, mesmo já em `refined`), que valida antes de gravar. A correção recusada que não se acerta pela mensagem é desfeita e vai para o usuário.
 4. Num achado com uma parte que muda o escopo e outra que não, aplique só a segunda.
 5. As correções com `sim` não são aplicadas: vão para o usuário numa única pergunta, com o template `question`.
-6. Se aplicou alguma correção, rode `vostok review brief spec <SPEC_ID> --rodada <N+1>`, com N a rodada que terminou (o roteiro mostra `- Rodada: N de M`). Com o roteiro, dispare o revisor de novo, com a mesma mensagem e a opção `--rodada`, e repita os itens 1 a 6. Com `Limite de M rodada(s) de revisão para spec atingido.`, não há nova rodada: o que a última rodada apontou e não foi aplicado vai para o usuário na resposta. Com `Nenhum achado.`, a revisão termina.
+6. Se aplicou alguma correção, rode de novo `vostok review brief spec <SPEC_ID>`, que tira do registro o número da rodada. Com o roteiro, dispare o revisor de novo, com a mesma mensagem, grave a resposta e repita os itens 1 a 6. Com `Limite de M rodada(s) de revisão para spec atingido.`, o que a última rodada apontou e não foi aplicado vai para o usuário na resposta. Com `Nenhum achado.`, a revisão termina.
 
 ### 11. Responder ao usuário
 
@@ -209,7 +196,7 @@ Responda com o template `completion`:
 - **O que foi feito:** o caminho da refinada, o número do ajuste e a [tabela de ajustes](#tabela-de-ajustes).
 - Se houve ajuste manual no passo 3, informe o número dele.
 - Se o comando avisou que a aprovação foi derrubada, informe que a spec voltou para `refined` e precisa ser aprovada de novo.
-- Numa spec `planned`, a [tabela de tarefas afetadas](#tabela-de-tarefas-afetadas), com as tarefas que cobrem os IDs mudados, montada com o `vostok task status <SPEC_ID>` e o `covers` de cada tarefa: `pending` e `approved` serão refeitas (voltam a `pending` e são detalhadas de novo pela skill `adjust-task`); `in_progress`, `executed`, `validating` e `blocked` serão ajustadas (ganham a linha `ajuste` e seguem sem nova aprovação); `done` só são avisadas, sem mudar, com a sugestão de uma tarefa nova num novo plano. As que não cobrem os IDs não mudam. Informe que nada muda nas tarefas até a reaprovação da spec (skill `approve-spec`).
+- Numa spec `planned`, a saída de `vostok spec impact <SPEC_ID>`, copiada sem mudar: as `pending` e `approved` serão refeitas (voltam a `pending` e são detalhadas de novo pela skill `adjust-task`); as `in_progress`, `executed`, `validating` e `blocked` serão ajustadas (ganham a linha `ajuste` e seguem sem nova aprovação); `done` só são avisadas, sem mudar, com a sugestão de uma tarefa nova num novo plano. As demais não mudam. Informe que nada muda nas tarefas até a reaprovação da spec (skill `approve-spec`).
 - Acrescente a lista de inferências, se houver, com a letra e o que foi inferido.
 - **Pendências:** os ajustes que ficaram sem resposta.
 - **Revisão:** depois de "O que foi feito", as correções aplicadas pelo revisor, uma por linha, ou "Nenhum achado" ou "Revisão desligada"; e a pergunta das correções que mudam o escopo, se houver.
@@ -227,16 +214,4 @@ Uma linha por ajuste identificado no pedido, na ordem em que aparecem.
 | # | Ajuste pedido | O que foi feito |
 |---|---|---|
 | 1 | Resumo do pedido, com o alvo. | Seções e IDs alterados. |
-```
-
-### Tabela de tarefas afetadas
-
-Uma linha por tarefa que cobre algum ID mudado, na ordem dos IDs.
-
-```markdown
-| Tarefa | Status | IDs mudados que cobre | O que acontece na reaprovação |
-|---|---|---|---|
-| TASK-03 | approved | RF-03 | Refeita: volta a `pending` e é detalhada de novo. |
-| TASK-05 | in_progress | CT-05 | Ajustada: linha `ajuste`, sem nova aprovação. |
-| TASK-01 | done | RF-03 | Só avisada: não muda; sugerir tarefa nova num novo plano. |
 ```

@@ -5,7 +5,7 @@ allowed-tools: Read Edit Bash(vostok *)
 metadata:
   version: "2.8.0"
   author: "Victor Batalha"
-  scripts: "vostok context load, vostok spec list, vostok memory search, vostok spec refine, vostok spec validate, vostok spec mark-refined, vostok decision answer, vostok review brief, vostok project status, vostok question enabled, vostok question write, vostok question list, vostok question show, vostok question answer"
+  scripts: "vostok context load, vostok spec candidates, vostok spec next, vostok memory search, vostok spec refine, vostok spec mark-refined, vostok decision answer, vostok review brief, vostok review record, vostok project status, vostok question enabled, vostok question write, vostok question list, vostok question show, vostok question answer"
   templates: "templates/spec/refined.md templates/spec/sections"
 ---
 
@@ -61,7 +61,7 @@ Copie e marque o progresso:
 - [ ] 5. Rodada de perguntas (máx. 2)
 - [ ] 6. Criar a refinada
 - [ ] 7. Preencher a refinada
-- [ ] 8. Validar e marcar como refinada
+- [ ] 8. Marcar como refinada
 - [ ] 9. Revisar a refinada
 - [ ] 10. Responder ao usuário
 ```
@@ -78,18 +78,12 @@ vostok context load --skill refine-spec --persona planejador
 
 ### 2. Identificar a spec
 
-**O usuário indicou uma spec** (ID, título ou arquivo):
+Execute `vostok spec candidates refine-spec`, com o ID no fim quando o usuário indicou a spec (ID, título ou arquivo). A saída 4 não é erro.
 
-1. Execute `vostok spec list` e encontre o ID correspondente.
-2. Não encontrou: **PARE** e informe que a spec não existe.
-3. Status diferente de `draft`: **PARE** e informe o status atual. Só rascunhos são refinados.
+- Saída 0: use a spec indicada.
+- Saída 4 ou recusa: **PARE**, informe o status e o que a saída diz. Com mais de um candidato, pergunte qual refinar, com o template `question`, uma opção por spec (ID e título).
 
-**O usuário não indicou nenhuma spec:**
-
-1. Execute `vostok spec list draft`.
-2. Nenhuma spec: **PARE** e informe que não há specs em draft.
-3. Uma spec: use-a.
-4. Mais de uma: **PARE** e pergunte qual refinar, com o template `question`, com uma opção por spec (ID e título).
+Com a refinada já criada (`vostok spec next <SPEC_ID>` manda corrigi-la ou rodar `mark-refined`), não repita o passo 6: siga pelo passo 7.
 
 ### 3. Investigar o projeto
 
@@ -160,25 +154,19 @@ Leia [references/sections.md](references/sections.md) e preencha cada seção do
 
 Na spec filha, registre em `correlacao.md` os contratos que a spec produz ou consome, uma linha por contrato na tabela "Contratos entre specs" (`| # | Contrato | Produz | Consome | Descrição |`), e os `RP` cobertos na "Matriz RP → spec", sem apagar as linhas das specs irmãs.
 
-### 8. Validar e marcar como refinada
+### 8. Marcar como refinada
 
 Execute:
-
-```bash
-vostok spec validate <SPEC_ID>
-```
-
-O comando lista todos os problemas, sem alterar nada: variáveis sem preencher, seções ausentes ou vazias, requisitos (`RF`) sem caso de teste ou critério de aceite, argumentos da tese ou da antítese fora da síntese e componentes afetados com ação ou caminho inconsistentes. Corrija os problemas e execute de novo. Se continuar falhando, **PARE** e responda com o template `blocker`.
-
-Componente recusado porque a pasta contém caminhos citados na spec ou porque é uma pasta existente com a ação `alterar`: troque a linha pelos caminhos específicos, os citados na mensagem ou os que a investigação do passo 3 mostrou, mantendo a ação e o motivo, e execute o comando de novo. Faça isso sem perguntar ao usuário; só pergunte se a divisão muda o escopo da spec.
-
-Com a refinada válida, execute:
 
 ```bash
 vostok spec mark-refined <SPEC_ID>
 ```
 
-O comando grava o hash do conteúdo da refinada e muda o status do rascunho para `refined`.
+O comando valida a refinada e, com problemas, lista todos sem alterar nada: variáveis sem preencher, seções ausentes ou vazias, requisitos (`RF`) sem caso de teste ou critério de aceite, argumentos da tese ou da antítese fora da síntese e componentes afetados com ação ou caminho inconsistentes. Corrija os problemas e execute de novo. Se continuar falhando, **PARE** e responda com o template `blocker`.
+
+Componente recusado porque a pasta contém caminhos citados na spec ou porque é uma pasta existente com a ação `alterar`: troque a linha pelos caminhos específicos, os citados na mensagem ou os que a investigação do passo 3 mostrou, mantendo a ação e o motivo, e execute o comando de novo. Faça isso sem perguntar ao usuário; só pergunte se a divisão muda o escopo da spec.
+
+Sem problemas, ele grava o hash do conteúdo da refinada e muda o status do rascunho para `refined`.
 
 ### 9. Revisar a refinada
 
@@ -192,14 +180,14 @@ Com a saída `Revisão desligada para spec.`, siga para o passo 10 e diga na res
 
 Senão, dispare o subagente `vostok-revisor` com a mensagem "Rode `vostok review brief spec <SPEC_ID>` e siga o que ele imprime.", sem a conversa. Sem subagentes na ferramenta, faça a revisão na própria sessão, pelo roteiro impresso, e avise na resposta que ela não foi feita sem contexto.
 
-Com a tabela de achados do revisor:
+Antes de aplicar qualquer correção, grave a resposta dele, inclusive `Nenhum achado.`, com `vostok review record spec <SPEC_ID>` na entrada padrão (`<<'EOF'`). Com a tabela de achados:
 
 1. Descarte o achado que não causaria retrabalho, como estilo ou preferência, sem registrar.
 2. Aplique na refinada as correções com "Muda o escopo" igual a `não`.
-3. Valide com `vostok spec adjust validate <SPEC_ID>` e registre com `vostok spec adjust record <SPEC_ID> "<resumo>" --revisor`. A correção que deixa a spec inválida e não se acerta pela mensagem da validação é desfeita e vai para o usuário.
+3. Registre com `vostok spec adjust record <SPEC_ID> "<resumo>" --revisor`, que valida antes de gravar. A correção recusada que não se acerta pela mensagem é desfeita e vai para o usuário.
 4. Num achado com uma parte que muda o escopo e outra que não, aplique só a segunda.
 5. As correções com `sim` não são aplicadas: vão para o usuário numa única pergunta, com o template `question`. Sob o aval, o achado que muda o escopo segue o item 6 da seção [Sob o aval](#sob-o-aval).
-6. Se aplicou alguma correção, rode `vostok review brief spec <SPEC_ID> --rodada <N+1>`, com N a rodada que terminou (o roteiro mostra `- Rodada: N de M`). Com o roteiro, dispare o revisor de novo, com a mesma mensagem e a opção `--rodada`, e repita os itens 1 a 6. Com `Limite de M rodada(s) de revisão para spec atingido.`, não há nova rodada: o que a última rodada apontou e não foi aplicado vai para o usuário na resposta. Com `Nenhum achado.`, a revisão termina.
+6. Se aplicou alguma correção, rode de novo `vostok review brief spec <SPEC_ID>`, que tira do registro o número da rodada. Com o roteiro, dispare o revisor de novo, com a mesma mensagem, grave a resposta e repita os itens 1 a 6. Com `Limite de M rodada(s) de revisão para spec atingido.`, o que a última rodada apontou e não foi aplicado vai para o usuário na resposta. Com `Nenhum achado.`, a revisão termina.
 
 ### 10. Responder ao usuário
 

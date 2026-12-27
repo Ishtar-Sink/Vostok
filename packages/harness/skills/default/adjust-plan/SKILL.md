@@ -5,7 +5,7 @@ allowed-tools: Read Edit Glob Bash(vostok *)
 metadata:
   version: "1.2.0"
   author: "Victor Batalha"
-  scripts: "vostok context load, vostok memory search, vostok plan adjust record-manual, vostok plan adjust validate, vostok plan adjust record, vostok review brief"
+  scripts: "vostok context load, vostok spec candidates, vostok memory search, vostok plan adjust record-manual, vostok plan adjust validate, vostok plan adjust record, vostok review brief, vostok review record"
 ---
 
 # Ajustar plano
@@ -72,18 +72,11 @@ Os formatos das tabelas do plano estão em [plan-tasks/references/formatos.md](.
 
 ### 2. Identificar o plano
 
-Os planos existentes são os arquivos de `vostok/work/plans/`, um por spec, com o ID da spec no nome.
+Execute `vostok spec candidates adjust-plan`, com o ID da spec no fim quando o usuário cita a spec ou o plano (ID, título ou arquivo) ou o pedido vem logo depois de o plano ser criado ou ajustado nesta conversa. A saída 4 não é erro.
 
-Use o plano sem perguntar em qualquer um destes casos:
-
-- O usuário cita a spec ou o plano por ID, título ou arquivo.
-- O pedido vem logo depois de o plano ser criado ou ajustado nesta conversa.
-- Existe um único plano.
-
-Nos demais casos:
-
-1. Nenhum plano: **PARE** e informe que não há plano de tarefas para ajustar.
-2. Mais de um: **PARE** e pergunte qual ajustar, com o template `question`, com uma opção por plano (ID e título da spec). Aceite também resposta livre. Não edite nada antes da resposta.
+- Saída 0: use o plano indicado, sem perguntar.
+- Nenhum candidato ou spec recusada: **PARE** e informe o que a saída diz; plano desatualizado é recriado pela skill `plan-tasks`.
+- Mais de um: **PARE** e pergunte qual ajustar, com o template `question`, com uma opção por plano (ID e título da spec). Aceite também resposta livre. Não edite nada antes da resposta.
 
 O plano de extensão também é identificado pelo ID da spec.
 
@@ -155,13 +148,7 @@ Aplique os ajustes nas seções "Visão geral", "Tarefas", "Componentes por tare
 
 ### 8. Validar
 
-Execute:
-
-```bash
-vostok plan adjust validate <SPEC_ID>
-```
-
-O comando lista os problemas sem alterar nada. Diferenças de perfil são resolvidas pelo `vostok plan adjust record`; corrija os demais e execute de novo. Se falhar de novo com outros problemas, **PARE** e responda com o template `blocker`.
+O `record` do passo 9 valida o ajuste antes de gravar.
 
 ### 9. Registrar o ajuste
 
@@ -171,7 +158,7 @@ Execute, com um item por ajuste no resumo, separados por `; `:
 vostok plan adjust record <SPEC_ID> "TASK-02 dividida em TASK-02 e TASK-03; TASK-05 removida"
 ```
 
-O comando recalcula os perfis, valida de novo, incrementa `adjustments`, atualiza as datas e o hash e acrescenta uma linha ao histórico. Se ele recusar o ajuste, volte ao passo 8.
+O comando recalcula os perfis, valida de novo, incrementa `adjustments`, atualiza as datas e o hash e acrescenta uma linha ao histórico. Se ele recusar, nada é registrado: corrija no plano e execute de novo. Se falhar de novo, **PARE** e responda com o template `blocker`.
 
 ### 10. Revisar o plano ajustado
 
@@ -185,14 +172,14 @@ Com a saída `Revisão desligada para plan.`, siga para o passo 11 e diga na res
 
 Senão, dispare o subagente `vostok-revisor` com a mensagem "Rode `vostok review brief plan <SPEC_ID>` e siga o que ele imprime.", sem a conversa. Sem subagentes na ferramenta, faça a revisão na própria sessão, pelo roteiro impresso, e avise na resposta que ela não foi feita sem contexto.
 
-Com a tabela de achados do revisor:
+Antes de aplicar qualquer correção, grave a resposta dele, inclusive `Nenhum achado.`, com `vostok review record plan <SPEC_ID>` na entrada padrão (`<<'EOF'`). Com a tabela de achados:
 
 1. Descarte o achado que não causaria retrabalho, como estilo ou preferência, sem registrar.
 2. Aplique no plano as correções com "Muda o escopo" igual a `não`, sem editar o front-matter, a seção "Perfis de execução" nem o "Histórico de ajustes" (regra adjust-plan-03).
-3. Valide com `vostok plan adjust validate <SPEC_ID>` e registre com `vostok plan adjust record <SPEC_ID> "<resumo>" --revisor`, que recalcula os perfis e as ondas. A correção que deixa o plano inválido e não se acerta pela mensagem da validação é desfeita e vai para o usuário.
+3. Registre com `vostok plan adjust record <SPEC_ID> "<resumo>" --revisor`, que valida antes de gravar e recalcula os perfis e as ondas. A correção recusada que não se acerta pela mensagem é desfeita e vai para o usuário.
 4. Num achado com uma parte que muda o escopo e outra que não, aplique só a segunda.
 5. As correções com `sim` não são aplicadas: vão para o usuário numa única pergunta, com o template `question`.
-6. Se aplicou alguma correção, rode `vostok review brief plan <SPEC_ID> --rodada <N+1>`, com N a rodada que terminou (o roteiro mostra `- Rodada: N de M`). Com o roteiro, dispare o revisor de novo, com a mesma mensagem e a opção `--rodada`, e repita os itens 1 a 6. Com `Limite de M rodada(s) de revisão para plan atingido.`, não há nova rodada: o que a última rodada apontou e não foi aplicado vai para o usuário na resposta. Com `Nenhum achado.`, a revisão termina.
+6. Se aplicou alguma correção, rode de novo `vostok review brief plan <SPEC_ID>`, que tira do registro o número da rodada. Com o roteiro, dispare o revisor de novo, com a mesma mensagem, grave a resposta e repita os itens 1 a 6. Com `Limite de M rodada(s) de revisão para plan atingido.`, o que a última rodada apontou e não foi aplicado vai para o usuário na resposta. Com `Nenhum achado.`, a revisão termina.
 
 ### 11. Responder ao usuário
 

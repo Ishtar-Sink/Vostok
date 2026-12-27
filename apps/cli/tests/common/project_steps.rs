@@ -6,7 +6,8 @@ use vostok::commands::project::decomposition_hash;
 use vostok::harness::Harness;
 
 use super::detail_fixture::write_file;
-use super::finalize_light::{passes, read};
+use super::finalize_light::passes;
+use super::next_steps::{edit, Case};
 use super::questions::{question_block, round_of, write_round};
 use super::Project;
 
@@ -30,22 +31,8 @@ const BRIEF: [(&str, &str); 4] = [
 /// A P-01 depende da P-02: a SPEC-002 vem antes da SPEC-001 na ordem das ondas.
 const REVERSED: [(&str, &str, &str); 2] = [("P-01", "P-02", "SPEC-001"), ("P-02", "-", "SPEC-002")];
 
-pub struct Case {
-    pub name: &'static str,
-    pub build: fn(&Project),
-    pub status: &'static str,
-    pub missing: &'static [&'static str],
-    pub stop: Option<&'static str>,
-    pub next: &'static str,
-    pub skill: Option<&'static str>,
-    pub code: i32,
-}
-
 fn replace(project: &Project, file: &str, from: &str, to: &str) {
-    let path = format!("{FOLDER}/{file}");
-    let content = read(project, &path);
-    assert!(content.contains(from), "falta {from:?} em:\n{content}");
-    write_file(project, &path, &content.replacen(from, to, 1));
+    edit(project, &format!("{FOLDER}/{file}"), from, to);
 }
 
 /// Projeto em `draft` com o brief preenchido e as propostas dadas por (ID, "Depende de", "Spec").

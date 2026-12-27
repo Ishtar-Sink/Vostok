@@ -3,6 +3,7 @@
 pub(crate) mod candidates;
 pub(crate) mod impact;
 pub(crate) mod plan_graph;
+pub(crate) mod plan_next;
 pub(crate) mod project_next;
 pub mod report;
 pub(crate) mod spec_ids;
@@ -66,6 +67,12 @@ pub enum PlanGuideCommand {
         #[arg(long)]
         json: bool,
     },
+    /// Mostra o que falta e o próximo passo do plano, sem alterar nada.
+    Next {
+        spec_id: String,
+        #[arg(long)]
+        json: bool,
+    },
 }
 
 pub fn run_spec(harness: &Harness, command: SpecGuideCommand) -> Result<()> {
@@ -101,6 +108,9 @@ pub fn run_plan(harness: &Harness, command: PlanGuideCommand) -> Result<()> {
     match command {
         PlanGuideCommand::Graph { spec_id, json } => {
             plan_graph::report(harness, &spec_id)?.finish(json)
+        }
+        PlanGuideCommand::Next { spec_id, json } => {
+            plan_next::plan(harness, &spec_id)?.finish(json)
         }
     }
 }

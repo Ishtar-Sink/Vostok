@@ -11,6 +11,7 @@ use crate::commands::plan;
 use crate::commands::project::{self, scalar, ProjectState};
 use crate::commands::project_state::read_state;
 use crate::commands::spec::{markdown_files, Specs};
+use crate::commands::task::is_spec_id;
 use crate::harness::Harness;
 use crate::support::{config_get, frontmatter_get};
 
@@ -37,13 +38,14 @@ const PROJECT_SKILLS: [(&str, &str); 4] = [
         "projeto approved com spec filha em rascunho",
     ),
 ];
+const ARCHIVED: &str = "archived";
 const SPEC_STAGES: [&str; 7] = [
     "draft",
     "refined",
     "approved",
     "planned",
     "implemented",
-    "archived",
+    ARCHIVED,
     "cancelled",
 ];
 
@@ -186,6 +188,36 @@ fn disk_items(harness: &Harness) -> Result<BTreeMap<String, Item>> {
 pub(crate) fn spec_stages(harness: &Harness) -> Result<BTreeMap<String, String>> {
     let items = disk_items(harness)?.into_values();
     Ok(items.map(|item| (item.id, item.stage)).collect())
+}
+
+/// O status de uma spec como está no arquivo e a etapa que decide o próximo passo.
+#[derive(Debug, Clone)]
+pub(crate) struct SpecState {
+    pub(crate) status: String,
+    pub(crate) stage: String,
+}
+
+/// O estado da spec, inclusive o de uma arquivada ou cancelada.
+pub(crate) fn spec_state(harness: &Harness, spec_id: &str) -> Result<SpecState> {
+    if !is_spec_id(spec_id) {
+        bail!("ID de spec inválido: '{spec_id}'");
+    }
+    let Some(item) = disk_items(harness)?.remove(spec_id) else {
+        return Ok(SpecState {
+            status: archived_item(harness, spec_id)?.status,
+            stage: ARCHIVED.to_string(),
+        });
+    };
+    if !SPEC_STAGES.contains(&item.stage.as_str()) {
+        bail!(
+            "a spec {spec_id} está com status desconhecido: '{}'; corrija o front-matter com um dos status de config/specs.yml",
+            item.status
+        );
+    }
+    Ok(SpecState {
+        status: item.status,
+        stage: item.stage,
+    })
 }
 
 fn read_item(harness: &Harness, file: &Path) -> Option<Item> {

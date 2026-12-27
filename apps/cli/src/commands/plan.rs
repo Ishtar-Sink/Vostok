@@ -179,7 +179,7 @@ fn task_count(count: usize) -> String {
 }
 
 /// Tarefa já criada da spec, lida para o plano de extensão.
-struct ExistingTask {
+pub(crate) struct ExistingTask {
     id: String,
     covers: Vec<String>,
     wave: usize,
@@ -354,7 +354,7 @@ impl Workspace {
         self.store_hash(file)
     }
 
-    fn hash_unchanged(&self, path: &Path) -> Result<bool> {
+    pub(crate) fn hash_unchanged(&self, path: &Path) -> Result<bool> {
         let stored = field(path, &self.spec_setting("content_hash_field")?);
         Ok(stored == self.content_hash(&read(path)?)?)
     }
@@ -571,7 +571,7 @@ impl Workspace {
             .map(|shared| shared_rows(&shared))
     }
 
-    fn plan_is_outdated(&self, plan: &Path, spec: &Path) -> Result<bool> {
+    pub(crate) fn plan_is_outdated(&self, plan: &Path, spec: &Path) -> Result<bool> {
         let approved = field(spec, &self.spec_setting("approved_hash_field")?);
         Ok(approved.is_empty() || approved == "null" || field(plan, "spec_hash") != approved)
     }
@@ -710,7 +710,7 @@ impl Workspace {
         Ok(paths)
     }
 
-    fn plan_errors(&self, plan: &str, spec: &Path) -> Result<Vec<String>> {
+    pub(crate) fn plan_errors(&self, plan: &str, spec: &Path) -> Result<Vec<String>> {
         let mut errors: Vec<String> = template_leftovers(plan)
             .into_iter()
             .map(|(line, text)| format!("variável sem preencher: {line}:{text}"))
@@ -958,7 +958,7 @@ impl Workspace {
     }
 
     /// Tarefas já criadas da spec, em pasta ou arquivo único; sem a pasta, nenhuma.
-    fn existing_tasks(&self, spec_id: &str) -> Result<Vec<ExistingTask>> {
+    pub(crate) fn existing_tasks(&self, spec_id: &str) -> Result<Vec<ExistingTask>> {
         let dir = self.tasks_dir(spec_id)?;
         if !dir.is_dir() {
             return Ok(Vec::new());
@@ -987,8 +987,8 @@ impl Workspace {
     }
 
     /// IDs sem tarefa que cubra, mais os de `extend_ids` da spec, na ordem da spec.
-    fn ids_to_cover(&self, spec: &Path, existing: &[ExistingTask]) -> Result<Vec<String>> {
-        let covered: HashSet<&str> = existing
+    pub(crate) fn ids_to_cover(&self, spec: &Path, tasks: &[ExistingTask]) -> Result<Vec<String>> {
+        let covered: HashSet<&str> = tasks
             .iter()
             .flat_map(|task| task.covers.iter().map(|id| id.trim()))
             .collect();
@@ -1301,7 +1301,7 @@ impl Workspace {
 
     /// Variáveis que faltam numa tarefa cujos erros vêm todos de variáveis `#{TASK_*}`; `None`
     /// quando há algum erro de outra origem. `errors` vem sem o prefixo `<ID>: `.
-    fn detailing_variables(
+    pub(crate) fn detailing_variables(
         &self,
         spec_id: &str,
         id: &str,
@@ -1707,7 +1707,7 @@ impl Workspace {
     // --- Validação das tarefas ---
 
     /// Problemas de todas as tarefas da spec, um por item.
-    fn tasks_errors(&self, spec_id: &str, plan: &str) -> Result<Vec<String>> {
+    pub(crate) fn tasks_errors(&self, spec_id: &str, plan: &str) -> Result<Vec<String>> {
         let dir = self.tasks_dir(spec_id)?;
         if !dir.is_dir() {
             return Ok(vec![format!(
@@ -2804,7 +2804,7 @@ pub(crate) struct PlanTask {
     kind: String,
     persona: String,
     effort: String,
-    profile: String,
+    pub(crate) profile: String,
     pub(crate) depends: String,
     pub(crate) closes: String,
     pub(crate) covers: String,
@@ -3355,7 +3355,7 @@ fn task_field(file: &Path, key: &str) -> String {
 }
 
 /// Caminho da tarefa: a pasta `TASK-NN/` ou, nas tarefas antigas, o arquivo `TASK-NN.md`.
-fn task_path(dir: &Path, id: &str) -> PathBuf {
+pub(crate) fn task_path(dir: &Path, id: &str) -> PathBuf {
     let folder = dir.join(id);
     if is_task_folder(&folder) {
         folder

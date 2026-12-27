@@ -5,7 +5,7 @@ describe('abas dos itens', () => {
   it('lista as abas de cada nível na ordem da página', () => {
     expect(ITEM_TABS.project).toEqual(['specs', 'documento', 'pendencias', 'conducao', 'dados']);
     expect(ITEM_TABS.spec).toEqual(['tarefas', 'documento', 'plano', 'evidencias', 'conducao', 'dados']);
-    expect(ITEM_TABS.task).toEqual(['resumo', 'evidencias', 'mudancas', 'agente', 'conducao', 'dados']);
+    expect(ITEM_TABS.task).toEqual(['resumo', 'entrega', 'evidencias', 'mudancas', 'agente', 'conducao', 'dados']);
   });
 
   it('só reconhece a aba do próprio nível', () => {

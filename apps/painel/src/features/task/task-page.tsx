@@ -19,6 +19,7 @@ import { statusLabel } from '../../shared/status';
 import { ChevronLeftIcon, ChevronRightIcon } from '../../ui/icons';
 import { taskNotices, taskState } from './task-state';
 import { Button } from '../../ui/button/button';
+import { CopyButton } from '../../ui/copy-button/copy-button';
 import { ErrorState } from '../../ui/error-state/error-state';
 import { LoadingState } from '../../ui/loading-state/loading-state';
 import page from '../../shared/page.module.css';
@@ -180,6 +181,7 @@ export function TaskPage({ spec, task, version }: { spec: string | null; task: s
         label="Abas da tarefa"
         tabs={[
           { id: 'resumo', label: 'Resumo', count: countOf(criteria), panel: <ItemCard><TaskParts parts={HUMAN} files={files} empty="Ainda não escrito." references={references} bind={bind} /></ItemCard> },
+          files.entrega?.trim() ? { id: 'entrega', label: 'Entrega', panel: <DeliveryText text={files.entrega} references={references} bind={bind} /> } : null,
           { id: 'evidencias', label: 'Evidências', count: countOf(reviewList.length), panel: <EvidenceList detail={detail.data} headingId="evidencias-lista" /> },
           { id: 'mudancas', label: 'Mudanças', panel: <><DiffReview reviews={diffReviews} /><TaskDiff spec={owner} task={state.id} status={state.status} version={version} /></> },
           { id: 'agente', label: 'Para o agente', panel: agent },
@@ -201,6 +203,17 @@ function TaskParts({ parts, files, empty, references, bind }: { parts: { file: s
         </ItemCardSection>
       ))}
     </>
+  );
+}
+
+/** O botão copia o texto como está no arquivo; só na tela os títulos descem um nível. */
+function DeliveryText({ text, references, bind }: { text: string; references: ReferenceIndex; bind: (element: HTMLElement | null) => void }) {
+  return (
+    <ItemCard>
+      <ItemCardSection title="Texto de entrega" actions={<CopyButton text={text} label="Copiar o texto de entrega" />}>
+        <Markdown source={text.replace(/^## /gm, '### ')} prefix="entrega-" references={references} bind={bind} />
+      </ItemCardSection>
+    </ItemCard>
   );
 }
 

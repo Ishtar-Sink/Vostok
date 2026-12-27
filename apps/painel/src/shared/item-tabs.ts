@@ -4,7 +4,7 @@ export type ItemLevel = 'project' | 'spec' | 'task';
 export const ITEM_TABS: Record<ItemLevel, readonly string[]> = {
   project: ['specs', 'documento', 'pendencias', 'conducao', 'dados'],
   spec: ['tarefas', 'documento', 'plano', 'evidencias', 'conducao', 'dados'],
-  task: ['resumo', 'evidencias', 'mudancas', 'agente', 'conducao', 'dados'],
+  task: ['resumo', 'entrega', 'evidencias', 'mudancas', 'agente', 'conducao', 'dados'],
 };
 
 export const TAB_PARAM = 'aba';

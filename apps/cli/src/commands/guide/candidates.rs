@@ -182,6 +182,12 @@ fn disk_items(harness: &Harness) -> Result<BTreeMap<String, Item>> {
     Ok(items)
 }
 
+/// A etapa de cada spec não arquivada, a mesma que decide os candidatos.
+pub(crate) fn spec_stages(harness: &Harness) -> Result<BTreeMap<String, String>> {
+    let items = disk_items(harness)?.into_values();
+    Ok(items.map(|item| (item.id, item.stage)).collect())
+}
+
 fn read_item(harness: &Harness, file: &Path) -> Option<Item> {
     let value = |key: &str| frontmatter_get(file, key).map(|text| scalar(&text)).ok();
     let id = value("id").filter(|id| !id.is_empty())?;
@@ -224,9 +230,6 @@ fn archived_item(harness: &Harness, spec_id: &str) -> Result<Item> {
 }
 
 fn project_item(harness: &Harness, specs: &BTreeMap<String, Item>, id: &str) -> Result<Item> {
-    if !project::is_project_id(id) {
-        bail!("ID de projeto inválido: '{id}'");
-    }
     let state = project_state(harness, id)?;
     let has_draft = project::children(harness, id)?.iter().any(|child| {
         specs
@@ -242,7 +245,11 @@ fn project_item(harness: &Harness, specs: &BTreeMap<String, Item>, id: &str) -> 
     })
 }
 
-fn project_state(harness: &Harness, id: &str) -> Result<ProjectState> {
+/// O estado do projeto, inclusive o de um arquivado.
+pub(crate) fn project_state(harness: &Harness, id: &str) -> Result<ProjectState> {
+    if !project::is_project_id(id) {
+        bail!("ID de projeto inválido: '{id}'");
+    }
     let state_file = |dir: PathBuf| dir.join(project::STATE_FILE);
     if state_file(project::project_dir(harness, id)).is_file() {
         return ProjectState::load(harness, id);

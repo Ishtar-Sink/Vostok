@@ -93,6 +93,59 @@ impl Report {
     }
 }
 
+/// Um passo do `next`, na mesma forma para a spec, o plano e o projeto (SPEC-113, RF-04).
+#[derive(Debug, Clone)]
+pub(crate) struct Step {
+    next: String,
+    stop: Option<(StopKind, String)>,
+    missing: Vec<String>,
+    skill: Option<String>,
+}
+
+impl Step {
+    /// Passo que pode rodar já, com código 0: `next` é só o comando.
+    pub(crate) fn run(next: impl Into<String>) -> Self {
+        Self {
+            next: next.into(),
+            stop: None,
+            missing: Vec::new(),
+            skill: None,
+        }
+    }
+
+    /// Passo que espera o agente (código 3) ou o usuário (código 4).
+    pub(crate) fn stop(kind: StopKind, reason: impl Into<String>, next: impl Into<String>) -> Self {
+        Self {
+            stop: Some((kind, reason.into())),
+            ..Self::run(next)
+        }
+    }
+
+    pub(crate) fn skill(mut self, name: &str) -> Self {
+        self.skill = Some(name.to_string());
+        self
+    }
+
+    pub(crate) fn missing(mut self, items: Vec<String>) -> Self {
+        self.missing = items;
+        self
+    }
+
+    pub(crate) fn into_report(self, level: &str, id: &str, status: &str) -> Report {
+        let report = Report::new(self.next)
+            .line(format!("{id}: {status}"))
+            .field("id", id)
+            .field("nivel", level)
+            .field("status", status)
+            .field("skill", self.skill)
+            .missing(self.missing);
+        match self.stop {
+            Some((kind, reason)) => report.stopped(kind, reason),
+            None => report,
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -10,6 +10,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use anyhow::{bail, Context, Result};
 use clap::Subcommand;
 
+use super::guide::{self, plan_graph::shared_files, PlanGuideCommand};
 use super::loops::{self, counter_key, Counters, Observation, Scope, Signal, Target};
 use super::plan_shown::{print_plan_version, require_plan_version, ApproveCommand};
 use super::task::{
@@ -45,6 +46,8 @@ pub enum PlanCommand {
     /// Aprovação do plano e criação das tarefas.
     #[command(subcommand)]
     Approve(ApproveCommand),
+    #[command(flatten)]
+    Guide(PlanGuideCommand),
 }
 
 #[derive(Debug, Subcommand)]
@@ -117,6 +120,7 @@ pub fn run(command: PlanCommand) -> Result<()> {
         PlanCommand::Validate { spec_id } => workspace.validate(require(&spec_id, PLAN_USAGE)?),
         PlanCommand::Adjust(command) => run_adjust(&workspace, command),
         PlanCommand::Approve(command) => run_approve(&workspace, command),
+        PlanCommand::Guide(command) => guide::run_plan(&workspace.harness, command),
     }
 }
 
@@ -183,19 +187,19 @@ struct ExistingTask {
 
 /// O que o plano de extensão (`extends: true`) muda na validação: as tarefas já criadas, a
 /// primeira onda das tarefas novas e os IDs que elas precisam cobrir.
-struct Extension {
+pub(crate) struct Extension {
     existing: HashSet<String>,
     first_wave: usize,
-    cover_ids: Vec<String>,
+    pub(crate) cover_ids: Vec<String>,
 }
 
 /// O harness do projeto e as leituras de configuração usadas pelos comandos `plan`.
-struct Workspace {
+pub(crate) struct Workspace {
     harness: Harness,
 }
 
 impl Workspace {
-    fn new(harness: Harness) -> Self {
+    pub(crate) fn new(harness: Harness) -> Self {
         init_layout(&harness);
         Self { harness }
     }
@@ -263,7 +267,7 @@ impl Workspace {
         ))
     }
 
-    fn plan_path(&self, spec_id: &str) -> Result<PathBuf> {
+    pub(crate) fn plan_path(&self, spec_id: &str) -> Result<PathBuf> {
         Ok(self.harness.path("plans")?.join(format!("{spec_id}.md")))
     }
 
@@ -282,7 +286,7 @@ impl Workspace {
         Ok(template)
     }
 
-    fn existing_plan(&self, spec_id: &str, missing: String) -> Result<PathBuf> {
+    pub(crate) fn existing_plan(&self, spec_id: &str, missing: String) -> Result<PathBuf> {
         let plan = self.plan_path(spec_id)?;
         if !plan.is_file() {
             bail!(missing);
@@ -290,7 +294,7 @@ impl Workspace {
         Ok(plan)
     }
 
-    fn find_spec(&self, spec_id: &str) -> Result<PathBuf> {
+    pub(crate) fn find_spec(&self, spec_id: &str) -> Result<PathBuf> {
         let dir = self
             .harness
             .path("specs")?
@@ -481,7 +485,7 @@ impl Workspace {
     }
 
     /// A extensão do plano; `None` no plano inicial, sem `extends: true` no front-matter.
-    fn extension_of(&self, plan: &str) -> Result<Option<Extension>> {
+    pub(crate) fn extension_of(&self, plan: &str) -> Result<Option<Extension>> {
         if plan_field(plan, "extends") != "true" {
             return Ok(None);
         }
@@ -573,7 +577,7 @@ impl Workspace {
     }
 
     /// IDs da spec que o plano precisa cobrir: primeira coluna das seções `coverage_<tipo>`.
-    fn spec_ids(&self, spec: &Path) -> Result<Vec<String>> {
+    pub(crate) fn spec_ids(&self, spec: &Path) -> Result<Vec<String>> {
         let sections = self
             .task_list(&format!("coverage_{}", field(spec, "type")))
             .unwrap_or_default();
@@ -1025,7 +1029,7 @@ impl Workspace {
         Ok(rows.join("\n"))
     }
 
-    fn missing_plan_for_planning(spec_id: &str) -> String {
+    pub(crate) fn missing_plan_for_planning(spec_id: &str) -> String {
         format!(
             "a spec {spec_id} não tem plano de tarefas. Crie-o com: vostok plan create {spec_id}"
         )
@@ -2793,21 +2797,21 @@ impl CreatedPaths {
 
 /// Linha da tabela de tarefas do plano.
 #[derive(Debug, Clone, Default)]
-struct PlanTask {
-    id: String,
-    title: String,
+pub(crate) struct PlanTask {
+    pub(crate) id: String,
+    pub(crate) title: String,
     description: String,
     kind: String,
     persona: String,
     effort: String,
     profile: String,
-    depends: String,
-    closes: String,
-    covers: String,
+    pub(crate) depends: String,
+    pub(crate) closes: String,
+    pub(crate) covers: String,
 }
 
 /// Tarefas do plano, com o perfil equivalente (`legacy`) nos planos antigos.
-fn plan_tasks(plan: &str, legacy: &HashMap<String, String>) -> Vec<PlanTask> {
+pub(crate) fn plan_tasks(plan: &str, legacy: &HashMap<String, String>) -> Vec<PlanTask> {
     let columns = Columns::of(plan);
     match columns.scale() {
         Scale::Levels => legacy_plan_tasks(plan, legacy),
@@ -2954,7 +2958,7 @@ fn table_rows(content: &str, heading: &str) -> Vec<String> {
 }
 
 /// IDs de uma célula separados por vírgula ou espaço; `-` é uma lista vazia.
-fn id_list(cell: &str) -> Vec<String> {
+pub(crate) fn id_list(cell: &str) -> Vec<String> {
     let text = blank_trim(cell).replace(',', " ");
     if text == "-" {
         return Vec::new();
@@ -2979,7 +2983,7 @@ fn plan_field(plan: &str, key: &str) -> String {
 }
 
 /// IDs de uma lista em linha do front-matter (`[RF-01, RF-02]`); vazia sem valor.
-fn bracket_ids(value: &str) -> Vec<String> {
+pub(crate) fn bracket_ids(value: &str) -> Vec<String> {
     id_list(value.trim().trim_start_matches('[').trim_end_matches(']'))
 }
 
@@ -3128,7 +3132,7 @@ fn wave_of<'a>(
 }
 
 /// Ondas das tarefas do plano, pelas dependências da tabela de tarefas.
-fn plan_waves(plan: &str) -> BTreeMap<String, usize> {
+pub(crate) fn plan_waves(plan: &str) -> BTreeMap<String, usize> {
     let tasks: Vec<(String, Vec<String>)> = plan_tasks(plan, &HashMap::new())
         .into_iter()
         .map(|task| {
@@ -3181,7 +3185,7 @@ fn previous_paths(plan: &str) -> HashMap<String, HashSet<String>> {
 }
 
 /// Caminhos de cada tarefa na seção "Componentes por tarefa", sem repetição.
-fn task_components(plan: &str) -> BTreeMap<String, Vec<String>> {
+pub(crate) fn task_components(plan: &str) -> BTreeMap<String, Vec<String>> {
     let mut map: BTreeMap<String, Vec<String>> = BTreeMap::new();
     for row in table_rows(plan, COMPONENTS_HEADING) {
         let paths = map.entry(markdown_cell(&row, 1)).or_default();
@@ -3193,28 +3197,6 @@ fn task_components(plan: &str) -> BTreeMap<String, Vec<String>> {
         }
     }
     map
-}
-
-/// `(onda, caminho, tarefas)` dos caminhos que duas ou mais tarefas da mesma onda assumem.
-fn shared_files(
-    waves: &BTreeMap<String, usize>,
-    components: &BTreeMap<String, Vec<String>>,
-) -> Vec<(usize, String, Vec<String>)> {
-    let mut grouped: BTreeMap<(usize, String), Vec<String>> = BTreeMap::new();
-    for (id, paths) in components {
-        let Some(&wave) = waves.get(id) else { continue };
-        for path in paths {
-            grouped
-                .entry((wave, path.clone()))
-                .or_default()
-                .push(id.clone());
-        }
-    }
-    grouped
-        .into_iter()
-        .filter(|(_, tasks)| tasks.len() >= 2)
-        .map(|((wave, path), tasks)| (wave, path, tasks))
-        .collect()
 }
 
 /// Linhas da tabela de arquivos em comum, ou `| - | - | - |` sem nenhum.

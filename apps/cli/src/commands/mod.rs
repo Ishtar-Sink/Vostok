@@ -61,6 +61,7 @@ pub mod shown_version;
 pub mod skill;
 pub mod spec;
 pub mod spec_issue;
+pub(crate) mod spec_manual;
 pub(crate) mod spec_shown;
 pub mod suggest;
 pub mod task;

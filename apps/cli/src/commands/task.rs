@@ -16,6 +16,7 @@ use super::short_output;
 use crate::commands::cycle::arguments::{filled, given, usage};
 use crate::commands::evidence_fields::{evidence_lines, must_items};
 use crate::commands::evidence_marks::{given_marks, settle, MarkCheck, Marks};
+use crate::commands::guide::impact::{Impact, Treatment};
 use crate::commands::loops::{self, Counters, Loop, Observation, Scope, Signal, Target};
 use crate::commands::quick::{detailing, document, task_ref};
 use crate::commands::rehearsal::{self, Finding, Record, Recorded};
@@ -2831,7 +2832,7 @@ impl Tasks {
     }
 
     /// Status de execução: in_progress, executed, validating e blocked.
-    fn is_running(&self, status: &str) -> bool {
+    pub(crate) fn is_running(&self, status: &str) -> bool {
         [
             &self.status.queued,
             &self.status.in_progress,
@@ -7852,79 +7853,23 @@ pub(crate) fn before_section(content: &str, title: &str) -> String {
     )
 }
 
-/// Tarefas de uma spec afetadas por uma reaprovação, por tratamento.
-#[derive(Default)]
-pub(crate) struct ChangedTasks {
-    pub(crate) redo: Vec<String>,
-    pub(crate) adjusted: Vec<String>,
-    pub(crate) done: Vec<String>,
-    pub(crate) done_only: Vec<String>,
-    pub(crate) uncovered: Vec<String>,
-}
-
-/// Trata as tarefas que cobrem os IDs mudados: `pending` e `approved` voltam a detalhar, as em
-/// execução ganham um ajuste e as `done` só são listadas.
-pub(crate) fn apply_changed_ids(
-    harness: &Harness,
-    spec: &str,
-    changed: &[String],
-) -> Result<ChangedTasks> {
+/// Aplica nas tarefas o impacto calculado para a reaprovação da spec.
+pub(crate) fn apply_impact(harness: &Harness, impact: &Impact) -> Result<()> {
     let tasks = Tasks::new(harness.clone())?;
-    let dir = tasks.tasks_root.join(spec);
-    let mut result = ChangedTasks::default();
-    if !dir.is_dir() {
-        result.uncovered = changed.to_vec();
-        return Ok(result);
-    }
-    let prefix = format!("{}-", tasks.cfg("id.prefix")?);
-    let mut covered_by_done: Vec<&String> = Vec::new();
-    let mut covered_by_other: Vec<&String> = Vec::new();
-    for file in task_entries(&dir)? {
-        let id = task_id_of(&file);
-        if !id.starts_with(&prefix) {
-            continue;
-        }
-        let covered: Vec<String> =
-            inline_list(&TaskDoc::at(&file).get("covers").unwrap_or_default())
-                .into_iter()
-                .filter(|covered_id| changed.contains(covered_id))
-                .collect();
-        if covered.is_empty() {
-            continue;
-        }
-        let status = status_of(&file);
-        let bucket = if status == tasks.status.done {
-            &mut covered_by_done
-        } else {
-            &mut covered_by_other
-        };
-        bucket.extend(changed.iter().filter(|id| covered.contains(id)));
-        if status == tasks.status.done {
-            result.done.push(id);
-        } else if status == tasks.status.pending {
-            result.redo.push(id);
-        } else if status == tasks.status.approved {
-            tasks.drop_approval(&file, &id)?;
-            result.redo.push(id);
-        } else if tasks.is_running(&status) {
-            let origin = tasks.spec_cfg("adjustment_origins.agent")?;
-            let summary = format!("spec {spec} ajustada: {}", covered.join(", "));
-            tasks.record_adjustment(&file, &origin, &summary)?;
-            tasks.restart_execution(&file, &id, &summary)?;
-            result.adjusted.push(id);
+    for task in &impact.tasks {
+        match task.treatment {
+            Treatment::Redo => tasks.drop_approval(&task.file, &task.id)?,
+            Treatment::Adjust => {
+                let origin = tasks.spec_cfg("adjustment_origins.agent")?;
+                let covered = task.covered.join(", ");
+                let summary = format!("spec {} ajustada: {covered}", impact.spec_id);
+                tasks.record_adjustment(&task.file, &origin, &summary)?;
+                tasks.restart_execution(&task.file, &task.id, &summary)?;
+            }
+            Treatment::Done => {}
         }
     }
-    for id in changed {
-        if covered_by_other.contains(&id) {
-            continue;
-        }
-        if covered_by_done.contains(&id) {
-            result.done_only.push(id.clone());
-        } else {
-            result.uncovered.push(id.clone());
-        }
-    }
-    Ok(result)
+    Ok(())
 }
 
 /// Tarefas de uma pasta de spec, em ordem alfabética: arquivos `TASK-NN.md` ou pastas `TASK-NN/`.
@@ -9302,7 +9247,7 @@ pub(crate) fn review_kinds_of(config: &Path) -> Vec<String> {
 }
 
 /// Itens de uma lista na linha (`[a, "b, c", d]`): separa por vírgula fora de aspas duplas.
-fn inline_list(value: &str) -> Vec<String> {
+pub(crate) fn inline_list(value: &str) -> Vec<String> {
     let inner = value.trim().trim_start_matches('[').trim_end_matches(']');
     let mut items = Vec::new();
     let mut item = String::new();

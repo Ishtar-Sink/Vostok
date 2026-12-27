@@ -20,8 +20,9 @@ SPEC-006
 <OUTSIDE>
 @stdin 0
 
-@stdout 95
+@stdout 114
 Spec refinada SPEC-006 válida: <ROOT>/packages/harness/work/specs/refined/SPEC-006-aprovar.md
+Próximo ajuste: 1
 
 @stderr 0
 

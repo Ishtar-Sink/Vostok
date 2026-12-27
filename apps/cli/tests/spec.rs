@@ -631,11 +631,11 @@ fn ids_adjust_empty_list_is_refused() {
 }
 
 #[test]
-fn ids_adjust_planned_spec_validate_is_still_refused() {
+fn ids_adjust_planned_spec_record_manual_is_still_refused() {
     let project = Project::new();
     planned_spec(&project);
     let mut command = project.vostok();
-    command.args(["spec", "adjust", "validate", "SPEC-001"]);
+    command.args(["spec", "adjust", "record-manual", "SPEC-001"]);
     let stderr = failure_stderr(&mut command);
     assert!(stderr.contains("as tarefas já foram criadas"), "{stderr}");
 }

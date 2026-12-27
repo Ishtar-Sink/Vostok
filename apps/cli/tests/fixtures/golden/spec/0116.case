@@ -20,8 +20,9 @@ SPEC-001
 <OUTSIDE>
 @stdin 0
 
-@stdout 98
+@stdout 117
 Spec refinada SPEC-001 válida: <ROOT>/packages/harness/work/specs/refined/SPEC-001-painel-a-b.md
+Próximo ajuste: 1
 
 @stderr 0
 

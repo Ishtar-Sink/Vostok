@@ -12,6 +12,7 @@ pub mod github;
 pub mod golden;
 pub mod metrics;
 pub mod painel_http;
+pub mod project_steps;
 pub mod questions;
 pub mod reports;
 

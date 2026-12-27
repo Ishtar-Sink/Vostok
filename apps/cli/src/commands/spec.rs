@@ -15,11 +15,15 @@ use clap::Subcommand;
 use crate::changes;
 use crate::commands::autonomy;
 use crate::commands::guide::candidates::archived_spec;
+use crate::commands::guide::impact::{self, Moment};
 use crate::commands::loops::{self, Counters, Loop, Observation, Scope, Signal, Target};
+use crate::commands::spec_manual::{
+    find_adjustable, find_adjustable_with, next_adjustment, validate_adjustable,
+};
 use crate::commands::spec_shown::{
     content_hash, front_matter_body, print_spec_version, require_spec_version,
 };
-use crate::commands::task::{task_entries, TaskDoc};
+use crate::commands::task::{apply_impact, task_entries, TaskDoc};
 use crate::commands::task_cancel::is_closed;
 use crate::commands::task_detail::autonomy::wave_gate;
 use crate::commands::{
@@ -242,7 +246,7 @@ impl Specs {
         config_block(&self.config(), key)
     }
 
-    fn status(&self, name: &str) -> Result<String> {
+    pub(crate) fn status(&self, name: &str) -> Result<String> {
         self.setting(&format!("status.{name}"))
     }
 
@@ -250,7 +254,7 @@ impl Specs {
         self.harness.path("specs")
     }
 
-    fn draft_dir(&self) -> Result<PathBuf> {
+    pub(crate) fn draft_dir(&self) -> Result<PathBuf> {
         Ok(self.dir()?.join(self.setting("draft_dir")?))
     }
 
@@ -369,7 +373,7 @@ fn prompt(question: &str) -> Result<String> {
     Ok(answer.trim_end_matches(['\n', '\r']).to_string())
 }
 
-fn parse_number(value: &str) -> Option<u64> {
+pub(crate) fn parse_number(value: &str) -> Option<u64> {
     if value.is_empty() || !value.bytes().all(|b| b.is_ascii_digit()) {
         return None;
     }
@@ -683,7 +687,7 @@ fn find_refined_to_mark(specs: &Specs, spec_id: &str) -> Result<PathBuf> {
 }
 
 /// Primeiro `.md` da pasta, em ordem de nome, cujo front-matter tem o `id` informado.
-fn find_by_id(dir: &Path, spec_id: &str) -> Option<PathBuf> {
+pub(crate) fn find_by_id(dir: &Path, spec_id: &str) -> Option<PathBuf> {
     let mut files: Vec<PathBuf> = fs::read_dir(dir)
         .ok()?
         .flatten()
@@ -738,7 +742,7 @@ fn parent_errors(harness: &Harness, content: &str) -> Vec<String> {
     )]
 }
 
-fn refined_errors(specs: &Specs, file: &Path) -> Result<Vec<String>> {
+pub(crate) fn refined_errors(specs: &Specs, file: &Path) -> Result<Vec<String>> {
     let content = fs::read_to_string(file)?;
     let mut errors: Vec<String> = template_leftovers(&content)
         .into_iter()
@@ -1050,21 +1054,8 @@ fn folder_with_cited_paths_error(folder: &str, inner: &[String]) -> String {
     )
 }
 
-fn parse_ids(value: &str) -> Result<Vec<String>> {
-    let mut ids: Vec<String> = Vec::new();
-    for id in value.split(',').map(str::trim).filter(|id| !id.is_empty()) {
-        if !ids.iter().any(|known| known == id) {
-            ids.push(id.to_string());
-        }
-    }
-    if ids.is_empty() {
-        bail!("informe ao menos um ID em --ids");
-    }
-    Ok(ids)
-}
-
 /// IDs da primeira coluna das tabelas da spec, fora dos blocos de código.
-fn spec_item_ids(content: &str) -> BTreeSet<String> {
+pub(crate) fn spec_item_ids(content: &str) -> BTreeSet<String> {
     let mut in_code = false;
     let mut tables = String::new();
     for line in front_matter_body(content).lines() {
@@ -1094,7 +1085,7 @@ fn has_id_shape(value: &str) -> bool {
         && digits.bytes().all(|b| b.is_ascii_digit())
 }
 
-fn id_list_field(file: &Path, key: &str) -> Vec<String> {
+pub(crate) fn id_list_field(file: &Path, key: &str) -> Vec<String> {
     frontmatter_get(file, key)
         .unwrap_or_default()
         .trim_matches(|c: char| c == '[' || c == ']' || c.is_whitespace())
@@ -1140,36 +1131,6 @@ fn open_pending(specs: &Specs, file: &Path) -> Result<Vec<String>> {
 
 // --- adjust ---
 
-fn find_adjustable(specs: &Specs, spec_id: &str) -> Result<PathBuf> {
-    find_adjustable_with(specs, spec_id, false)
-}
-
-fn find_adjustable_with(specs: &Specs, spec_id: &str, accept_planned: bool) -> Result<PathBuf> {
-    let refined_dir = specs.refined_dir()?;
-    let Some(refined) = find_by_id(&refined_dir, spec_id) else {
-        if find_by_id(&specs.draft_dir()?, spec_id).is_some() {
-            bail!("a spec {spec_id} ainda não foi refinada; só specs refinadas são ajustadas");
-        }
-        bail!(
-            "spec refinada {spec_id} não encontrada em {}",
-            refined_dir.display()
-        );
-    };
-    let status = frontmatter_get(&refined, "status").unwrap_or_default();
-    let refined_status = specs.status("refined")?;
-    let approved_status = specs.status("approved")?;
-    if status == specs.status("planned")? && accept_planned {
-        return Ok(refined);
-    }
-    if status == specs.status("planned")? {
-        bail!("a spec {spec_id} está com status '{status}': as tarefas já foram criadas, e mudá-la exige um novo ciclo");
-    }
-    if status != refined_status && status != approved_status {
-        bail!("a spec {spec_id} está com status '{status}'; só specs com status '{refined_status}' ou '{approved_status}' são ajustadas");
-    }
-    Ok(refined)
-}
-
 fn record_manual(specs: &Specs, spec_id: &str) -> Result<()> {
     let refined = find_adjustable(specs, spec_id)?;
     let hash_field = specs.setting("content_hash_field")?;
@@ -1192,19 +1153,6 @@ fn record_manual(specs: &Specs, spec_id: &str) -> Result<()> {
     Ok(())
 }
 
-fn validate_adjustable(specs: &Specs, spec_id: &str) -> Result<()> {
-    let refined = find_adjustable(specs, spec_id)?;
-    let errors = refined_errors(specs, &refined)?;
-    if !errors.is_empty() {
-        bail!(
-            "a spec refinada {spec_id} tem problemas:\n{}",
-            errors.join("\n")
-        );
-    }
-    println!("Spec refinada {spec_id} válida: {}", refined.display());
-    Ok(())
-}
-
 fn record(
     specs: &Specs,
     spec_id: &str,
@@ -1213,7 +1161,7 @@ fn record(
     revisor: bool,
 ) -> Result<()> {
     let summary = clean_summary(summary)?;
-    let ids = ids.map(parse_ids).transpose()?;
+    let ids = ids.map(impact::parse_ids).transpose()?;
     let refined = find_adjustable_with(specs, spec_id, true)?;
     let status = frontmatter_get(&refined, "status").unwrap_or_default();
     let planned = status == specs.status("planned")?;
@@ -1227,21 +1175,9 @@ fn record(
             errors.join("\n")
         );
     }
-    let mut changed = id_list_field(&refined, "changed_ids");
-    if let Some(ids) = &ids {
-        let known = spec_item_ids(&fs::read_to_string(&refined)?);
-        let unknown: Vec<&str> = ids
-            .iter()
-            .filter(|id| !known.contains(*id))
-            .map(String::as_str)
-            .collect();
-        if !unknown.is_empty() {
-            bail!(
-                "IDs inexistentes na spec {spec_id}: {}; nenhum ajuste registrado",
-                unknown.join(", ")
-            );
-        }
-    }
+    let impact = ids
+        .map(|ids| impact::cited(specs, &refined, spec_id, &ids))
+        .transpose()?;
     let origin = if revisor {
         specs
             .setting("adjustment_origins.reviewer")
@@ -1254,21 +1190,13 @@ fn record(
         "Ajuste {count} registrado em {spec_id}: {}",
         refined.display()
     );
-    if let Some(ids) = ids.filter(|_| planned || !changed.is_empty()) {
-        for id in ids {
-            if !changed.contains(&id) {
-                changed.push(id);
-            }
+    if let Some(impact) = impact {
+        if impact.reopens_tasks {
+            let changed = impact.ids.join(", ");
+            frontmatter_put(&refined, "changed_ids", &format!("[{changed}]"))?;
+            println!("IDs mudados gravados em changed_ids: {changed}; a reaprovação trata as tarefas que os cobrem.");
         }
-        frontmatter_put(
-            &refined,
-            "changed_ids",
-            &format!("[{}]", changed.join(", ")),
-        )?;
-        println!(
-            "IDs mudados gravados em changed_ids: {}; a reaprovação trata as tarefas que os cobrem.",
-            changed.join(", ")
-        );
+        print!("{}", impact.text(Moment::Forecast));
     }
     drop_approval(specs, &refined, spec_id)?;
     print_spec_version(&refined)
@@ -1401,11 +1329,7 @@ fn is_code_fence(line: &str) -> bool {
 /// Registra um ajuste: linha no histórico, contagem, datas e, por último, o hash do conteúdo.
 /// Sem a seção de histórico, avisa e termina com erro sem alterar o arquivo.
 fn record_adjustment(specs: &Specs, file: &Path, origin: &str, summary: &str) -> Result<u64> {
-    let count = frontmatter_get(file, "adjustments")
-        .ok()
-        .and_then(|value| parse_number(&value))
-        .unwrap_or(0)
-        + 1;
+    let count = next_adjustment(file);
     let now = utc_now();
     let heading = specs.history_heading()?;
     let row = format!(
@@ -2770,6 +2694,7 @@ fn approve(specs: &Specs, spec_id: &str, version: Option<&str>) -> Result<()> {
 
 /// Reaprovação de uma spec com IDs mudados: volta a `planned` sem plano novo e trata as tarefas.
 fn reapprove(specs: &Specs, spec_id: &str, refined: &Path, changed: &[String]) -> Result<()> {
+    let impact = impact::of(specs, refined, spec_id, changed)?;
     let now = utc_now();
     let planned = specs.status("planned")?;
     let hash = frontmatter_get(refined, &specs.setting("content_hash_field")?)?;
@@ -2779,11 +2704,11 @@ fn reapprove(specs: &Specs, spec_id: &str, refined: &Path, changed: &[String]) -
     frontmatter_put(refined, &specs.setting("approved_hash_field")?, &hash)?;
     frontmatter_put(refined, "updated_at", &now)?;
     record_status(refined, &planned)?;
-    let result = crate::commands::task::apply_changed_ids(&specs.harness, spec_id, changed)?;
+    apply_impact(&specs.harness, &impact)?;
     frontmatter_put(refined, "changed_ids", "[]")?;
-    if !result.done_only.is_empty() {
+    if !impact.done_only.is_empty() {
         let mut ids = id_list_field(refined, "extend_ids");
-        for id in &result.done_only {
+        for id in &impact.done_only {
             if !ids.contains(id) {
                 ids.push(id.clone());
             }
@@ -2794,38 +2719,7 @@ fn reapprove(specs: &Specs, spec_id: &str, refined: &Path, changed: &[String]) -
         "Spec {spec_id} aprovada de novo: status '{planned}', sem plano novo; IDs mudados: {}.",
         changed.join(", ")
     );
-    let lists = [
-        (
-            "A detalhar de novo (voltaram a 'pending'; skill adjust-task)",
-            &result.redo,
-        ),
-        (
-            "Ajuste registrado nas tarefas em execução",
-            &result.adjusted,
-        ),
-        ("Concluídas que cobrem os IDs, sem mudança", &result.done),
-    ];
-    for (label, ids) in lists.iter().filter(|(_, ids)| !ids.is_empty()) {
-        println!("{label}: {}", ids.join(", "));
-    }
-    if lists.iter().all(|(_, ids)| ids.is_empty()) {
-        println!(
-            "Nenhuma tarefa cobre os IDs mudados ({}); nenhuma é refeita.",
-            changed.join(", ")
-        );
-    }
-    let needing_task: Vec<&str> = result
-        .uncovered
-        .iter()
-        .chain(&result.done_only)
-        .map(String::as_str)
-        .collect();
-    if !needing_task.is_empty() {
-        println!(
-            "IDs que pedem tarefa nova: {}; próximo passo: vostok plan extend {spec_id}",
-            needing_task.join(", ")
-        );
-    }
+    print!("{}", impact.text(Moment::Applied));
     let harness = &specs.harness;
     let scope = Scope::Spec(spec_id.to_string());
     let target = Target::Gate("approve-spec".to_string());

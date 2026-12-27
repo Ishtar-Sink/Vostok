@@ -1,12 +1,14 @@
 //! Comandos que guiam as skills de spec, plano e projeto (SPEC-113).
 
 pub(crate) mod candidates;
+pub(crate) mod finalize_next;
 pub(crate) mod impact;
 pub(crate) mod plan_graph;
 pub(crate) mod plan_next;
 pub(crate) mod project_next;
 pub mod report;
 pub(crate) mod spec_ids;
+pub(crate) mod spec_next;
 
 use anyhow::Result;
 use clap::Subcommand;
@@ -36,6 +38,12 @@ pub enum SpecGuideCommand {
     },
     /// Lista os IDs da spec com a seção e as tarefas que os cobrem.
     Ids {
+        spec_id: String,
+        #[arg(long)]
+        json: bool,
+    },
+    /// Mostra o que falta e o próximo passo da spec, sem alterar nada.
+    Next {
         spec_id: String,
         #[arg(long)]
         json: bool,
@@ -87,6 +95,9 @@ pub fn run_spec(harness: &Harness, command: SpecGuideCommand) -> Result<()> {
         }
         SpecGuideCommand::Ids { spec_id, json } => {
             spec_ids::report(harness, &spec_id)?.finish(json)
+        }
+        SpecGuideCommand::Next { spec_id, json } => {
+            spec_next::spec(harness, &spec_id)?.finish(json)
         }
     }
 }

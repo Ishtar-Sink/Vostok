@@ -18,6 +18,8 @@ pub mod plan_steps;
 pub mod project_steps;
 pub mod questions;
 pub mod reports;
+pub mod spec_fixture;
+pub mod spec_steps;
 
 use std::path::{Path, PathBuf};
 

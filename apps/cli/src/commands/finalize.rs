@@ -295,7 +295,7 @@ pub(crate) struct Finalization {
 
 impl Finalization {
     /// Confere o ID, acha a spec refinada e recusa se ela não puder ser finalizada.
-    fn open(harness: Harness, id: &str) -> Result<Self> {
+    pub(crate) fn open(harness: Harness, id: &str) -> Result<Self> {
         if is_quick_id(id) {
             return light::open_quick(harness, id);
         }
@@ -1936,7 +1936,7 @@ impl Finalization {
     }
 
     /// Problemas do arquivo de conteúdo, na ordem dos scripts. Vazio se ele estiver válido.
-    fn content_errors(&self) -> Result<Vec<String>> {
+    pub(crate) fn content_errors(&self) -> Result<Vec<String>> {
         let file = self.content_path()?;
         let Ok(content) = fs::read_to_string(&file) else {
             return Ok(vec![format!(
@@ -4075,7 +4075,7 @@ impl Finalization {
         Ok(())
     }
 
-    fn archive_problems(&self) -> Result<Vec<String>> {
+    pub(crate) fn archive_problems(&self) -> Result<Vec<String>> {
         let mut problems = Vec::new();
         for kind in ["executive", "technical", "evidence"] {
             let document = self.document_path(kind)?;

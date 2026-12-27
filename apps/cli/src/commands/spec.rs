@@ -1116,17 +1116,14 @@ fn mentions(text: &str, id: &str) -> bool {
 }
 
 /// Pendências abertas: linhas da seção de pendências cuja primeira coluna não é `-`.
-fn open_pending(specs: &Specs, file: &Path) -> Result<Vec<String>> {
+pub(crate) fn open_pending(specs: &Specs, file: &Path) -> Result<Vec<String>> {
     let content = fs::read_to_string(file)?;
     let heading = specs.setting("pending_heading")?;
-    let rows = markdown_section(&content, &heading)
+    let mut rows = markdown_section(&content, &heading)
         .map(|text| markdown_table_rows(&text))
         .unwrap_or_default();
-    Ok(rows
-        .iter()
-        .filter(|row| markdown_cell(row, 1) != "-")
-        .map(|row| format!("{}: {}", markdown_cell(row, 2), markdown_cell(row, 3)))
-        .collect())
+    rows.retain(|row| markdown_cell(row, 1) != "-");
+    Ok(rows)
 }
 
 // --- adjust ---
@@ -2377,7 +2374,7 @@ fn waiting_note(task: &TaskGate, closers: &[String], tasks: &[TaskGate]) -> Stri
 }
 
 /// Junta itens em português: `A`, `A e B`, `A, B e C`.
-fn join_pt(items: &[String]) -> String {
+pub(crate) fn join_pt(items: &[String]) -> String {
     match items {
         [] => String::new(),
         [only] => only.clone(),
@@ -2612,11 +2609,10 @@ fn approval_blockers(specs: &Specs, spec_id: &str, file: &Path) -> Result<Vec<St
         .into_iter()
         .map(|error| format!("validação: {error}"))
         .collect();
-    blockers.extend(
-        open_pending(specs, file)?
-            .into_iter()
-            .map(|pending| format!("pendência aberta: {pending}")),
-    );
+    blockers.extend(open_pending(specs, file)?.iter().map(|row| {
+        let (question, options) = (markdown_cell(row, 2), markdown_cell(row, 3));
+        format!("pendência aberta: {question}: {options}")
+    }));
     let stored = frontmatter_get(file, &specs.setting("content_hash_field")?).unwrap_or_default();
     if stored != content_hash(file)? {
         blockers.push(format!(

@@ -2,7 +2,7 @@ import { cleanup, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import axe from 'axe-core';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { CONCLUDE_OFF, CONCLUDED_TITLE, concludedText } from './questions-text';
+import { CONCLUDE_OFF, CONCLUDED_TITLE, concludedPhrase } from './questions-text';
 import { answered, documentOf, mockFetch, question, QuestionsHarness, reply, type MockCall } from './questions-test-data';
 import type { QuestionsDocument } from './questions-types';
 
@@ -70,11 +70,15 @@ describe('revisão final', () => {
     expect(conclude().disabled).toBe(false);
   });
 
-  it('tudo respondido libera Concluir e mostra a frase para o chat', async () => {
+  it('tudo respondido libera Concluir e copia a frase para o chat', async () => {
+    const writeText = vi.fn(() => Promise.resolve());
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
     const calls = await open(documentOf([answered('Q-01', 'A')]));
     await userEvent.click(conclude());
     expect(screen.getByText(CONCLUDED_TITLE)).toBeTruthy();
-    expect(screen.getByText(concludedText('SPEC-001'))).toBeTruthy();
+    expect(screen.getByText(concludedPhrase('SPEC-001'))).toBeTruthy();
+    await userEvent.click(screen.getByRole('button', { name: 'Copiar a frase “continue o refinamento da SPEC-001”' }));
+    expect(writeText).toHaveBeenCalledWith('continue o refinamento da SPEC-001');
     expect(calls.filter((call) => call.method === 'POST')).toHaveLength(0);
     await userEvent.click(screen.getByRole('button', { name: 'Voltar ao Início' }));
     expect(window.location.pathname).toBe('/');

@@ -1,10 +1,10 @@
 import { useId, useState } from 'react';
 import { onLinkClick } from '../../shared/router';
-import { Badge, Button, Callout, Card, DataTable, type Column } from '../../ui';
+import { Badge, Button, Callout, Card, CopyButton, DataTable, type Column } from '../../ui';
 import { QuestionCounts } from './question-opening';
 import { questionHref } from './questions-order';
 import { allQuestions, canConclude, kindOf, unresolved } from './questions-rules';
-import { CONCLUDE_OFF, CONCLUDED_TITLE, concludedText, KIND_LABEL } from './questions-text';
+import { CONCLUDE_OFF, CONCLUDED_HINT, CONCLUDED_TITLE, concludedPhrase, KIND_LABEL } from './questions-text';
 import type { Question, QuestionsDocument } from './questions-types';
 import styles from './questions.module.css';
 
@@ -38,6 +38,7 @@ export function QuestionReview({ document, onOpen, onClose }: QuestionReviewProp
   const all = allQuestions(document);
   const pending = unresolved(all);
   const ready = canConclude(all);
+  const phrase = concludedPhrase(document.escopo);
   return (
     <div className={styles.review}>
       <p className={styles.eyebrow}>Revisão</p>
@@ -61,7 +62,11 @@ export function QuestionReview({ document, onOpen, onClose }: QuestionReviewProp
       {concluded ? (
         <>
           <Callout tone="success" title={CONCLUDED_TITLE}>
-            <p>{concludedText(document.escopo)}</p>
+            <p>{CONCLUDED_HINT}</p>
+            <div className={styles.phrase}>
+              <code>{phrase}</code>
+              <CopyButton text={phrase} label={`Copiar a frase “${phrase}”`} />
+            </div>
           </Callout>
           <div className={styles.actions}>
             <Button onClick={onClose}>Voltar ao Início</Button>

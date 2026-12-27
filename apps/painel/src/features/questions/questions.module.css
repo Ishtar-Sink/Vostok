@@ -238,3 +238,20 @@
     margin: 0;
   }
 }
+
+.phrase {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s3);
+  margin-top: var(--s3);
+  padding: var(--s3) var(--s4);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+}
+
+.phrase code {
+  font-family: var(--font-mono);
+  font-weight: 600;
+}

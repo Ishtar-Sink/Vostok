@@ -42,4 +42,5 @@ export const inheritedText = (escopo: string) => `Pergunta do projeto ${escopo}:
 export const NO_SAVE = 'Ainda sem resposta';
 export const CONCLUDE_OFF = 'Desligado: há pergunta pendente ou em "rever".';
 export const CONCLUDED_TITLE = 'Refinamento concluído no painel';
-export const concludedText = (escopo: string) => `No chat, diga: continue o refinamento da ${escopo}.`;
+export const CONCLUDED_HINT = 'Copie a frase e cole no chat.';
+export const concludedPhrase = (escopo: string) => `continue o refinamento da ${escopo}`;

@@ -48,6 +48,11 @@ pub fn render(harness: &Harness, skill: Option<&str>) -> Option<String> {
     Some(block)
 }
 
+/// IDs dos itens com aval ativo, na ordem projeto, spec, tarefa.
+pub fn active_ids(harness: &Harness) -> Vec<String> {
+    active(harness).into_iter().map(|(_, id, _)| id).collect()
+}
+
 fn rank(level: Level) -> u8 {
     match level {
         Level::Project => 0,

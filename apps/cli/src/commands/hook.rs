@@ -11,7 +11,7 @@ use clap::Subcommand;
 use crate::commands::hook_commit::{self, simple_commands};
 use crate::commands::hook_refusals::{self, deny_with, refuse, CONFIG_RULE, LOAD_RULE};
 use crate::commands::loops::{self, Counters, Scope, LAST_GATE_KEY};
-use crate::commands::{hook_stop, spec, task};
+use crate::commands::{hook_stop, session, spec, task};
 use crate::harness::Harness;
 use crate::settings_catalog::{locate, Location};
 
@@ -62,6 +62,7 @@ pub fn run(command: HookCommand) -> Result<()> {
         HookCommand::PreBash => {
             let mut input = String::new();
             std::io::stdin().read_to_string(&mut input)?;
+            session::note_transcript(&input);
             if let Some((command, cwd)) = bash_command(&input) {
                 if let Some(discard) = discarded_load(&command) {
                     let detail = format!("`vostok context load` {}", discard.reason());
@@ -130,10 +131,6 @@ fn config_reason(location: &Location) -> String {
         "{CONFIG_DENIAL} {} ({}).",
         location.panel_path, location.url
     )
-}
-
-fn config_deny(location: &Location) -> serde_json::Value {
-    deny_with(config_reason(location))
 }
 
 /// Origem da sessão (`source`) no JSON do stdin do hook `SessionStart`; sem stdin ou com
@@ -364,7 +361,8 @@ fn edit_denial(input: &str) -> Option<serde_json::Value> {
         }
         _ => None,
     };
-    Some(config_deny(&locate(&name, key.as_deref())))
+    let location = locate(&name, key.as_deref());
+    Some(deny_with(config_reason(&location)))
 }
 
 /// Arquivo de `config/` do harness em que `command` escreve, quando escreve (CB-04: leitura passa).

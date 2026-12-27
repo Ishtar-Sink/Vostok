@@ -20,8 +20,9 @@ fix
 <OUTSIDE>
 @stdin 0
 
-@stdout 103
+@stdout 169
 Spec refinada SPEC-004 (fix) criada em <ROOT>/packages/harness/work/specs/refined/SPEC-004-rascunho.md
+Próximo: corrigir o que está em `Falta:` pela skill refine-spec
 
 @stderr 0
 

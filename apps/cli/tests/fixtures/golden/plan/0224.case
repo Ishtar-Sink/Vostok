@@ -20,9 +20,10 @@ SPEC-008
 <OUTSIDE>
 @stdin 0
 
-@stdout 165
+@stdout 206
 Spec SPEC-008 marcada como 'planned': <ROOT>/packages/harness/work/specs/refined/SPEC-008-planejar.md
 Plano removido: <ROOT>/packages/harness/work/plans/SPEC-008.md
+Próximo: vostok task wave show SPEC-008
 
 @stderr 0
 

@@ -16,8 +16,9 @@ Planejar
 <OUTSIDE>
 @stdin 0
 
-@stdout 81
+@stdout 164
 SPEC-008 criada em <ROOT>/packages/harness/work/specs/draft/SPEC-008-planejar.md
+Próximo: refinar pela skill refine-spec, com `vostok spec refine SPEC-008 <tipo>`
 
 @stderr 0
 

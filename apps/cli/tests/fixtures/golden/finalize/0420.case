@@ -18,12 +18,13 @@ SPEC-008
 <OUTSIDE>
 @stdin 0
 
-@stdout 179
+@stdout 222
 Documentos de SPEC-008 gerados em packages/harness/work/finalize/SPEC-008:
   - executivo.html
   - tecnico.html
   - evidencias.html
   - assets/ (2 evidência(s) fora do documento)
+Próximo: vostok finalize archive SPEC-008
 
 @stderr 0
 

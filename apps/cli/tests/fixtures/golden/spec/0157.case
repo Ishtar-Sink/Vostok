@@ -20,8 +20,9 @@ feature
 <OUTSIDE>
 @stdin 0
 
-@stdout 117
+@stdout 183
 Spec refinada SPEC-007 (feature) criada em <ROOT>/packages/harness/work/specs/refined/SPEC-007-rascunho-protegido.md
+Próximo: corrigir o que está em `Falta:` pela skill refine-spec
 
 @stderr 0
 

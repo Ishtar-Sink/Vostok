@@ -228,16 +228,14 @@ impl Impact {
     }
 
     fn task_lines(&self, moment: Moment) -> Vec<String> {
-        let (redo, adjust, extend) = match moment {
+        let (redo, adjust) = match moment {
             Moment::Forecast => (
                 "A detalhar de novo (voltam a 'pending'; skill adjust-task)",
                 "Tarefas em execução que recebem o ajuste",
-                "depois da reaprovação",
             ),
             Moment::Applied => (
                 "A detalhar de novo (voltaram a 'pending'; skill adjust-task)",
                 "Ajuste registrado nas tarefas em execução",
-                "próximo passo",
             ),
         };
         let done = "Concluídas que cobrem os IDs, sem mudança";
@@ -259,10 +257,18 @@ impl Impact {
         }
         let needing = self.needing_task();
         if !needing.is_empty() {
+            let extend = match moment {
+                Moment::Forecast => {
+                    format!(
+                        "; depois da reaprovação: vostok plan extend {}",
+                        self.spec_id
+                    )
+                }
+                Moment::Applied => String::new(),
+            };
             lines.push(format!(
-                "IDs que pedem tarefa nova: {}; {extend}: vostok plan extend {}",
-                needing.join(", "),
-                self.spec_id
+                "IDs que pedem tarefa nova: {}{extend}",
+                needing.join(", ")
             ));
         }
         lines

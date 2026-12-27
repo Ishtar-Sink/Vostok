@@ -41,7 +41,9 @@ fn new_with_issue_writes_the_front_matter() {
     assert!(draft.contains("tags: []\nissue: 36\n---\n"), "{draft}");
     assert!(stdout.contains("SPEC-001 criada em "), "{stdout}");
     assert!(
-        stdout.contains("Próximo: preencher o rascunho /"),
+        stdout.ends_with(
+            "Próximo: refinar pela skill refine-spec, com `vostok spec refine SPEC-001 <tipo>`\n"
+        ),
         "{stdout}"
     );
 }

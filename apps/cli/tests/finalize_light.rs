@@ -56,7 +56,7 @@ fn light_create_fills_the_content_with_the_task_texts() {
     let project = spec_with(&["done", "done"]);
     assert_eq!(
         create(&project),
-        "Finalização leve: SPEC-001 (2 tarefas). content.md montado pela CLI, sem síntese.\nPróximo: vostok finalize validate SPEC-001\n"
+        "Finalização leve: SPEC-001 (2 tarefas). content.md montado pela CLI, sem síntese.\nPróximo: vostok finalize build SPEC-001\n"
     );
     let content = read(&project, CONTENT);
     println!("--- {CONTENT}\n{content}");

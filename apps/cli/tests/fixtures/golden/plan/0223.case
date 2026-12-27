@@ -18,9 +18,10 @@ SPEC-008
 <OUTSIDE>
 @stdin 0
 
-@stdout 155
+@stdout 242
 Aviso: o plano existente foi feito para outra versão da spec e será recriado.
 Plano de SPEC-008 criado em <ROOT>/packages/harness/work/plans/SPEC-008.md
+Próximo: completar o plano pela skill plan-tasks e rodar `vostok plan score SPEC-008`
 
 @stderr 0
 

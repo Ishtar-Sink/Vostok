@@ -24,9 +24,10 @@ SPEC-008
 <OUTSIDE>
 @stdin 0
 
-@stdout 186
+@stdout 267
 Spec SPEC-008 aprovada: <ROOT>/packages/harness/work/specs/refined/SPEC-008-planejar.md
 Rascunho de SPEC-008 não encontrado em <ROOT>/packages/harness/work/specs/draft; nada a remover.
+Próximo: criar o plano pela skill plan-tasks, com `vostok plan create SPEC-008`
 
 @stderr 0
 

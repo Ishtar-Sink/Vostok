@@ -786,8 +786,7 @@ fn reapproval_spec_without_changed_ids_goes_to_approved() {
     assert!(!content.contains("changed_ids:"), "{content}");
 }
 
-const EXTEND_LINE: &str =
-    "IDs que pedem tarefa nova: RF-02; próximo passo: vostok plan extend SPEC-001";
+const EXTEND_LINE: &str = "IDs que pedem tarefa nova: RF-02\n";
 
 #[test]
 fn extend_ids_done_only_is_recorded() {
@@ -808,7 +807,7 @@ fn extend_ids_pending_task_records_none() {
     let stdout = approve_stdout(&project);
     let content = fs::read_to_string(&file).unwrap();
     assert!(!content.contains("extend_ids: [RF"), "{content}");
-    assert!(!stdout.contains("vostok plan extend"), "{stdout}");
+    assert!(!stdout.contains("IDs que pedem tarefa nova"), "{stdout}");
 }
 
 #[test]
@@ -820,7 +819,7 @@ fn extend_ids_done_and_running_records_none() {
     let stdout = approve_stdout(&project);
     let content = fs::read_to_string(&file).unwrap();
     assert!(!content.contains("extend_ids: [RF"), "{content}");
-    assert!(!stdout.contains("vostok plan extend"), "{stdout}");
+    assert!(!stdout.contains("IDs que pedem tarefa nova"), "{stdout}");
 }
 
 #[test]

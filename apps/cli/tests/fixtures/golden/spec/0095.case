@@ -20,8 +20,9 @@ analysis
 <OUTSIDE>
 @stdin 0
 
-@stdout 107
+@stdout 173
 Spec refinada SPEC-002 (analysis) criada em <ROOT>/packages/harness/work/specs/refined/SPEC-002-analise.md
+Próximo: corrigir o que está em `Falta:` pela skill refine-spec
 
 @stderr 0
 

@@ -24,11 +24,12 @@ b5b6e452ecfc
 <OUTSIDE>
 @stdin 0
 
-@stdout 109
+@stdout 293
 Tarefas de SPEC-009 criadas em <ROOT>/packages/harness/work/tasks/SPEC-009:
 - TASK-01/
 - TASK-02/
 - TASK-03/
+Próximo: detalhar ou corrigir o que está em `Falta:` pela skill approve-plan, a partir de `vostok task detail ready SPEC-009`, e conferir com `vostok plan approve validate SPEC-009`
 
 @stderr 0
 

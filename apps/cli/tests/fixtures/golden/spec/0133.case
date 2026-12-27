@@ -16,8 +16,9 @@ Aprovar
 <OUTSIDE>
 @stdin 0
 
-@stdout 80
+@stdout 163
 SPEC-006 criada em <ROOT>/packages/harness/work/specs/draft/SPEC-006-aprovar.md
+Próximo: refinar pela skill refine-spec, com `vostok spec refine SPEC-006 <tipo>`
 
 @stderr 0
 

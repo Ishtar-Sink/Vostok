@@ -10,7 +10,7 @@ use anyhow::{bail, Context, Result};
 use clap::Subcommand;
 
 use crate::commands::autonomy;
-use crate::commands::guide;
+use crate::commands::guide::{self, after};
 use crate::commands::loops::{self, Counters, Observation, Scope, Signal, Target};
 use crate::commands::project_pause;
 use crate::commands::project_questions;
@@ -650,9 +650,9 @@ fn create(harness: &Harness, title: &str) -> Result<()> {
     for (file, content) in rendered {
         fs::write(target.join(file), content)?;
     }
-
     advance_sequence(&sequences, sequence.is_some(), number + 1)?;
     println!("{project_id} criado em {}", target.display());
+    after::announce(harness, after::Level::Project, &project_id);
     Ok(())
 }
 

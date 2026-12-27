@@ -20,8 +20,9 @@ feature
 <OUTSIDE>
 @stdin 0
 
-@stdout 106
+@stdout 172
 Spec refinada SPEC-006 (feature) criada em <ROOT>/packages/harness/work/specs/refined/SPEC-006-aprovar.md
+Próximo: corrigir o que está em `Falta:` pela skill refine-spec
 
 @stderr 0
 

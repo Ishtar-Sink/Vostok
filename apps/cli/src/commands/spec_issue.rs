@@ -7,6 +7,7 @@ use std::path::{Path, PathBuf};
 use anyhow::{anyhow, Result};
 
 use crate::commands::cycle::outcome::Outcome;
+use crate::commands::guide::after;
 use crate::commands::spec::{self, Specs};
 use crate::harness::Harness;
 use crate::support::frontmatter_get;
@@ -20,11 +21,12 @@ struct IssueRow {
 
 pub(super) fn new(specs: &Specs, title: String, issue: Option<u64>) -> Result<()> {
     let target = spec::create_new(specs, title)?;
-    let Some(issue) = issue else {
-        return Ok(());
-    };
-    write_issue(&target, issue)?;
-    Outcome::new(format!("preencher o rascunho {}", target.display())).finish(false)
+    if let Some(issue) = issue {
+        write_issue(&target, issue)?;
+    }
+    let id = frontmatter_get(&target, "id")?;
+    after::announce(&specs.harness, after::Level::Spec, id.trim_matches('"'));
+    Ok(())
 }
 
 fn write_issue(path: &Path, issue: u64) -> Result<()> {

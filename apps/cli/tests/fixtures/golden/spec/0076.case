@@ -16,8 +16,9 @@ Painel "A" | B
 <OUTSIDE>
 @stdin 0
 
-@stdout 83
+@stdout 166
 SPEC-001 criada em <ROOT>/packages/harness/work/specs/draft/SPEC-001-painel-a-b.md
+Próximo: refinar pela skill refine-spec, com `vostok spec refine SPEC-001 <tipo>`
 
 @stderr 0
 

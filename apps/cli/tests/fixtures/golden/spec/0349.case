@@ -24,9 +24,10 @@ SPEC-009
 <OUTSIDE>
 @stdin 0
 
-@stdout 165
+@stdout 246
 Spec SPEC-009 aprovada: <ROOT>/packages/harness/work/specs/refined/SPEC-009-estudo.md
 Rascunho removido: <ROOT>/packages/harness/work/specs/draft/SPEC-009-estudo.md
+Próximo: criar o plano pela skill plan-tasks, com `vostok plan create SPEC-009`
 
 @stderr 0
 

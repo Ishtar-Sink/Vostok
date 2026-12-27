@@ -16,8 +16,9 @@ Rascunho
 <OUTSIDE>
 @stdin 0
 
-@stdout 81
+@stdout 164
 SPEC-004 criada em <ROOT>/packages/harness/work/specs/draft/SPEC-004-rascunho.md
+Próximo: refinar pela skill refine-spec, com `vostok spec refine SPEC-004 <tipo>`
 
 @stderr 0
 

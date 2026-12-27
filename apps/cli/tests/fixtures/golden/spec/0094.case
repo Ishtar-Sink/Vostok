@@ -16,8 +16,9 @@ Análise
 <OUTSIDE>
 @stdin 0
 
-@stdout 80
+@stdout 163
 SPEC-002 criada em <ROOT>/packages/harness/work/specs/draft/SPEC-002-analise.md
+Próximo: refinar pela skill refine-spec, com `vostok spec refine SPEC-002 <tipo>`
 
 @stderr 0
 

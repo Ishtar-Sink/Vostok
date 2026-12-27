@@ -18,8 +18,9 @@ SPEC-008
 <OUTSIDE>
 @stdin 0
 
-@stdout 110
+@stdout 242
 Conteúdo de SPEC-008 criado em packages/harness/work/finalize/SPEC-008/content.md: 1 bloco(s) de evidência.
+Próximo: corrigir no conteúdo o que está em `Falta:` pela skill finalize-spec e conferir com `vostok finalize validate SPEC-008`
 
 @stderr 0
 

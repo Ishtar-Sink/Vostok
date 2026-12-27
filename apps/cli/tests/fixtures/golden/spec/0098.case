@@ -16,8 +16,9 @@ Estudo
 <OUTSIDE>
 @stdin 0
 
-@stdout 79
+@stdout 162
 SPEC-003 criada em <ROOT>/packages/harness/work/specs/draft/SPEC-003-estudo.md
+Próximo: refinar pela skill refine-spec, com `vostok spec refine SPEC-003 <tipo>`
 
 @stderr 0
 

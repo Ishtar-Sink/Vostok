@@ -1,5 +1,6 @@
 //! Comandos que guiam as skills de spec, plano e projeto (SPEC-113).
 
+pub(crate) mod after;
 pub(crate) mod candidates;
 pub(crate) mod finalize_next;
 pub(crate) mod impact;

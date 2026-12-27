@@ -18,9 +18,10 @@ SPEC-008
 <OUTSIDE>
 @stdin 0
 
-@stdout 147
+@stdout 170
 Spec SPEC-008 arquivada em packages/harness/work/.archive/SPEC-008, com status 'archived'.
 Executivo e técnico publicados em docs/specs/SPEC-008.
+Próximo: nada a fazer
 
 @stderr 0
 

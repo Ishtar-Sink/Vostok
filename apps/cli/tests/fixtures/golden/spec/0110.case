@@ -16,8 +16,9 @@ Só rascunho
 <OUTSIDE>
 @stdin 0
 
-@stdout 84
+@stdout 167
 SPEC-005 criada em <ROOT>/packages/harness/work/specs/draft/SPEC-005-so-rascunho.md
+Próximo: refinar pela skill refine-spec, com `vostok spec refine SPEC-005 <tipo>`
 
 @stderr 0
 

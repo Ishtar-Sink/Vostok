@@ -16,8 +16,9 @@ Rascunho protegido
 <OUTSIDE>
 @stdin 0
 
-@stdout 91
+@stdout 174
 SPEC-007 criada em <ROOT>/packages/harness/work/specs/draft/SPEC-007-rascunho-protegido.md
+Próximo: refinar pela skill refine-spec, com `vostok spec refine SPEC-007 <tipo>`
 
 @stderr 0
 

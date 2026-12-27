@@ -40,7 +40,10 @@ pub(crate) fn create(f: &Finalization, file: &Path) -> Result<()> {
         f.id,
         f.tasks.len()
     );
-    println!("Próximo: vostok finalize validate {}", f.id);
+    // Na spec, a linha é a do `spec next`; a tarefa avulsa não tem `next` de nível.
+    if task_ref::is_quick_id(&f.id) {
+        println!("Próximo: vostok finalize validate {}", f.id);
+    }
     Ok(())
 }
 

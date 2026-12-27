@@ -128,7 +128,7 @@ fn impact_igual_nos_tres_momentos() {
             "Tarefas em execução que recebem o ajuste",
             "Ajuste registrado nas tarefas em execução",
         )
-        .replace("depois da reaprovação:", "próximo passo:");
+        .replace("; depois da reaprovação: vostok plan extend SPEC-001", "");
     let approved = reapproval(&project);
     assert!(approved.contains(&format!("\n{applied}")), "{approved}");
     let status = ["TASK-01", "TASK-02", "TASK-03", "TASK-04"].map(|id| task_status(&project, id));

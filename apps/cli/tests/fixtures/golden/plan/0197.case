@@ -24,10 +24,11 @@ d8a442564760
 <OUTSIDE>
 @stdin 0
 
-@stdout 98
+@stdout 282
 Tarefas de SPEC-008 criadas em <ROOT>/packages/harness/work/tasks/SPEC-008:
 - TASK-01/
 - TASK-02/
+Próximo: detalhar ou corrigir o que está em `Falta:` pela skill approve-plan, a partir de `vostok task detail ready SPEC-008`, e conferir com `vostok plan approve validate SPEC-008`
 
 @stderr 0
 

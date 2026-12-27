@@ -97,7 +97,7 @@ fn registro_spec_com_achados_grava_rodada_e_versao() {
     assert_eq!(code, 0, "{err}");
     assert_eq!(
         out,
-        "Revisão de spec da SPEC-001 gravada em vostok/work/revisoes/SPEC-001.yml: rodada 1 de 1, 2 achado(s), 1 com mudança de escopo.\n"
+        "Revisão de spec da SPEC-001 gravada em vostok/work/revisoes/SPEC-001.yml: rodada 1 de 1, 2 achado(s), 1 com mudança de escopo.\nPróximo: corrigir o que está em `Falta:` pela skill adjust-spec\n"
     );
     let saved = registry(&project);
     let version = &sha256_hex(BODY.as_bytes())[..12];

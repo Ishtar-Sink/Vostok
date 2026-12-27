@@ -31,8 +31,8 @@ fn project_dir(project: &Project, id: &str) -> PathBuf {
 fn child_spec(project: &Project, title: &str, parent: &str, status: &str) -> String {
     let out = stdout_of(project.vostok().args(["spec", "new", title]));
     let id = out.split_whitespace().next().expect("ID").to_string();
-    let path = out
-        .trim_end()
+    let created = out.lines().next().expect("linha da criação");
+    let path = created
         .split(" criada em ")
         .nth(1)
         .expect("caminho da spec");

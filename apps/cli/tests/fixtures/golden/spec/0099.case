@@ -20,8 +20,9 @@ study
 <OUTSIDE>
 @stdin 0
 
-@stdout 103
+@stdout 169
 Spec refinada SPEC-003 (study) criada em <ROOT>/packages/harness/work/specs/refined/SPEC-003-estudo.md
+Próximo: corrigir o que está em `Falta:` pela skill refine-spec
 
 @stderr 0
 

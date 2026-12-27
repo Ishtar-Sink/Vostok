@@ -3,6 +3,7 @@
 use anyhow::Result;
 use clap::{Parser, Subcommand};
 
+use crate::commands::guide::after;
 use crate::commands::{
     autonomy, bug, build, commit, context, decision, documents, finalize, hook, init, issue, loops,
     memory, metrics, painel, persona, plan, project, question, review, rules, skill, spec, suggest,
@@ -109,13 +110,18 @@ pub enum Command {
 
 pub fn run(cli: Cli) -> Result<()> {
     crate::output_budget::guard(outside_budget(&cli.command))?;
-    if let Ok(harness) = crate::harness::Harness::from_current_dir() {
-        autonomy::gate_command::guard(&harness, &cli.command, cli.pedido.as_deref())?;
+    let harness = crate::harness::Harness::from_current_dir().ok();
+    if let Some(harness) = &harness {
+        autonomy::gate_command::guard(harness, &cli.command, cli.pedido.as_deref())?;
     }
     let next = crate::commands::cycle::next::after(&cli.command);
+    let guided = after::target(&cli.command);
     dispatch(cli.command)?;
     if let Some(next) = next {
         crate::commands::cycle::announce(&next);
+    }
+    if let (Some((level, id)), Some(harness)) = (guided, &harness) {
+        after::announce(harness, level, &id);
     }
     Ok(())
 }

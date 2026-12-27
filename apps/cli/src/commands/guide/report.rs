@@ -48,6 +48,10 @@ impl Report {
         self
     }
 
+    pub(crate) fn next_step(&self) -> &str {
+        &self.next
+    }
+
     fn outcome(&self) -> Outcome {
         let outcome = Outcome::new(self.next.as_str());
         match &self.stop {

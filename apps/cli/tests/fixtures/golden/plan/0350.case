@@ -18,8 +18,9 @@ SPEC-009
 <OUTSIDE>
 @stdin 0
 
-@stdout 75
+@stdout 162
 Plano de SPEC-009 criado em <ROOT>/packages/harness/work/plans/SPEC-009.md
+Próximo: completar o plano pela skill plan-tasks e rodar `vostok plan score SPEC-009`
 
 @stderr 0
 

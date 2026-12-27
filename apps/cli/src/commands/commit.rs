@@ -223,7 +223,7 @@ fn is_refused(option: &str) -> bool {
     false
 }
 
-fn read_message() -> Result<String> {
+pub(crate) fn read_message() -> Result<String> {
     let mut message = String::new();
     io::stdin()
         .read_to_string(&mut message)

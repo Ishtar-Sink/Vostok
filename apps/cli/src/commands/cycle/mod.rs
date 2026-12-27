@@ -3,6 +3,7 @@ mod advance_steps;
 pub(crate) mod ahead_gate;
 pub(crate) mod arguments;
 pub(crate) mod batch_plan;
+pub mod commit_message;
 pub mod commit_plan;
 pub mod commit_run;
 pub mod next;
@@ -87,6 +88,13 @@ pub enum ProposalCommand {
         versao: String,
         #[arg(long)]
         json: bool,
+    },
+    /// Grava na tarefa a mensagem de commit recebida pela entrada padrão.
+    Message {
+        #[arg(value_name = "SPEC")]
+        spec: String,
+        #[arg(value_name = "TASK")]
+        task: String,
     },
 }
 
@@ -173,6 +181,7 @@ fn run_commit(command: ProposalCommand) -> anyhow::Result<()> {
             };
             commit_run::apply(&spec, &request, json)
         }
+        ProposalCommand::Message { spec, task } => commit_message::record(&spec, &task),
     }
 }
 

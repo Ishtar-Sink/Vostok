@@ -2,7 +2,7 @@
 //! das respostas.
 
 use std::fs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use anyhow::{anyhow, bail, Context, Result};
 use serde_json::{Map, Value};
@@ -72,6 +72,23 @@ pub fn folder(harness: &Harness) -> Result<PathBuf> {
 pub fn file_path(harness: &Harness, scope: &str) -> Result<PathBuf> {
     spec::decisions_file(harness, scope)?;
     Ok(folder(harness)?.join(format!("{scope}.yml")))
+}
+
+/// Só o que está direto na pasta conta: as subpastas são do formato antigo.
+pub fn has_question_files(folder: &Path) -> Result<bool> {
+    let unreadable = || {
+        format!(
+            "não foi possível ler {}; confira as permissões e rode de novo",
+            folder.display()
+        )
+    };
+    for entry in fs::read_dir(folder).with_context(unreadable)? {
+        let path = entry.with_context(unreadable)?.path();
+        if path.is_file() && path.extension().is_some_and(|extension| extension == "yml") {
+            return Ok(true);
+        }
+    }
+    Ok(false)
 }
 
 /// Os escopos que têm arquivo de perguntas, em ordem.

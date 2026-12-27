@@ -8,9 +8,9 @@ use std::path::{Path, PathBuf};
 use anyhow::{Context, Result};
 
 use crate::commands::skill::{self, Scope};
-use crate::commands::tool_hooks;
 use crate::commands::update_maps::OBSOLETE_KEYS;
 use crate::commands::update_required;
+use crate::commands::{question::store, tool_hooks};
 use crate::embedded;
 use crate::harness::Harness;
 use crate::manifest::{self, Manifest};
@@ -298,8 +298,8 @@ fn remove_dropped_files(
 }
 
 /// Apaga as pastas de pedidos, perguntas e avais nos caminhos configurados, ou nos padrão sem a
-/// chave (RF-24, CB-05). Nunca apaga uma pasta fora do projeto, a do harness nem uma que guarde as
-/// specs ou as tarefas: essa vira um aviso.
+/// chave (RF-24, CB-05). Poupa a de perguntas com `.yml`, que é do formato atual. Nunca apaga uma
+/// pasta fora do projeto, a do harness nem a que guarde specs ou tarefas: essa vira um aviso.
 fn remove_communication_dirs(harness: &Harness, changes: &mut Changes) -> Result<()> {
     let root = routing::project_root(harness)?;
     let main = harness.config_file("main.yml");
@@ -311,7 +311,7 @@ fn remove_communication_dirs(harness: &Harness, changes: &mut Changes) -> Result
     for (key, default, label) in COMMUNICATION_DIRS {
         let configured = config_get(&main, &format!("paths.{key}")).ok();
         let dir = lexical(&harness.resolve(configured.as_deref().unwrap_or(default)));
-        if !dir.is_dir() {
+        if !dir.is_dir() || (*key == "questions" && store::has_question_files(&dir)?) {
             continue;
         }
         let protected = !dir.starts_with(&root)

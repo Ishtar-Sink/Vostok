@@ -174,7 +174,7 @@ fn stage_check(harness: &Harness, spec_id: &str, etapa: &str) -> Result<()> {
 }
 
 /// Texto de uma célula: uma linha só e com os `|` escapados.
-fn cell(text: &str) -> String {
+pub(super) fn cell(text: &str) -> String {
     text.replace("\r\n", " ")
         .replace(['\n', '\r'], " ")
         .replace('|', "\\|")
@@ -268,7 +268,7 @@ fn log(
 }
 
 /// Grava a linha no arquivo de decisões da spec, numerada pelo maior `#` + 1.
-fn append_row(
+pub(super) fn append_row(
     harness: &Harness,
     spec_id: &str,
     etapa: &str,

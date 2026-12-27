@@ -1616,13 +1616,19 @@ impl Tasks {
         for file in &files {
             self.print_dashdash_warnings(file)?;
         }
-        self.print_timeout_exceptions(&files)?;
+        let lines = self.timeout_exceptions(&files)?;
+        if !lines.is_empty() {
+            println!(
+                "Evidências com tempo-limite acima do padrão no baseline, aprovadas com a tarefa:"
+            );
+            println!("{}", lines.join("\n"));
+        }
         Ok(())
     }
 
     /// Evidências com `Tempo-limite:` acima do padrão (ou 0, sem limite): a exceção que o usuário
     /// aprova com a tarefa.
-    fn print_timeout_exceptions(&self, files: &[PathBuf]) -> Result<()> {
+    pub(crate) fn timeout_exceptions(&self, files: &[PathBuf]) -> Result<Vec<String>> {
         let default = self.evidence_baseline_timeout();
         let mut lines = Vec::new();
         for file in files {
@@ -1643,13 +1649,7 @@ impl Tasks {
                 ));
             }
         }
-        if !lines.is_empty() {
-            println!(
-                "Evidências com tempo-limite acima do padrão no baseline, aprovadas com a tarefa:"
-            );
-            println!("{}", lines.join("\n"));
-        }
-        Ok(())
+        Ok(lines)
     }
 
     /// Avisos dos comandos da "Verificação" com argumentos depois de `--` (RF-02); não recusam.

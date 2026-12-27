@@ -1,9 +1,10 @@
 //! `vostok task wave advance`: finaliza num só pedido as tarefas prontas da onda (SPEC-111, RF-04 a RF-06).
 
+use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
-use anyhow::Result;
+use anyhow::{Context, Result};
 
 use super::advance::{self, Advanced, Run};
 use super::batch_plan::dependency_order;
@@ -196,12 +197,31 @@ pub(crate) fn finalizing_ids(harness: &Harness, spec: &str, wave: u32) -> Vec<St
         .collect()
 }
 
+/// Onda da tarefa, a gravada ou a calculada pelas dependências.
+pub(crate) fn wave_of(tasks: &Tasks, spec: &str, task: &str) -> Result<u32> {
+    let wave = wave_plan::wave_of_task(tasks, spec, task)?;
+    u32::try_from(wave).with_context(|| format!("onda inválida em {task}: {wave}"))
+}
+
+/// Avança a onda como o `task wave advance` e devolve os resultados, sem imprimir.
+pub(crate) fn advance_all(
+    tasks: &Tasks,
+    spec: &str,
+    wave: u32,
+    run: &Run,
+) -> Result<Vec<Advanced>> {
+    let plan = wave_plan::build(tasks, spec, Some(wave))?;
+    let items = advance_wave(tasks, &plan, run)?;
+    Ok(items.into_iter().map(|item| item.advanced).collect())
+}
+
 pub(super) fn run(spec: &str, wave: u32, json: bool) -> Result<()> {
     let tasks = Tasks::new(Harness::from_current_dir()?)?;
     let plan = wave_plan::build(&tasks, spec, Some(wave))?;
     let run = Run {
         relay: false,
         pedido: advance::pedido_of_process(),
+        blocks: RefCell::default(),
     };
     let items = advance_wave(&tasks, &plan, &run)?;
     let advancing = Advancing {

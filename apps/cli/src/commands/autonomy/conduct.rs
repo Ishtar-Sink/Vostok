@@ -7,7 +7,7 @@ use super::grant::{self, GrantRequest};
 use super::level::{self, Standing, Step};
 use super::record::{Record, Target};
 use super::store::{self, Write};
-use super::{propose, scope};
+use super::{propose, run, scope};
 use crate::commands::loops::{self, Scope};
 use crate::commands::spec::{self, Specs};
 use crate::commands::{child_autonomy, short_output, task};
@@ -15,6 +15,7 @@ use crate::harness::Harness;
 use crate::support::exit_failure;
 
 const END_PREFIX: &str = "fim no ate: ";
+const REASON_LABEL: &str = "Motivo: ";
 const RULE_SHORT: usize = 12;
 const NO_SCOPE: &str = "Sem escopo: não há escopo a propor (nenhuma tarefa em andamento, spec em andamento ou projeto em clear).";
 
@@ -47,6 +48,12 @@ pub enum ConductCommand {
         #[arg(long)]
         detalhe: bool,
     },
+    /// Executa os portões mecânicos do aval até precisar do agente ou do usuário.
+    Run {
+        id: String,
+        #[arg(long)]
+        json: bool,
+    },
     /// Diz se o aval está ativo; sai com 0 só com ele ativo.
     Status { id: String },
     /// Revoga o aval e os avais filhos.
@@ -70,6 +77,7 @@ pub fn run(command: ConductCommand) -> Result<()> {
             motivo,
         } => grant_command(&harness, &id, &ate, &versao, &motivo),
         ConductCommand::Next { id, detalhe } => next_command(&harness, &id, detalhe),
+        ConductCommand::Run { id, json } => run::run(&harness, &id, json),
         ConductCommand::Status { id } => status_command(&harness, &id),
         ConductCommand::Revoke { id, motivo } => revoke_command(&harness, &id, &motivo),
     }
@@ -170,7 +178,7 @@ fn grant_command(harness: &Harness, id: &str, ate: &str, versao: &str, motivo: &
 }
 
 /// O fim do aval gravado pelo `next` fica como revogação com este prefixo no motivo.
-fn recorded_end(record: Option<&Record>) -> Option<String> {
+pub(super) fn recorded_end(record: Option<&Record>) -> Option<String> {
     let motivo = record?.revogado_motivo.as_deref()?;
     motivo.strip_prefix(END_PREFIX).map(str::to_string)
 }
@@ -293,7 +301,7 @@ fn next_command(harness: &Harness, id: &str, detalhe: bool) -> Result<()> {
 }
 
 /// Passo da condução do item: o fim no `ate` é gravado aqui, e qualquer estado diferente de ativo para.
-fn conduct_step(harness: &Harness, target: &Target) -> Result<Step> {
+pub(super) fn conduct_step(harness: &Harness, target: &Target) -> Result<Step> {
     let standing = scope::effective_standing(harness, target)?;
     match &standing {
         Standing::Active => Ok(level::next(harness, target)),
@@ -309,7 +317,7 @@ fn conduct_step(harness: &Harness, target: &Target) -> Result<Step> {
 }
 
 /// A spec que conta as voltas do portão: a da tarefa, a própria spec ou a spec filha do projeto.
-fn gate_spec(target: &Target, next: &str) -> String {
+pub(super) fn gate_spec(target: &Target, next: &str) -> String {
     match target {
         Target::Task { spec, .. } => spec.clone(),
         Target::Spec(id) => id.clone(),
@@ -328,30 +336,49 @@ pub(crate) struct Gate<'a> {
     pub reason: &'a str,
 }
 
+/// O portão aberto, com o bloco das voltas dele, ou o freio no lugar do portão.
+pub(super) enum GateView {
+    Open(String),
+    Braked {
+        /// Saída inteira do freio, como o `next` a imprime.
+        text: String,
+        reason: String,
+        block: String,
+    },
+}
+
+/// Conta as voltas do portão, entre as duas conferências do freio.
+pub(super) fn gate_view(specs: &Specs, gate: &Gate) -> GateView {
+    if let Some(view) = braked_view(specs, gate) {
+        return view;
+    }
+    let found = spec::count_gate(specs, gate.spec_id, gate.next);
+    braked_view(specs, gate).unwrap_or_else(|| {
+        let scope = Scope::Spec(gate.spec_id.to_string());
+        GateView::Open(loops::block_for(&specs.harness, &scope, &found))
+    })
+}
+
+fn braked_view(specs: &Specs, gate: &Gate) -> Option<GateView> {
+    let harness = &specs.harness;
+    let brake = loops::brake_since(harness, gate.spec_id, gate.since)?;
+    let text = short_output::park_gate(harness, gate.spec_id, gate.next, &brake, gate.since);
+    let (_, after) = text.split_once(REASON_LABEL).unwrap_or_default();
+    let (reason, block) = after.split_once('\n').unwrap_or((after, ""));
+    Some(GateView::Braked {
+        reason: reason.to_string(),
+        block: block.to_string(),
+        text,
+    })
+}
+
 /// Imprime o portão, ou o freio das voltas no lugar dele; a saída é a mesma nos três níveis.
 pub(crate) fn print_gate(specs: &Specs, gate: &Gate, detalhe: bool) {
-    let harness = &specs.harness;
-    let Gate {
-        spec_id,
-        since,
-        next,
-        reason,
-    } = gate;
-    if let Some(brake) = loops::brake_since(harness, spec_id, since) {
-        print!(
+    match gate_view(specs, gate) {
+        GateView::Open(block) => print!(
             "{}",
-            short_output::park_gate(harness, spec_id, next, &brake, since)
-        );
-        return;
+            short_output::next_gate(gate.next, gate.reason, &block, detalhe)
+        ),
+        GateView::Braked { text, .. } => print!("{text}"),
     }
-    let found = spec::count_gate(specs, spec_id, next);
-    if let Some(brake) = loops::brake_since(harness, spec_id, since) {
-        print!(
-            "{}",
-            short_output::park_gate(harness, spec_id, next, &brake, since)
-        );
-        return;
-    }
-    let block = loops::block_for(harness, &Scope::Spec(spec_id.to_string()), &found);
-    print!("{}", short_output::next_gate(next, reason, &block, detalhe));
 }

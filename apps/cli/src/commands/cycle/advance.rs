@@ -1,6 +1,7 @@
 //! `vostok task advance`: roda as etapas que faltam na finalização da tarefa e para na primeira
 //! que precisa do agente ou do usuário (SPEC-111, TASK-05).
 
+use std::cell::RefCell;
 use std::path::Path;
 
 use anyhow::{bail, Result};
@@ -19,9 +20,9 @@ use crate::commands::task::{rejected_of, status_of, TaskDoc, Tasks};
 use crate::commands::task_detail::is_to_detail;
 use crate::harness::Harness;
 
-pub(super) const RESULT_IDLE: &str = "fora da finalização";
+pub(crate) const RESULT_IDLE: &str = "fora da finalização";
 pub(super) const RESULT_STOPPED: &str = "parou";
-pub(super) const RESULT_DONE: &str = "concluída";
+pub(crate) const RESULT_DONE: &str = "concluída";
 const IDLE_REASON: &str = "a {task} está {status}: {why}";
 const TO_DETAIL: (&str, &str) = ("a detalhar", "detalhar {task} pela skill adjust-task");
 const TO_APPROVE: (&str, &str) = (
@@ -43,6 +44,8 @@ const BLOCKED: (&str, &str) = (
 pub(crate) struct Run {
     pub relay: bool,
     pub pedido: Option<String>,
+    /// Blocos de voltas e de espaço de build que os comandos filhos imprimiram.
+    pub blocks: RefCell<Vec<String>>,
 }
 
 /// Resultado do avanço de uma tarefa, com os critérios que seguem abertos (RF-16).
@@ -247,6 +250,7 @@ pub(super) fn run(spec: &str, task: &str, json: bool) -> Result<()> {
     let run = Run {
         relay: !json,
         pedido: pedido_of_process(),
+        blocks: RefCell::default(),
     };
     let advanced = advance(&tasks, spec, task, &run)?;
     let file = tasks.find_task(spec, task)?;

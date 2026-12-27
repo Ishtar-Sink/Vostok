@@ -1,7 +1,7 @@
 use std::collections::{BTreeMap, BTreeSet};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
-use anyhow::{bail, Result};
+use anyhow::{anyhow, bail, Result};
 
 use crate::changes::change_paths;
 use crate::commands::plan::waves;
@@ -134,6 +134,24 @@ fn wave_of(file: &Path, computed: &BTreeMap<String, usize>) -> Option<usize> {
     declared.or_else(|| computed.get(&task_id_of(file)).copied())
 }
 
+fn computed_waves(files: &[PathBuf]) -> BTreeMap<String, usize> {
+    let graph: Vec<(String, Vec<String>)> = files
+        .iter()
+        .map(|file| (task_id_of(file), dependencies_of(file)))
+        .collect();
+    waves(&graph)
+}
+
+/// Onda de uma tarefa da spec: a gravada no estado ou a calculada pelas dependências.
+pub(super) fn wave_of_task(tasks: &Tasks, spec: &str, task: &str) -> Result<usize> {
+    let files = task_files(tasks, spec)?;
+    let Some(file) = files.iter().find(|file| task_id_of(file) == task) else {
+        bail!("a tarefa {task} não existe na {spec}");
+    };
+    wave_of(file, &computed_waves(&files))
+        .ok_or_else(|| anyhow!("não foi possível calcular a onda da {task} da {spec}; confira o depends_on das tarefas"))
+}
+
 fn find(parent: &mut [usize], mut node: usize) -> usize {
     while parent[node] != node {
         parent[node] = parent[parent[node]];
@@ -192,7 +210,7 @@ fn group_of(ready: &[(String, Vec<String>)], members: &[usize]) -> Group {
     }
 }
 
-fn task_files(tasks: &Tasks, spec: &str) -> Result<Vec<std::path::PathBuf>> {
+fn task_files(tasks: &Tasks, spec: &str) -> Result<Vec<PathBuf>> {
     let dir = tasks.tasks_root.join(spec);
     let files = if dir.is_dir() {
         task_entries(&dir)?
@@ -268,11 +286,7 @@ pub(super) fn build(tasks: &Tasks, spec: &str, wave: Option<u32>) -> Result<Wave
     }
     let dir = tasks.tasks_root.join(spec);
     let files = task_files(tasks, spec)?;
-    let graph: Vec<(String, Vec<String>)> = files
-        .iter()
-        .map(|file| (task_id_of(file), dependencies_of(file)))
-        .collect();
-    let computed = waves(&graph);
+    let computed = computed_waves(&files);
     let found: Vec<(usize, bool)> = files
         .iter()
         .filter_map(|file| {
@@ -317,4 +331,33 @@ pub(super) fn build(tasks: &Tasks, spec: &str, wave: Option<u32>) -> Result<Wave
         subagents,
         max_subagents: tasks.max_subagents(),
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use std::fs;
+
+    use super::*;
+
+    #[test]
+    fn wave_of_task_prefers_the_recorded_wave() {
+        let dir = tempfile::TempDir::new().unwrap();
+        let root = dir.path().join("vostok");
+        crate::embedded::extract_to(&root).unwrap();
+        let tasks = Tasks::new(Harness { root }).unwrap();
+        for (id, wave, depends_on) in [
+            ("TASK-01", "", ""),
+            ("TASK-02", "", "TASK-01"),
+            ("TASK-03", "wave: 3\n", "TASK-01"),
+        ] {
+            let folder = tasks.tasks_root.join("SPEC-001").join(id);
+            fs::create_dir_all(&folder).unwrap();
+            let state = format!("id: {id}\nstatus: executed\n{wave}depends_on: [{depends_on}]\n");
+            fs::write(folder.join("estado.yml"), state).unwrap();
+        }
+        assert_eq!(wave_of_task(&tasks, "SPEC-001", "TASK-03").unwrap(), 3);
+        assert_eq!(wave_of_task(&tasks, "SPEC-001", "TASK-02").unwrap(), 2);
+        let error = wave_of_task(&tasks, "SPEC-001", "TASK-09").unwrap_err();
+        assert!(error.to_string().contains("TASK-09 não existe"), "{error}");
+    }
 }

@@ -25,6 +25,10 @@ pub(super) const FAILED_HASH_KEY: &str = "tests_failed_hash";
 const SENSITIVE_REFUSAL: &str = "dado sensível nas evidências de ";
 const RELAYED_OUT: [&str; 2] = ["Próximo:", "Parar:"];
 const DECIDE: &str = "vostok review decide";
+const LOOPS_TITLE: &str = "## Voltas detectadas";
+const LOOPS_LINES: [&str; 3] = ["- ", "Freio:", "Proposta:"];
+const BUILD_TITLE: &str = "## Espaço de build";
+const BUILD_LAST: &str = "Para não limpar automaticamente";
 const BEFORE_DONE: &str = "before_done";
 const COORDINATOR: &str = "coordenador";
 const REJECTED_STATUS: &str = "recusada";
@@ -128,6 +132,10 @@ pub(super) fn vostok(call: &Call, args: &[&str]) -> Result<Child> {
         stdout: String::from_utf8_lossy(&output.stdout).into_owned(),
         stderr: String::from_utf8_lossy(&output.stderr).into_owned(),
     };
+    call.run
+        .blocks
+        .borrow_mut()
+        .extend(blocks_of(&child.stdout));
     if call.run.relay {
         child
             .stdout
@@ -137,6 +145,28 @@ pub(super) fn vostok(call: &Call, args: &[&str]) -> Result<Child> {
         eprint!("{}", child.stderr);
     }
     Ok(child)
+}
+
+/// Blocos `## Voltas detectadas` e `## Espaço de build` da saída, sem as linhas em volta.
+fn blocks_of(stdout: &str) -> Vec<String> {
+    let lines: Vec<&str> = stdout.lines().collect();
+    let mut blocks = Vec::new();
+    for (start, title) in lines.iter().enumerate() {
+        let body = &lines[start + 1..];
+        let size = match *title {
+            LOOPS_TITLE => body
+                .iter()
+                .take_while(|line| LOOPS_LINES.iter().any(|prefix| line.starts_with(prefix)))
+                .count(),
+            BUILD_TITLE => body
+                .iter()
+                .position(|line| line.starts_with(BUILD_LAST))
+                .map_or(body.len(), |last| last + 1),
+            _ => continue,
+        };
+        blocks.push(lines[start..=start + size].join("\n"));
+    }
+    blocks
 }
 
 fn step_command(name: &str) -> Option<&'static str> {
@@ -344,4 +374,42 @@ pub(super) fn criteria_lines(call: &Call, pending: &[PendingCriterion]) -> Vec<S
         lines.push(call.fill(&hint));
     }
     lines
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::commands::loops::{render_block, Loop, Signal, Target};
+
+    #[test]
+    fn blocks_of_takes_the_loops_block() {
+        let volta = Loop {
+            number: 1,
+            date: "2026-12-27T10:00:00Z".into(),
+            signal: Signal::TaskAdjustments,
+            target: Target::Task("TASK-01".into()),
+            signature: "abc".into(),
+            count: 12,
+            limit: 4,
+            brake: true,
+            detail: "ajustes".into(),
+        };
+        let block = render_block(&[volta], false);
+        assert_eq!(block.lines().count(), 4, "{block}");
+        let stdout = format!("Testes: ok\n{block}Próximo: x\n");
+        assert_eq!(blocks_of(&stdout), [block.trim_end()]);
+    }
+
+    #[test]
+    fn blocks_of_takes_the_build_space_block() {
+        let block = "## Espaço de build\n\n| Pasta | Tamanho |\n|---|---|\n| app/target | 3.0 GB |\n\nTotal: 3.0 GB de 0 GB. Sugestão: vostok build clean --maiores\nPara não limpar automaticamente, peça uma regra do projeto (skill adjust-rules).";
+        let stdout = format!("Tarefa TASK-01 concluída: status 'done'.\n\n{block}\nTarefas de SPEC-001 ainda não concluídas: TASK-02\n");
+        assert_eq!(blocks_of(&stdout), [block]);
+    }
+
+    #[test]
+    fn blocks_of_without_a_title_is_empty() {
+        let stdout = "Testes: ok\n- item solto\nFreio: solto\n";
+        assert_eq!(blocks_of(stdout), Vec::<String>::new());
+    }
 }

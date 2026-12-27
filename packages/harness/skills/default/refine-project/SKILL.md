@@ -5,7 +5,7 @@ allowed-tools: Read Edit Glob Grep Bash
 metadata:
   version: "1.1.0"
   author: "Victor Batalha"
-  scripts: "vostok context load, vostok project list, vostok project status, vostok project round, vostok decision answer, vostok spec validate, vostok project analyze, vostok project mark-clear, vostok question enabled, vostok question write, vostok question list, vostok question show, vostok question answer"
+  scripts: "vostok context load, vostok project candidates, vostok project status, vostok project round, vostok decision answer, vostok spec validate, vostok project analyze, vostok project mark-clear, vostok question enabled, vostok question write, vostok question list, vostok question show, vostok question answer"
   templates: "templates/project/correlacao.md templates/responses/question.md templates/responses/completion.md templates/responses/blocker.md"
 ---
 
@@ -31,7 +31,7 @@ Esta skill atua como Planejador, carregada(s) no passo 1 pelo `vostok context lo
 
 [refine-project-01]: Esta skill não tem caminho sob aval: o projeto nunca é refinado de forma autônoma. Toda pergunta vai ao usuário, mesmo com aval dado a uma spec filha.
 [refine-project-02]: Uma investigação para todas as specs filhas, e as perguntas de todas elas deduplicadas pela assinatura e juntadas em uma única rodada do projeto. Nunca pergunte por spec.
-[refine-project-03]: Antes de cada rodada, rode `vostok project round <PRJ_ID> refine --abertas <N>`. Com a recusa, por passar do teto de rodadas ou por rodada sem queda das perguntas abertas, não faça a rodada: as perguntas que sobraram viram pendências do projeto.
+[refine-project-03]: Antes de enviar cada rodada, rode o `vostok project round <PRJ_ID> refine` do passo 5. Com a recusa, por passar do teto de rodadas ou por rodada sem queda das perguntas abertas, não envie a rodada: as perguntas abertas viram pendências do projeto, em `## Pendências` de `projeto.md`, e siga para o passo 6.
 [refine-project-04]: Grave cada resposta com `vostok decision answer <PRJ_ID> --pergunta "<pergunta>" --resposta "<resposta>"` e aplique-a a todas as specs que ela toca. Nunca repita uma pergunta com resposta vigente no projeto sem um fato novo. Com a saída 0 de `vostok question enabled refine-project`, a resposta é gravada com `vostok question answer` ([refine-project-09]).
 [refine-project-05]: Cada spec filha é refinada por um subagente `vostok-planejador` com janela limpa, pelos passos da skill refine-spec, sem perguntar ao usuário, até passar em `vostok spec validate <SPEC_ID>`.
 [refine-project-06]: O `vostok project analyze <PRJ_ID>` só lê e já conta a rodada de análise: nunca rode `vostok project round <PRJ_ID> analyze` junto. As correções aceitas pelo usuário são aplicadas pela skill adjust-spec.
@@ -67,9 +67,7 @@ vostok context load --skill refine-project --persona planejador
 
 ### 2. Identificar o projeto
 
-Use o projeto citado pelo usuário ou o que acabou de ser aprovado nesta conversa. Senão, execute `vostok project list approved`: com um único projeto, use-o; com nenhum ou mais de um, **PARE** e pergunte com o template `question`.
-
-Execute `vostok project status <PRJ_ID>`. Sem spec filha em `draft`: **PARE** e informe que não há o que refinar. Projeto fora de `approved`: **PARE** e informe o status.
+Execute `vostok project candidates refine-project`, com o ID no fim quando o usuário cita o projeto ou ele acabou de ser aprovado. A saída 4 não é erro: com 0, use o projeto; projeto recusado, **PARE** e informe o que a saída diz; com nenhum ou mais de um, **PARE** e pergunte com o template `question`.
 
 ### 3. Investigar uma vez
 
@@ -87,24 +85,23 @@ Sem perguntas, vá para o passo 6.
 
 ### 5. Rodada do projeto
 
-Antes de enviar a rodada, execute, com N o número de perguntas abertas:
+Execute `vostok question enabled refine-project`. A saída 1 não é erro.
+
+**Com a saída 0 de `vostok question enabled refine-project`**:
+
+1. Grave a rodada do projeto com `vostok question write <PRJ_ID>`, com o YAML na entrada padrão, no formato da skill refine-spec e com `specs: [SPEC-NNN, ...]` em cada pergunta, com as specs filhas que ela toca. O comando avisa a pergunta já respondida e a resposta vigente dela, mas grava de novo a que está sem resposta: deixe fora do YAML as que já aparecem no `vostok question list <PRJ_ID>` e, sem nenhuma nova, siga para o item 2.
+2. Com as perguntas gravadas, rode `vostok project round <PRJ_ID> refine`, sem `--abertas`: o comando conta as `pendente` e `rever` do arquivo. Com a recusa, siga [refine-project-03].
+3. Rode `vostok question list <PRJ_ID>`, `vostok question show <PRJ_ID> <Q-NN>` para a primeira linha em `pendente` ou `rever` (a `próxima` não conta as que estão em `rever`) e mostre a saída inteira no chat, com os campos e as specs que ela toca. Pergunte uma por vez, com o template `question`, e **PARE** a cada pergunta.
+4. Grave cada resposta antes de seguir, com `vostok question answer <PRJ_ID> <Q-NN> --opcao <A a E>`, `--recomendada` ou `--outro "<texto>"`, e `--comentario "<comentário>"` quando houver. A resposta vale para todas as specs que citam a pergunta.
+5. Repita até nenhuma linha do `question list` estar em `pendente` ou `rever`. Com perguntas novas ou ainda abertas, volte ao item 1 com as novas.
+
+**Com a saída 1 de `vostok question enabled refine-project`**, antes de enviar, com N o número de perguntas abertas, execute:
 
 ```bash
 vostok project round <PRJ_ID> refine --abertas <N>
 ```
 
-Com a recusa ([refine-project-03]), não envie a rodada: as perguntas abertas viram pendências do projeto, em `## Pendências` de `projeto.md`, e siga para o passo 6.
-
-Sem recusa, execute `vostok question enabled refine-project`. A saída 1 não é erro.
-
-**Com a saída 0 de `vostok question enabled refine-project`**:
-
-1. Grave a rodada do projeto com `vostok question write <PRJ_ID>`, com o YAML na entrada padrão, no formato da skill refine-spec e com `specs: [SPEC-NNN, ...]` em cada pergunta, com as specs filhas que ela toca. O comando avisa a pergunta repetida e a resposta vigente dela.
-2. Rode `vostok question list <PRJ_ID>`, `vostok question show <PRJ_ID> <Q-NN>` para a primeira linha em `pendente` ou `rever` (a `próxima` não conta as que estão em `rever`) e mostre a saída inteira no chat, com os campos e as specs que ela toca. Pergunte uma por vez, com o template `question`, e **PARE** a cada pergunta.
-3. Grave cada resposta antes de seguir, com `vostok question answer <PRJ_ID> <Q-NN> --opcao <A a E>`, `--recomendada` ou `--outro "<texto>"`, e `--comentario "<comentário>"` quando houver. A resposta vale para todas as specs que citam a pergunta.
-4. Repita até nenhuma linha do `question list` estar em `pendente` ou `rever`. Com perguntas novas ou ainda abertas, volte ao início deste passo com o novo N: o comando `vostok project round` segue recusando a rodada que passa do teto ou que vem sem queda das perguntas abertas.
-
-**Com a saída 1 de `vostok question enabled refine-project`**, siga como hoje: Sem recusa, envie numa única mensagem todas as perguntas, com o template `question`, cada uma com as specs que ela toca. **PARE** e aguarde a resposta.
+Com a recusa, siga [refine-project-03]. Sem recusa, envie numa única mensagem todas as perguntas, com o template `question`, cada uma com as specs que ela toca. **PARE** e aguarde a resposta.
 
 Ao receber as respostas, grave cada uma antes de seguir:
 
@@ -112,7 +109,7 @@ Ao receber as respostas, grave cada uma antes de seguir:
 vostok decision answer <PRJ_ID> --pergunta "<pergunta>" --resposta "<resposta>"
 ```
 
-Se o comando mostrar a resposta vigente, a pergunta já tinha resposta: siga com ela. Com perguntas novas ou ainda abertas, volte ao início deste passo com o novo N; o comando recusa a rodada que passa do teto de rodadas ou que vem sem queda das perguntas abertas.
+Se o comando mostrar a resposta vigente, a pergunta já tinha resposta: siga com ela. Com perguntas novas ou ainda abertas, volte ao início deste passo com o novo N.
 
 ### 6. Refinar cada spec filha
 

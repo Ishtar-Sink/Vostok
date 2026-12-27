@@ -192,7 +192,6 @@ fn project_skills_call_their_commands() {
             "decompose-project",
             &[
                 "vostok project round <PRJ_ID> decompose",
-                "vostok project validate <PRJ_ID>",
                 "vostok project mark-proposed <PRJ_ID>",
                 "| ID | Título | Tipo | Objetivo | Fora | Cobre | Depende de | Onda | Spec |",
             ],

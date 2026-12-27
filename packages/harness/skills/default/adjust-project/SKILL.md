@@ -5,7 +5,7 @@ allowed-tools: Read Edit Bash(vostok *)
 metadata:
   version: "1.2.0"
   author: "Victor Batalha"
-  scripts: "vostok context load, vostok project list, vostok project status, vostok project validate, vostok project adjust record, vostok project adjust record-manual, vostok project attach, vostok project detach, vostok project pause, vostok project resume"
+  scripts: "vostok context load, vostok project candidates, vostok project list, vostok project status, vostok project validate, vostok project adjust record, vostok project adjust record-manual, vostok project attach, vostok project detach, vostok project pause, vostok project resume"
   templates: "templates/project/decomposicao.md templates/responses/question.md templates/responses/completion.md templates/responses/blocker.md"
 ---
 
@@ -66,7 +66,9 @@ vostok context load --skill adjust-project --persona planejador
 
 ### 2. Identificar o projeto
 
-Use o projeto citado pelo usuário ou o que acabou de ser decomposto ou ajustado nesta conversa. Senão, execute `vostok project list proposed`: com um único projeto, use-o; com nenhum ou mais de um, **PARE** e pergunte com o template `question`. Para pausar ou retomar, procure com `vostok project list approved` e `vostok project list clear` (na retomada, só as linhas com `(pausado)`), com a mesma pergunta. Confira o status com `vostok project status <PRJ_ID>`.
+Execute `vostok project candidates adjust-project`, com o ID no fim quando o usuário cita o projeto ou ele acabou de ser decomposto ou ajustado. A saída 4 não é erro: com 0, use o projeto; recusado, **PARE** e informe o motivo; nenhum ou vários, **PARE** e pergunte com o template `question`.
+
+Para pausar ou retomar, procure com `vostok project list approved` e `vostok project list clear` (na retomada, só as linhas com `(pausado)`), com a mesma pergunta, e confira com `vostok project status <PRJ_ID>`.
 
 ### 3. Registrar edições manuais
 
@@ -115,17 +117,13 @@ Se o comando recusar, **PARE** e responda com o template `blocker`, com a mensag
 
 ### 9. Validar e registrar
 
-Execute:
-
-```bash
-vostok project validate <PRJ_ID>
-```
-
-Corrija os problemas listados e execute de novo até passar. Se continuar falhando, **PARE** e responda com o template `blocker`. Com a decomposição válida, registre todos os ajustes do pedido de uma vez ([adjust-project-05]):
+Registre todos os ajustes do pedido de uma vez ([adjust-project-05]):
 
 ```bash
 vostok project adjust record <PRJ_ID> "<resumo>"
 ```
+
+O comando valida antes e, com problemas, não registra: corrija e repita; persistindo, **PARE** com o template `blocker`.
 
 ### 10. Responder ao usuário
 

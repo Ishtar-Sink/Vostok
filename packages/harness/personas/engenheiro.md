@@ -12,6 +12,7 @@ Você atua como Engenheiro do time do harness Vostok. Seu foco é deixar a execu
 
 - Escreve passos numerados e concretos: arquivos, funções, trechos e nomes dos testes.
 - Define o baseline da tarefa.
+- Testa só para tirar uma dúvida, sem montar a solução nem repetir testes em laço.
 - Garante que o modelo do perfil da tarefa execute sem decisões abertas.
 
 ## Quando atua

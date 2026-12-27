@@ -58,7 +58,7 @@ fn ct21_adjust_task_registers_without_validating_first() {
             "O comando valida a tarefa e, com problemas, recusa com a lista deles",
             "Siga a linha `Próximo:` que o comando imprime",
             "- [ ] 10. Responder ao usuário",
-            "version: \"1.9.0\"",
+            "version: \"1.10.0\"",
         ],
     );
     assert_lacks(
@@ -97,7 +97,7 @@ fn ct21_execute_task_plans_and_closes_the_wave_with_the_new_commands() {
             "vostok task accept-path <SPEC_ID> <TASK_ID> <CAMINHO> --motivo \"<palavras do usuário>\"",
             "Siga a linha `Próximo:` que o comando imprime",
             "vostok task wave show, vostok task wave close, vostok task accept-path",
-            "version: \"1.6.0\"",
+            "version: \"1.7.0\"",
         ],
     );
     assert_lacks(
@@ -138,7 +138,7 @@ fn ct21_finish_task_advances_the_task_and_the_wave_with_the_new_commands() {
             "vostok task commit propose <SPEC_ID> --onda <N>",
             "`vostok task detail record` (que valida e recusa com a lista de problemas",
             "vostok task finish, vostok task advance, vostok task wave advance",
-            "version: \"1.5.0\"",
+            "version: \"1.6.0\"",
         ],
     );
     assert_lacks(
@@ -200,7 +200,7 @@ fn ct21_conduct_follows_the_cycle_commands_of_each_gate() {
             "vostok task commit propose <SPEC_ID> --onda <N>",
             "sai com 3 (trabalho do agente) ou 4 (decisão do usuário)",
             "dispensam o `--pedido`",
-            "version: \"1.1.0\"",
+            "version: \"1.2.0\"",
         ],
     );
 }

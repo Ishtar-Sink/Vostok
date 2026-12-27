@@ -3,7 +3,7 @@ name: finalize-spec
 description: "Finaliza uma especificação (spec) implementada, com status implemented e todas as tarefas done, só a pedido do usuário: lê as fontes (spec, tarefas, evidências, memória, commits e código), sintetiza o conteúdo dos documentos executivo, técnico e de evidências, gera os três HTML, arquiva a spec com as tarefas e publica o executivo e o técnico em docs/specs/. Use quando o usuário pedir para finalizar, fechar, encerrar ou arquivar uma spec implementada, ou gerar os documentos finais de uma spec. Também finaliza a tarefa avulsa QT-NNN concluída."
 allowed-tools: Read Edit Glob Grep Bash(vostok *)
 metadata:
-  version: "1.2.0"
+  version: "1.3.0"
   author: "Victor Batalha"
   scripts: "vostok context load, vostok spec candidates, vostok spec next, vostok spec list, vostok finalize sources, vostok finalize create, vostok finalize validate, vostok finalize build, vostok finalize archive, vostok commit check"
   templates: "templates/finalize/content.md templates/responses/question.md templates/responses/blocker.md templates/responses/completion.md"
@@ -16,7 +16,7 @@ Fecha o ciclo de uma spec implementada: três documentos sintetizados em HTML, a
 ## Termos
 
 - **Spec finalizável:** spec com status `implemented` e todas as tarefas `done`. A tarefa avulsa `QT-NNN` é finalizável com status `done`.
-- **Fontes:** o que o `vostok finalize sources` imprime (spec, registro e histórico de cada tarefa, evidências, caminhos alterados, memória e commits do período, e, nas tarefas em pasta, o `executivo.md` e o `tecnico.md` de cada uma) mais o bloco "Métricas" (ciclo, retrabalho, critérios, evidências, volume e situação), calculado pela CLI, e o código dos caminhos alterados. O executivo e o técnico das tarefas são a base da síntese; o `tecnico.html` já inclui o técnico de cada tarefa.
+- **Fontes:** o que o `vostok finalize sources` imprime (spec, registro e histórico de cada tarefa, evidências, caminhos alterados, memória e commits do período, e, nas tarefas em pasta, o `executivo.md` e o `tecnico.md` de cada uma) mais o bloco "Métricas" (ciclo, retrabalho, critérios, evidências, volume e situação), calculado pela CLI, e o código dos caminhos alterados. A tarefa com `flow: 2` no `estado.yml` entra também pelo `entrega.md` e pelas `Decisões` do `execucao.md`. Esses textos das tarefas são a base da síntese; o `tecnico.html` já inclui o técnico de cada tarefa.
 - **Conteúdo:** o arquivo `<paths.finalize>/<SPEC_ID>/content.md`, criado a partir de `templates/finalize/content.md` e escrito pelo agente. É a única entrada de texto dos documentos.
 - **Finalização leve:** o `vostok finalize create` monta o conteúdo sozinho e imprime a linha `Finalização leve: ...`; o `content.md` começa por `<!-- Finalização leve:`.
 - **Documentos:** `executivo.html`, `tecnico.html` e `evidencias.html`, gerados pelo `vostok finalize build` a partir do conteúdo, da spec e das tarefas.
@@ -100,6 +100,8 @@ Só sem a finalização leve. Execute:
 ```bash
 vostok finalize sources <SPEC_ID>
 ```
+
+Na tarefa com `flow: 2` no `estado.yml`, leia o `executivo.md`, o `tecnico.md`, o `entrega.md` e as `Decisões` do `execucao.md`; nas demais, o `executivo.md` e o `tecnico.md`.
 
 Leia a saída inteira, a spec, as evidências citadas, o código dos caminhos alterados e, quando existir, `work/decisoes/<SPEC_ID>.md`: o documento técnico leva as decisões com a fonte, montadas pelo `vostok finalize` a partir do arquivo de decisões. Anote, para a síntese: o problema e o resultado; as entregas e o valor de cada uma; o que mudou para quem usa; os números que as fontes comprovam; as decisões, os aprendizados (memória do período, ajustes, bloqueios e retomadas) e os riscos.
 

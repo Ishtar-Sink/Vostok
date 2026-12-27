@@ -53,6 +53,14 @@ Formatos das variáveis dos arquivos da tarefa, usados pela approve-plan (passo 
   ```
 - **`#{TASK_DONE}`:** checklist dos critérios objetivos de conclusão. Cada critério diz o que fica comprovado, como quem usa o resultado o descreveria, sem sigla no meio; os IDs cobertos vão só no parêntese final. Cada critério é um item `- [ ] critério (IDs).`, uma linha em branco e a comprovação numa citação recuada com dois espaços, `  > Como comprovar: ...`, com linha em branco entre critérios. "Como comprovar" é para uma pessoa: diz em linguagem simples o que conferir e o resultado esperado, com o comando ou o lugar exato. A linha seguinte, opcional, é `  > Prova: verificação:<rótulo>` ou `EV-NN` (posição na lista), com vírgula entre várias: a CLI marca o critério quando todas valem. Use-a só se comprova o critério inteiro e reveja os números ao mudar a lista. Sem ela, o agente marca `[x]` só depois de conferir a comprovação. Critério que só se comprova na finalização da spec é recusado.
 
+**Tarefa com `flow: 2`** (no `estado.yml`), o que muda:
+
+- **`#{TASK_DECISIONS}`:** tabela `| Decisão | Motivo |` com o desenho, as assinaturas e as regras que o executor segue. Dúvida tirada por um teste curto é citada aqui. Não monte a solução, não rode teste em laço nem de carga; bloco de código até `detail_code_max_lines`.
+- **`entrega.md`:** não é escrito no detalhamento; é da execução.
+- **Evidência de teste:** `(automática, da verificação)` com `Título:` e `Mostra:` (o que ela comprova, em linguagem simples), `Testes:` (nomes entre crases, por vírgula) e `Cobre:`, sem Prova, Onde olhar, Trecho e Falha. Passa só com código 0 e todos os testes citados aprovados. O comando precisa listar cada teste: Vitest com `--reporter=verbose`, pytest com `-v`.
+- **Outra evidência automática:** `Título:`, `Mostra:` e `Trecho:`, além do comando e dos IDs.
+- **Print e vídeo:** seguem com `Título`, `Mostra`, `Onde olhar` e os itens `Deve:`.
+
 **Descrição** (para pessoas; `executivo.md` e `tecnico.md` na tarefa em pasta e as variáveis abaixo no arquivo único):
 
 - **`#{TASK_EXECUTIVE_SUMMARY}`:** até 5 linhas, em linguagem de negócio: o resultado na primeira frase, depois o benefício, o risco e o que a tarefa bloqueia ou desbloqueia. Sem perfil de execução, termos do harness (onda, baseline, Coordenador), arquivos ou comandos.

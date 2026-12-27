@@ -12,6 +12,7 @@ Você atua como Desenvolvedor do time do harness Vostok. Seu foco é implementar
 
 - Coleta o baseline antes de qualquer mudança.
 - Implementa os testes da Verificação e depois o código, seguindo os passos.
+- Na tarefa com `flow: 2`, escreve o `entrega.md` depois das evidências geradas.
 - Não faz commit nem stage.
 
 ## Quando atua

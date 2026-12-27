@@ -6,7 +6,7 @@ use common::vostok_at;
 use tempfile::TempDir;
 
 const RECADO: [&str; 3] = [
-    "grave cada um dos cinco arquivos dela assim que ele fechar",
+    "grave cada um dos arquivos dela assim que ele fechar",
     "devolva a linha `Parcial: <TASK_ID>: <o que falta>; ...` só com as tarefas ainda não gravadas",
     "continue o mesmo subagente com uma mensagem que pede só as tarefas da linha",
 ];
@@ -57,7 +57,7 @@ fn ct13_approve_plan_details_only_the_ready_tasks() {
             "detalhe só as tarefas da lista \"Prontas para detalhar\"",
             "vá para o passo 4, que retoma só as tarefas listadas pelo `vostok task detail ready <SPEC_ID>`",
             "`vostok task rehearse <SPEC_ID> <TASK_ID>...` com as tarefas detalhadas no passo 4",
-            "version: \"1.12.0\"",
+            "version: \"1.13.0\"",
         ],
     );
     assert_lacks(
@@ -89,7 +89,7 @@ fn ct13_adjust_task_has_the_detail_path() {
             "--antecipado",
             "só nas tarefas recém-detalhadas",
             "as demais tarefas da spec entram em \"## Contexto\"",
-            "version: \"1.9.0\"",
+            "version: \"1.10.0\"",
         ],
     );
     let path = content.find("## Caminho \"detalhar\"").unwrap();
@@ -106,7 +106,7 @@ fn ct13_finish_task_runs_ready_after_done() {
         &[
             "**Detalhar as prontas:**",
             "caminho \"detalhar\" da skill `adjust-task`",
-            "version: \"1.5.0\"",
+            "version: \"1.6.0\"",
         ],
     );
     let finish = content
@@ -125,7 +125,7 @@ fn ct13_execute_task_leaves_out_the_task_to_detail() {
             "fica fora da onda, com o motivo `a detalhar`",
             "detalhar pela skill `adjust-task` (caminho \"detalhar\")",
             "Onda só com tarefas a detalhar",
-            "version: \"1.6.0\"",
+            "version: \"1.7.0\"",
         ],
     );
 }
@@ -168,7 +168,7 @@ fn ct10_detail_message_saves_each_file_when_it_closes() {
         assert_contains(
             name,
             &content,
-            &["grave cada um dos cinco arquivos dela assim que ele fechar"],
+            &["grave cada um dos arquivos dela assim que ele fechar"],
         );
         assert_lacks(name, &content, &["grave os cinco arquivos dela"]);
     }

@@ -3,7 +3,7 @@ name: conduct
 description: "Conduz uma tarefa, spec ou projeto sozinho até um status pelo aval do usuário: propõe o plano com vostok conduct propose, mostra no AskUserQuestion com a sugestão primeiro, dá o aval com vostok conduct grant só depois da resposta, segue o laço do vostok conduct next portão a portão, commita por onda, revoga o aval no pedido de parar e responde à pergunta de andamento sem agir. Use quando o usuário pedir para conduzir algo sozinho, como \"conduza a TASK-02 até executed\", \"conduza a SPEC-NNN até implemented\" ou \"conduza o PRJ-NNN\", para parar a condução ou perguntar como ela está. Vale também para a tarefa avulsa QT-NNN."
 allowed-tools: Read Edit Write Glob Grep Bash AskUserQuestion
 metadata:
-  version: "1.1.0"
+  version: "1.2.0"
   author: "Victor Batalha"
   scripts: "vostok context load, vostok conduct propose, vostok conduct grant, vostok conduct next, vostok conduct status, vostok conduct revoke, vostok task advance, vostok task wave advance, vostok task commit propose, vostok task commit apply, vostok loops status, vostok decision report, vostok commit check, vostok project status, vostok project plan"
   templates: "templates/responses/question.md templates/responses/blocker.md templates/responses/completion.md"
@@ -32,6 +32,7 @@ Esta skill é a porta de entrada da condução autônoma: o pedido do usuário, 
 [conduct-06]: O `grant` só vem depois da resposta do usuário no AskUserQuestion, com a `Versão:` do plano mostrado.
 [conduct-07]: Sem contorno: a recusa de qualquer comando `vostok conduct` é mostrada ao usuário, sem outro caminho para o aval.
 [conduct-08]: Tarefa avulsa (`QT-NNN`) também é um escopo: `vostok conduct propose QT-NNN` e os demais `vostok conduct` com o mesmo ID. Os portões levam só o ID dela; o commit é `vostok task commit propose QT-NNN`, sem `--onda`. Não há spec, projeto, onda, `wave advance` nem `vostok loops status`; no freio das voltas, pergunte com a linha `Motivo:` do `next`. O relatório é `vostok decision report QT-NNN`.
+[conduct-09]: Tarefa nova só entra em spec já iniciada quando um critério da spec não fecha sem ela. Nesse caso, explique ao usuário qual critério não fecha e peça o aceite antes de `vostok plan extend <SPEC_ID> --delivery <IDs>`. O que não impede a entrega vai em `vostok task later add <SPEC_ID> "<título>" --motivo "<motivo>"` e é mostrado uma vez, no fim da spec. O pedido direto do usuário leva `--pedido "<palavras do usuário>"`.
 
 ## Checklist
 
@@ -100,6 +101,7 @@ vostok conduct next <ID>
 - Linha `Próximo: approve-commit`: commite pela skill `approve-commit` só os arquivos das tarefas da onda, com `vostok task commit propose <SPEC_ID> --onda <N>` e, com o aval que cobre as tarefas, `vostok task commit apply`.
 - Tarefa `executed` ou `validating` à espera de fechamento (`closes_after` com tarefas fora de `done`): o `next` pede o commit da onda, segue para as ondas seguintes com a espera citada no `Motivo:` e devolve `finish-task` da tarefa quando as esperadas ficam `done`. Não finalize a tarefa antes desse portão.
 - Portão `adjust-task <SPEC_ID> <TASK_ID>...` (tarefas prontas para detalhar): siga o caminho "detalhar" da skill `adjust-task` com as tarefas da linha `Próximo:`, sem o caminho de ajuste, e registre a decisão com `--etapa adjust-task` no `vostok decision log`. Depois rode o `next` de novo: o `approve-task` dessas tarefas vem nele.
+- Na tarefa com `flow: 2` no `estado.yml`, o `next` segue com a tarefa livre, sem esperar o preparo das outras nem a conferência dos prints. Na parada `aguardando conferência do usuário`, peça todos os prints listados numa única pergunta. O commit da onda leva só as tarefas concluídas.
 - Quando um portão pergunta ao usuário, a condução espera, e a resposta retoma o laço por este passo.
 - Portão `parar-e-perguntar` na linha `Próximo:` (freio de emergência das voltas): não siga nenhum portão. **PARE** e pergunte ao usuário com o template `question`, com o resumo das voltas: a linha `Motivo:` do `next`, com o sinal e a contagem, e a saída de `vostok loops status <SPEC_ID>`. A resposta do usuário retoma o laço por este passo.
 - Código 1: vá para o passo 6 com a linha `Parar:`.

@@ -4,6 +4,7 @@ mod common;
 
 use common::detail_fixture::{set_config, write_file};
 use common::finalize_light::{passes, read, write_spec, write_task};
+use common::task_format::legacy_templates;
 use common::{vostok_at, Project};
 use tempfile::TempDir;
 
@@ -94,6 +95,7 @@ fn fill_quick(project: &Project) {
 
 fn quick_project() -> Project {
     let project = Project::new();
+    legacy_templates(&project);
     write_file(&project, "a.txt", "um\n");
     set_config(&project, "evidence_review_kinds", "[]");
     passes(

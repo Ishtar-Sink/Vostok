@@ -14,27 +14,32 @@ use clap::Subcommand;
 
 use super::short_output;
 use crate::commands::cycle::arguments::{filled, given, usage};
-use crate::commands::evidence_fields::{evidence_lines, must_items};
+use crate::commands::evidence_fields::{evidence_lines, must_items, title_of};
 use crate::commands::evidence_marks::{given_marks, settle, MarkCheck, Marks};
+use crate::commands::evidence_tests::{self, awaits_user, has_tests};
 use crate::commands::guide::impact::{Impact, Treatment};
 use crate::commands::loops::{self, Counters, Loop, Observation, Scope, Signal, Target};
 use crate::commands::quick::{detailing, document, task_ref};
 use crate::commands::rehearsal::{self, Finding, Record, Recorded};
+use crate::commands::rehearsal_targets;
+use crate::commands::review_code;
 use crate::commands::review_file::{parse_reviews, write_reviews};
 use crate::commands::task_cancel::{cancelled_status, spec_delivered, wave_status};
+use crate::commands::task_detail::lean;
+use crate::commands::{task_documents, task_summary};
 use crate::evidence_reuse::{self, Entry, InputStamp, ReuseIndex};
 use crate::harness::Harness;
 use crate::models;
 mod brief;
-pub(crate) use crate::commands::evidence_fields::subitem_errors;
 pub(crate) use crate::commands::review_file::{ReviewMark, ReviewRecord};
 pub(crate) use crate::commands::task_detail::{dependencies_of, id_list};
+use crate::commands::task_flow::dispensed_line;
 
 use crate::support::{
     condition_near, config_get, config_list, containing_line, evidence_subitem, excerpt_holding,
     find_lines, frontmatter_get, frontmatter_lines, frontmatter_set, is_indented, markdown_section,
     markdown_subsection, sha256_hex, snippets_of, template_leftovers, unsearchable, yaml_escape,
-    EvidenceFields, EVIDENCE_PROOF_FIELD, EVIDENCE_SHOWS_FIELD,
+    EVIDENCE_PROOF_FIELD, EVIDENCE_SHOWS_FIELD,
 };
 
 #[derive(Debug, Subcommand)]
@@ -148,7 +153,7 @@ pub enum TaskCommand {
     },
     /// Converte as tarefas da spec para o formato de pasta.
     Migrate { spec_id: Option<String> },
-    /// Imprime o material para escrever o executivo e o técnico da tarefa.
+    /// Imprime o material para escrever os textos da tarefa.
     Describe {
         spec_id: Option<String>,
         task_id: Option<String>,
@@ -405,7 +410,7 @@ const VERIFY_TRAP: &str = "trap 'echo \"comando com falha (código $?): $BASH_CO
 pub(super) const DEFAULT_VERIFY_LABEL: &str = "# evidência:";
 pub(super) const DEFAULT_EVIDENCE_FROM_VERIFY: &str = "automática, da verificação";
 const DEFAULT_EVIDENCE_DIFF: &str = "diff";
-const DEFAULT_EVIDENCE_EXPECT: &str = "Espera";
+pub(super) const DEFAULT_EVIDENCE_EXPECT: &str = "Espera";
 pub(super) const EVIDENCE_REQUIRES: &str = "Requer";
 pub(super) const EVIDENCE_TIMEOUT: &str = "Tempo-limite";
 pub(super) const EVIDENCE_DEPENDS: &str = "Depende";
@@ -684,7 +689,7 @@ impl Tasks {
         })
     }
 
-    fn cfg(&self, key: &str) -> Result<String> {
+    pub(crate) fn cfg(&self, key: &str) -> Result<String> {
         config_get(&self.harness.config_file("tasks.yml"), key)
     }
 
@@ -870,39 +875,6 @@ impl Tasks {
             .collect())
     }
 
-    /// Subitens das evidências; sem `evidence_fields` na configuração, só o formato é conferido.
-    /// O subitem do texto esperado vale mesmo sem estar em `evidence_optional_fields`, que o
-    /// `vostok update` não completa em projetos antigos.
-    /// Campo e limite do título das evidências; sem as chaves (projeto antigo) não há limite.
-    fn evidence_title(&self) -> Option<(String, usize)> {
-        let field = self.cfg("evidence_title_field").ok()?;
-        let max = self.cfg("evidence_title_max").ok()?.trim().parse().ok()?;
-        Some((field, max))
-    }
-
-    fn evidence_fields(&self) -> Option<EvidenceFields> {
-        let mut optional = self
-            .cfg_list("evidence_optional_fields")
-            .unwrap_or_default();
-        let expect = self
-            .cfg("evidence_expect_field")
-            .unwrap_or_else(|_| DEFAULT_EVIDENCE_EXPECT.to_string());
-        for field in [
-            expect,
-            EVIDENCE_REQUIRES.to_string(),
-            EVIDENCE_TIMEOUT.to_string(),
-            EVIDENCE_DEPENDS.to_string(),
-        ] {
-            if !optional.contains(&field) {
-                optional.push(field);
-            }
-        }
-        Some(EvidenceFields {
-            required: self.cfg_list("evidence_fields").ok()?,
-            optional,
-        })
-    }
-
     fn spec_cfg(&self, key: &str) -> Result<String> {
         config_get(&self.harness.config_file("specs.yml"), key)
     }
@@ -1046,7 +1018,7 @@ impl Tasks {
         ))
     }
 
-    /// Material do executivo e do técnico: a instrução, o que a tarefa pedia, o diff resumido dos
+    /// Material dos textos da tarefa: a instrução, o que a tarefa pedia, o diff resumido dos
     /// caminhos de "Mudar", as evidências com o resultado e o registro.
     fn describe(&self, spec: &str, task: &str) -> Result<()> {
         let file = self.find_task(spec, task)?;
@@ -1077,20 +1049,7 @@ impl Tasks {
                 value
             }
         };
-        let (executive, technical) = if doc.folder() {
-            (
-                format!("`{}`", layout.executive),
-                format!("`{}`", layout.technical),
-            )
-        } else {
-            (
-                format!("a subseção \"{}\"", layout.executive_heading),
-                format!("a subseção \"{}\"", layout.technical_heading),
-            )
-        };
-        let guide = DESCRIBE_GUIDE
-            .replace("<EXECUTIVE>", &executive)
-            .replace("<TECHNICAL>", &technical);
+        let guide = task_documents::guide(&self.harness, &file)?;
         let mut text = format!(
             "# Instrução\n\n{guide}\n\n# {task}: {}\n\n{}\n\n## {}\n\n{}\n",
             field("title"),
@@ -1152,7 +1111,7 @@ impl Tasks {
                     .map(|hashes| hashes.current.clone())
                     .unwrap_or_default();
                 let (status, reason, reviewed_at, origin) = match &hashes {
-                    _ if !review_kinds.contains(&entry.kind) => {
+                    _ if !awaits_user(&entry, &review_kinds) => {
                         ("sem aval", String::new(), String::new(), String::new())
                     }
                     Some(hashes) => review_status(&reviews, &entry.name, hashes),
@@ -1267,7 +1226,6 @@ impl Tasks {
                 .map(|task| self.find_task(spec, task))
                 .collect::<Result<Vec<_>>>()?
         };
-        let review_kinds = self.review_kinds();
         let mut text = format!(
             "### Conferências da {spec}\n\n| Tarefa | Status | A conferir | Não geradas | Aceitas | Recusadas |\n|---|---|---|---|---|---|\n"
         );
@@ -1281,7 +1239,7 @@ impl Tasks {
                 Vec::new()
             };
             for (index, state) in states.iter().enumerate() {
-                if !review_kinds.contains(&state.kind) {
+                if state.status == "sem aval" {
                     continue;
                 }
                 let id = format!("EV-{:02}", index + 1);
@@ -3343,6 +3301,7 @@ impl Tasks {
             let automatic = self.automatic_evidences(&content)?;
             let entries = parse_evidence_entries(&text, &from_verify);
             let expectations = self.evidence_expectations(&text);
+            let tasks_yml = self.harness.config_file("tasks.yml");
             let inputs = if mode == ReuseMode::Off {
                 HashMap::new()
             } else {
@@ -3417,7 +3376,10 @@ impl Tasks {
                     let falha = entries
                         .get(position)
                         .filter(|entry| entry.name == name)
-                        .is_some_and(|entry| falha_found(entry, &output));
+                        .is_some_and(|entry| {
+                            falha_found(entry, &output)
+                                || evidence_tests::refused(entry, &output, &tasks_yml)
+                        });
                     if recorded_exit_code(&record) == Some(0)
                         && expected
                         && !falha
@@ -3709,7 +3671,7 @@ impl Tasks {
     }
 
     /// A tarefa já passou do `vostok task start`: status fora de pending e approved ou baseline coletado.
-    fn rehearsal_started(&self, file: &Path) -> Result<bool> {
+    pub(crate) fn rehearsal_started(&self, file: &Path) -> Result<bool> {
         let status = status_of(file);
         Ok(
             (status != self.status.pending && status != self.status.approved)
@@ -3728,44 +3690,12 @@ impl Tasks {
             bail!("ID de spec inválido: '{spec}'");
         }
         let spec_dir = self.tasks_root.join(spec);
-        let mut files: Vec<PathBuf> = Vec::new();
-        if task_ids.is_empty() {
-            let prefix = format!("{}-", self.cfg("id.prefix")?);
-            if spec_dir.is_dir() {
-                for file in task_entries(&spec_dir)? {
-                    let id = task_id_of(&file);
-                    if !id.starts_with(&prefix) || status_of(&file) == self.status.done {
-                        continue;
-                    }
-                    if self.rehearsal_started(&file)? {
-                        eprintln!(
-                            "- {id}: já iniciada (status '{}'); fora do ensaio",
-                            status_of(&file)
-                        );
-                        continue;
-                    }
-                    files.push(file);
-                }
-            }
-            if files.is_empty() {
-                bail!("a {spec} não tem tarefas para ensaiar antes do vostok task start");
-            }
-        } else {
-            for task in task_ids {
-                let file = self.find_task(spec, task)?;
-                if !files.contains(&file) {
-                    files.push(file);
-                }
-            }
-            for file in &files {
-                if self.rehearsal_started(file)? {
-                    bail!(
-                        "a tarefa {} já foi iniciada (status '{}'); o ensaio vale só antes do vostok task start; nenhum comando foi rodado",
-                        task_id_of(file),
-                        status_of(file)
-                    );
-                }
-            }
+        let targets = rehearsal_targets::select(self, spec, task_ids)?;
+        if !targets.skipped.is_empty() {
+            println!("{}", dispensed_line("do ensaio", &targets.skipped));
+        }
+        if targets.files.is_empty() {
+            return Ok(());
         }
         let mut created_elsewhere: Vec<String> = Vec::new();
         if spec_dir.is_dir() && !task_ref::is_quick_id(spec) {
@@ -3778,7 +3708,7 @@ impl Tasks {
         }
         let tree = self.tree_fingerprint()?;
         let mut all: Vec<Finding> = Vec::new();
-        for file in &files {
+        for file in &targets.files {
             let task = task_id_of(file);
             all.extend(self.rehearse_task(file, &task, &tree, &created_elsewhere)?);
         }
@@ -4451,7 +4381,7 @@ impl Tasks {
         let mut unreviewed: Vec<String> = Vec::new();
         for (index, entry) in entries.iter().enumerate() {
             let path = dir.join(&entry.name);
-            if !review_kinds.contains(&entry.kind) || !path.is_file() {
+            if !awaits_user(entry, &review_kinds) || !path.is_file() {
                 continue;
             }
             if !review_is_valid(
@@ -4541,7 +4471,7 @@ impl Tasks {
             if entry.kind == manual && !fs::metadata(&path).is_ok_and(|meta| meta.len() > 0) {
                 missing.push(evidence_line(index, &entry.name, &path, &entry.rest));
             }
-            if review_kinds.contains(&entry.kind)
+            if awaits_user(entry, &review_kinds)
                 && path.is_file()
                 && !review_is_valid(
                     &reviews,
@@ -4644,7 +4574,7 @@ impl Tasks {
         let mut pending_labels: Vec<String> = Vec::new();
         for (index, entry) in entries.iter().enumerate() {
             let path = dir.join(&entry.name);
-            if review_kinds.contains(&entry.kind)
+            if awaits_user(entry, &review_kinds)
                 && path.is_file()
                 && !review_is_valid(
                     &reviews,
@@ -4706,16 +4636,16 @@ impl Tasks {
 
     /// Evidências que ainda pedem o usuário: as de `review_kinds` geradas e sem conferência válida e
     /// as manuais sem arquivo.
-    fn pending_reviews(&self, file: &Path) -> Result<usize> {
+    pub(crate) fn to_review(&self, file: &Path) -> Result<Vec<String>> {
         let content = TaskDoc::at(file).text()?;
         let dir = self.evidence_dir(file)?;
         let reviews = self.reviews(file, &content)?;
         let review_kinds = self.review_kinds();
         let manual = self.cfg("evidence_manual")?;
-        let mut pending = 0;
-        for entry in self.evidence_entries(&content)? {
+        let mut pending = Vec::new();
+        for (index, entry) in self.evidence_entries(&content)?.into_iter().enumerate() {
             let path = dir.join(&entry.name);
-            let unreviewed = review_kinds.contains(&entry.kind)
+            let unreviewed = awaits_user(&entry, &review_kinds)
                 && path.is_file()
                 && !review_is_valid(
                     &reviews,
@@ -4724,7 +4654,7 @@ impl Tasks {
                 );
             let missing_manual = entry.kind == manual && !path.is_file();
             if unreviewed || missing_manual {
-                pending += 1;
+                pending.push(format!("{} {}", evidence_id(index), entry.name));
             }
         }
         Ok(pending)
@@ -4733,7 +4663,7 @@ impl Tasks {
     /// Deixa a tarefa aguardando conferência quando falta o usuário conferir algo; senão, pronta
     /// para finalizar.
     fn settle_reviews(&self, file: &Path, task: &str, detail: &str) -> Result<()> {
-        if self.pending_reviews(file)? == 0 {
+        if self.to_review(file)?.is_empty() {
             return self.mark_executed(file, task, detail);
         }
         let awaiting = &self.status.awaiting_review;
@@ -4844,7 +4774,8 @@ impl Tasks {
         };
         let mut candidates: Vec<ReuseCandidate> = Vec::new();
         for (index, item) in items.iter().enumerate() {
-            if let Some(name) = evidence_name(item, &from_verify) {
+            let name = evidence_name(item, &from_verify);
+            if let Some(name) = name.filter(|name| !has_tests(&text, name)) {
                 match self.review_kept(&rows, &reviews, dir, &evidence_id(index), name)? {
                     Some(true) => continue,
                     Some(false) => {
@@ -5048,13 +4979,14 @@ impl Tasks {
                 }
             }
         }
+        let tasks_yml = self.harness.config_file("tasks.yml");
+        failed.push_str(&evidence_tests::failures(&entries, &outputs, &tasks_yml));
         candidates.retain(|candidate| {
             if candidate.kind != "log" {
                 return true;
             }
-            let expected = expectations.get(&candidate.name).is_none_or(|expected| {
-                String::from_utf8_lossy(&candidate.content).contains(expected.as_str())
-            });
+            let problem = format!("- {}: ", candidate.name);
+            let expected = !failed.lines().any(|line| line.starts_with(&problem));
             let falha = entries
                 .iter()
                 .find(|entry| entry.name == candidate.name)
@@ -5297,10 +5229,10 @@ impl Tasks {
         let status = status_of(file);
         let (awaiting, executed) = (&self.status.awaiting_review, &self.status.executed);
         let target = match mark {
-            ReviewMark::Accepted if status == *awaiting && self.pending_reviews(file)? == 0 => {
+            ReviewMark::Accepted if status == *awaiting && self.to_review(file)?.is_empty() => {
                 Some((executed, "última evidência conferida"))
             }
-            ReviewMark::Withdrawn if status == *executed && self.pending_reviews(file)? > 0 => {
+            ReviewMark::Withdrawn if status == *executed && !self.to_review(file)?.is_empty() => {
                 Some((awaiting, "conferência retirada"))
             }
             _ => None,
@@ -5581,58 +5513,6 @@ impl Tasks {
             .collect())
     }
 
-    /// Recusas do `finish` por achado da revisão da diff que bloqueia, sem decisão ou a corrigir.
-    fn diff_review_problems(
-        &self,
-        spec: &str,
-        task: &str,
-        file: &Path,
-    ) -> Result<Vec<(&'static str, String, String)>> {
-        if !is_task_folder(file) {
-            return Ok(Vec::new());
-        }
-        let maps = crate::commands::review::review_maps(&self.harness)?;
-        let mut problems = Vec::new();
-        for review in crate::commands::review::diff_reviews(file)? {
-            let blocks = maps
-                .diff_reviewers
-                .iter()
-                .any(|reviewer| reviewer.name == review.persona && reviewer.bloqueia);
-            if !blocks {
-                continue;
-            }
-            let persona = &review.persona;
-            for finding in review.findings.iter().filter(|f| f.severity == "bloqueia") {
-                match finding.decision.as_deref() {
-                    None => problems.push((
-                        "revisão da diff",
-                        format!(
-                            "achado {} de {persona} (bloqueia) sem decisão",
-                            finding.number
-                        ),
-                        format!(
-                            "vostok review decide diff {spec} {task} --persona {persona} {} corrigir|aceitar|nova-tarefa --motivo \"<palavras do usuário>\"",
-                            finding.number
-                        ),
-                    )),
-                    Some(decision) if decision.starts_with("corrigir") => problems.push((
-                        "revisão da diff",
-                        format!(
-                            "achado {} de {persona} marcado para corrigir aguarda a nova rodada",
-                            finding.number
-                        ),
-                        format!(
-                            "vostok review brief diff {spec} {task} --persona {persona} --rodada {}",
-                            review.round + 1
-                        ),
-                    )),
-                    Some(_) => {}
-                }
-            }
-        }
-        Ok(problems)
-    }
-
     /// Impedimentos do `finish` na ordem fixa: nome, detalhe e próximo comando.
     pub(crate) fn finish_problems(
         &self,
@@ -5665,7 +5545,7 @@ impl Tasks {
             ));
         }
         problems.extend(self.rejection_problems(spec, task, file)?);
-        problems.extend(self.diff_review_problems(spec, task, file)?);
+        problems.extend(review_code::finish_problems(&self.harness, spec, task)?);
         problems.extend(super::cycle::scope_paths::problem(self, spec, task, file)?);
         if let Err(error) = self.check_done(spec, task) {
             let text = error.to_string();
@@ -5684,19 +5564,7 @@ impl Tasks {
         for problem in self.persist_problems(spec, task, file)? {
             problems.push(("persistência", problem, persist.clone()));
         }
-        let doc = TaskDoc::at(file);
-        if doc.folder() {
-            let describe = format!("vostok task describe {spec} {task}");
-            for (key, name) in layout().document_files() {
-                let text = read(&doc.part(name))?;
-                if !template_leftovers(&text).is_empty() {
-                    problems.push(("documentos", format!("o documento {name} de {task} ainda está no template; escreva-o a partir de vostok task describe"), describe.clone()));
-                } else if doc.get(key).ok().as_deref() == Some(sha256_hex(text.as_bytes()).as_str())
-                {
-                    problems.push(("documentos", format!("o documento {name} de {task} não foi enriquecido desde o início; enriqueça-o a partir de vostok task describe"), describe.clone()));
-                }
-            }
-        }
+        problems.extend(task_documents::finish_problems(&self.harness, spec, file)?);
         let done = &self.status.done;
         for id in closes_after_of(file) {
             if !self.task_file(spec, &id).exists() {
@@ -6950,25 +6818,14 @@ impl Tasks {
             .collect();
         errors.extend(self.fixed_section_errors(&content)?);
         errors.extend(self.subsection_errors(&content, folder)?);
+        let running = self.is_running(&status_of(file));
         if folder {
-            let doc = TaskDoc::at(file);
-            for name in [&layout().executive, &layout().technical] {
-                if !template_leftovers(&read(&doc.part(name))?).is_empty() {
-                    errors.push(format!(
-                        "o documento {name} de {id} ainda está no template; escreva-o com o que a tarefa vai fazer"
-                    ));
-                }
-            }
+            errors.extend(task_documents::detail_errors(&self.harness, file, running)?);
         } else {
             errors.extend(self.description_errors(&content)?);
         }
-        let running = self.is_running(&status_of(file));
         errors.extend(self.change_errors(&content, upstream, running)?);
-        errors.extend(super::cycle::proof::done_errors(
-            &self.harness,
-            &content,
-            ":",
-        )?);
+        errors.extend(lean::detail_errors(&self.harness, file, &content, ":")?);
         let created = if running {
             Vec::new()
         } else {
@@ -7211,9 +7068,13 @@ impl Tasks {
                 .into_iter()
                 .map(|error| format!("'{sub}' com {error}")),
         );
-        let fields = self.evidence_fields();
-        errors.extend(subitem_errors(&text, &sub, fields.as_ref(), false));
-        if let Some((field, max)) = self.evidence_title() {
+        errors.extend(evidence_tests::subitem_errors(
+            &self.harness,
+            content,
+            &sub,
+            false,
+        )?);
+        if let Some((field, max)) = title_of(&self.harness.config_file("tasks.yml")) {
             errors.extend(evidence_title_errors(&text, &sub, &field, max));
         }
         Ok(errors)
@@ -7260,9 +7121,6 @@ const MIGRATION_DIR: &str = ".migracao";
 
 /// Início da linha do card com a descrição da tarefa.
 const CARD_DESCRIPTION: &str = "- **Descrição:** ";
-
-/// Instrução do `vostok task describe`.
-const DESCRIBE_GUIDE: &str = "Escreva <EXECUTIVE> para quem não é técnico: o que a tarefa entregou e por que importa, sem código. Escreva <TECHNICAL> para quem mantém o código: o que mudou em cada arquivo, as decisões e como foi verificado. Descreva o que foi feito, a partir do material abaixo, sem copiar os passos.";
 
 /// Partes que `vostok task load --part` aceita.
 const TASK_PARTS: [&str; 5] = [
@@ -7329,14 +7187,6 @@ impl TaskLayout {
     /// Arquivos de execução, na ordem em que entram no texto da tarefa.
     fn execution_files(&self) -> [&str; 3] {
         [&self.execution, &self.verification, &self.criteria]
-    }
-
-    /// Campo do estado com o hash de cada documento no início da tarefa, e o arquivo.
-    fn document_files(&self) -> [(&'static str, &str); 2] {
-        [
-            ("executive_hash", &self.executive),
-            ("technical_hash", &self.technical),
-        ]
     }
 
     /// Campo do estado que guarda o hash de cada arquivo de execução.
@@ -7541,7 +7391,11 @@ impl<'a> TaskDoc<'a> {
             ("TASK_TYPE", field("type")),
             ("TASK_PROFILE", profile),
             ("TASK_LABELS", list("labels")),
-            ("TASK_CARD_DESCRIPTION", field("description")),
+            (
+                "TASK_CARD_DESCRIPTION",
+                task_summary::card_text(self.file).unwrap_or_else(|| field("description")),
+            ),
+            ("TASK_DOCUMENT_LINKS", task_documents::links(self.file)?),
             ("TASK_CARD_CRITERIA", criteria),
         ]);
         let text = document::readme(self.file, &layout.readme_template, values)?;
@@ -7558,7 +7412,7 @@ impl<'a> TaskDoc<'a> {
         if !self.folder() {
             return Ok(());
         }
-        for (key, name) in layout().document_files() {
+        for (key, name) in task_documents::hashed(self.file)? {
             self.put(key, &self.part_hash(name)?)?;
         }
         Ok(())
@@ -7767,7 +7621,7 @@ pub(crate) fn split_task_text(content: &str) -> Vec<(String, String)> {
     let layout = layout();
     let file_of = |heading: &str| -> Option<&str> {
         match heading {
-            "Ler" | "Mudar" | "Passos" => Some(&layout.execution),
+            "Ler" | "Mudar" | task_documents::DECISIONS | "Passos" => Some(&layout.execution),
             "Baseline" | "Verificação" | "Evidências" => Some(&layout.verification),
             "Concluída quando" => Some(&layout.criteria),
             _ if heading == layout.executive_heading => Some(&layout.executive),
@@ -9189,10 +9043,10 @@ fn verify_evidence_name<'a>(line: &'a str, from_verify: &str) -> Option<&'a str>
 
 /// Tipos de evidência e o rótulo da "Verificação" lidos de `config/tasks.yml`.
 pub(super) struct EvidenceKinds {
-    automatic: String,
+    pub(crate) automatic: String,
     manual: String,
     label: String,
-    from_verify: String,
+    pub(crate) from_verify: String,
     diff: String,
     print: String,
 }
@@ -11087,10 +10941,10 @@ pub(crate) fn falha_problems(entries: &[EvidenceEntry]) -> (Vec<String>, Vec<Str
 }
 
 pub(crate) struct EvidenceEntry {
-    name: String,
-    kind: String,
-    rest: String,
-    fields: HashMap<String, String>,
+    pub(crate) name: String,
+    pub(crate) kind: String,
+    pub(crate) rest: String,
+    pub(crate) fields: HashMap<String, String>,
 }
 
 /// Decisões do usuário por arquivo; um arquivo desconhecido ou com duas decisões é recusado.

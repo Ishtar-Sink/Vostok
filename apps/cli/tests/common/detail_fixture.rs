@@ -2,7 +2,7 @@
 //! plano de extensão, com os helpers de `tests/plan.rs`.
 
 use super::approval::approve_shown;
-use super::Project;
+use super::{task_format, Project};
 
 pub const FACTS_HEADER: &str = "| ID | Arquivos a criar | Arquivos a alterar | Contrato público | Inferência | Risco alto |\n|---|---|---|---|---|---|";
 
@@ -90,8 +90,8 @@ pub fn six_task_project() -> Project {
     project
 }
 
-/// Spec aprovada com um plano de duas tarefas sem dependência, criadas e sem detalhe.
-pub fn two_roots_project() -> Project {
+/// Spec aprovada com um plano pontuado de duas tarefas sem dependência, ainda por criar.
+pub fn two_roots_plan() -> Project {
     let project = Project::new();
     let rows = [
         task_row("TASK-01", "-", "RF-01, CT-01"),
@@ -105,11 +105,24 @@ pub fn two_roots_project() -> Project {
         &profile_plan(&rows, &facts(&["TASK-01", "TASK-02"])),
     );
     score(&project);
+    project
+}
+
+/// Plano de duas tarefas sem dependência, criadas e sem detalhe.
+pub fn two_roots_project() -> Project {
+    let project = two_roots_plan();
     create_tasks(&project);
     project
 }
 
+/// Cria as tarefas no formato 1, o dos testes anteriores ao resumo.
 pub fn create_tasks(project: &Project) {
+    task_format::legacy_templates(project);
+    create_current_tasks(project);
+}
+
+/// Cria as tarefas no formato dos templates do pacote.
+pub fn create_current_tasks(project: &Project) {
     approve_shown(
         project,
         &["plan", "validate", "SPEC-001"],
@@ -202,6 +215,10 @@ pub fn fill_task(project: &Project, id: &str, covers: &str) {
             "TASK_CHANGE",
             "- `novo.txt` (criar): arquivo novo.".to_string(),
         ),
+        (
+            "TASK_DECISIONS",
+            "| Decisão | Motivo |\n|---|---|\n| Um arquivo | Basta |".to_string(),
+        ),
         ("TASK_STEPS", "1. Crie o arquivo.".to_string()),
         ("TASK_BASELINE", "- `true`".to_string()),
         ("TASK_VERIFY", "```bash\ntrue\n```".to_string()),
@@ -212,6 +229,10 @@ pub fn fill_task(project: &Project, id: &str, covers: &str) {
         ),
         ("TASK_EXECUTIVE", "Resumo.".to_string()),
         ("TASK_TECHNICAL", "Detalhes.".to_string()),
+        (
+            "TASK_SUMMARY",
+            "o arquivo novo passa a existir.".to_string(),
+        ),
     ];
     for entry in std::fs::read_dir(&dir).unwrap() {
         let path = entry.unwrap().path();

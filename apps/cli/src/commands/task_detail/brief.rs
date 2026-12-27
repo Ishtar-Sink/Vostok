@@ -6,7 +6,7 @@ use std::path::Path;
 use anyhow::{bail, Result};
 
 use super::{
-    dependencies_with_status, id_list, joined, personas_and_model, task_path, CONTEXT_COMMAND,
+    dependencies_with_status, id_list, joined, lean, personas_and_model, task_path, CONTEXT_COMMAND,
 };
 use crate::commands::task::{layout, Tasks};
 use crate::harness::Harness;
@@ -46,7 +46,7 @@ pub(super) fn run(tasks: &Tasks, spec: &str, task: &str, parte: Option<u32>) -> 
     let mut blocks = vec![header(tasks, spec, task, &file, &title)?];
     blocks.push(ids_block(&rows));
     blocks.push(contracts_block(&spec_text));
-    blocks.extend(dependency_blocks(tasks, spec, &file));
+    blocks.extend(dependency_blocks(tasks, spec, &file)?);
     blocks.push(snippets_block(
         &tasks.harness,
         &citations,
@@ -63,7 +63,7 @@ pub(super) fn run(tasks: &Tasks, spec: &str, task: &str, parte: Option<u32>) -> 
     )
 }
 
-fn spec_text(harness: &Harness, spec: &str) -> Result<String> {
+pub(crate) fn spec_text(harness: &Harness, spec: &str) -> Result<String> {
     let files = crate::commands::project::spec_files(harness, spec)?;
     match files.first() {
         Some(file) => Ok(fs::read_to_string(file)?),
@@ -98,13 +98,14 @@ pub(super) fn header(
         KEY_TASKS_PER_SUBAGENT,
         DEFAULT_TASKS_PER_SUBAGENT,
     );
+    let limits = lean::limits_block(file)?;
     Ok(format!(
-        "{title}\nTarefa: {task} ({profile})\nPersonas: {personas}\nModelo do detalhamento: {model}\nContexto: {context}\nTarefas por subagente de passada única: {per_subagent}\nComando de contexto: {CONTEXT_COMMAND}\n\n"
+        "{title}\nTarefa: {task} ({profile})\nPersonas: {personas}\nModelo do detalhamento: {model}\nContexto: {context}\nTarefas por subagente de passada única: {per_subagent}\nComando de contexto: {CONTEXT_COMMAND}\n\n{limits}"
     ))
 }
 
 /// Primeira linha da spec que começa com `| {id} |`, para cada ID coberto, na ordem.
-fn covered_rows(spec_text: &str, covers: &[String]) -> Vec<String> {
+pub(crate) fn covered_rows(spec_text: &str, covers: &[String]) -> Vec<String> {
     covers
         .iter()
         .filter_map(|id| {
@@ -132,7 +133,7 @@ fn contracts_block(spec_text: &str) -> String {
     format!("## {CONTRACTS_SECTION}\n\n{body}\n\n")
 }
 
-fn dependency_blocks(tasks: &Tasks, spec: &str, file: &Path) -> Vec<String> {
+fn dependency_blocks(tasks: &Tasks, spec: &str, file: &Path) -> Result<Vec<String>> {
     let dir = tasks.tasks_root.join(spec);
     let done: Vec<String> = dependencies_with_status(&dir, file)
         .into_iter()
@@ -140,14 +141,18 @@ fn dependency_blocks(tasks: &Tasks, spec: &str, file: &Path) -> Vec<String> {
         .map(|(id, _)| id)
         .collect();
     if done.is_empty() {
-        return vec!["## Dependências\n\nNenhuma dependência concluída.\n\n".to_string()];
+        return Ok(vec![
+            "## Dependências\n\nNenhuma dependência concluída.\n\n".to_string(),
+        ]);
     }
     let mut blocks = vec!["## Dependências\n\n".to_string()];
     for id in done {
-        let text = technical_text(&task_path(&dir, &id));
-        blocks.push(format!("### {id}\n{}\n\n", dependency_summary(&text)));
+        let path = task_path(&dir, &id);
+        let text = lean::dependency_context(&tasks.harness, &path)?
+            .unwrap_or_else(|| dependency_summary(&technical_text(&path)));
+        blocks.push(format!("### {id}\n{text}\n\n"));
     }
-    blocks
+    Ok(blocks)
 }
 
 fn technical_text(path: &Path) -> String {

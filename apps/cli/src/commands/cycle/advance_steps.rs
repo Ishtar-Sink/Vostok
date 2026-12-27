@@ -8,7 +8,8 @@ use anyhow::{Context, Result};
 use super::advance::Run;
 use super::outcome::StopKind;
 use super::proof::{Marking, PendingCriterion};
-use crate::commands::review::{change_paths_of, diff_reviews, matching, review_maps};
+use crate::commands::review::{change_paths_of, diff_reviews, matching};
+use crate::commands::review_code::{other_reviewers, Pending};
 use crate::commands::spec::evidence_review;
 use crate::commands::task::{is_task_folder, rejected_of, status_of, TaskDoc, Tasks};
 use crate::support::config_get;
@@ -288,6 +289,17 @@ pub(super) fn criteria_stop(call: &Call, problem: &Problem, marking: &Marking) -
     call.stop(StopKind::Agent, &reason, &next)
 }
 
+/// Parada pela revisão do código, com o mesmo motivo do fechamento da onda.
+pub(super) fn code_stop(call: &Call, pending: &Pending) -> Stop {
+    let kind = if pending.is_for_user() {
+        StopKind::User
+    } else {
+        StopKind::Agent
+    };
+    let reason = format!("revisão do código: {}", pending.reason);
+    call.stop(kind, &reason, &format!("{}; {{again}}", pending.next))
+}
+
 /// Persona `before_done` que cobre a diff e ainda não tem rodada gravada.
 pub(super) fn before_done_stop(call: &Call) -> Result<Option<Stop>> {
     if !is_task_folder(call.file) {
@@ -299,8 +311,7 @@ pub(super) fn before_done_stop(call: &Call) -> Result<Option<Stop>> {
         .into_iter()
         .map(|review| review.persona)
         .collect();
-    let persona = review_maps(harness)?
-        .diff_reviewers
+    let persona = other_reviewers(harness, call.file)?
         .into_iter()
         .find(|reviewer| {
             reviewer.momento == BEFORE_DONE

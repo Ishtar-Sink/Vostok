@@ -5,6 +5,7 @@ use serde_json::json;
 
 use super::outcome::{Exit, Outcome, StopKind, TaskResult};
 use super::wave_close::{Closing, Item, Verdict};
+use crate::commands::review_code::Pending;
 use crate::commands::task::escape_pipes;
 
 const RESULT_OUT: &str = "fora";
@@ -16,6 +17,7 @@ pub(super) const STOP_USER: &str = "onda {wave}: decisão do usuário em {ids}";
 const STOP_NONE_RUNNING: &str = "nenhuma tarefa da onda {wave} está em execução";
 const NEXT_NONE_RUNNING: &str = "iniciar as tarefas da onda (vostok task wave show {spec} {wave})";
 const NEXT_FIX: &str = "corrigir o que a verificação de {ids} apontou (vostok task check {spec} <TASK>) e rodar de novo vostok task wave close {spec} {wave}";
+const NEXT_REVIEW: &str = "{next}; depois, vostok task wave close {spec} {wave}";
 const NEXT_PERSONAS: &str = "disparar as personas after_check da tabela (vostok review brief diff {spec} <TASK> --persona <nome> --rodada 1) e seguir a skill execute-task";
 const NEXT_CONFIRM: &str =
     "pedir ao usuário a conferência das evidências de {ids} (vostok task reviews {spec})";
@@ -24,6 +26,7 @@ const NEXT_FINISH: &str =
 const REASON_CHECK: &str = "verificação falhou; ver vostok task check {spec} {task}";
 const REASON_EVIDENCE: &str =
     "evidências antecipadas com erro; ver vostok task evidence {spec} {task} --antecipada";
+const REASON_REVIEW: &str = "revisão do código: {reason}";
 const REASON_PERSONAS: &str = "personas after_check a disparar: {names}";
 const REASON_PENDING: &str = "evidências a conferir: {ids}";
 
@@ -56,13 +59,16 @@ fn reason_of(closing: &Closing, item: &Item) -> Option<String> {
         Verdict::Outside(text) => Some(text.clone()),
         Verdict::CheckFailed => Some(fill_task(REASON_CHECK, closing, item)),
         Verdict::EvidenceFailed => Some(fill_task(REASON_EVIDENCE, closing, item)),
+        Verdict::ReviewPending(pending) => Some(REASON_REVIEW.replace("{reason}", &pending.reason)),
         Verdict::Generated => generated_reason(closing, item),
     }
 }
 
 fn stop_of(item: &Item) -> Option<StopKind> {
-    match item.verdict {
+    match &item.verdict {
         Verdict::CheckFailed | Verdict::EvidenceFailed => Some(StopKind::Agent),
+        Verdict::ReviewPending(pending) if pending.is_for_user() => Some(StopKind::User),
+        Verdict::ReviewPending(_) => Some(StopKind::Agent),
         Verdict::Generated if !item.personas.is_empty() => Some(StopKind::Agent),
         Verdict::Generated if !item.pending.is_empty() => Some(StopKind::User),
         _ => None,
@@ -100,12 +106,29 @@ fn ids_where(closing: &Closing, keep: impl Fn(&Item) -> bool) -> Vec<&str> {
         .collect()
 }
 
+/// Pendência da revisão do código que abre o próximo passo: a do agente vem antes da do usuário.
+fn next_review(closing: &Closing) -> Option<&Pending> {
+    let pending: Vec<&Pending> = closing
+        .items
+        .iter()
+        .filter_map(|item| match &item.verdict {
+            Verdict::ReviewPending(pending) => Some(pending),
+            _ => None,
+        })
+        .collect();
+    let of_agent = pending.iter().find(|pending| !pending.is_for_user());
+    of_agent.or(pending.first()).copied()
+}
+
 fn next_step(closing: &Closing) -> String {
     let failed = ids_where(closing, |item| {
         matches!(item.verdict, Verdict::CheckFailed | Verdict::EvidenceFailed)
     });
     if !failed.is_empty() {
         return fill(NEXT_FIX, closing, &failed).replace("<TASK>", failed[0]);
+    }
+    if let Some(pending) = next_review(closing) {
+        return fill(NEXT_REVIEW, closing, &[]).replace("{next}", &pending.next);
     }
     if closing.items.iter().any(|item| !item.personas.is_empty()) {
         return fill(NEXT_PERSONAS, closing, &[]);
@@ -165,6 +188,11 @@ fn persona_table(closing: &Closing) -> String {
     text
 }
 
+fn notices(closing: &Closing) -> Vec<&str> {
+    let items = closing.items.iter();
+    items.filter_map(|item| item.notice.as_deref()).collect()
+}
+
 fn render(closing: &Closing) -> String {
     let mut blocks = vec![
         format!(
@@ -173,6 +201,10 @@ fn render(closing: &Closing) -> String {
         ),
         task_table(closing),
     ];
+    let notices = notices(closing);
+    if !notices.is_empty() {
+        blocks.push(format!("{}\n", notices.join("\n")));
+    }
     if closing.items.iter().any(|item| !item.personas.is_empty()) {
         blocks.push(persona_table(closing));
     }
@@ -189,7 +221,12 @@ fn extra(closing: &Closing) -> serde_json::Value {
             })
         })
         .collect();
-    json!({"onda": closing.wave, "personas": personas})
+    let mut value = json!({"onda": closing.wave, "personas": personas});
+    let notices = notices(closing);
+    if !notices.is_empty() {
+        value["avisos"] = json!(notices);
+    }
+    value
 }
 
 pub(super) fn emit(closing: &Closing, json: bool) -> Result<()> {

@@ -8,6 +8,7 @@ use anyhow::{bail, Context, Result};
 
 use crate::commands::quick::{document, task_ref};
 use crate::commands::task::{init_layout, layout, task_template_dir, write, TaskDoc};
+use crate::commands::task_documents;
 use crate::harness::Harness;
 use crate::support::{clean_title, config_get, config_list, config_set, render, yaml_escape};
 
@@ -49,28 +50,19 @@ fn read_templates(harness: &Harness) -> Result<Vec<(String, String)>> {
     let dir = harness
         .path("templates")?
         .join(task_template_dir(&harness.config_file("tasks.yml")));
-    let layout = layout();
-    [
-        &layout.state,
-        &layout.record,
-        &layout.execution,
-        &layout.verification,
-        &layout.criteria,
-        &layout.executive,
-        &layout.technical,
-    ]
-    .into_iter()
-    .map(|name| {
-        let path = dir.join(name.to_lowercase());
-        let text = fs::read_to_string(&path).with_context(|| {
-            format!(
-                "template não encontrado: {}; rode: vostok update",
-                path.display()
-            )
-        })?;
-        Ok((name.clone(), text))
-    })
-    .collect()
+    task_documents::template_names(&dir)?
+        .into_iter()
+        .map(|name| {
+            let path = dir.join(name.to_lowercase());
+            let text = fs::read_to_string(&path).with_context(|| {
+                format!(
+                    "template não encontrado: {}; rode: vostok update",
+                    path.display()
+                )
+            })?;
+            Ok((name, text))
+        })
+        .collect()
 }
 
 fn quick_numbers(dir: &Path) -> Vec<u64> {

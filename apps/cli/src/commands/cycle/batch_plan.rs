@@ -47,15 +47,11 @@ fn decision_of(tasks: &Tasks, file: &Path) -> Result<Decision> {
     if !tasks.reviewing_status(file) {
         return Ok(Decision::Outside);
     }
-    let kinds = tasks.review_kinds();
     let (mut rejected, mut pending) = (Vec::new(), Vec::new());
     for (index, state) in tasks.evidence_review_list(file)?.iter().enumerate() {
-        if !kinds.contains(&state.kind) {
-            continue;
-        }
         let id = format!("EV-{:02}", index + 1);
         match state.status {
-            "conferida" | "não gerada" => {}
+            "conferida" | "não gerada" | "sem aval" => {}
             "recusada" => rejected.push(id),
             _ => pending.push(id),
         }

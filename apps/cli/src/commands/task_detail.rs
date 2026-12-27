@@ -2,9 +2,11 @@
 
 pub(crate) mod autonomy;
 mod brief;
+pub(crate) mod lean;
 mod quick_brief;
 mod record;
 
+pub(crate) use brief::{covered_rows, spec_text};
 pub(crate) use record::record_one;
 
 use std::collections::HashSet;
@@ -13,8 +15,9 @@ use std::path::{Path, PathBuf};
 
 use anyhow::{bail, Result};
 
-use super::task::{is_task_folder, layout, status_of, task_entries, task_id_of, TaskDoc, Tasks};
+use super::task::{is_task_folder, status_of, task_entries, task_id_of, TaskDoc, Tasks};
 use super::task_cancel::{cancelled_status, is_closed};
+use super::task_documents;
 use crate::commands::quick::{detailing, task_ref};
 use crate::harness::Harness;
 use crate::models::PROFILES;
@@ -271,18 +274,13 @@ fn detail_text(file: &Path) -> String {
     if !is_task_folder(file) {
         return fs::read_to_string(file).unwrap_or_default();
     }
-    let names = layout();
-    [
-        &names.execution,
-        &names.verification,
-        &names.criteria,
-        &names.executive,
-        &names.technical,
-    ]
-    .iter()
-    .map(|name| fs::read_to_string(file.join(name)).unwrap_or_default())
-    .collect::<Vec<_>>()
-    .join("\n")
+    // O formato inválido é recusado pela validação; aqui, só não há texto a detalhar.
+    task_documents::detail_files(file)
+        .unwrap_or_default()
+        .iter()
+        .map(|name| fs::read_to_string(file.join(name)).unwrap_or_default())
+        .collect::<Vec<_>>()
+        .join("\n")
 }
 
 /// Tarefa pendente que ainda tem variáveis do template sem preencher.

@@ -8,12 +8,13 @@ use clap::Parser;
 use serde_json::json;
 
 use super::advance_steps::{
-    before_done_stop, criteria_lines, criteria_stop, step, vostok, Call, Problem, Step, Stop,
-    CRITERIA,
+    before_done_stop, code_stop, criteria_lines, criteria_stop, step, vostok, Call, Problem, Step,
+    Stop, CRITERIA,
 };
 use super::next;
 use super::outcome::{Exit, Outcome, StopKind, TaskResult};
 use super::proof::{mark_proven, Marking, PendingCriterion};
+use crate::commands::review_code;
 use crate::commands::task::{rejected_of, status_of, TaskDoc, Tasks};
 use crate::commands::task_detail::is_to_detail;
 use crate::harness::Harness;
@@ -49,6 +50,8 @@ pub(crate) struct Advanced {
     pub task: TaskResult,
     pub next: String,
     pub criteria: Vec<PendingCriterion>,
+    /// Aviso da revisão do código que não rodou por falta de diff.
+    pub notice: Option<String>,
 }
 
 /// Avança uma tarefa até a conclusão ou até a primeira parada.
@@ -151,6 +154,7 @@ fn advanced(
         task,
         next,
         criteria,
+        notice: None,
     }
 }
 
@@ -191,6 +195,17 @@ fn first_stop(call: &Call, marking: &mut Option<Marking>) -> Result<Option<Stop>
 }
 
 fn finalize(call: &Call) -> Result<Advanced> {
+    let harness = &call.tasks.harness;
+    let notice = review_code::notice(harness, call.spec, call.task)?;
+    if let Some(pending) = review_code::pending(harness, call.spec, call.task)? {
+        let stop = Some(code_stop(call, &pending));
+        return Ok(advanced(call, RESULT_STOPPED, stop, Vec::new()));
+    }
+    let result = run_steps(call)?;
+    Ok(Advanced { notice, ..result })
+}
+
+fn run_steps(call: &Call) -> Result<Advanced> {
     let mut marking = None;
     let mut stop = first_stop(call, &mut marking)?;
     if stop.is_none() {
@@ -256,6 +271,9 @@ fn outcome_of(advanced: &Advanced) -> Outcome {
 fn emit(call: &Call, advanced: &Advanced, json: bool) -> Result<()> {
     let outcome = outcome_of(advanced);
     if !json {
+        if let Some(notice) = &advanced.notice {
+            println!("{notice}");
+        }
         for line in criteria_lines(call, &advanced.criteria) {
             println!("{line}");
         }
@@ -268,6 +286,9 @@ fn emit(call: &Call, advanced: &Advanced, json: bool) -> Result<()> {
         .map(|item| json!({"numero": item.number, "ligado": item.linked, "motivo": item.reason}))
         .collect();
     value["criterios"] = json!(criteria);
+    if let Some(notice) = &advanced.notice {
+        value["avisos"] = json!([notice]);
+    }
     println!("{}", serde_json::to_string_pretty(&value)?);
     match outcome.code() {
         0 => Ok(()),

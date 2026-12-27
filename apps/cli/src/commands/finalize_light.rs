@@ -75,7 +75,7 @@ pub(crate) fn open_quick(harness: Harness, id: &str) -> Result<Finalization> {
             tasks_dir.display()
         );
     }
-    let task = load_task_folder(tasks_dir.clone(), &files);
+    let task = load_task_folder(tasks_dir.clone(), &files)?;
     let done = config_get(&config, "status.done")?;
     let status = task.status();
     if status != done {

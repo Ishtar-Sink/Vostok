@@ -285,7 +285,7 @@ impl Specs {
     }
 
     /// Diretório do projeto (`paths.root`), normalizado como o `cd ... && pwd` dos scripts.
-    fn project_root(&self) -> Result<PathBuf> {
+    pub(crate) fn project_root(&self) -> Result<PathBuf> {
         Ok(normalize_lexically(&self.harness.path("root")?))
     }
 }
@@ -2043,11 +2043,11 @@ pub(crate) enum Step {
 }
 
 /// Uma tarefa da spec, só com o que o `next` precisa para escolher o portão.
-struct TaskGate {
-    id: String,
-    status: String,
-    closes_after: Vec<String>,
-    wave: usize,
+pub(crate) struct TaskGate {
+    pub(crate) id: String,
+    pub(crate) status: String,
+    pub(crate) closes_after: Vec<String>,
+    pub(crate) wave: usize,
 }
 
 /// Calcula o próximo portão da spec sob o aval, só lendo arquivos.
@@ -2100,7 +2100,7 @@ pub(crate) fn next_gate(specs: &Specs, spec_id: &str) -> Result<Step> {
         return Ok(spec_gate(skill));
     }
     if status == specs.status("planned")? {
-        return task_gate(specs, spec_id);
+        return crate::commands::spec_ready::next_or(specs, spec_id, task_gate);
     }
     Ok(Step::Stop(format!(
         "a {spec_id} está em {status}; nada a avançar sozinho"
@@ -2126,7 +2126,7 @@ fn task_ids(file: &Path, key: &str) -> Vec<String> {
 }
 
 /// Tarefas da spec em ordem de ID, com a onda do estado ou, sem ela, a calculada pelas dependências.
-fn spec_tasks(harness: &Harness, spec_id: &str) -> Result<Vec<TaskGate>> {
+pub(crate) fn spec_tasks(harness: &Harness, spec_id: &str) -> Result<Vec<TaskGate>> {
     let dir = harness.path("tasks")?.join(spec_id);
     if !dir.is_dir() {
         return Ok(Vec::new());
@@ -2276,15 +2276,8 @@ fn task_gate(specs: &Specs, spec_id: &str) -> Result<Step> {
                 (task.status == executed || task.status == validating)
                     && task.closes_after.iter().all(closed_id)
             }) {
-                let reason = if task.status == validating {
-                    format!("a {} está em validação; a finalização é retomada", task.id)
-                } else {
-                    format!("a {} foi executada", task.id)
-                };
-                break 'waves Step::Gate {
-                    next: format!("finish-task {spec_id} {}", task.id),
-                    reason,
-                };
+                let retaken = task.status == validating;
+                break 'waves crate::commands::spec_ready::finish_gate(spec_id, &task.id, retaken);
             }
             let awaiting_ids = ids_with(&awaiting);
             let by_coordinator = evidence_review(harness) == "coordenador";

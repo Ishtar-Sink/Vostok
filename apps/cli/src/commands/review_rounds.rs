@@ -18,6 +18,8 @@ use crate::support::{
 };
 
 const MAX_ROUNDS: u32 = 5;
+/// Revisões ligadas quando a chave não está no `main.yml`.
+const ON_BY_DEFAULT: [&str; 2] = ["task", "code"];
 const DEFAULT_ROUNDS: u32 = 1;
 const SPEC_FLOW: &str = "spec";
 const PLAN_FLOW: &str = "plan";
@@ -77,13 +79,13 @@ pub(crate) fn rounds(harness: &Harness, flow: &str) -> Result<u32> {
     }
 }
 
-/// Ausente ou vazia: só a revisão de task fica ligada; true liga; false desliga; outro valor é recusado.
+/// Ausente ou vazia vale o padrão de `ON_BY_DEFAULT`; true liga; false desliga; outro valor é recusado.
 pub(crate) fn enabled(harness: &Harness, flow: &str) -> Result<bool> {
     let key = format!("review.{flow}");
     match config_get(&harness.config_file("main.yml"), &key) {
-        Err(_) => Ok(flow == "task"),
+        Err(_) => Ok(ON_BY_DEFAULT.contains(&flow)),
         Ok(value) => match value.as_str() {
-            "" => Ok(flow == "task"),
+            "" => Ok(ON_BY_DEFAULT.contains(&flow)),
             "true" => Ok(true),
             "false" => Ok(false),
             other => {

@@ -10,7 +10,7 @@ use super::{rule, store};
 use crate::changes;
 use crate::commands::quick::task_ref::{folder_of, is_quick_id, joined};
 use crate::commands::quick::PROMOTED_STATUS;
-use crate::commands::{review, spec, task, task_cancel, task_detail};
+use crate::commands::{review, spec, task, task_cancel, task_detail, task_holds};
 use crate::harness::Harness;
 use crate::support::config_get;
 
@@ -195,6 +195,19 @@ fn done_step(harness: &Harness, spec: &str, task: &str) -> Result<Step> {
     Ok(gate(COMMIT_GATE, spec, task, reason))
 }
 
+/// Parada da conferência; a tarefa do fluxo novo diz quais evidências faltam.
+fn review_stop(harness: &Harness, spec: &str, task: &str) -> Result<Step> {
+    let reason = format!("a {task} espera a conferência das evidências pelo usuário");
+    if !task_holds::is_new_flow(harness, spec, task)? {
+        return Ok(Step::Stop(reason));
+    }
+    let prints = task_holds::pending_prints(harness, spec, task)?;
+    Ok(Step::Stop(match prints.is_empty() {
+        true => reason,
+        false => format!("{reason}: {}", prints.join(", ")),
+    }))
+}
+
 pub fn next(harness: &Harness, spec_id: &str, task: &str) -> Result<Step> {
     let state = standing(harness, spec_id, task)?;
     if state != Standing::Active {
@@ -209,7 +222,11 @@ pub fn next(harness: &Harness, spec_id: &str, task: &str) -> Result<Step> {
             Some(step) => step,
             None => skill("approve-task"),
         },
-        Some("approved" | "queued") => skill("execute-task"),
+        Some("approved") => match task_holds::file_hold(harness, spec_id, task)? {
+            Some(hold) => Step::Stop(format!("a {task} {}", hold.reason())),
+            None => skill("execute-task"),
+        },
+        Some("queued") => skill("execute-task"),
         Some("in_progress") => {
             Step::Stop(format!("a {task} está em {status}; nada a avançar sozinho"))
         }
@@ -217,9 +234,7 @@ pub fn next(harness: &Harness, spec_id: &str, task: &str) -> Result<Step> {
         Some("awaiting_review") if spec::evidence_review(harness) == COORDINATOR_REVIEW => {
             skill("finish-task")
         }
-        Some("awaiting_review") => Step::Stop(format!(
-            "a {task} espera a conferência das evidências pelo usuário"
-        )),
+        Some("awaiting_review") => review_stop(harness, spec_id, task)?,
         Some(_) => done_step(harness, spec_id, task)?,
         None => Step::Stop(format!("a {task} tem status desconhecido: \"{status}\"")),
     };

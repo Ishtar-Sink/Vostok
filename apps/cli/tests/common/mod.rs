@@ -6,6 +6,7 @@ pub mod advancing;
 pub mod approval;
 pub mod cancel_fixture;
 pub mod closing;
+pub mod code_review;
 pub mod detail_fixture;
 pub mod finalize_light;
 pub mod github;
@@ -20,6 +21,7 @@ pub mod questions;
 pub mod reports;
 pub mod spec_fixture;
 pub mod spec_steps;
+pub mod task_format;
 
 use std::path::{Path, PathBuf};
 

@@ -6,7 +6,8 @@ use anyhow::{Context, Result};
 
 use super::wave_close_out;
 use super::wave_plan::{self, OutKind, Row};
-use crate::commands::review::{change_paths_of, pattern_matches, review_maps};
+use crate::commands::review::{change_paths_of, pattern_matches};
+use crate::commands::review_code::{self, Pending};
 use crate::commands::task::{status_of, Tasks};
 use crate::harness::Harness;
 
@@ -19,6 +20,7 @@ const REASON_NOT_RUNNING: &str = "status {status} fora da execução";
 pub(super) enum Verdict {
     Outside(String),
     CheckFailed,
+    ReviewPending(Pending),
     EvidenceFailed,
     Generated,
 }
@@ -34,6 +36,7 @@ pub(super) struct Item {
     pub verdict: Verdict,
     pub personas: Vec<Persona>,
     pub pending: Vec<String>,
+    pub notice: Option<String>,
 }
 
 pub(super) struct Closing {
@@ -76,8 +79,7 @@ fn pending_ids(stdout: &str) -> Vec<String> {
 
 fn personas_of(tasks: &Tasks, spec: &str, task: &str) -> Result<Vec<Persona>> {
     let paths = change_paths_of(&tasks.harness, spec, task)?;
-    let personas = review_maps(&tasks.harness)?
-        .diff_reviewers
+    let personas = review_code::other_reviewers(&tasks.harness, &tasks.find_task(spec, task)?)?
         .into_iter()
         .filter(|reviewer| reviewer.momento == AFTER_CHECK)
         .filter(|reviewer| {
@@ -108,6 +110,7 @@ fn item(row: &Row, verdict: Verdict) -> Item {
         verdict,
         personas: Vec::new(),
         pending: Vec::new(),
+        notice: None,
     }
 }
 
@@ -125,16 +128,24 @@ fn close_task(tasks: &Tasks, spec: &str, row: &Row) -> Result<Item> {
     if !checked {
         return Ok(item(row, Verdict::CheckFailed));
     }
+    if let Some(pending) = review_code::pending(&tasks.harness, spec, &row.id)? {
+        return Ok(item(row, Verdict::ReviewPending(pending)));
+    }
+    let notice = review_code::notice(&tasks.harness, spec, &row.id)?;
     let personas = personas_of(tasks, spec, &row.id)?;
     let (generated, stdout) = call(&["task", "evidence", spec, &row.id, "--antecipada"])?;
     if !generated {
-        return Ok(item(row, Verdict::EvidenceFailed));
+        return Ok(Item {
+            notice,
+            ..item(row, Verdict::EvidenceFailed)
+        });
     }
     let status = status_of(&tasks.find_task(spec, &row.id)?);
     Ok(Item {
         status,
         personas,
         pending: pending_ids(&stdout),
+        notice,
         ..item(row, Verdict::Generated)
     })
 }

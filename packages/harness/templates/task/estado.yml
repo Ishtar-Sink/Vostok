@@ -4,6 +4,7 @@ title: "#{TASK_TITLE_YAML}"
 description: "#{TASK_DESCRIPTION_YAML}"
 profile: #{TASK_PROFILE}
 high_risk: #{TASK_HIGH_RISK}
+flow: 2
 persona: #{TASK_PERSONA}
 depends_on: [#{TASK_DEPENDS}]
 closes_after: [#{TASK_CLOSES_AFTER}]

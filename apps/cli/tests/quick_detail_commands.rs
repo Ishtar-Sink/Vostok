@@ -5,6 +5,7 @@ mod common;
 use common::advancing::{criteria, verification, PASSING, TESTS_PROOF};
 use common::cancel_fixture::read_source;
 use common::detail_fixture::{set_config, write_file};
+use common::task_format::legacy_templates;
 use common::Project;
 
 const QUICK: &str = "vostok/work/tasks/QT-001";
@@ -84,6 +85,7 @@ fn detail_rows(project: &Project) -> usize {
 
 fn new_quick(request: &str) -> Project {
     let project = Project::new();
+    legacy_templates(&project);
     set_config(&project, "evidence_review_kinds", "[]");
     write_file(&project, "a.txt", "um\n");
     write_file(&project, "src/rotulo.rs", "fn monta_rotulo() {}\n");

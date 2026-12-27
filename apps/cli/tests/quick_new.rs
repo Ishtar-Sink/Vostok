@@ -4,6 +4,7 @@ mod common;
 
 use std::fs;
 
+use common::task_format::legacy_templates;
 use common::Project;
 
 const SEQUENCES: &str = "vostok/config/sequences.yml";
@@ -88,6 +89,7 @@ fn assert_nothing_created(project: &Project, sequences: &str) {
 #[test]
 fn new_creates_the_quick_folder() {
     let project = Project::new();
+    legacy_templates(&project);
     let (code, stdout, stderr) = create(&project);
     assert_eq!(code, 0, "{stderr}");
     assert!(stdout.lines().any(|line| {

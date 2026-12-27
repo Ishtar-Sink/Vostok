@@ -13,6 +13,7 @@ use crate::commands::finalize::{
 use crate::commands::finalize_cancelled::{covers_list, requirement_map};
 use crate::commands::finalize_light;
 use crate::commands::quick::task_ref;
+use crate::commands::task_documents;
 use crate::support::{render, template_leftovers};
 
 const BUILT_BY_CLI: &str =
@@ -59,17 +60,15 @@ fn is_written(text: &str) -> bool {
             .any(|line| !line.trim().is_empty() && !is_comment(line))
 }
 
-/// Recusa a tarefa sem o texto executivo ou o técnico: a CLI só monta o que já foi escrito (CB-04).
+/// Recusa a tarefa sem os textos do formato dela: a CLI só monta o que já foi escrito (CB-04).
 pub(crate) fn check_texts(f: &Finalization) -> Result<()> {
     let files = TaskFiles::read(&f.harness.config_file("tasks.yml"));
     let mut problems = Vec::new();
     for task in &f.tasks {
         let id = task.id();
         let ids = task_ref::joined(&f.id, &id, " ");
-        for (file, text) in [
-            (&files.executive, &task.executive),
-            (&files.technical, &task.technical),
-        ] {
+        let names = task_documents::final_files(&task.path, &files)?;
+        for (file, text) in names.iter().zip([&task.executive, &task.technical]) {
             if !is_written(text) {
                 problems.push(format!(
                     "{id}: {file} não preenchido em {}; escreva-o a partir de vostok task describe {ids}",

@@ -13,6 +13,7 @@ use anyhow::{bail, Context, Result};
 use clap::Subcommand;
 
 use crate::changes::change_item;
+use crate::commands::evidence_tests::has_tests;
 use crate::commands::finalize_cancelled::{self, CancelledTask};
 use crate::commands::finalize_checks::{self, CriterionResult};
 use crate::commands::finalize_files::{copy_dir, copy_file, mkdir_p, remove_path};
@@ -23,6 +24,7 @@ use crate::commands::metrics::consumption::{self, plural};
 use crate::commands::quick::task_ref::is_quick_id;
 use crate::commands::record_time::{record_day, seconds_of};
 use crate::commands::task::{accepted_diff_name, accepted_regressions, review_kinds_of};
+use crate::commands::task_documents;
 use crate::harness::Harness;
 use crate::support::{
     config_get, config_list, frontmatter_get, frontmatter_set, markdown_section,
@@ -152,7 +154,7 @@ impl Task {
 /// Nomes dos arquivos e dos títulos da tarefa em pasta, lidos de `config/tasks.yml`.
 pub(crate) struct TaskFiles {
     pub(crate) state: String,
-    execution: String,
+    pub(crate) execution: String,
     verification: String,
     criteria: String,
     pub(crate) executive: String,
@@ -161,8 +163,8 @@ pub(crate) struct TaskFiles {
     evidence_dir: String,
     execution_section: String,
     description_section: String,
-    executive_heading: String,
-    technical_heading: String,
+    pub(crate) executive_heading: String,
+    pub(crate) technical_heading: String,
 }
 
 impl TaskFiles {
@@ -215,10 +217,10 @@ fn load_tasks(dir: &Path, files: &TaskFiles) -> Result<Vec<Task>> {
     if folders.is_empty() {
         return Ok(documents.into_iter().map(load_task_file).collect());
     }
-    Ok(folders
+    folders
         .into_iter()
         .map(|folder| load_task_folder(folder, files))
-        .collect())
+        .collect()
 }
 
 fn load_task_file(path: PathBuf) -> Task {
@@ -234,14 +236,13 @@ fn load_task_file(path: PathBuf) -> Task {
 
 /// Monta o texto da tarefa em pasta com os mesmos títulos do arquivo único, para as leituras serem
 /// iguais nos dois formatos.
-pub(crate) fn load_task_folder(folder: PathBuf, files: &TaskFiles) -> Task {
+pub(crate) fn load_task_folder(folder: PathBuf, files: &TaskFiles) -> Result<Task> {
     let part = |name: &str| {
         let text = fs::read_to_string(folder.join(name)).unwrap_or_default();
         text.trim_matches('\n').to_string()
     };
     let state_path = folder.join(&files.state);
-    let executive = part(&files.executive);
-    let technical = part(&files.technical);
+    let [executive, technical] = task_documents::final_texts(&folder, files)?;
     let title = state_field(&state_path, "title").unwrap_or_default();
     let content = format!(
         "---\n{}\n---\n\n# {}: {title}\n\n## {}\n\n{}\n\n{}\n\n{}\n\n## {}\n\n### {}\n\n{executive}\n\n### {}\n\n{technical}\n\n{}\n",
@@ -256,13 +257,13 @@ pub(crate) fn load_task_folder(folder: PathBuf, files: &TaskFiles) -> Task {
         files.technical_heading,
         part(&files.record),
     );
-    Task {
+    Ok(Task {
         path: folder,
         content,
         state: Some(state_path),
         executive,
         technical,
-    }
+    })
 }
 
 /// Valor de uma linha `chave: valor` do estado, sem aspas, como no front-matter.
@@ -501,11 +502,8 @@ impl Finalization {
 
     /// Evidências listadas em "Evidências" da tarefa: nome e tipo (automática ou manual).
     pub(crate) fn evidence_items(&self, task: &Task) -> Result<Vec<(String, String)>> {
-        Ok(self
-            .task_subsection(task, "evidence_subsection")?
-            .lines()
-            .filter_map(evidence_item)
-            .collect())
+        let evidences = self.task_subsection(task, "evidence_subsection")?;
+        Ok(evidences.lines().filter_map(evidence_item).collect())
     }
 
     /// Subitens de cada evidência de "Evidências" da tarefa, na ordem de `evidence_items`.
@@ -838,7 +836,7 @@ impl Finalization {
             push_line(out, "");
             push_line(out, &format!("- **Status:** {}", task.status()));
             if task.is_folder() {
-                self.sources_task_texts(out, task);
+                self.sources_task_texts(out, task)?;
             }
             for heading in [&record, &history] {
                 push_line(out, "");
@@ -866,25 +864,23 @@ impl Finalization {
         Ok(())
     }
 
-    /// Executivo e técnico da tarefa em pasta, com o conteúdo dos arquivos.
-    fn sources_task_texts(&self, out: &mut String, task: &Task) {
+    /// Textos da tarefa em pasta, com o conteúdo dos arquivos do formato dela.
+    fn sources_task_texts(&self, out: &mut String, task: &Task) -> Result<()> {
         let files = TaskFiles::read(&self.harness.config_file("tasks.yml"));
-        for (heading, text) in [
-            (&files.executive_heading, &task.executive),
-            (&files.technical_heading, &task.technical),
-        ] {
+        for (heading, text) in task_documents::source_texts(&task.path, &files)? {
             push_line(out, "");
             push_line(out, &format!("**{heading}**"));
             push_line(out, "");
             push_line(
                 out,
                 if text.is_empty() {
-                    "Não se aplica."
+                    NOT_APPLICABLE
                 } else {
-                    text
+                    &text
                 },
             );
         }
+        Ok(())
     }
 
     /// Ajustes de origem `revisor` no histórico da spec e no de cada tarefa.
@@ -1239,6 +1235,7 @@ impl Finalization {
                     );
                 }
             }
+            let evidences = self.task_subsection(task, "evidence_subsection")?;
             for (name, kind) in self.evidence_items(task)? {
                 match media_type(&config, &name, &mut String::new()) {
                     MediaType::Image => prints += 1,
@@ -1248,7 +1245,9 @@ impl Finalization {
                 match states.get(&name).map(String::as_str) {
                     Some("conferida") => accepted += 1,
                     Some("recusada") => refused += 1,
-                    _ if review_kinds.contains(&kind) => to_check += 1,
+                    _ if review_kinds.contains(&kind) && !has_tests(&evidences, &name) => {
+                        to_check += 1
+                    }
                     _ => not_required += 1,
                 }
             }

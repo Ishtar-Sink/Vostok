@@ -15,6 +15,7 @@ use crate::commands::plan::{plan_outdated, waves};
 use crate::commands::project::{self, ChildSpec};
 use crate::commands::review::finding_cells;
 use crate::commands::task::{evidence_review_states, ReviewState};
+use crate::commands::task_documents;
 use crate::harness::Harness;
 use crate::models;
 use crate::settings::{
@@ -23,16 +24,6 @@ use crate::settings::{
 use crate::support::{
     config_get, frontmatter_get, frontmatter_lines, markdown_table_rows, sha256_hex, yaml_unescape,
 };
-
-/// Arquivos da tarefa em pasta mostrados no painel, na ordem das abas.
-const TASK_FILES: &[&str] = &[
-    "execucao",
-    "verificacao",
-    "criterios",
-    "executivo",
-    "tecnico",
-    "registro",
-];
 
 /// Os únicos HTML que abrem na tela, e sem a origem do painel (RF-56).
 const FINAL_DOCUMENTS: &[&str] = &["executivo.html", "tecnico.html", "evidencias.html"];
@@ -603,8 +594,8 @@ impl Layout<'_> {
         let spec = safe_segment(spec)?;
         let task = safe_segment(task)?;
         let (dir, archived) = self.task_dir(spec, task)?;
-        let files: Vec<String> = TASK_FILES
-            .iter()
+        let files: Vec<String> = task_documents::panel_files(&dir)
+            .into_iter()
             .map(|name| {
                 let content =
                     fs::read_to_string(dir.join(format!("{name}.md"))).unwrap_or_default();

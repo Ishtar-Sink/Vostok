@@ -1,6 +1,11 @@
 //! Subitens novos da evidência (`Objetivo:`, `Feito:`, `Deve:`, `Falha se:` e `Bordas:`): a leitura dos itens do `Deve:` e a validação única do plano e do ajuste da tarefa (SPEC-105, RF-32, RF-33, RF-42).
 
-use crate::support::{evidence_subitem_errors, is_indented, EvidenceFields};
+use std::path::Path;
+
+use super::task::{DEFAULT_EVIDENCE_EXPECT, EVIDENCE_DEPENDS, EVIDENCE_REQUIRES, EVIDENCE_TIMEOUT};
+use crate::support::{
+    config_get, config_list, evidence_subitem_errors, is_indented, EvidenceFields,
+};
 
 pub const OBJECTIVE_FIELD: &str = "Objetivo";
 pub const DONE_FIELD: &str = "Feito";
@@ -9,6 +14,34 @@ pub const FAILS_IF_FIELD: &str = "Falha se";
 pub const EDGES_FIELD: &str = "Bordas";
 pub const MUST_MAX_ITEMS: usize = 10;
 const TEXT_FIELDS: [&str; 4] = [OBJECTIVE_FIELD, DONE_FIELD, FAILS_IF_FIELD, EDGES_FIELD];
+
+/// Subitens das evidências; sem `evidence_fields` na configuração, só o formato é conferido.
+/// O subitem do texto esperado vale mesmo sem estar em `evidence_optional_fields`, que o
+/// `vostok update` não completa em projetos antigos.
+pub(crate) fn fields_of(tasks_yml: &Path) -> Option<EvidenceFields> {
+    let required = config_list(tasks_yml, "evidence_fields").ok()?;
+    let mut optional = config_list(tasks_yml, "evidence_optional_fields").unwrap_or_default();
+    let expect = config_get(tasks_yml, "evidence_expect_field")
+        .unwrap_or_else(|_| DEFAULT_EVIDENCE_EXPECT.to_string());
+    for field in [
+        expect.as_str(),
+        EVIDENCE_REQUIRES,
+        EVIDENCE_TIMEOUT,
+        EVIDENCE_DEPENDS,
+    ] {
+        if !optional.iter().any(|known| known == field) {
+            optional.push(field.to_string());
+        }
+    }
+    Some(EvidenceFields { required, optional })
+}
+
+/// Campo e limite do título das evidências; sem as chaves (projeto antigo) não há limite.
+pub(crate) fn title_of(tasks_yml: &Path) -> Option<(String, usize)> {
+    let field = config_get(tasks_yml, "evidence_title_field").ok()?;
+    let max = config_get(tasks_yml, "evidence_title_max").ok()?;
+    Some((field, max.trim().parse().ok()?))
+}
 
 /// Texto depois de `  - Deve:` na própria linha, aparado; `None` se a linha não abre um `Deve:`.
 fn must_text(line: &str) -> Option<&str> {

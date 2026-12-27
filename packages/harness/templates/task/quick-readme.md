@@ -18,8 +18,7 @@ Arquivo gerado pelo vostok a cada mudança de estado; edite só o texto de "Pedi
 - [Execução](execucao.md): o que ler, mudar e os passos.
 - [Verificação](verificacao.md): baseline, comandos e evidências.
 - [Critérios](criterios.md): quando a tarefa está concluída.
-- [Resumo executivo](executivo.md)
-- [Detalhes técnicos](tecnico.md)
+#{TASK_DOCUMENT_LINKS}
 - [Registro](registro.md): etapas da execução e histórico de ajustes.
 
 ## Card

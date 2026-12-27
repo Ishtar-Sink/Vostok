@@ -106,11 +106,22 @@ fn criteria_block(tasks: &Tasks, run: &Run, advancing: &Advancing, item: &Item) 
     text
 }
 
+fn notices(advancing: &Advancing) -> Vec<&str> {
+    let items = advancing.items.iter();
+    items
+        .filter_map(|item| item.advanced.notice.as_deref())
+        .collect()
+}
+
 fn render(tasks: &Tasks, run: &Run, advancing: &Advancing) -> String {
     let mut blocks = vec![
         format!("{}\n", fill(HEADER, advancing, &[])),
         task_table(advancing),
     ];
+    let notices = notices(advancing);
+    if !notices.is_empty() {
+        blocks.push(format!("{}\n", notices.join("\n")));
+    }
     if stopped_items(advancing, StopKind::User).next().is_some() {
         blocks.push(decisions_table(advancing));
     }
@@ -146,7 +157,12 @@ fn extra(advancing: &Advancing) -> serde_json::Value {
             })
         })
         .collect();
-    json!({"onda": advancing.wave, "decisoes": decisions, "criterios": criteria})
+    let mut value = json!({"onda": advancing.wave, "decisoes": decisions, "criterios": criteria});
+    let notices = notices(advancing);
+    if !notices.is_empty() {
+        value["avisos"] = json!(notices);
+    }
+    value
 }
 
 pub(super) fn emit(tasks: &Tasks, run: &Run, advancing: &Advancing, json: bool) -> Result<()> {

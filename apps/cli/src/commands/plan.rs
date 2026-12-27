@@ -10,6 +10,8 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use anyhow::{bail, Context, Result};
 use clap::Subcommand;
 
+use super::evidence_fields::title_of;
+use super::evidence_tests;
 use super::guide::{self, plan_graph::shared_files, PlanGuideCommand};
 use super::loops::{self, counter_key, Counters, Observation, Scope, Signal, Target};
 use super::plan_shown::{print_plan_version, require_plan_version, ApproveCommand};
@@ -19,17 +21,19 @@ use super::task::{
     expected_change, falha_problems, grep_pipefail_commands, grep_pipefail_warning, init_layout,
     is_task_folder, layout, new_folders, new_kind_name, normalized_evidence_name,
     parse_evidence_entries, snippet_warnings, task_entries, task_template_dir, verify_block,
-    EvidenceKinds, TaskDoc, Which, EVIDENCE_DEPENDS, EVIDENCE_REQUIRES, EVIDENCE_TIMEOUT,
+    EvidenceKinds, TaskDoc, Which,
 };
-use super::task::{depends_errors, subitem_errors, work_dir_of};
-use super::task_detail::{is_placeholder_body, placeholder_variables, waiting_detail};
+use super::task::{depends_errors, work_dir_of};
+use super::task_detail::{is_placeholder_body, lean, placeholder_variables, waiting_detail};
+use super::task_documents;
 use super::task_flow::{self, Facts};
 use super::task_later::ExtendReason;
+use super::task_summary;
 use crate::harness::Harness;
 use crate::support::{
     config_get, config_list, frontmatter_get, frontmatter_lines, is_indented, markdown_cell,
     markdown_section, markdown_subsection, markdown_table_rows, render, sha256_hex,
-    template_leftovers, yaml_escape, EvidenceFields,
+    template_leftovers, yaml_escape,
 };
 
 #[derive(Debug, Subcommand)]
@@ -222,44 +226,6 @@ impl Workspace {
 
     fn task_list(&self, key: &str) -> Result<Vec<String>> {
         config_list(&self.harness.config_file("tasks.yml"), key)
-    }
-
-    /// Subitens das evidências; sem `evidence_fields` na configuração, eles não são exigidos.
-    /// O subitem do texto esperado vale mesmo sem estar em `evidence_optional_fields`, como na
-    /// validação de tarefa.
-    /// Campo e limite do título das evidências; sem as chaves (projeto antigo) não há limite.
-    fn evidence_title(&self) -> Option<(String, usize)> {
-        let field = self.task_setting("evidence_title_field").ok()?;
-        let max = self
-            .task_setting("evidence_title_max")
-            .ok()?
-            .trim()
-            .parse()
-            .ok()?;
-        Some((field, max))
-    }
-
-    fn evidence_fields(&self) -> Option<EvidenceFields> {
-        let mut optional = self
-            .task_list("evidence_optional_fields")
-            .unwrap_or_default();
-        let expect = self
-            .task_setting("evidence_expect_field")
-            .unwrap_or_else(|_| "Espera".to_string());
-        for field in [
-            expect,
-            EVIDENCE_REQUIRES.to_string(),
-            EVIDENCE_TIMEOUT.to_string(),
-            EVIDENCE_DEPENDS.to_string(),
-        ] {
-            if !optional.contains(&field) {
-                optional.push(field);
-            }
-        }
-        Some(EvidenceFields {
-            required: self.task_list("evidence_fields").ok()?,
-            optional,
-        })
     }
 
     fn evidence_kinds(&self) -> EvidenceKinds {
@@ -1454,28 +1420,19 @@ impl Workspace {
 
     /// Templates dos arquivos de texto da tarefa em pasta, com o nome do arquivo de destino.
     fn folder_templates(&self) -> Result<Vec<(String, String)>> {
-        let layout = layout();
         let dir = self
             .harness
             .path("templates")?
             .join(task_template_dir(&self.harness.config_file("tasks.yml")));
-        [
-            &layout.state,
-            &layout.record,
-            &layout.execution,
-            &layout.verification,
-            &layout.criteria,
-            &layout.executive,
-            &layout.technical,
-        ]
-        .into_iter()
-        .map(|name| {
-            let template = dir.join(name.to_lowercase());
-            let content = fs::read_to_string(&template)
-                .with_context(|| format!("template não encontrado: {}", template.display()))?;
-            Ok((name.clone(), content))
-        })
-        .collect()
+        task_documents::template_names(&dir)?
+            .into_iter()
+            .map(|name| {
+                let template = dir.join(name.to_lowercase());
+                let content = fs::read_to_string(&template)
+                    .with_context(|| format!("template não encontrado: {}", template.display()))?;
+                Ok((name, content))
+            })
+            .collect()
     }
 
     fn approve_validate(&self, spec_id: &str) -> Result<()> {
@@ -1840,15 +1797,13 @@ impl Workspace {
             .collect();
         errors.extend(self.fixed_section_errors(&content)?);
         errors.extend(self.subsection_errors(&content, folder)?);
-        if !folder {
-            errors.extend(self.description_errors(&content)?);
-        }
+        errors.extend(if folder {
+            task_summary::plan_errors(&self.harness, file, false)?
+        } else {
+            self.description_errors(&content)?
+        });
         errors.extend(self.change_errors(&content, upstream)?);
-        errors.extend(super::cycle::proof::done_errors(
-            &self.harness,
-            &content,
-            "",
-        )?);
+        errors.extend(lean::detail_errors(&self.harness, file, &content, "")?);
         let created: Vec<String> = self
             .change_items(&content)?
             .into_iter()
@@ -2116,8 +2071,12 @@ impl Workspace {
             &root,
             work_dir_of(&self.harness.path("tasks")?, &root).as_deref(),
         ));
-        let fields = self.evidence_fields();
-        errors.extend(subitem_errors(&text, &sub, fields.as_ref(), true));
+        errors.extend(evidence_tests::subitem_errors(
+            &self.harness,
+            content,
+            &sub,
+            true,
+        )?);
         let from_verify = self
             .task_setting("evidence_from_verify")
             .unwrap_or_default();
@@ -2128,7 +2087,7 @@ impl Workspace {
                 .into_iter()
                 .map(|problem| format!("'{sub}' com {problem}")),
         );
-        if let Some((field, max)) = self.evidence_title() {
+        if let Some((field, max)) = title_of(&self.harness.config_file("tasks.yml")) {
             errors.extend(evidence_title_errors(&text, &sub, &field, max));
         }
         Ok(errors)

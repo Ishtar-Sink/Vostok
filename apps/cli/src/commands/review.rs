@@ -8,11 +8,15 @@ use clap::Subcommand;
 
 use crate::changes::{change_item, report};
 use crate::commands::context::{is_blank_or_comment, is_map_item, map_item, map_key};
-use crate::commands::loops::{self, Observation, Scope, Signal, Target};
+use crate::commands::loops::{self, Scope};
 use crate::commands::quick::task_ref;
+use crate::commands::review_code::{self, open_blockers, stalled_observation, stalled_rounds};
+use crate::commands::review_code_brief::{self, CODE_HEADER, ROUTE_STEP};
 use crate::commands::review_rounds::{self, applies, enabled, rounds};
+use crate::commands::task_flow::{dispensed_line, is_lean, skips_preparation};
 use crate::harness::Harness;
 use crate::models;
+use crate::output_budget::OUTPUT_LIMIT;
 use crate::support::{config_get, markdown_table_rows, sha256_hex, utc_datetime};
 
 const FLOWS: [&str; 3] = ["spec", "plan", "task"];
@@ -22,6 +26,8 @@ const TASK_PARTS: [&str; 4] = [
     "criterios.md",
     "tecnico.md",
 ];
+/// A tarefa nova não tem o `tecnico.md`.
+const LEAN_PARTS: usize = 3;
 
 const ROUTE_START: &str = "1. Leia os arquivos abaixo e o código que eles citam, por busca e trecho num arquivo com mais de 400 linhas.
 2. Não edite nenhum arquivo.
@@ -43,8 +49,8 @@ const SEVERITIES: [&str; 3] = ["bloqueia", "recomenda", "observa"];
 const DECISIONS: [&str; 3] = ["corrigir", "aceitar", "nova-tarefa"];
 const REVIEWS_DIR: &str = "revisoes";
 pub(crate) const NO_FINDINGS: &str = "Nenhum achado.";
-const FINDINGS_HEADER: &str = "| # | Severidade | Onde | Problema | Sugestão |";
-const NO_DECISION: &str = "-";
+pub(crate) const FINDINGS_HEADER: &str = "| # | Severidade | Onde | Problema | Sugestão |";
+pub(crate) const NO_DECISION: &str = "-";
 const DIFF_ROUTE: &str = "1. Revise só a diff abaixo com o olhar da persona; leia o código em volta por busca e trecho.
 2. Não edite nenhum arquivo.
 3. Severidade: `bloqueia` impede concluir a tarefa, `recomenda` deve ser corrigido sem impedir, `observa` é só registro.";
@@ -89,6 +95,8 @@ pub(crate) struct DiffFinding {
     pub problem: String,
     pub suggestion: String,
     pub decision: Option<String>,
+    /// A correção muda a spec ou um critério; ausente fora da revisão do código.
+    pub changes_scope: Option<bool>,
 }
 
 /// A última rodada da revisão da diff de uma persona, em `revisoes/<persona>.md`.
@@ -130,7 +138,7 @@ pub enum ReviewCommand {
         #[arg(long, value_name = "N")]
         rodada: Option<u32>,
     },
-    /// Grava a decisão do usuário sobre um achado bloqueia da revisão da diff.
+    /// Grava a decisão sobre um achado bloqueia da revisão da diff.
     Decide {
         flow: String,
         spec_id: String,
@@ -139,6 +147,7 @@ pub enum ReviewCommand {
         persona: String,
         number: u32,
         decision: String,
+        /// Palavras do usuário; dispensado no corrigir do revisor que não muda o escopo.
         #[arg(long, default_value = "")]
         motivo: String,
     },
@@ -205,7 +214,9 @@ pub fn run(command: ReviewCommand) -> Result<()> {
         } => decide_diff(
             &harness, &flow, &spec_id, &task_id, &persona, number, &decision, &motivo,
         ),
-        ReviewCommand::Personas { spec_id, task_id } => personas(&harness, &spec_id, &task_id),
+        ReviewCommand::Personas { spec_id, task_id } => {
+            review_code::personas(&harness, &spec_id, &task_id)
+        }
     }
 }
 
@@ -235,7 +246,12 @@ fn brief(
         println!("Limite de {limit} rodada(s) de revisão para {flow} atingido.");
         return Ok(());
     }
-    let task_ids = unique(task_ids);
+    let (task_ids, skipped) = split_by_risk(harness, flow, spec_id, unique(task_ids))?;
+    let dispensed = dispensed_line("da revisão do roteiro", &skipped);
+    if task_ids.is_empty() && !skipped.is_empty() {
+        println!("{dispensed}");
+        return Ok(());
+    }
     let (files, context) = files_of(harness, flow, spec_id, &task_ids)?;
     let info = models::for_profile(harness, "julgamento")?;
     if info.tool.is_none() {
@@ -268,6 +284,9 @@ fn brief(
     } else {
         DEFAULT_TABLE
     };
+    if !skipped.is_empty() {
+        println!("{dispensed}");
+    }
     println!(
         "# Revisão de {flow} {target}\n\n## Modelo\n\n- Perfil: {}\n- Ferramenta: {}\n- Apelido de reserva: {}\n- Rodada: {round} de {limit}\n\n# Persona\n\n{}\n\n# Roteiro\n\n{ROUTE_START}{}\n{ROUTE_END}\n\n# Arquivos\n\n{listing}\n# Resposta\n\n{table}\n\nSem achados, responda só: Nenhum achado.",
         info.profile,
@@ -277,6 +296,37 @@ fn brief(
         lookup_of(flow),
     );
     Ok(())
+}
+
+/// Tarefas a revisar e as dispensadas por não terem risco; sem dispensa, os IDs como vieram.
+fn split_by_risk(
+    harness: &Harness,
+    flow: &str,
+    spec_id: &str,
+    task_ids: Vec<String>,
+) -> Result<(Vec<String>, Vec<String>)> {
+    if flow != "task" {
+        return Ok((task_ids, Vec::new()));
+    }
+    let candidates = if task_ids.is_empty() {
+        task_ids_of(harness, spec_id)?
+    } else {
+        task_ids.clone()
+    };
+    let dir = harness.path("tasks")?.join(spec_id);
+    let tasks_yml = harness.config_file("tasks.yml");
+    let (mut reviewed, mut skipped) = (Vec::new(), Vec::new());
+    for id in candidates {
+        if skips_preparation(&dir.join(&id), &tasks_yml)? {
+            skipped.push(id);
+        } else {
+            reviewed.push(id);
+        }
+    }
+    if skipped.is_empty() {
+        return Ok((task_ids, skipped));
+    }
+    Ok((reviewed, skipped))
 }
 
 fn lookup_of(flow: &str) -> &'static str {
@@ -385,8 +435,14 @@ fn task_files(harness: &Harness, spec_id: &str, task_id: &str) -> Result<Vec<Pat
     let dir = harness.path("tasks")?.join(spec_id);
     let folder = dir.join(task_id);
     if folder.is_dir() {
+        let parts = if is_lean(&folder)? {
+            LEAN_PARTS
+        } else {
+            TASK_PARTS.len()
+        };
         return TASK_PARTS
             .iter()
+            .take(parts)
             .map(|part| existing(folder.join(part), &format!("a tarefa {task_id}")))
             .collect();
     }
@@ -675,64 +731,6 @@ pub(crate) fn matching(patterns: &[String], paths: &[String]) -> Vec<String> {
         .collect()
 }
 
-fn backticked(paths: &[String]) -> String {
-    paths
-        .iter()
-        .map(|path| format!("`{path}`"))
-        .collect::<Vec<_>>()
-        .join(", ")
-}
-
-fn personas(harness: &Harness, spec_id: &str, task_id: &str) -> Result<()> {
-    let maps = review_maps(harness)?;
-    if let Some(missing) = maps
-        .diff_reviewers
-        .iter()
-        .find(|reviewer| !persona_exists(harness, &reviewer.name))
-    {
-        bail!(
-            "persona '{}' de diff_reviewers não encontrada em personas/ nem em personas/custom/",
-            missing.name
-        );
-    }
-    let paths = change_paths_of(harness, spec_id, task_id)?;
-    let mut rows = Vec::new();
-    for reviewer in &maps.diff_reviewers {
-        let files = matching(&reviewer.quando, &paths);
-        if !files.is_empty() {
-            let blocks = if reviewer.bloqueia { "sim" } else { "não" };
-            rows.push(format!(
-                "| {} | diff_reviewers | {} | {blocks} | {} |",
-                reviewer.name,
-                reviewer.momento,
-                backticked(&files)
-            ));
-        }
-    }
-    for persona in &maps.load_personas {
-        let files = matching(&persona.quando, &paths);
-        if !files.is_empty() {
-            rows.push(format!(
-                "| {} | load_personas | {} | - | {} |",
-                persona.name,
-                persona.etapas.join(", "),
-                backticked(&files)
-            ));
-        }
-    }
-    if rows.is_empty() {
-        println!("Nenhuma persona aplicável à {task_id}.");
-        return Ok(());
-    }
-    println!("### Personas da {task_id}\n");
-    println!("| Persona | Mapa | Momento ou etapas | Bloqueia | Arquivos |");
-    println!("|---|---|---|---|---|");
-    for row in rows {
-        println!("{row}");
-    }
-    Ok(())
-}
-
 /// Pasta da tarefa; a tarefa no arquivo único antigo é recusada.
 fn task_folder(harness: &Harness, spec_id: &str, task_id: &str) -> Result<PathBuf> {
     let dir = harness.path("tasks")?.join(spec_id);
@@ -746,7 +744,7 @@ fn task_folder(harness: &Harness, spec_id: &str, task_id: &str) -> Result<PathBu
 }
 
 /// `.env` e `.env.*` ficam fora da diff revisada, menos `.env.example`.
-fn is_env_file(path: &str) -> bool {
+pub(crate) fn is_env_file(path: &str) -> bool {
     let name = path.rsplit('/').next().unwrap_or(path);
     name == ".env" || (name.starts_with(".env.") && name != ".env.example")
 }
@@ -815,10 +813,6 @@ pub(crate) fn finding_cells(row: &str) -> Vec<String> {
     cells
 }
 
-fn escape_cell(text: &str) -> String {
-    text.replace('|', "\\|")
-}
-
 fn review_file(folder: &Path, persona: &str) -> PathBuf {
     folder.join(REVIEWS_DIR).join(format!("{persona}.md"))
 }
@@ -867,6 +861,7 @@ fn read_review(path: &Path) -> Result<DiffReview> {
                     .get(5)
                     .filter(|cell| !cell.is_empty() && cell.as_str() != NO_DECISION)
                     .cloned(),
+                changes_scope: review_code_brief::stored_scope(cells.get(6)),
             })
         })
         .collect();
@@ -902,18 +897,7 @@ fn write_review(path: &Path, review: &DiffReview) -> Result<()> {
     if review.findings.is_empty() {
         text.push_str(&format!("{NO_FINDINGS}\n"));
     } else {
-        text.push_str("| # | Severidade | Onde | Problema | Sugestão | Decisão |\n|---|---|---|---|---|---|\n");
-        for finding in &review.findings {
-            text.push_str(&format!(
-                "| {} | {} | {} | {} | {} | {} |\n",
-                finding.number,
-                escape_cell(&finding.severity),
-                escape_cell(&finding.place),
-                escape_cell(&finding.problem),
-                escape_cell(&finding.suggestion),
-                escape_cell(finding.decision.as_deref().unwrap_or(NO_DECISION)),
-            ));
-        }
+        text.push_str(&review_code_brief::findings_table(&review.findings));
     }
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent)
@@ -965,7 +949,8 @@ fn brief_diff(
         bail!("rodada inválida: {round}; use um número a partir de 1");
     }
     check_persona(harness, persona)?;
-    let limit = rounds(harness, "task")?;
+    let folder = task_ref::checked_folder(&harness.path("tasks")?, spec_id, task_id)?;
+    let limit = review_code::round_limit(harness, &folder, persona)?;
     if round > limit {
         println!("Limite de {limit} rodada(s) de revisão da diff para {persona} atingido.");
         return Ok(());
@@ -990,95 +975,79 @@ fn brief_diff(
         .iter()
         .map(|path| format!("- `{path}`\n"))
         .collect();
-    println!(
-        "# Revisão da diff de {persona} na {spec_id} {task_id}\n\n## Rodada\n\n- Rodada: {round} de {limit}\n- Hash da diff: {hash}\n\n# Persona\n\n{}\n\n# Roteiro\n\n{DIFF_ROUTE}\n\n# Arquivos de \"Mudar\"\n\n{changes}\n# Diff\n\n{diff}# Resposta\n\n{FINDINGS_HEADER}\n|---|---|---|---|---|\n\nSem achados, responda só: {NO_FINDINGS}",
-        persona_text(harness, persona)?.trim_end(),
-    );
+    let code = review_code::covers(harness, &folder, persona)?;
+    let (step, sections, header) = if code {
+        let sections = review_code_brief::sections(harness, spec_id, task_id)?;
+        (format!("\n{ROUTE_STEP}"), sections, CODE_HEADER)
+    } else {
+        (String::new(), String::new(), FINDINGS_HEADER)
+    };
+    let rule = "---|".repeat(header.matches('|').count() - 1);
+    let persona_text = persona_text(harness, persona)?;
+    let text_with = |diff: &str| {
+        format!(
+        "# Revisão da diff de {persona} na {spec_id} {task_id}\n\n## Rodada\n\n- Rodada: {round} de {limit}\n- Hash da diff: {hash}\n\n# Persona\n\n{}\n\n# Roteiro\n\n{DIFF_ROUTE}{step}\n\n{sections}# Arquivos de \"Mudar\"\n\n{changes}\n# Diff\n\n{diff}# Resposta\n\n{header}\n|{rule}\n\nSem achados, responda só: {NO_FINDINGS}",
+        persona_text.trim_end(),
+    )
+    };
+    let mut text = text_with(&diff);
+    if code && text.chars().count() >= OUTPUT_LIMIT {
+        text = text_with(&review_code_brief::file_list(harness, spec_id, task_id)?);
+    }
+    println!("{text}");
     Ok(())
 }
 
 /// Achados da resposta do revisor; recusa a linha inválida sem gravar nada.
-fn parse_findings(input: &str) -> Result<Vec<DiffFinding>> {
+fn parse_findings(input: &str, code: bool) -> Result<Vec<DiffFinding>> {
     if input.trim() == NO_FINDINGS {
         return Ok(Vec::new());
     }
+    let header = if code {
+        review_code_brief::check_header(input)?;
+        CODE_HEADER
+    } else {
+        FINDINGS_HEADER
+    };
     let mut lines = input.lines().map(str::trim);
-    if !lines.any(|line| line == FINDINGS_HEADER) {
+    if !lines.any(|line| line == header) {
         bail!("a entrada não traz a tabela de achados nem '{NO_FINDINGS}'");
     }
-    let mut findings = Vec::new();
-    for line in lines.skip_while(|line| line.starts_with("|---")) {
-        if !line.starts_with('|') {
-            break;
-        }
-        let index = findings.len() + 1;
-        let cells = finding_cells(line);
-        if cells.len() < 5 {
-            bail!("a linha {index} da tabela de achados não tem as cinco colunas");
-        }
-        let number = cells[0]
-            .parse()
-            .map_err(|_| anyhow!("número inválido na linha {index}: '{}'", cells[0]))?;
-        if !SEVERITIES.contains(&cells[1].as_str()) {
-            bail!(
-                "severidade inválida na linha {index}: '{}'; use bloqueia, recomenda ou observa",
-                cells[1]
-            );
-        }
-        findings.push(DiffFinding {
-            number,
-            severity: cells[1].clone(),
-            place: cells[2].clone(),
-            problem: cells[3].clone(),
-            suggestion: cells[4].clone(),
-            decision: None,
-        });
-    }
-    Ok(findings)
+    lines
+        .skip_while(|line| line.starts_with("|---"))
+        .take_while(|line| line.starts_with('|'))
+        .enumerate()
+        .map(|(index, line)| parse_finding(line, index + 1, code))
+        .collect()
 }
 
-fn open_blockers(findings: &[DiffFinding]) -> usize {
-    findings
-        .iter()
-        .filter(|finding| finding.severity == "bloqueia")
-        .filter(|finding| {
-            finding
-                .decision
-                .as_deref()
-                .unwrap_or("corrigir")
-                .starts_with("corrigir")
-        })
-        .count()
-}
-
-fn stalled_rounds(previous: Option<&DiffReview>, round: u32, open: usize) -> u32 {
-    match previous {
-        Some(previous)
-            if round > previous.round && open > 0 && open >= open_blockers(&previous.findings) =>
-        {
-            previous.stalled + 1
-        }
-        _ => 0,
+fn parse_finding(line: &str, index: usize, code: bool) -> Result<DiffFinding> {
+    let cells = finding_cells(line);
+    if cells.len() < 5 {
+        bail!("a linha {index} da tabela de achados não tem as cinco colunas");
     }
-}
-
-fn stalled_observation(
-    flow: &str,
-    task_id: &str,
-    persona: &str,
-    open: usize,
-    stalled: u32,
-) -> Observation {
-    Observation {
-        signal: Signal::StalledRound,
-        target: Target::Gate(format!("revisão {flow}")),
-        signature: loops::signature(&[task_id, persona]),
-        count: stalled + 1,
-        detail: format!(
-            "{task_id} com {persona}: {open} bloqueia abertos em {} rodadas seguidas",
-            stalled + 1
-        ),
+    let number = cells[0]
+        .parse()
+        .map_err(|_| anyhow!("número inválido na linha {index}: '{}'", cells[0]))?;
+    if !SEVERITIES.contains(&cells[1].as_str()) {
+        bail!(
+            "severidade inválida na linha {index}: '{}'; use bloqueia, recomenda ou observa",
+            cells[1]
+        );
     }
+    let changes_scope = match code {
+        true => Some(review_code_brief::scope_of(&cells, index)?),
+        false => None,
+    };
+    Ok(DiffFinding {
+        number,
+        severity: cells[1].clone(),
+        place: cells[2].clone(),
+        problem: cells[3].clone(),
+        suggestion: cells[4].clone(),
+        decision: None,
+        changes_scope,
+    })
 }
 
 fn record_diff(
@@ -1091,12 +1060,16 @@ fn record_diff(
 ) -> Result<()> {
     check_diff_flow(flow)?;
     check_persona(harness, persona)?;
-    let limit = rounds(harness, "task")?;
+    let folder = task_ref::checked_folder(&harness.path("tasks")?, spec_id, task_id)?;
+    let limit = review_code::round_limit(harness, &folder, persona)?;
     if round == 0 || round > limit {
         bail!("rodada {round} fora do limite de 1 a {limit} (review_rounds.task)");
     }
     let folder = task_folder(harness, spec_id, task_id)?;
-    let findings = parse_findings(&review_rounds::read_input()?)?;
+    let findings = parse_findings(
+        &review_rounds::read_input()?,
+        review_code::covers(harness, &folder, persona)?,
+    )?;
     let (_, hash) = task_diff(harness, spec_id, task_id)?;
     let file = review_file(&folder, persona);
     let previous = file.is_file().then(|| read_review(&file).ok()).flatten();
@@ -1156,10 +1129,13 @@ fn decide_diff(
     if !DECISIONS.contains(&decision) {
         bail!("decisão inválida: '{decision}'; use corrigir, aceitar ou nova-tarefa");
     }
-    if reason.trim().is_empty() || reason.contains('\n') {
+    let by_agent =
+        reason.is_empty() && review_code::decides_alone(harness, spec_id, task_id, persona)?;
+    if reason.contains('\n') || (reason.trim().is_empty() && !by_agent) {
         bail!("informe o motivo com --motivo");
     }
-    let file = review_file(&task_folder(harness, spec_id, task_id)?, persona);
+    let folder = task_folder(harness, spec_id, task_id)?;
+    let file = review_file(&folder, persona);
     if !file.is_file() {
         bail!(
             "a {task_id} não tem revisão de {persona}: {}",
@@ -1167,6 +1143,7 @@ fn decide_diff(
         );
     }
     let mut review = read_review(&file)?;
+    let last_round = review.round >= review_code::round_limit(harness, &folder, persona)?;
     let Some(finding) = review.findings.iter_mut().find(|f| f.number == number) else {
         bail!("o achado {number} não existe em {REVIEWS_DIR}/{persona}.md");
     };
@@ -1176,7 +1153,12 @@ fn decide_diff(
             finding.severity
         );
     }
-    finding.decision = Some(format!("{decision}: {}", reason.trim()));
+    let reason = if by_agent {
+        review_code::agent_reason(finding, decision, last_round)?
+    } else {
+        reason.trim()
+    };
+    finding.decision = Some(format!("{decision}: {reason}"));
     write_review(&file, &review)?;
     println!("Decisão do achado {number} de {persona} gravada: {decision}.");
     Ok(())

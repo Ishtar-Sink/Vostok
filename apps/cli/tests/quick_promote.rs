@@ -3,6 +3,7 @@
 mod common;
 
 use common::detail_fixture::write_file;
+use common::task_format::legacy_templates;
 use common::Project;
 
 const QUICK: &str = "vostok/work/tasks/QT-001";
@@ -74,6 +75,7 @@ fn state(project: &Project) -> String {
 
 fn new_quick(request: &str) -> Project {
     let project = Project::new();
+    legacy_templates(&project);
     write_file(&project, "a.txt", "um\n");
     passes(
         &project,

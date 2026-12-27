@@ -57,6 +57,7 @@ fn left_out(
             task,
             next,
             criteria: Vec::new(),
+            notice: None,
         },
     }
 }

@@ -9,6 +9,8 @@ use crate::commands::task::{
     is_spec_id, status_of, task_entries, task_id_of, waiting_of, TaskDoc, Tasks,
 };
 use crate::commands::task_detail::{dependencies_of, is_to_detail, open_dependencies};
+use crate::commands::task_holds::file_hold;
+use crate::harness::Harness;
 use crate::models;
 use crate::support::config_get;
 
@@ -250,6 +252,16 @@ fn row_of(tasks: &Tasks, dir: &Path, file: &Path) -> Row {
     }
 }
 
+/// A aprovada que divide arquivo com outra em andamento sai das prontas.
+fn hold_rows(harness: &Harness, spec: &str, rows: &mut [Row]) -> Result<()> {
+    for row in rows.iter_mut().filter(|row| row.out.is_none()) {
+        if let Some(hold) = file_hold(harness, spec, &row.id)? {
+            row.out = out(OutKind::Waiting, hold.reason());
+        }
+    }
+    Ok(())
+}
+
 pub(super) fn build(tasks: &Tasks, spec: &str, wave: Option<u32>) -> Result<WavePlan> {
     if !is_spec_id(spec) {
         bail!("ID de spec inválido: '{spec}'");
@@ -274,11 +286,12 @@ pub(super) fn build(tasks: &Tasks, spec: &str, wave: Option<u32>) -> Result<Wave
         .map(|(wave, _)| *wave)
         .filter(|wave| *wave > number)
         .min();
-    let rows: Vec<Row> = files
+    let mut rows: Vec<Row> = files
         .iter()
         .filter(|file| wave_of(file, &computed) == Some(number))
         .map(|file| row_of(tasks, &dir, file))
         .collect();
+    hold_rows(&tasks.harness, spec, &mut rows)?;
     let ready: Vec<(String, Vec<String>)> = rows
         .iter()
         .filter(|row| row.out.is_none())

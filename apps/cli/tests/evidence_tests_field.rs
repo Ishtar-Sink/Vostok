@@ -16,6 +16,7 @@ const ALL_KINDS: &str = "[automática, \"automática, da verificação\", diff, 
 const AUTOMATIC: &str = "- `saida.txt` (automática): `cat saida-dos-testes.txt`\n";
 const FROM_VERIFY: &str = "- `saida.txt` (automática, da verificação)\n";
 const OUTPUT_FILE: &str = "saida-dos-testes.txt";
+const EXPLAINED: &str = "  - Título: A soma passa\n  - Mostra: a soma dá o valor certo.\n";
 const INDEX: &str = "vostok/work/evidence-index/index.yml";
 const VALIDATE_PLAN: [&str; 4] = ["plan", "approve", "validate", SPEC];
 const VALIDATE_TASK: [&str; 5] = ["task", "adjust", "validate", SPEC, TASK];
@@ -54,7 +55,7 @@ fn run(project: &Project, args: &[&str]) -> (bool, String) {
 }
 
 fn with_tests(names: &str) -> String {
-    format!("{AUTOMATIC}  - Testes: {names}\n  - Cobre: RF-01\n")
+    format!("{AUTOMATIC}{EXPLAINED}  - Testes: {names}\n  - Cobre: RF-01\n")
 }
 
 fn write_verification(project: &Project, verify: &str, evidences: &str) {
@@ -140,7 +141,7 @@ fn approves(project: &Project) -> String {
 }
 
 #[test]
-fn evidence_with_tests_needs_only_cobre() {
+fn evidence_with_tests_needs_title_explanation_and_cobre() {
     let project = planned(true, &with_tests("`calc::soma`, `calc > divide`"));
     for args in [&VALIDATE_PLAN[..], &VALIDATE_TASK[..]] {
         let (ok, text) = run(&project, args);
@@ -149,35 +150,43 @@ fn evidence_with_tests_needs_only_cobre() {
     let project = planned(true, &format!("{AUTOMATIC}  - Testes: `soma`\n"));
     let (ok, text) = run(&project, &VALIDATE_PLAN);
     assert!(!ok);
-    assert_has(&text, "com evidência sem o subitem 'Cobre'");
-    for field in OLD_FIELDS.iter().chain(&["Trecho", "Onde olhar"]) {
+    for field in ["Título", "Prova", "Cobre"] {
+        assert_has(&text, &missing_field(field));
+    }
+    for field in ["Trecho", "Falha", "Onde olhar"] {
         assert_lacks(&text, &missing_field(field));
     }
 }
 
 #[test]
-fn automatic_evidence_without_tests_needs_only_trecho_and_cobre() {
+fn automatic_evidence_without_tests_needs_trecho_too() {
     let verify = "```bash\n# evidência: saida.txt\ntrue\n```";
+    let complete = format!("{EXPLAINED}  - Trecho: `a`\n  - Cobre: RF-01\n");
+    let without = |line: &str| complete.replace(line, "");
+    let cases = [
+        (complete.clone(), None),
+        (complete.replace("Mostra", "Prova"), None),
+        (without("  - Trecho: `a`\n"), Some("Trecho")),
+        (without("  - Título: A soma passa\n"), Some("Título")),
+        (
+            without("  - Mostra: a soma dá o valor certo.\n"),
+            Some("Prova"),
+        ),
+        (without("  - Cobre: RF-01\n"), Some("Cobre")),
+    ];
     for head in [AUTOMATIC, FROM_VERIFY] {
-        let cases = [
-            ("  - Trecho: `a`\n  - Cobre: RF-01\n", &[][..]),
-            ("  - Cobre: RF-01\n", &["Trecho"][..]),
-            ("  - Como: lê o arquivo.\n", &["Trecho", "Cobre"][..]),
-        ];
-        for (fields, missing) in cases {
+        for (fields, missing) in &cases {
             let evidences = format!("{head}{fields}");
             let project = planned(true, &evidences);
             if head == FROM_VERIFY {
                 write_verification(&project, verify, &evidences);
             }
             let (ok, text) = run(&project, &VALIDATE_PLAN);
-            assert_eq!(ok, missing.is_empty(), "{text}");
-            for field in missing {
+            assert_eq!(ok, missing.is_none(), "{text}");
+            if let Some(field) = missing {
                 assert_has(&text, &missing_field(field));
             }
-            for field in OLD_FIELDS {
-                assert_lacks(&text, &format!("sem o subitem '{field}'"));
-            }
+            assert_lacks(&text, &missing_field("Falha"));
         }
     }
 }

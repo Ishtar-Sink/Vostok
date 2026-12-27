@@ -274,9 +274,7 @@ fn detail_text(file: &Path) -> String {
     if !is_task_folder(file) {
         return fs::read_to_string(file).unwrap_or_default();
     }
-    // O formato inválido é recusado pela validação; aqui, só não há texto a detalhar.
-    task_documents::detail_files(file)
-        .unwrap_or_default()
+    task_documents::detail_files()
         .iter()
         .map(|name| fs::read_to_string(file.join(name)).unwrap_or_default())
         .collect::<Vec<_>>()

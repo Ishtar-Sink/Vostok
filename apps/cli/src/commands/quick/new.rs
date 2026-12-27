@@ -50,7 +50,7 @@ fn read_templates(harness: &Harness) -> Result<Vec<(String, String)>> {
     let dir = harness
         .path("templates")?
         .join(task_template_dir(&harness.config_file("tasks.yml")));
-    task_documents::template_names(&dir)?
+    task_documents::template_names()
         .into_iter()
         .map(|name| {
             let path = dir.join(name.to_lowercase());

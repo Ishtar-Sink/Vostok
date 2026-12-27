@@ -28,7 +28,6 @@ use super::task_detail::{is_placeholder_body, lean, placeholder_variables, waiti
 use super::task_documents;
 use super::task_flow::{self, Facts};
 use super::task_later::ExtendReason;
-use super::task_summary;
 use crate::harness::Harness;
 use crate::support::{
     config_get, config_list, frontmatter_get, frontmatter_lines, is_indented, markdown_cell,
@@ -1424,7 +1423,7 @@ impl Workspace {
             .harness
             .path("templates")?
             .join(task_template_dir(&self.harness.config_file("tasks.yml")));
-        task_documents::template_names(&dir)?
+        task_documents::template_names()
             .into_iter()
             .map(|name| {
                 let template = dir.join(name.to_lowercase());
@@ -1798,7 +1797,7 @@ impl Workspace {
         errors.extend(self.fixed_section_errors(&content)?);
         errors.extend(self.subsection_errors(&content, folder)?);
         errors.extend(if folder {
-            task_summary::plan_errors(&self.harness, file, false)?
+            task_documents::plan_errors(file)?
         } else {
             self.description_errors(&content)?
         });

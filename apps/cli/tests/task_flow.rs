@@ -135,7 +135,7 @@ fn task_flow_keys_are_in_the_package_config() {
     let tasks = project.harness().join("config/tasks.yml");
     for (key, expected) in [
         ("detail_code_max_lines", "15"),
-        ("summary_max_chars", "{ plan: 300, done: 600 }"),
+        ("delivery_max_chars", "2000"),
     ] {
         let value = config_get(&tasks, key).unwrap();
         println!("{key}: {value}");

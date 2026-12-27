@@ -3,7 +3,7 @@
 use serde_json::{json, Value};
 
 use crate::models::PROFILES;
-use crate::settings_catalog::{boolean, list, number, yaml, CatalogEntry, MAIN, TASKS};
+use crate::settings_catalog::{boolean, list, number, CatalogEntry, MAIN, TASKS};
 
 const DETAIL_SINGLE_PASS: &str = "detail_single_pass";
 
@@ -49,11 +49,11 @@ pub const CODE_MAX_LINES: CatalogEntry = number(
     "Máximo de linhas de um bloco de código no roteiro da tarefa. 0 desliga o limite.",
 );
 
-pub const SUMMARY_MAX_CHARS: CatalogEntry = yaml(
-    "tasks.summary_max_chars",
+pub const DELIVERY_MAX_CHARS: CatalogEntry = number(
+    "tasks.delivery_max_chars",
     TASKS,
-    "Tamanho do resumo da tarefa",
-    "Máximo de caracteres do resumo: plan para o que vai mudar e done para o que ficou pronto.",
+    "Tamanho do texto de entrega",
+    "Máximo de caracteres do entrega.md, o texto escrito no fim da tarefa.",
 );
 
 pub const PASS_MARKS: CatalogEntry = list(

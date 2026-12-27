@@ -49,7 +49,7 @@ fn files_with_variables(file: &Path) -> Result<Vec<String>> {
     if !doc.folder() {
         return Ok(vec![]);
     }
-    Ok(task_documents::detail_files(file)?
+    Ok(task_documents::detail_files()
         .into_iter()
         .filter(|name| {
             let text = fs::read_to_string(doc.part(name)).unwrap_or_default();

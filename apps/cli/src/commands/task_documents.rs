@@ -1,4 +1,4 @@
-//! Documentos da tarefa em cada formato: `resumo.md` no novo, executivo e técnico no antigo
+//! Documentos da tarefa: executivo e técnico nos dois formatos, e o `entrega.md` só no novo
 //! (SPEC-130, RF-01, RF-05, RF-11).
 
 use std::fs;
@@ -6,11 +6,10 @@ use std::path::Path;
 
 use anyhow::{Context, Result};
 
-use super::bug::without_comments;
-use super::finalize::{TaskFiles, NOT_APPLICABLE};
+use super::finalize::TaskFiles;
 use super::task::{is_task_folder, layout, task_id_of, TaskDoc};
+use super::task_delivery::{self, DELIVERY_FILE};
 use super::task_flow::{is_lean, state_is_lean};
-use super::task_summary::{self, DONE_PART, PLAN_PART, SUMMARY_FILE};
 use crate::harness::Harness;
 use crate::support::{markdown_subsection, sha256_hex, template_leftovers};
 
@@ -18,7 +17,7 @@ use crate::support::{markdown_subsection, sha256_hex, template_leftovers};
 pub(crate) const DECISIONS: &str = "Decisões";
 /// Título que envolve o texto para a busca da subseção; a finalização não fixa o layout da tarefa.
 const EXECUTION: &str = "Execução";
-const SUMMARY_HEADING: &str = "Resumo";
+const DELIVERY_HEADING: &str = "Entrega";
 
 /// Instrução do `vostok task describe` no formato antigo.
 const DESCRIBE_GUIDE: &str = "Escreva <EXECUTIVE> para quem não é técnico: o que a tarefa entregou e por que importa, sem código. Escreva <TECHNICAL> para quem mantém o código: o que mudou em cada arquivo, as decisões e como foi verificado. Descreva o que foi feito, a partir do material abaixo, sem copiar os passos.";
@@ -36,16 +35,12 @@ fn read(path: &Path) -> Result<String> {
     fs::read_to_string(path).with_context(|| format!("não foi possível ler {}", path.display()))
 }
 
-/// Documentos do formato, depois dos arquivos que as duas pastas têm.
-fn document_names(lean: bool) -> Vec<String> {
-    if lean {
-        return vec![SUMMARY_FILE.to_string()];
-    }
+fn document_names() -> Vec<String> {
     document_files().map(|(_, name)| name.to_string()).to_vec()
 }
 
-/// Arquivos que a criação da tarefa grava, pelo formato do template do estado em `dir`.
-pub(crate) fn template_names(dir: &Path) -> Result<Vec<String>> {
+/// Arquivos que a criação da tarefa grava. A entrega só existe depois da execução (RF-06).
+pub(crate) fn template_names() -> Vec<String> {
     let layout = layout();
     let mut names = vec![
         layout.state.clone(),
@@ -54,16 +49,14 @@ pub(crate) fn template_names(dir: &Path) -> Result<Vec<String>> {
         layout.verification.clone(),
         layout.criteria.clone(),
     ];
-    let lean = state_is_lean(&dir.join(layout.state.to_lowercase()))?;
-    names.extend(document_names(lean));
-    Ok(names)
+    names.extend(document_names());
+    names
 }
 
 /// Instrução do `vostok task describe`: o que escrever ao fim da tarefa.
 pub(crate) fn guide(harness: &Harness, task: &Path) -> Result<String> {
     if is_lean(task)? {
-        let max = task_summary::done_max(harness)?;
-        return Ok(format!("Escreva a parte `**{DONE_PART}:**` do `{SUMMARY_FILE}`, com até {max} caracteres, para quem não é técnico: o que a tarefa entregou e por que importa, em linguagem simples, sem caminhos, comandos nem termos do harness. Mantenha a parte `**{PLAN_PART}:**` como está. Descreva o que foi feito, a partir do material abaixo, sem copiar os passos."));
+        return task_delivery::guide(harness);
     }
     let layout = layout();
     let (executive, technical) = if is_task_folder(task) {
@@ -94,22 +87,19 @@ pub(crate) fn decisions(execution: &str) -> Option<String> {
 }
 
 /// Arquivos que o detalhamento preenche, na ordem de execução.
-pub(crate) fn detail_files(task: &Path) -> Result<Vec<String>> {
+pub(crate) fn detail_files() -> Vec<String> {
     let layout = layout();
     let mut names = vec![
         layout.execution.clone(),
         layout.verification.clone(),
         layout.criteria.clone(),
     ];
-    names.extend(document_names(is_lean(task)?));
-    Ok(names)
+    names.extend(document_names());
+    names
 }
 
 /// Problemas dos documentos escritos no detalhamento.
-pub(crate) fn detail_errors(harness: &Harness, task: &Path, running: bool) -> Result<Vec<String>> {
-    if is_lean(task)? {
-        return task_summary::plan_errors(harness, task, running);
-    }
+pub(crate) fn detail_errors(task: &Path, running: bool) -> Result<Vec<String>> {
     let id = task_id_of(task);
     let mut errors = Vec::new();
     for (_, name) in document_files() {
@@ -119,11 +109,33 @@ pub(crate) fn detail_errors(harness: &Harness, task: &Path, running: bool) -> Re
             ));
         }
     }
+    if !running && is_lean(task)? {
+        errors.extend(task_delivery::early_error(task));
+    }
     Ok(errors)
 }
 
-/// Documentos com o hash guardado no início, para o `finish` exigir que mudem. O resumo não entra:
-/// a parte que falta nele já é cobrada.
+/// Problemas dos documentos na validação do plano, que só a tarefa nova confere: a variável por
+/// preencher deixa a tarefa "em detalhamento".
+pub(crate) fn plan_errors(task: &Path) -> Result<Vec<String>> {
+    if !is_lean(task)? {
+        return Ok(Vec::new());
+    }
+    let mut errors = Vec::new();
+    for (_, name) in document_files() {
+        let leftovers = template_leftovers(&read(&task.join(name))?);
+        errors.extend(
+            leftovers
+                .into_iter()
+                .map(|(line, text)| format!("variável sem preencher: {line}:{text}")),
+        );
+    }
+    errors.extend(task_delivery::early_error(task));
+    Ok(errors)
+}
+
+/// Documentos com o hash guardado no início, para o `finish` exigir que mudem. A tarefa nova os
+/// escreve uma vez só, no detalhamento.
 pub(crate) fn hashed(task: &Path) -> Result<Vec<(&'static str, &'static str)>> {
     if is_lean(task)? {
         return Ok(Vec::new());
@@ -142,7 +154,7 @@ pub(crate) fn finish_problems(
     }
     let id = task_id_of(task);
     let problems = if is_lean(task)? {
-        task_summary::done_errors(harness, task)?
+        task_delivery::errors(harness, task)?
             .into_iter()
             .map(|error| format!("{id}: {error}"))
             .collect()
@@ -172,16 +184,15 @@ fn legacy_finish_problems(task: &Path, id: &str) -> Result<Vec<String>> {
 
 /// Linhas dos documentos na lista "Arquivos" do README.
 pub(crate) fn links(task: &Path) -> Result<String> {
-    if is_lean(task)? {
-        return Ok(format!(
-            "- [{SUMMARY_HEADING}]({SUMMARY_FILE}): o que vai mudar e o que ficou pronto."
-        ));
-    }
     let layout = layout();
-    Ok(format!(
+    let mut links = format!(
         "- [{}]({})\n- [{}]({})",
         layout.executive_heading, layout.executive, layout.technical_heading, layout.technical
-    ))
+    );
+    if is_lean(task)? && task_delivery::exists(task) {
+        links.push_str(&format!("\n- [{DELIVERY_HEADING}]({DELIVERY_FILE})"));
+    }
+    Ok(links)
 }
 
 /// Texto de um arquivo da tarefa sem as linhas vazias das pontas, vazio sem o arquivo.
@@ -196,56 +207,65 @@ fn is_lean_final(task: &Path, files: &TaskFiles) -> Result<bool> {
 
 /// Os dois textos da tarefa nos documentos finais: o que ela entregou e como.
 pub(crate) fn final_texts(task: &Path, files: &TaskFiles) -> Result<[String; 2]> {
+    let technical = part(task, &files.technical);
     if !is_lean_final(task, files)? {
-        return Ok([part(task, &files.executive), part(task, &files.technical)]);
+        return Ok([part(task, &files.executive), technical]);
     }
-    let decisions = decisions(&part(task, &files.execution));
+    let decisions = decisions(&part(task, &files.execution))
+        .map(|text| format!("\n\n**{DECISIONS}**\n\n{text}"))
+        .unwrap_or_default();
     Ok([
-        task_summary::done_text(&part(task, SUMMARY_FILE)),
-        decisions.unwrap_or_else(|| NOT_APPLICABLE.to_string()),
+        task_delivery::nested_text(task),
+        format!("{technical}{decisions}"),
     ])
 }
 
-/// Título e texto de cada fonte da finalização; o resumo entra inteiro.
-pub(crate) fn source_texts(task: &Path, files: &TaskFiles) -> Result<[(String, String); 2]> {
-    if !is_lean_final(task, files)? {
-        return Ok([
-            (
-                files.executive_heading.clone(),
-                part(task, &files.executive),
-            ),
-            (
-                files.technical_heading.clone(),
-                part(task, &files.technical),
-            ),
-        ]);
+/// Título e texto de cada fonte da finalização.
+pub(crate) fn source_texts(task: &Path, files: &TaskFiles) -> Result<Vec<(String, String)>> {
+    let mut texts = vec![
+        (
+            files.executive_heading.clone(),
+            part(task, &files.executive),
+        ),
+        (
+            files.technical_heading.clone(),
+            part(task, &files.technical),
+        ),
+    ];
+    if is_lean_final(task, files)? {
+        let decisions = decisions(&part(task, &files.execution)).unwrap_or_default();
+        texts.push((
+            DELIVERY_HEADING.to_string(),
+            task_delivery::nested_text(task),
+        ));
+        texts.push((DECISIONS.to_string(), decisions));
     }
-    let summary = without_comments(&part(task, SUMMARY_FILE));
-    let decisions = decisions(&part(task, &files.execution));
-    Ok([
-        (SUMMARY_HEADING.to_string(), summary.trim().to_string()),
-        (DECISIONS.to_string(), decisions.unwrap_or_default()),
-    ])
+    Ok(texts)
 }
 
 /// Arquivos cujo texto a finalização leve cobra, na ordem de `final_texts`.
-pub(crate) fn final_files(task: &Path, files: &TaskFiles) -> Result<Vec<String>> {
-    if is_lean_final(task, files)? {
-        return Ok(vec![SUMMARY_FILE.to_string()]);
-    }
-    Ok(vec![files.executive.clone(), files.technical.clone()])
+pub(crate) fn final_files(task: &Path, files: &TaskFiles) -> Result<[String; 2]> {
+    let first = if is_lean_final(task, files)? {
+        DELIVERY_FILE.to_string()
+    } else {
+        files.executive.clone()
+    };
+    Ok([first, files.technical.clone()])
 }
 
 /// Arquivos de texto que a API do painel entrega, sem a extensão.
 #[cfg(feature = "painel")]
 pub(crate) fn panel_files(task: &Path) -> Vec<&'static str> {
-    let documents: &[&str] = if state_is_lean(&task.join("estado.yml")).unwrap_or(false) {
-        &["resumo"]
-    } else {
-        &["executivo", "tecnico"]
-    };
-    let mut names = vec!["execucao", "verificacao", "criterios"];
-    names.extend(documents);
+    let mut names = vec![
+        "execucao",
+        "verificacao",
+        "criterios",
+        "executivo",
+        "tecnico",
+    ];
+    if task_delivery::exists(task) {
+        names.push("entrega");
+    }
     names.push("registro");
     names
 }

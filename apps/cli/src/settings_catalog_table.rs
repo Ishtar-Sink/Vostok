@@ -171,7 +171,7 @@ pub(crate) const CLASSES: &[Class] = &[
     advanced("tasks.detail_tasks_per_subagent", AGENTS, DETAILING),
     advanced("tasks.detail_brief_window", AGENTS, DETAILING),
     advanced("tasks.detail_code_max_lines", AGENTS, DETAILING),
-    advanced("tasks.summary_max_chars", FORMATS, TASKS),
+    advanced("tasks.delivery_max_chars", FORMATS, TASKS),
     essential("tasks.max_attempts", EXECUTION),
     essential("tasks.max_subagents", AGENTS),
     essential("tasks.verification_reuse", EXECUTION),

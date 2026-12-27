@@ -1,4 +1,4 @@
-//! Montagem de tarefas em cada formato: executivo e técnico no antigo, resumo no novo (SPEC-130).
+//! Montagem de tarefas em cada formato: o novo tem a marca, as decisões e a entrega (SPEC-130).
 
 use std::path::Path;
 
@@ -66,21 +66,14 @@ pub fn set_format(project: &Project, folder: &str, lean: bool) {
     let dir = project.root().join("vostok/work/tasks").join(folder);
     let state = dir.join("estado.yml");
     let kept = without_flow(&read(&state));
+    write_if_missing(&dir.join("executivo.md"), "Resumo.\n");
+    write_if_missing(&dir.join("tecnico.md"), "Detalhes.\n");
     if !lean {
         std::fs::write(&state, kept).unwrap();
-        let _ = std::fs::remove_file(dir.join("resumo.md"));
-        write_if_missing(&dir.join("executivo.md"), "Resumo.\n");
-        write_if_missing(&dir.join("tecnico.md"), "Detalhes.\n");
+        let _ = std::fs::remove_file(dir.join("entrega.md"));
         return;
     }
     std::fs::write(&state, format!("{kept}flow: 2\n")).unwrap();
-    for name in ["executivo.md", "tecnico.md"] {
-        let _ = std::fs::remove_file(dir.join(name));
-    }
-    write_if_missing(
-        &dir.join("resumo.md"),
-        "**Vai mudar:** o arquivo novo passa a existir.\n",
-    );
     let execution = dir.join("execucao.md");
     std::fs::write(&execution, with_decisions(&read(&execution))).unwrap();
 }

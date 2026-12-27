@@ -14,6 +14,9 @@ use crate::support::{
 };
 
 pub(crate) const TESTS_FIELD: &str = "Testes";
+const TITLE_FIELD: &str = "Título";
+/// `Mostra` vale no lugar dele.
+const PROOF_FIELD: &str = "Prova";
 const SNIPPET_FIELD: &str = "Trecho";
 const COVERS_FIELD: &str = "Cobre";
 const NO_TESTS: &str = "nenhum teste reconhecido; confira test_pass_marks em config/tasks.yml";
@@ -202,9 +205,10 @@ fn tests_problems(values: &[&str], automatic: bool) -> Vec<&'static str> {
 
 /// Campos de uma evidência no formato novo: a automática exige menos, e o resto vira opcional.
 fn lean_fields(fields: &EvidenceFields, automatic: bool, has_tests: bool) -> EvidenceFields {
+    let names = |fields: &[&str]| fields.iter().map(|field| field.to_string()).collect();
     let required: Vec<String> = match (automatic, has_tests) {
-        (true, true) => vec![COVERS_FIELD.to_string()],
-        (true, false) => vec![SNIPPET_FIELD.to_string(), COVERS_FIELD.to_string()],
+        (true, true) => names(&[TITLE_FIELD, PROOF_FIELD, COVERS_FIELD]),
+        (true, false) => names(&[TITLE_FIELD, PROOF_FIELD, SNIPPET_FIELD, COVERS_FIELD]),
         (false, _) => fields.required.clone(),
     };
     let mut optional: Vec<String> = Vec::new();

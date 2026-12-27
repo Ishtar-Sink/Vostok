@@ -20,13 +20,16 @@ use crate::commands::evidence_tests::{self, awaits_user, has_tests};
 use crate::commands::guide::impact::{Impact, Treatment};
 use crate::commands::loops::{self, Counters, Loop, Observation, Scope, Signal, Target};
 use crate::commands::quick::{detailing, document, task_ref};
+use crate::commands::regression_worse::{
+    added_lines, has_alert, judge, marks_for, Others, Records, Verdict,
+};
 use crate::commands::rehearsal::{self, Finding, Record, Recorded};
 use crate::commands::rehearsal_targets;
 use crate::commands::review_code;
 use crate::commands::review_file::{parse_reviews, write_reviews};
 use crate::commands::task_cancel::{cancelled_status, spec_delivered, wave_status};
 use crate::commands::task_detail::lean;
-use crate::commands::{task_documents, task_summary};
+use crate::commands::task_documents;
 use crate::evidence_reuse::{self, Entry, InputStamp, ReuseIndex};
 use crate::harness::Harness;
 use crate::models;
@@ -4099,6 +4102,8 @@ impl Tasks {
         let mut equal = 0;
         let mut accepted_count = 0;
         let alerts = self.regression_alert();
+        let marks = marks_for(&self.harness, &file)?;
+        let mut others = Others::default();
         let mut grown = String::new();
         let mut grown_count = 0;
         let mut expected_changes = String::new();
@@ -4149,38 +4154,55 @@ impl Tasks {
                     expected_changes
                         .push_str(&format!("- [{number}] {command}: muda ({reason})\n"));
                 }
-                Ok(expected) => match added_lines(
-                    &without_ignored(&expected, &ignore),
-                    &without_ignored(&output, &ignore),
-                ) {
-                    Some(added) => match added.iter().find(|line| has_alert(line, &alerts)) {
+                Ok(expected) => match marks.as_ref().map(|marks| {
+                    let records = Records {
+                        before: &expected,
+                        after: &output,
+                        ignore: &ignore,
+                    };
+                    judge(&records, marks)
+                }) {
+                    Some(Verdict::Noted(note)) => others.add(number, command, &note),
+                    Some(Verdict::Worse(reasons)) => {
+                        fs::write(
+                            dir.join(diff_name(number)),
+                            diff_output(&previous, &current),
+                        )?;
+                        changed.push_str(&format!("- [{number}] {command}\n{reasons}\n"));
+                    }
+                    None => match added_lines(
+                        &without_ignored(&expected, &ignore),
+                        &without_ignored(&output, &ignore),
+                    ) {
+                        Some(added) => match added.iter().find(|line| has_alert(line, &alerts)) {
+                            None => {
+                                grown_count += 1;
+                                grown.push_str(&format!(
+                                    "- [{number}] {command}: acréscimo de {} linha(s)\n",
+                                    added.len()
+                                ));
+                            }
+                            Some(line) => {
+                                fs::write(
+                                    dir.join(diff_name(number)),
+                                    diff_output(&previous, &current),
+                                )?;
+                                changed.push_str(&format!(
+                                    "- [{number}] {command}\nlinha nova com alerta: {line}\n"
+                                ));
+                            }
+                        },
                         None => {
-                            grown_count += 1;
-                            grown.push_str(&format!(
-                                "- [{number}] {command}: acréscimo de {} linha(s)\n",
-                                added.len()
-                            ));
-                        }
-                        Some(line) => {
                             fs::write(
                                 dir.join(diff_name(number)),
                                 diff_output(&previous, &current),
                             )?;
                             changed.push_str(&format!(
-                                "- [{number}] {command}\nlinha nova com alerta: {line}\n"
+                                "- [{number}] {command}\n{}\n",
+                                diff_excerpt(&previous, &current)
                             ));
                         }
                     },
-                    None => {
-                        fs::write(
-                            dir.join(diff_name(number)),
-                            diff_output(&previous, &current),
-                        )?;
-                        changed.push_str(&format!(
-                            "- [{number}] {command}\n{}\n",
-                            diff_excerpt(&previous, &current)
-                        ));
-                    }
                 },
             }
         }
@@ -4214,9 +4236,10 @@ impl Tasks {
                     "; {ignored_count} ignorado(s) por medir a entrega"
                 ));
             }
+            detail.push_str(&others.detail());
             self.record_step(&file, "regressão", "passed", &detail)?;
             println!("Sem regressão em {task}: {detail}.");
-            print!("{grown}{expected_changes}{ignored}");
+            print!("{grown}{}{expected_changes}{ignored}", others.lines());
             return Ok(());
         }
         TaskDoc::at(&file).set("regression_result", "failed")?;
@@ -6820,7 +6843,7 @@ impl Tasks {
         errors.extend(self.subsection_errors(&content, folder)?);
         let running = self.is_running(&status_of(file));
         if folder {
-            errors.extend(task_documents::detail_errors(&self.harness, file, running)?);
+            errors.extend(task_documents::detail_errors(file, running)?);
         } else {
             errors.extend(self.description_errors(&content)?);
         }
@@ -7391,10 +7414,7 @@ impl<'a> TaskDoc<'a> {
             ("TASK_TYPE", field("type")),
             ("TASK_PROFILE", profile),
             ("TASK_LABELS", list("labels")),
-            (
-                "TASK_CARD_DESCRIPTION",
-                task_summary::card_text(self.file).unwrap_or_else(|| field("description")),
-            ),
+            ("TASK_CARD_DESCRIPTION", field("description")),
             ("TASK_DOCUMENT_LINKS", task_documents::links(self.file)?),
             ("TASK_CARD_CRITERIA", criteria),
         ]);
@@ -10459,39 +10479,8 @@ fn latest_acceptances(dir: &Path) -> HashMap<usize, AcceptedRegression> {
         .collect()
 }
 
-/// Linhas novas de uma saída que só cresceu: as duas primeiras linhas (`$ comando` e `exit: N`)
-/// iguais e as linhas de antes presentes na saída atual, na mesma ordem. `None` quando algo de
-/// antes sumiu, mudou ou trocou de ordem.
-fn added_lines(expected: &[u8], current: &[u8]) -> Option<Vec<String>> {
-    let expected = String::from_utf8_lossy(expected);
-    let current = String::from_utf8_lossy(current);
-    let before: Vec<&str> = expected.lines().collect();
-    let after: Vec<&str> = current.lines().collect();
-    if before.len() < 2 || after.len() < 2 || before[..2] != after[..2] {
-        return None;
-    }
-    let mut pending = before[2..].iter().peekable();
-    let mut added = Vec::new();
-    for line in &after[2..] {
-        if pending.peek() == Some(&line) {
-            pending.next();
-        } else {
-            added.push(line.to_string());
-        }
-    }
-    pending.peek().is_none().then_some(added)
-}
-
-/// A linha contém algum texto de alerta, sem diferenciar maiúsculas.
-fn has_alert(line: &str, alerts: &[String]) -> bool {
-    let line = line.to_lowercase();
-    alerts
-        .iter()
-        .any(|alert| line.contains(&alert.to_lowercase()))
-}
-
 /// Saída sem as linhas que contêm algum dos trechos; sem trechos, a saída inteira.
-fn without_ignored(output: &[u8], ignore: &[String]) -> Vec<u8> {
+pub(crate) fn without_ignored(output: &[u8], ignore: &[String]) -> Vec<u8> {
     if ignore.is_empty() {
         return output.to_vec();
     }
@@ -10507,7 +10496,7 @@ fn without_ignored(output: &[u8], ignore: &[String]) -> Vec<u8> {
 }
 
 /// Código de saída gravado por `recorded_run` na segunda linha da saída (`exit: N`).
-fn recorded_exit_code(output: &[u8]) -> Option<i32> {
+pub(crate) fn recorded_exit_code(output: &[u8]) -> Option<i32> {
     String::from_utf8_lossy(output)
         .lines()
         .nth(1)

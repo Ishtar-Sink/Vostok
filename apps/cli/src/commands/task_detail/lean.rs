@@ -107,7 +107,7 @@ pub(super) fn limits_block(file: &Path) -> Result<&'static str> {
     Ok(if is_lean(file)? { LIMITS } else { "" })
 }
 
-/// Decisões e arquivos de uma dependência do fluxo novo, que não tem o texto técnico.
+/// Decisões e arquivos de uma dependência do fluxo novo: o bastante para a próxima tarefa, sem o texto técnico inteiro.
 pub(super) fn dependency_context(harness: &Harness, file: &Path) -> Result<Option<String>> {
     if !is_lean(file)? {
         return Ok(None);

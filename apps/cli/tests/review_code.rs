@@ -71,10 +71,14 @@ fn risk_only_the_task_of_risk_is_reviewed() {
         "{stdout}"
     );
     let (reviewed, context) = stdout.split_once("\n## Contexto\n\n").expect("## Contexto");
-    for part in ["execucao.md", "verificacao.md", "criterios.md"] {
+    for part in [
+        "execucao.md",
+        "verificacao.md",
+        "criterios.md",
+        "tecnico.md",
+    ] {
         assert_has(reviewed, &format!("`{TASK_DIR}/{part}`"));
     }
-    assert_lacks(&stdout, "tecnico.md");
     assert_lacks(reviewed, "SPEC-001/TASK-02/");
     assert_has(context, "SPEC-001/TASK-02/");
 }

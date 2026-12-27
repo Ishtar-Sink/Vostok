@@ -11,7 +11,7 @@ use crate::support::{config_get, config_list, frontmatter_lines, markdown_cell};
 
 /// Formato das tarefas criadas antes da chave `flow`.
 const LEGACY_FORMAT: u32 = 1;
-/// Primeiro formato com o resumo no lugar do executivo e do técnico.
+/// Primeiro formato com as decisões no roteiro e o texto de entrega no fim.
 const LEAN_FORMAT: u32 = 2;
 const YES: &str = "sim";
 const NO: &str = "não";

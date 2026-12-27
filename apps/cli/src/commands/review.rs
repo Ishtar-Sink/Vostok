@@ -13,7 +13,7 @@ use crate::commands::quick::task_ref;
 use crate::commands::review_code::{self, open_blockers, stalled_observation, stalled_rounds};
 use crate::commands::review_code_brief::{self, CODE_HEADER, ROUTE_STEP};
 use crate::commands::review_rounds::{self, applies, enabled, rounds};
-use crate::commands::task_flow::{dispensed_line, is_lean, skips_preparation};
+use crate::commands::task_flow::{dispensed_line, skips_preparation};
 use crate::harness::Harness;
 use crate::models;
 use crate::output_budget::OUTPUT_LIMIT;
@@ -26,8 +26,6 @@ const TASK_PARTS: [&str; 4] = [
     "criterios.md",
     "tecnico.md",
 ];
-/// A tarefa nova não tem o `tecnico.md`.
-const LEAN_PARTS: usize = 3;
 
 const ROUTE_START: &str = "1. Leia os arquivos abaixo e o código que eles citam, por busca e trecho num arquivo com mais de 400 linhas.
 2. Não edite nenhum arquivo.
@@ -435,14 +433,8 @@ fn task_files(harness: &Harness, spec_id: &str, task_id: &str) -> Result<Vec<Pat
     let dir = harness.path("tasks")?.join(spec_id);
     let folder = dir.join(task_id);
     if folder.is_dir() {
-        let parts = if is_lean(&folder)? {
-            LEAN_PARTS
-        } else {
-            TASK_PARTS.len()
-        };
         return TASK_PARTS
             .iter()
-            .take(parts)
             .map(|part| existing(folder.join(part), &format!("a tarefa {task_id}")))
             .collect();
     }

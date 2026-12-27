@@ -15,7 +15,7 @@ pub const HEADER: &str = "| # | Severidade | Onde | Problema | Sugestão | Muda 
 const RULE: &str = "|---|---|---|---|---|---|";
 const SPEC_BODY: &str = "---\nid: SPEC-001\nstatus: planned\ntype: feature\n---\n\n# Exemplo\n\n## Requisitos\n\n| ID | Requisito |\n|---|---|\n| RF-01 | O arquivo ganha a segunda linha. |\n| RF-02 | Requisito de outra tarefa. |\n\n## Casos de teste\n\n| ID | Caso |\n|---|---|\n| CT-01 | Ler o arquivo mostra as duas linhas. |\n";
 const EXECUTION: &str = "### Mudar\n\n- `a.txt` (alterar): segunda linha.\n\n### Decisões\n\n| Decisão | Motivo |\n|---|---|\n| Um arquivo | Basta |\n\n### Passos\n\n1. Acrescente a linha.\n";
-const SUMMARY: &str = "**Vai mudar:** o arquivo ganha a segunda linha.\n\n**Ficou pronto:** o arquivo mostra as duas linhas.\n";
+const DELIVERY: &str = "## O que foi executado\n\nO arquivo mostra as duas linhas.\n\n## Problemas encontrados\n\nNenhum.\n\n## Como interpretar as evidências\n\nO log mostra as duas linhas.\n";
 const FROM_VERIFY: &str = "### Baseline\n\n- `true`\n\n### Verificação\n\n```bash\n# evidência: testes.txt\necho passou\n```\n\n### Evidências\n\n- `testes.txt` (automática, da verificação)\n  - Trecho: a linha `passou`.\n  - Cobre: RF-01, CT-01\n";
 const FROM_COMMAND: &str = "### Baseline\n\n- `cat valor.txt`\n\n### Verificação\n\n```bash\ntrue\n```\n\n### Evidências\n\n- `saida.txt` (automática): `cat valor.txt`\n  - Trecho: a linha `a`.\n  - Cobre: RF-01\n";
 
@@ -79,7 +79,7 @@ pub fn executed(git: bool) -> Project {
     set_format(&project, FOLDER, true);
     write_part(&project, "execucao.md", EXECUTION);
     write_part(&project, "verificacao.md", FROM_VERIFY);
-    write_part(&project, "resumo.md", SUMMARY);
+    write_part(&project, "entrega.md", DELIVERY);
     if git {
         git_base(&project);
     }

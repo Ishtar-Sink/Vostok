@@ -75,7 +75,8 @@ fn put(project: &Project, seed: &Seed) {
         ("execucao.md", &execution),
         ("verificacao.md", VERIFICATION),
         ("criterios.md", "### Concluída quando\n\n- [ ] Pronto.\n"),
-        ("resumo.md", "**Vai mudar:** x.\n"),
+        ("executivo.md", "Resumo.\n"),
+        ("tecnico.md", "Detalhes.\n"),
         ("registro.md", RECORD),
         ("evidencias/a.png", "png"),
     ] {

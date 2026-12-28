@@ -2,25 +2,20 @@
 
 mod aval;
 mod common;
+mod session_fixture;
 
 use std::fs::{self, OpenOptions};
 use std::io::Write;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Output};
+use std::process::Command;
 
 use aval::{spec_grant, write_spec};
 use common::Project;
 use serde_json::json;
+use session_fixture::{call, pre_bash, run_hook};
 use vostok::commands::session::context_size;
 
 const PHRASE: &str = "Continue o trabalho de onde parou.";
-
-fn call(total: u64) -> String {
-    format!(
-        "{{\"type\":\"assistant\",\"message\":{{\"id\":\"m\",\"usage\":{{\"input_tokens\":1000,\"cache_creation_input_tokens\":2000,\"cache_read_input_tokens\":{},\"output_tokens\":500000}}}}}}\n",
-        total - 3000
-    )
-}
 
 fn notice(tokens: u64, ceiling: u64, phrase: &str) -> String {
     format!("Contexto em {tokens} mil tokens, acima do teto de {ceiling} mil. Para uma sessão mais barata, abra outra e cole: \"{phrase}\"")
@@ -41,17 +36,6 @@ fn transcript(project: &Project, name: &str, total: u64) -> PathBuf {
     path
 }
 
-fn run_hook(project: &Project, hook: &str, input: &str) -> Output {
-    let output = project
-        .vostok()
-        .args(["hook", hook])
-        .write_stdin(input.to_string())
-        .output()
-        .unwrap();
-    assert_eq!(output.status.code(), Some(0));
-    output
-}
-
 fn stop_input(transcript: &Path) -> String {
     json!({ "hook_event_name": "Stop", "transcript_path": transcript }).to_string()
 }
@@ -65,20 +49,6 @@ fn message(stdout: &str) -> String {
     let value: serde_json::Value = serde_json::from_str(stdout).unwrap();
     assert!(value.get("decision").is_none(), "{stdout}");
     value["systemMessage"].as_str().unwrap().to_string()
-}
-
-fn pre_bash(project: &Project, command: &str, agent_id: Option<&str>) -> String {
-    let mut input = json!({
-        "tool_name": "Bash",
-        "tool_input": { "command": command },
-        "cwd": project.root(),
-        "transcript_path": project.root().join("main.jsonl"),
-    });
-    if let Some(id) = agent_id {
-        input["agent_id"] = json!(id);
-    }
-    let output = run_hook(project, "pre-bash", &input.to_string());
-    String::from_utf8(output.stdout).unwrap()
 }
 
 fn session_dir(project: &Project) -> PathBuf {

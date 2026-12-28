@@ -7,6 +7,7 @@ use serde_json::{json, Value};
 
 use crate::commands::cycle::advance::{Advanced, RESULT_IDLE};
 use crate::commands::cycle::outcome::{Exit, Outcome, StopKind, TaskResult};
+use crate::commands::session::switch_notice::Switch;
 
 const REACHED_CODE: u8 = 0;
 const FAILED_CODE: u8 = 1;
@@ -98,6 +99,7 @@ pub(super) struct Report {
     pub tasks: Vec<TaskResult>,
     pub notices: Vec<String>,
     pub finish: Finish,
+    pub switch: Option<Switch>,
 }
 
 impl Report {
@@ -117,12 +119,14 @@ impl Report {
         for step in &self.steps {
             text.push_str(&format!("{}\n", step.line));
         }
-        let notices = self.unique_notices();
-        if !text.is_empty() && !notices.is_empty() {
+        let switch = self.switch.as_ref().map(Switch::text);
+        let mut blocks = self.unique_notices();
+        blocks.extend(switch.as_deref());
+        if !text.is_empty() && !blocks.is_empty() {
             text.push('\n');
         }
-        for notice in &notices {
-            text.push_str(&format!("{notice}\n\n"));
+        for block in &blocks {
+            text.push_str(&format!("{block}\n\n"));
         }
         let Finish { reason, next, .. } = &self.finish;
         text.push_str(&format!("Parar: {reason}\nPróximo: {next}\n"));
@@ -142,7 +146,7 @@ impl Report {
         value["codigo"] = json!(self.finish.end.code());
         value["passos"] = json!(steps);
         value["avisos"] = json!(self.unique_notices());
-        value["troca_de_sessao"] = Value::Null;
+        value["troca_de_sessao"] = self.switch.as_ref().map_or(Value::Null, Switch::json);
         value
     }
 
@@ -246,6 +250,7 @@ mod tests {
                 reason: "motivo".into(),
                 next: "execute-task SPEC-001 onda 2".into(),
             },
+            switch: None,
         }
     }
 
@@ -254,6 +259,22 @@ mod tests {
         assert_eq!(
             report(&["## Aviso\n- item\n"]).text(),
             "Aprovadas: TASK-02\nConcluídas: x\n\n## Aviso\n- item\n\nParar: motivo\nPróximo: execute-task SPEC-001 onda 2\n"
+        );
+    }
+
+    #[test]
+    fn switch_block_comes_before_the_final_lines() {
+        let mut report = report(&[]);
+        report.switch = Some(Switch {
+            point: "onda-1".into(),
+            headline: "Onda 1 da SPEC-001 fechada.".into(),
+            tokens: Some(182_000),
+            ceiling: 150_000,
+            phrase: Some("frase".into()),
+        });
+        assert_eq!(
+            report.text(),
+            "Aprovadas: TASK-02\nConcluídas: x\n\n## Troca de sessão\nOnda 1 da SPEC-001 fechada. Contexto: 182 mil tokens (teto: 150 mil).\nPara continuar numa sessão nova, cole: \"frase\"\n\nParar: motivo\nPróximo: execute-task SPEC-001 onda 2\n"
         );
     }
 

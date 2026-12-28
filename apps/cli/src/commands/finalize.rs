@@ -4065,12 +4065,11 @@ impl Finalization {
         remove_path(&self.spec)?;
         remove_path(&self.tasks_dir)?;
         let decisions = crate::commands::decision::decisions_path(&self.harness, &self.id)?;
-        if decisions.is_file() {
-            remove_path(&decisions)?;
-        }
+        remove_path(&decisions)?;
         remove_path(&self.content_dir()?)?;
         println!("{}", light::archived_line(self, &archive));
         println!("Executivo e técnico publicados em {}.", self.rel(&docs));
+        crate::commands::session::switch_notice::print_archived(&self.harness, &self.id);
         Ok(())
     }
 

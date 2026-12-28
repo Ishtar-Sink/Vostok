@@ -88,6 +88,7 @@ fn quick_task_is_finalized_end_to_end() {
         &archived,
         "Executivo e técnico publicados em docs/tasks/QT-001.",
     );
+    assert!(!archived.contains("## Troca de sessão"), "{archived}");
 
     for relative in [
         "tasks/QT-001/estado.yml",

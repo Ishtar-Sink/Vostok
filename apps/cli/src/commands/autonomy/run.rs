@@ -12,6 +12,7 @@ use super::run_stops::{aval_stop, members_of, running, running_stop, stopped};
 use super::run_tail::{self, Tail};
 use super::{run_commit, scope, store};
 use crate::commands::cycle::outcome::StopKind;
+use crate::commands::session::switch_notice::{self, Switch};
 use crate::commands::spec::Specs;
 use crate::commands::task::Tasks;
 use crate::harness::Harness;
@@ -21,13 +22,15 @@ const WAITING: &str = "à espera do usuário";
 
 pub(super) fn run(harness: &Harness, id: &str, json: bool) -> Result<()> {
     let mut done = GateRun::default();
-    let finish = conduct(harness, id, &mut done).unwrap_or_else(|error| Finish::failed(id, &error));
+    let (finish, switch) =
+        conduct(harness, id, &mut done).unwrap_or_else(|error| (Finish::failed(id, &error), None));
     let finish = with_waiting(finish, &done.held);
     let report = Report {
         steps: done.steps,
         tasks: done.tasks,
         notices: done.notices,
         finish,
+        switch,
     };
     report.emit(json)
 }
@@ -41,7 +44,7 @@ struct Dealt {
 }
 
 /// O que a chamada já fez vai para `done`, para o relatório sair mesmo com erro no meio.
-fn conduct(harness: &Harness, id: &str, done: &mut GateRun) -> Result<Finish> {
+fn conduct(harness: &Harness, id: &str, done: &mut GateRun) -> Result<(Finish, Option<Switch>)> {
     let target = scope::resolve(harness, id)?;
     let _lock = RunLock::acquire(harness)?;
     let tasks = Tasks::new(harness.clone())?;
@@ -53,11 +56,16 @@ fn conduct(harness: &Harness, id: &str, done: &mut GateRun) -> Result<Finish> {
         since: since.as_deref().unwrap_or_default(),
     };
     let mut last = None;
-    loop {
+    let finish = loop {
         if let Some(finish) = turn(&context, &mut last, done)? {
-            return Ok(finish);
+            break finish;
         }
-    }
+    };
+    let switch = match finish.end {
+        End::Failed => None,
+        end => switch_notice::reached(harness, &target, end == End::Reached),
+    };
+    Ok((finish, switch))
 }
 
 /// Uma volta: confere o aval de novo (RN-06), calcula o portão e o executa ou para.

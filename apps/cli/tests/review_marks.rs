@@ -46,7 +46,7 @@ fn row(p: &Project, id: &str) -> String {
     let start = format!("| {id} |");
     reviews(p)
         .lines()
-        .find(|line| line.starts_with(&start))
+        .rfind(|line| line.starts_with(&start))
         .unwrap_or_default()
         .to_string()
 }

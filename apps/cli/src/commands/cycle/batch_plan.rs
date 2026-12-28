@@ -5,6 +5,7 @@ use std::path::{Path, PathBuf};
 
 use anyhow::Result;
 
+use crate::commands::shown_version;
 use crate::commands::task::{escape_pipes, id_list, status_of, task_id_of, Tasks};
 
 const FINALIZE: &str = "finalizar";
@@ -247,5 +248,12 @@ pub(crate) fn section(tasks: &Tasks, spec: &str, files: &[PathBuf]) -> Result<St
             })
         })
         .collect::<Result<Vec<_>>>()?;
-    Ok(render(spec, &plan(entries)))
+    let mut text = render(spec, &plan(entries));
+    for file in files.iter().filter(|file| tasks.reviewing_status(file)) {
+        if let Some(version) = tasks.evidence_version(file)? {
+            let line = shown_version::version_line(&version);
+            text.push_str(&format!("{line} ({})\n", task_id_of(file)));
+        }
+    }
+    Ok(text)
 }

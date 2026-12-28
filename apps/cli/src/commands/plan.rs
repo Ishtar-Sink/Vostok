@@ -1245,7 +1245,7 @@ impl Workspace {
             .filter_map(|(name, _)| name.split('/').next())
             .collect();
         for id in &ids {
-            TaskDoc::at(&target.join(id)).store_hashes(&field)?;
+            crate::commands::oracle::store_new_task(&target.join(id), &field)?;
         }
         println!("Tarefas de {spec_id} criadas em {}:", target.display());
         for id in ids {

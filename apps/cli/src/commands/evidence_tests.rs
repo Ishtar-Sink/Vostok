@@ -5,9 +5,10 @@ use std::path::Path;
 use anyhow::Result;
 
 use super::evidence_fields::{self, evidence_lines, fields_of};
+use super::oracle::definition::{self, Scope};
 use super::task::{parse_evidence_entries, EvidenceEntry, EvidenceKinds};
 use super::task_flow::content_is_lean;
-use super::test_results::{outcome_of, read_results, Outcome, TestMarks};
+use super::test_results::{outcome_of, read_results, Outcome, TestMarks, TestResult};
 use crate::harness::Harness;
 use crate::support::{
     config_get, evidence_subitem, is_indented, markdown_subsection, snippets_of, EvidenceFields,
@@ -51,9 +52,9 @@ fn is_name_list(value: &str) -> bool {
 /// Problemas dos testes citados na saída do comando; vazio quando todos passaram.
 pub(crate) fn result_problems(cited: &[String], output: &str, marks: &TestMarks) -> Vec<String> {
     let results = read_results(output, marks);
-    let mut problems: Vec<String> = cited
-        .iter()
-        .filter_map(|name| match outcome_of(&results, name) {
+    let mut problems: Vec<String> = cited_results(cited, &results)
+        .into_iter()
+        .filter_map(|(name, outcome)| match outcome {
             Some(Outcome::Passed) => None,
             Some(Outcome::Failed) => Some(format!("o teste `{name}` falhou")),
             Some(Outcome::Skipped) => Some(format!("o teste `{name}` foi pulado")),
@@ -64,6 +65,17 @@ pub(crate) fn result_problems(cited: &[String], output: &str, marks: &TestMarks)
         problems.push(NO_TESTS.to_string());
     }
     problems
+}
+
+/// Resultado de cada teste citado; `None` é o que não aparece na saída.
+pub(crate) fn cited_results<'c>(
+    cited: &'c [String],
+    results: &[TestResult],
+) -> Vec<(&'c String, Option<Outcome>)> {
+    cited
+        .iter()
+        .map(|name| (name, outcome_of(results, name)))
+        .collect()
 }
 
 /// Uma linha por teste citado sem sucesso, nas evidências que têm saída.
@@ -128,27 +140,42 @@ pub(crate) fn subitem_errors(
     let execution = config_get(&tasks_yml, "execution_section")?;
     let text = markdown_subsection(content, &execution, section).unwrap_or_default();
     let mut fields = fields_of(&tasks_yml);
+    if let Some(fields) = &mut fields {
+        accept_oracle(fields);
+    }
+    let kinds = EvidenceKinds::read(|key| config_get(&tasks_yml, key).ok());
+    let scope = if definition::is_marked(content) {
+        Scope::All
+    } else {
+        Scope::Declared
+    };
+    let oracle = definition::errors(&text, section, &kinds, scope);
     if !content_is_lean(content)? {
         if let Some(fields) = &mut fields {
             fields.optional.retain(|field| field != TESTS_FIELD);
         }
-        return Ok(evidence_fields::subitem_errors(
-            &text,
-            section,
-            fields.as_ref(),
-            require,
-        ));
+        let mut errors = evidence_fields::subitem_errors(&text, section, fields.as_ref(), require);
+        errors.extend(oracle);
+        return Ok(errors);
     }
-    let kinds = EvidenceKinds::read(|key| config_get(&tasks_yml, key).ok());
     let check = Check { section, require };
     Ok(blocks_of(&text)
         .iter()
         .flat_map(|block| block_errors(block, &kinds, fields.as_ref(), &check))
+        .chain(oracle)
         .collect())
 }
 
+/// O projeto já instalado não tem o `Oráculo` na configuração dos subitens.
+fn accept_oracle(fields: &mut EvidenceFields) {
+    let oracle = definition::ORACLE_FIELD;
+    if !fields.optional.iter().any(|field| field == oracle) {
+        fields.optional.push(oracle.to_string());
+    }
+}
+
 /// Uma evidência por bloco: a linha sem recuo e as recuadas abaixo dela.
-fn blocks_of(text: &str) -> Vec<Vec<&str>> {
+pub(crate) fn blocks_of(text: &str) -> Vec<Vec<&str>> {
     let mut blocks: Vec<Vec<&str>> = Vec::new();
     for line in text.lines().filter(|line| !line.trim().is_empty()) {
         match blocks.last_mut() {

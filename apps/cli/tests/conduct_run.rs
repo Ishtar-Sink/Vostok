@@ -214,6 +214,10 @@ fn ct04_review_stops_then_the_wave_finishes() {
         assert_field(&stdout, "Parar: ", "EV-01");
         assert_ne!(status(&project, "TASK-01"), "done");
     }
+    let mut command = project.vostok();
+    let shown = command.args(["task", "reviews", "SPEC-001", "TASK-01"]);
+    let version = aval::version_of(&aval::stdout_of(shown));
+    let version = version.split(' ').next().unwrap_or_default();
     let review = [
         "task",
         "evidence",
@@ -221,6 +225,8 @@ fn ct04_review_stops_then_the_wave_finishes() {
         "TASK-01",
         "--reviewed",
         "EV-01",
+        "--version",
+        version,
     ];
     ok(&project, &review);
     let stdout = run_exits(&project, &["SPEC-001"], 0);

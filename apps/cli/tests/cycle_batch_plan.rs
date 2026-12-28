@@ -100,6 +100,22 @@ fn reviews(project: &Project, args: &[&str]) -> String {
     String::from_utf8(output.get_output().stdout.clone()).unwrap()
 }
 
+/// Separa a saída nas linhas `Versão: <hash> (TASK-NN)` do fim; devolve o que vem antes e as tarefas.
+fn split_versions(text: &str) -> (String, Vec<String>) {
+    let (before, after) = text.split_at(text.find("Versão: ").expect(text));
+    let tasks = after
+        .lines()
+        .map(|line| {
+            let version = line.strip_prefix("Versão: ").expect(text);
+            let (hash, task) = version.split_once(" (").expect(text);
+            assert_eq!(hash.len(), 12, "{text}");
+            assert!(hash.chars().all(|c| c.is_ascii_hexdigit()), "{text}");
+            task.strip_suffix(')').expect(text).to_string()
+        })
+        .collect();
+    (before.to_string(), tasks)
+}
+
 fn accept(project: &Project, ids: &[&str]) {
     for id in ids {
         review_on(project, id, &["--reviewed", "EV-01"]);
@@ -137,7 +153,9 @@ const ALL_TASKS: [&str; 7] = [
 fn batch_plan_orders_accepted_then_rejected_and_leaves_the_rest_unnumbered() {
     let text = reviews(&mixed_lot(), &ALL_TASKS);
     let block = "### Plano do lote da SPEC-001\n\n| Ordem | Tarefa | Ação | Motivo |\n|---|---|---|---|\n| 1 | TASK-01 | finalizar | evidências aceitas |\n| 2 | TASK-05 | finalizar | evidências aceitas |\n| 3 | TASK-04 | finalizar | evidências aceitas; depois de TASK-05 |\n| 4 | TASK-02 | corrigir | recusada: EV-01 |\n| - | TASK-03 | perguntar | a conferir: EV-01 |\n| - | TASK-06 | aguardar | espera TASK-03 (awaiting_review) |\n| - | TASK-07 | fora do lote | status done |\n\nDepois da resposta do usuário, rode vostok task reviews de novo para refazer o plano.\n";
-    assert!(text.ends_with(block), "{text}");
+    let (before, versions) = split_versions(&text);
+    assert!(before.ends_with(block), "{text}");
+    assert_eq!(versions, ALL_TASKS[..6], "{text}");
 }
 
 #[test]
@@ -180,10 +198,12 @@ fn batch_plan_without_pending_decision_has_no_question_footer() {
     accept(&project, &["TASK-01"]);
     let text = reviews(&project, &[]);
     assert!(!text.contains("Depois da resposta do usuário"), "{text}");
+    let (before, versions) = split_versions(&text);
     assert!(
-        text.ends_with("| 1 | TASK-01 | finalizar | evidências aceitas |\n"),
+        before.ends_with("| 1 | TASK-01 | finalizar | evidências aceitas |\n"),
         "{text}"
     );
+    assert_eq!(versions, ["TASK-01"], "{text}");
 }
 
 #[test]

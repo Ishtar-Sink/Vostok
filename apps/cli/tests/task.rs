@@ -4808,7 +4808,7 @@ fn folder_forecast() -> Project {
 fn review_line(project: &Project, name: &str) -> String {
     read(project, REVIEWS)
         .lines()
-        .find(|line| line.contains(&format!("| {name} |")))
+        .rfind(|line| line.contains(&format!("| {name} |")))
         .unwrap_or_default()
         .to_string()
 }
@@ -4841,7 +4841,7 @@ fn ajuste_previsao_derrubada_tira_a_conferencia() {
     change_snippet(&project, "a linha.", "a primeira linha.");
     adjust_record(&project);
     let reviews = read(&project, REVIEWS);
-    assert!(!reviews.contains("outra.txt"), "{reviews}");
+    assert!(review_line(&project, "outra.txt").contains("| retirada |"));
     assert!(reviews.contains("| saida.txt |"), "{reviews}");
     let record = read(&project, &format!("{FOLDER}/registro.md"));
     assert!(
@@ -8515,6 +8515,7 @@ fn unreviewed_section(stdout: &str) -> String {
 
 #[test]
 fn conferencias_arquivo_grava_a_conferida_com_origem_chat() {
+    const SAIDA_LOG: &str = "vostok/work/tasks/SPEC-001/TASK-01/evidencias/saida.txt";
     let project = folder_reviewing(false);
     task(
         &project,
@@ -8536,7 +8537,7 @@ fn conferencias_arquivo_grava_a_conferida_com_origem_chat() {
     assert!(
         reviews.contains(&format!(
             "| EV-01 | saida.txt | conferida | {} | ",
-            folder_review_hash(&project, "saida.txt")
+            sha256_hex(without_date_and_commit(&read(&project, SAIDA_LOG)).as_bytes())
         )),
         "{reviews}"
     );
@@ -8582,7 +8583,7 @@ fn conferencias_arquivo_recusa_e_retirada_trocam_a_linha() {
     .assert()
     .success();
     let reviews = read(&project, REVIEWS);
-    assert_eq!(reviews.matches("| EV-01 |").count(), 1, "{reviews}");
+    assert_eq!(reviews.matches("| EV-01 |").count(), 2, "{reviews}");
     assert!(
         reviews.contains("| EV-01 | saida.txt | retirada |"),
         "{reviews}"
@@ -9582,10 +9583,9 @@ fn recusa_orfa_conferencia_removida() {
     success_stdout(&mut ahead(&project));
     reviewed(&project, "EV-01").assert().success();
     let reviews = read(&project, REVIEWS);
+    let removed = review_line(&project, "saida.txt");
     assert!(
-        !reviews
-            .lines()
-            .any(|line| line.starts_with("| EV-01 | saida.txt")),
+        removed.starts_with("| - | saida.txt | removida |"),
         "{reviews}"
     );
     let line = review_line(&project, "nova.txt");

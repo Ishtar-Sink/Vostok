@@ -48,6 +48,11 @@ fn is_id_shaped(id: &str) -> bool {
     })
 }
 
+/// ID de evidência, que vem depois do ID da avulsa e não é outra tarefa.
+fn is_evidence_id(id: &str) -> bool {
+    id.strip_prefix("EV-").is_some_and(is_number)
+}
+
 pub(crate) fn is_spec_id(id: &str) -> bool {
     is_id_shaped(id) && !is_quick_id(id)
 }
@@ -226,7 +231,9 @@ fn expand_task(
     };
     match first_raw(matches, task) {
         Some(next) if next == quick => return Ok(args),
-        Some(next) if is_id_shaped(&next) => return Err(mixed(&quick, &next)),
+        Some(next) if is_id_shaped(&next) && !is_evidence_id(&next) => {
+            return Err(mixed(&quick, &next))
+        }
         _ => {}
     }
     if let Some(position) = args.iter().position(|arg| arg == quick.as_str()) {

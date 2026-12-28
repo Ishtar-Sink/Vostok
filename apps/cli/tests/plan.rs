@@ -2190,7 +2190,7 @@ fn folder_task_with_failure_evidence() -> Project {
     write_file(
         &project,
         &format!("{TASK_FOLDER}/verificacao.md"),
-        "### Baseline\n\n- `true`\n\n### Verificação\n\n```bash\ntrue\n```\n\n### Evidências\n\n- `saida.txt` (automática): `echo rc=1`\n  - Título: Saída do comando.\n  - Prova: o comando roda.\n  - Trecho: a saída.\n  - Falha: `rc`\n",
+        "### Baseline\n\n- `true`\n\n### Verificação\n\n```bash\ntrue\n```\n\n### Evidências\n\n- `saida.txt` (automática): `echo rc=1`\n  - Título: Saída do comando.\n  - Prova: o comando roda.\n  - Trecho: `1`.\n  - Falha: `rc`\n",
     );
     project
 }

@@ -19,6 +19,7 @@ use crate::commands::evidence_marks::{given_marks, settle, MarkCheck, Marks};
 use crate::commands::evidence_tests::{self, awaits_user, has_tests};
 use crate::commands::guide::impact::{Impact, Treatment};
 use crate::commands::loops::{self, Counters, Loop, Observation, Scope, Signal, Target};
+use crate::commands::oracle::definition::is_searchable_file;
 use crate::commands::quick::{detailing, document, task_ref};
 use crate::commands::regression_worse::{
     added_lines, has_alert, judge, marks_for, Others, Records, Verdict,
@@ -26,7 +27,7 @@ use crate::commands::regression_worse::{
 use crate::commands::rehearsal::{self, Finding, Record, Recorded};
 use crate::commands::rehearsal_targets;
 use crate::commands::review_code;
-use crate::commands::review_file::{parse_reviews, write_reviews};
+use crate::commands::review_file::{mark_removed, parse_reviews, withdraw, write_reviews};
 use crate::commands::task_cancel::{cancelled_status, spec_delivered, wave_status};
 use crate::commands::task_detail::lean;
 use crate::commands::task_documents;
@@ -60,6 +61,9 @@ pub enum TaskCommand {
     /// Ideias de tarefa que ficam para depois da entrega.
     #[command(subcommand)]
     Later(crate::commands::task_later::LaterCommand),
+    /// Conferência das evidências pela máquina.
+    #[command(subcommand)]
+    Oracle(crate::commands::oracle::command::OracleCommand),
     /// Lista o estado das conferências das tarefas de uma spec.
     Reviews { ids: Vec<String> },
     /// Confere os critérios de conclusão.
@@ -189,6 +193,9 @@ pub enum TaskCommand {
         /// Evidência rejeitada pelo usuário, pelo ID (EV-NN) ou pelo arquivo; exige --motivo e devolve a tarefa para in_progress, sem bloquear.
         #[arg(long, value_name = "EV-NN|ARQUIVO")]
         rejected: Option<String>,
+        /// Versão das evidências mostrada ao usuário; sob o aval, --reviewed a exige.
+        #[arg(long, value_name = "HASH", requires = "reviewed")]
+        version: Option<String>,
         /// Retira a conferência ou a recusa de uma evidência, pelo ID (EV-NN) ou pelo arquivo; exige --motivo, sem ajuste nem retomada.
         #[arg(long, value_name = "EV-NN|ARQUIVO", conflicts_with_all = ["reviewed", "rejected", "antecipada"])]
         undo: Option<String>,
@@ -478,6 +485,7 @@ pub fn run(command: TaskCommand) -> Result<()> {
             print!("{}", tasks.status_report(&spec)?);
             Ok(())
         }
+        TaskCommand::Oracle(command) => crate::commands::oracle::command::run(&tasks, command),
         TaskCommand::Reviews { ids } => tasks.run_reviews(&ids),
         TaskCommand::MarkCriteria {
             spec_id,
@@ -565,6 +573,7 @@ pub fn run(command: TaskCommand) -> Result<()> {
             task_id,
             reviewed,
             rejected,
+            version,
             undo,
             motivo,
             marcas,
@@ -582,6 +591,7 @@ pub fn run(command: TaskCommand) -> Result<()> {
                 &task,
                 &reviewed,
                 rejected.as_deref(),
+                version.as_deref(),
                 undo.as_deref(),
                 motivo.as_deref(),
                 origem.as_deref(),
@@ -764,7 +774,7 @@ impl Tasks {
 
     /// Trechos de `regression_ignore`; sem a chave (projetos antigos), lista vazia.
     /// Hashes da conferência de uma evidência, com os tempos de `regression_ignore` fora do log.
-    fn review_hashes(&self, bytes: &[u8]) -> ReviewHashes {
+    pub(super) fn review_hashes(&self, bytes: &[u8]) -> ReviewHashes {
         ReviewHashes::of(bytes, &self.regression_ignore())
     }
 
@@ -843,7 +853,7 @@ impl Tasks {
     }
 
     /// Tipos de evidência e o rótulo da "Verificação", com os valores padrão.
-    fn evidence_kinds(&self) -> EvidenceKinds {
+    pub(super) fn evidence_kinds(&self) -> EvidenceKinds {
         EvidenceKinds::read(|key| self.cfg(key).ok())
     }
 
@@ -943,7 +953,7 @@ impl Tasks {
         Ok(trim_newlines(&text.unwrap_or_default()).to_string())
     }
 
-    fn evidence_dir(&self, file: &Path) -> Result<PathBuf> {
+    pub(super) fn evidence_dir(&self, file: &Path) -> Result<PathBuf> {
         if is_task_folder(file) {
             return Ok(file.join(&layout().evidence_dir));
         }
@@ -1111,7 +1121,7 @@ impl Tasks {
                     .map(|bytes| self.review_hashes(&bytes));
                 let sha256 = hashes
                     .as_ref()
-                    .map(|hashes| hashes.current.clone())
+                    .map(|hashes| hashes.short().to_string())
                     .unwrap_or_default();
                 let (status, reason, reviewed_at, origin) = match &hashes {
                     _ if !awaits_user(&entry, &review_kinds) => {
@@ -1135,7 +1145,7 @@ impl Tasks {
 
     /// Texto com a verificação e o registro, as únicas partes que a conferência lê; na pasta, o
     /// painel funciona mesmo sem os outros arquivos da tarefa.
-    fn review_content(&self, file: &Path) -> Result<String> {
+    pub(super) fn review_content(&self, file: &Path) -> Result<String> {
         if !is_task_folder(file) {
             return read(file);
         }
@@ -2184,14 +2194,12 @@ impl Tasks {
         if !is_task_folder(file) || !file.join(REVIEWS_FILE).is_file() {
             return Ok(());
         }
-        let mut records = parse_reviews(&read(&file.join(REVIEWS_FILE))?, &task_id_of(file));
+        let mut records = self.history(file, "")?;
         let mut changed = false;
         for fate in forecast {
             match fate {
                 EvidenceFate::Dropped { id, name, reason } => {
-                    let before = records.len();
-                    records.retain(|record| record.name != *name);
-                    if records.len() < before {
+                    if withdraw(&mut records, name, reason) {
                         changed = true;
                         self.record_step(
                             file,
@@ -2206,9 +2214,8 @@ impl Tasks {
                     snippet_changed: true,
                     ..
                 } => {
-                    for record in records.iter_mut().filter(|record| {
-                        record.name == *name && record.mark == ReviewMark::Accepted
-                    }) {
+                    let last = records.iter_mut().rev().find(|record| record.name == *name);
+                    if let Some(record) = last.filter(|last| last.mark == ReviewMark::Accepted) {
                         record.text = mark_previous_snippet(&record.text, count);
                         changed = true;
                     }
@@ -3196,10 +3203,8 @@ impl Tasks {
             return Ok(false);
         };
         let dir = self.evidence_dir(file)?;
-        if !self
-            .review_hashes(&fs::read(dir.join(name))?)
-            .matches(&origin.hash)
-        {
+        let hashes = self.review_hashes(&fs::read(dir.join(name))?);
+        if !hashes.matches(&origin.hash) {
             return Ok(false);
         }
         let source = format!("{} {} {}", entry.spec, entry.task, entry.evidence_id);
@@ -3207,18 +3212,13 @@ impl Tasks {
             id: id.to_string(),
             name: name.to_string(),
             mark: ReviewMark::Accepted,
-            hash: origin.hash,
+            hash: hashes.current,
             date: utc_now(),
             origin: ReviewOrigin::Reaproveitada.as_str().to_string(),
             text: format!("reaproveitada de {source}"),
             marks: String::new(),
         };
-        let mut records = self.reviews(file, &TaskDoc::at(file).text()?)?;
-        match records.iter().position(|other| other.name == record.name) {
-            Some(position) => records[position] = record,
-            None => records.push(record),
-        }
-        write_reviews(file, &records)?;
+        self.append_review(file, record)?;
         self.record_step(
             file,
             "conferência",
@@ -4288,6 +4288,7 @@ impl Tasks {
         task: &str,
         reviewed: &[String],
         rejected: Option<&str>,
+        version: Option<&str>,
         undo: Option<&str>,
         motivo: Option<&str>,
         origem: Option<&str>,
@@ -4357,6 +4358,9 @@ impl Tasks {
             self.marked(&content, (&id, &name), request)?;
         }
         if !requests.is_empty() {
+            if origem.is_none() {
+                self.require_shown_version(&file, spec, task, version)?;
+            }
             for request in &requests {
                 self.record_review(request)?;
             }
@@ -4427,6 +4431,7 @@ impl Tasks {
             for line in unreviewed {
                 println!("{line}");
             }
+            self.print_evidence_version(&file)?;
             print_same_as_baseline(&same);
             return Ok(());
         }
@@ -4639,6 +4644,7 @@ impl Tasks {
             for line in &pending {
                 println!("{line}");
             }
+            self.print_evidence_version(&file)?;
         }
         if !generated.missing.is_empty() {
             print!("Evidências manuais sem arquivo:\n{}", generated.missing);
@@ -5081,17 +5087,8 @@ impl Tasks {
         if !is_task_folder(file) || !file.join(REVIEWS_FILE).is_file() {
             return Ok(());
         }
-        let mut records = parse_reviews(&read(&file.join(REVIEWS_FILE))?, &task_id_of(file));
-        let mut changed = false;
-        for record in records
-            .iter_mut()
-            .filter(|record| !names.contains(&record.name) && record.id != REMOVED_ID)
-        {
-            record.id = REMOVED_ID.to_string();
-            record.mark = ReviewMark::Removed;
-            changed = true;
-        }
-        if changed {
+        let mut records = self.history(file, &content)?;
+        if mark_removed(&mut records, &names) {
             write_reviews(file, &records)?;
         }
         Ok(())
@@ -5193,12 +5190,7 @@ impl Tasks {
             doc.set("status", in_progress)?;
         }
         if doc.folder() {
-            let mut records = self.reviews(file, &doc.text()?)?;
-            match records.iter().position(|other| other.name == record.name) {
-                Some(position) => records[position] = record.clone(),
-                None => records.push(record.clone()),
-            }
-            write_reviews(file, &records)?;
+            self.append_review(file, record.clone())?;
             let author = if record.origin == ReviewOrigin::Autonoma.as_str() {
                 "coordenador"
             } else {
@@ -5392,7 +5384,7 @@ impl Tasks {
     }
 
     /// Conferências gravadas no registro antigo (`registro.md`), uma por evidência com decisão vigente.
-    fn legacy_reviews(&self, content: &str) -> Result<Vec<ReviewRecord>> {
+    pub(super) fn legacy_reviews(&self, content: &str) -> Result<Vec<ReviewRecord>> {
         let rows = self.record_rows(content)?;
         let mut records = Vec::new();
         for (index, entry) in self.evidence_entries(content)?.iter().enumerate() {
@@ -6182,7 +6174,7 @@ impl Tasks {
     }
 
     /// Evidências de "Evidências" com os subitens de cada uma.
-    fn evidence_entries(&self, content: &str) -> Result<Vec<EvidenceEntry>> {
+    pub(super) fn evidence_entries(&self, content: &str) -> Result<Vec<EvidenceEntry>> {
         let text = self.subsection(content, "evidence_subsection")?;
         Ok(parse_evidence_entries(&text, &self.evidence_from_verify()))
     }
@@ -7124,7 +7116,7 @@ impl Tasks {
 
 // --- Leitura da tarefa ---
 
-fn read(path: &Path) -> Result<String> {
+pub(super) fn read(path: &Path) -> Result<String> {
     fs::read_to_string(path).with_context(|| format!("não foi possível ler {}", path.display()))
 }
 
@@ -9064,11 +9056,11 @@ fn verify_evidence_name<'a>(line: &'a str, from_verify: &str) -> Option<&'a str>
 /// Tipos de evidência e o rótulo da "Verificação" lidos de `config/tasks.yml`.
 pub(super) struct EvidenceKinds {
     pub(crate) automatic: String,
-    manual: String,
+    pub(super) manual: String,
     label: String,
     pub(crate) from_verify: String,
-    diff: String,
-    print: String,
+    pub(super) diff: String,
+    pub(super) print: String,
 }
 
 impl EvidenceKinds {
@@ -9454,7 +9446,7 @@ fn evidence_name<'a>(line: &'a str, from_verify: &str) -> Option<&'a str> {
 }
 
 /// ID da evidência pela posição do item em "Evidências": `EV-01`, `EV-02`...
-fn evidence_id(index: usize) -> String {
+pub(super) fn evidence_id(index: usize) -> String {
     format!("EV-{:02}", index + 1)
 }
 
@@ -9487,7 +9479,7 @@ fn evidence_line(index: usize, name: &str, path: &Path, description: &str) -> St
 fn evidence_review(id: &str, name: &str, hashes: &ReviewHashes, reason: &str) -> String {
     let line = format!(
         "{id} {name} conferida pelo usuário (sha256 {})",
-        hashes.current
+        hashes.short()
     );
     if reason.is_empty() {
         line
@@ -9512,7 +9504,7 @@ fn withdrawal_of(row: &RecordRow) -> Option<&str> {
 fn evidence_rejection(id: &str, name: &str, hashes: &ReviewHashes, reason: &str) -> String {
     format!(
         "{id} {name} rejeitada pelo usuário (sha256 {}): {reason}",
-        hashes.current
+        hashes.short()
     )
 }
 
@@ -9634,10 +9626,12 @@ impl From<anyhow::Error> for ReviewError {
     }
 }
 
+const SHORT_HASH: usize = 8;
+
 /// Hashes com que uma linha de conferência ou rejeição vale para a evidência atual.
-struct ReviewHashes {
-    /// Oito primeiros dígitos do SHA-256 de `review_content`, gravado nas linhas novas (RF-08).
-    current: String,
+pub(super) struct ReviewHashes {
+    /// SHA-256 de `review_content`, gravado no `conferencias.md` (RF-08; SPEC-110, RF-12).
+    pub(super) current: String,
     /// Do arquivo inteiro, gravado pelas versões anteriores e ainda aceito (RNF-03).
     legacy: String,
 }
@@ -9645,13 +9639,19 @@ struct ReviewHashes {
 impl ReviewHashes {
     fn of(bytes: &[u8], ignore: &[String]) -> Self {
         Self {
-            current: sha256_hex(&review_content(bytes, ignore))[..8].to_string(),
-            legacy: sha256_hex(bytes)[..8].to_string(),
+            current: sha256_hex(&review_content(bytes, ignore)),
+            legacy: sha256_hex(bytes),
         }
     }
 
     fn matches(&self, hash: &str) -> bool {
-        hash == self.current || hash == self.legacy
+        hash.len() >= SHORT_HASH
+            && (self.current.starts_with(hash) || self.legacy.starts_with(hash))
+    }
+
+    /// Forma do `registro.md` e da API do painel.
+    fn short(&self) -> &str {
+        self.current.get(..SHORT_HASH).unwrap_or(&self.current)
     }
 
     /// Hashes de uma conferência já gravada, quando o arquivo da evidência não existe mais.
@@ -10807,17 +10807,6 @@ pub(crate) fn parse_evidence_entries(text: &str, from_verify: &str) -> Vec<Evide
 pub(crate) enum Which {
     TrechoAndFalha,
     FalhaOnly,
-}
-
-const BINARY_EXTENSIONS: [&str; 7] = ["png", "jpg", "jpeg", "gif", "webp", "mp4", "webm"];
-const VIDEO_EXTENSION: &str = "mov";
-
-fn is_searchable_file(name: &str) -> bool {
-    let extension = Path::new(name)
-        .extension()
-        .map(|extension| extension.to_string_lossy().to_lowercase())
-        .unwrap_or_default();
-    extension != VIDEO_EXTENSION && !BINARY_EXTENSIONS.contains(&extension.as_str())
 }
 
 /// Linhas de aviso da busca do `Trecho` e da `Falha` no texto de cada evidência de `dir`. Prints,

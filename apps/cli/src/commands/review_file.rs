@@ -1,4 +1,6 @@
-//! Formato do conferencias.md da tarefa em pasta: uma linha por evidência conferida, recusada ou retirada (SPEC-105, RF-39, RNF-04).
+//! Formato do conferencias.md da tarefa em pasta: uma linha por decisão sobre uma evidência, valendo a
+//! última de cada arquivo, e a versão das evidências mostrada ao usuário (SPEC-105, RF-39, RNF-04;
+//! SPEC-110, RF-12, RF-17).
 
 use std::fs;
 use std::path::Path;
@@ -6,9 +8,12 @@ use std::path::Path;
 use anyhow::{Context, Result};
 
 use super::evidence_marks::Marks;
+use super::evidence_tests::awaits_user;
+use super::quick::{aval::require_autonomy, task_ref};
+use super::shown_version;
 use super::task::{
-    escape_pipes, is_evidence_id, is_valid_evidence_name, record_cells, write, ReviewOrigin,
-    REMOVED_ID, REVIEWS_FILE,
+    escape_pipes, is_evidence_id, is_task_folder, is_valid_evidence_name, read, record_cells,
+    task_id_of, utc_now, write, ReviewOrigin, Tasks, REMOVED_ID, REVIEWS_FILE,
 };
 
 const REVIEWS_HEADER: &str =
@@ -110,7 +115,7 @@ fn parse_review_line(line: &str) -> Option<ReviewRecord> {
         || !is_valid_evidence_name(name)
         || !is_review_hash(hash)
         || !starts_with_date(date)
-        || !(matches!(origin.as_str(), "chat" | "painel" | "autonoma")
+        || !(matches!(origin.as_str(), "chat" | "painel" | "autonoma" | "oraculo")
             || origin == ReviewOrigin::Reaproveitada.as_str())
     {
         return None;
@@ -127,9 +132,8 @@ fn parse_review_line(line: &str) -> Option<ReviewRecord> {
     })
 }
 
-/// Registros do `conferencias.md`; a linha inválida é ignorada com um aviso (CB-08) e, para o mesmo
-/// arquivo, vale a última linha válida.
-pub(crate) fn parse_reviews(text: &str, task: &str) -> Vec<ReviewRecord> {
+/// Todas as linhas válidas do `conferencias.md`, na ordem; a inválida é ignorada com um aviso (CB-08).
+fn parse_history(text: &str, task: &str) -> Vec<ReviewRecord> {
     let mut records: Vec<ReviewRecord> = Vec::new();
     for (index, line) in text.lines().enumerate() {
         let line = line.trim();
@@ -143,10 +147,148 @@ pub(crate) fn parse_reviews(text: &str, task: &str) -> Vec<ReviewRecord> {
             );
             continue;
         };
+        records.push(record);
+    }
+    records
+}
+
+/// Registro vigente de cada arquivo: a última linha válida dele.
+pub(crate) fn parse_reviews(text: &str, task: &str) -> Vec<ReviewRecord> {
+    let mut records: Vec<ReviewRecord> = Vec::new();
+    for record in parse_history(text, task) {
         match records.iter().position(|other| other.name == record.name) {
             Some(position) => records[position] = record,
             None => records.push(record),
         }
     }
     records
+}
+
+fn last_of<'a>(history: &'a [ReviewRecord], name: &str) -> Option<&'a ReviewRecord> {
+    history.iter().rev().find(|record| record.name == name)
+}
+
+/// Acrescenta a retirada da conferência de `name` derrubada num ajuste; `false` sem o que derrubar.
+pub(crate) fn withdraw(history: &mut Vec<ReviewRecord>, name: &str, reason: &str) -> bool {
+    let Some(last) = last_of(history, name) else {
+        return false;
+    };
+    if matches!(last.mark, ReviewMark::Withdrawn | ReviewMark::Removed) {
+        return false;
+    }
+    let record = ReviewRecord {
+        mark: ReviewMark::Withdrawn,
+        date: utc_now(),
+        text: format!("derrubada no ajuste: {reason}"),
+        marks: String::new(),
+        ..last.clone()
+    };
+    history.push(record);
+    true
+}
+
+/// Acrescenta uma linha `removida` para cada arquivo que saiu de "Evidências" e ainda tem ID.
+pub(crate) fn mark_removed(history: &mut Vec<ReviewRecord>, names: &[String]) -> bool {
+    let removed: Vec<ReviewRecord> = parse_names(history)
+        .into_iter()
+        .filter(|name| !names.contains(name))
+        .filter_map(|name| last_of(history, &name))
+        .filter(|last| last.id != REMOVED_ID)
+        .map(|last| ReviewRecord {
+            id: REMOVED_ID.to_string(),
+            mark: ReviewMark::Removed,
+            date: utc_now(),
+            ..last.clone()
+        })
+        .collect();
+    let changed = !removed.is_empty();
+    history.extend(removed);
+    changed
+}
+
+/// Arquivos do histórico, sem repetição, na ordem em que aparecem.
+fn parse_names(history: &[ReviewRecord]) -> Vec<String> {
+    let mut names: Vec<String> = Vec::new();
+    for record in history {
+        if !names.contains(&record.name) {
+            names.push(record.name.clone());
+        }
+    }
+    names
+}
+
+/// O reaproveitamento repetido não é decisão nova.
+fn repeats_reuse(history: &[ReviewRecord], record: &ReviewRecord) -> bool {
+    record.origin == ReviewOrigin::Reaproveitada.as_str()
+        && last_of(history, &record.name).is_some_and(|last| {
+            last.mark == record.mark && last.origin == record.origin && last.hash == record.hash
+        })
+}
+
+impl Tasks {
+    /// Todas as decisões da tarefa; sem `conferencias.md`, as do registro antigo.
+    pub(crate) fn history(&self, file: &Path, content: &str) -> Result<Vec<ReviewRecord>> {
+        if is_task_folder(file) && file.join(REVIEWS_FILE).is_file() {
+            let text = read(&file.join(REVIEWS_FILE))?;
+            return Ok(parse_history(&text, &task_id_of(file)));
+        }
+        self.legacy_reviews(content)
+    }
+
+    pub(super) fn append_review(&self, file: &Path, record: ReviewRecord) -> Result<()> {
+        let mut history = self.history(file, &self.review_content(file)?)?;
+        if repeats_reuse(&history, &record) {
+            return Ok(());
+        }
+        history.push(record);
+        write_reviews(file, &history)
+    }
+
+    /// Versão das evidências que pedem conferência, pelos nomes e conteúdos; `None` sem nenhuma.
+    pub(crate) fn evidence_version(&self, file: &Path) -> Result<Option<String>> {
+        let content = self.review_content(file)?;
+        let review_kinds = self.review_kinds();
+        let dir = self.evidence_dir(file)?;
+        let mut shown = String::new();
+        for entry in self.evidence_entries(&content)? {
+            let path = dir.join(&entry.name);
+            if !awaits_user(&entry, &review_kinds)
+                || !is_valid_evidence_name(&entry.name)
+                || !path.is_file()
+            {
+                continue;
+            }
+            let hashes = self.review_hashes(&fs::read(&path)?);
+            shown.push_str(&format!("{} {}\n", entry.name, hashes.current));
+        }
+        Ok((!shown.is_empty()).then(|| shown_version::version_of(shown.as_bytes())))
+    }
+
+    pub(super) fn print_evidence_version(&self, file: &Path) -> Result<()> {
+        if let Some(version) = self.evidence_version(file)? {
+            println!("{}", shown_version::version_line(&version));
+        }
+        Ok(())
+    }
+
+    /// Sob o aval, o aceite do chat só vale para a versão mostrada ao usuário.
+    pub(super) fn require_shown_version(
+        &self,
+        file: &Path,
+        spec: &str,
+        task: &str,
+        given: Option<&str>,
+    ) -> Result<()> {
+        if require_autonomy(&self.harness, spec, "").is_err() {
+            return Ok(());
+        }
+        let Some(current) = self.evidence_version(file)? else {
+            return Ok(());
+        };
+        if given.is_none() {
+            println!("{}", shown_version::version_line(&current));
+        }
+        let shown_by = format!("vostok task reviews {}", task_ref::joined(spec, task, " "));
+        shown_version::require(&current, given, &shown_by)
+    }
 }

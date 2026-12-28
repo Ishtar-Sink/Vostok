@@ -275,6 +275,7 @@ evidence_optional_fields:
   - Falha se
   - Bordas
   - Testes
+  - Oráculo
 
 # Subseção de "Execução" com os critérios de conclusão: um checkbox por critério ("- [ ] critério (IDs).")
 # seguido, numa citação recuada, da forma de comprová-lo em linguagem simples

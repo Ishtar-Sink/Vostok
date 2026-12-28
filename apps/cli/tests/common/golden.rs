@@ -534,12 +534,9 @@ pub fn normalize(text: &str, root: &Path) -> String {
     let text = replace_volatile(&replace_tmp(&text)).replace("| <DATETIME> |", "| <DATE> |");
     // Os scripts bash nunca gravaram o histórico de status, o commit do baseline nem as impressões
     // dos testes (SPEC-057), nem a impressão da estrutura e a do núcleo da Verificação (SPEC-075),
-    // que só a CLI grava.
+    // que só a CLI grava. O mesmo vale para a marca e o hash do oráculo (SPEC-110).
     text.split_inclusive('\n')
-        .filter(|line| {
-            let line = line.trim_end_matches('\n');
-            !CLI_ONLY_FIELDS.iter().any(|field| line.starts_with(field))
-        })
+        .filter(|line| !CLI_ONLY_FIELDS.iter().any(|field| line.starts_with(field)))
         .collect()
 }
 
@@ -552,6 +549,8 @@ const CLI_ONLY_FIELDS: &[&str] = &[
     "core_hash:",
     "approved_disk:",
     "baseline_dirty:",
+    "oracle",
+    "Versão: ",
 ];
 
 /// Cópia da Verificação que só a CLI grava no baseline (SPEC-057) e contadores das voltas (SPEC-097), ausentes nos scripts bash.

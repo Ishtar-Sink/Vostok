@@ -6,8 +6,9 @@ use std::path::Path;
 
 use anyhow::{bail, Context, Result};
 
+use crate::commands::oracle;
 use crate::commands::quick::{document, task_ref};
-use crate::commands::task::{init_layout, layout, task_template_dir, write, TaskDoc};
+use crate::commands::task::{init_layout, layout, task_template_dir, write};
 use crate::commands::task_documents;
 use crate::harness::Harness;
 use crate::support::{clean_title, config_get, config_list, config_set, render, yaml_escape};
@@ -197,7 +198,7 @@ pub(crate) fn run(title: &str, request: &str) -> Result<()> {
 
     let hash_field = config_get(&harness.config_file("specs.yml"), "content_hash_field")
         .unwrap_or_else(|_| "content_hash".to_string());
-    TaskDoc::at(&folder).store_hashes(&hash_field)?;
+    oracle::store_new_task(&folder, &hash_field)?;
     record_number(&harness, number)?;
 
     println!("Tarefa avulsa {id} criada em {}", folder.display());

@@ -5,10 +5,13 @@ use std::path::Path;
 
 use anyhow::{bail, Result};
 
-use super::super::task::{layout, status_of, EvidenceNames, TaskDoc, Tasks};
+use super::super::oracle::{self, definition};
+use super::super::task::{layout, status_of, task_id_of, EvidenceNames, TaskDoc, Tasks};
 use super::super::task_documents;
 use super::{open_dependencies, personas_and_model};
-use crate::support::{config_get, frontmatter_get, markdown_section, template_leftovers};
+use crate::support::{
+    config_get, frontmatter_get, markdown_section, markdown_subsection, template_leftovers,
+};
 
 const DETAIL_STEP: &str = "detalhamento";
 const EARLY_STEP: &str = "detalhamento antecipado";
@@ -58,6 +61,28 @@ fn files_with_variables(file: &Path) -> Result<Vec<String>> {
         .collect())
 }
 
+/// Recusas que a tarefa antiga, detalhada agora, passa a ter antes de ganhar a marca do oráculo.
+fn oracle_errors(tasks: &Tasks, file: &Path) -> Result<Vec<String>> {
+    let doc = TaskDoc::at(file);
+    if !doc.folder() || status_of(file) != tasks.status.pending || already_detailed(file) {
+        return Ok(vec![]);
+    }
+    let content = doc.text()?;
+    if definition::is_marked(&content) {
+        return Ok(vec![]);
+    }
+    let section = tasks.cfg("evidence_subsection")?;
+    let text = markdown_subsection(&content, &tasks.cfg("execution_section")?, &section)
+        .unwrap_or_default();
+    let id = task_id_of(file);
+    let kinds = tasks.evidence_kinds();
+    let errors = definition::errors(&text, &section, &kinds, definition::Scope::Implicit);
+    Ok(errors
+        .into_iter()
+        .map(|error| format!("{id}: {error}"))
+        .collect())
+}
+
 /// Valida as tarefas como o `vostok plan approve validate`, aceitando a spec antes do `mark-planned`.
 pub(super) fn validate(tasks: &Tasks, spec: &str, ids: &[String]) -> Result<()> {
     require_status(tasks, spec, &["status.approved", "status.planned"])?;
@@ -65,6 +90,7 @@ pub(super) fn validate(tasks: &Tasks, spec: &str, ids: &[String]) -> Result<()> 
     for id in ids {
         let file = tasks.find_task(spec, id)?;
         errors.extend(tasks.errors_of(spec, &file, EvidenceNames::Normalizable)?);
+        errors.extend(oracle_errors(tasks, &file)?);
         let pending = files_with_variables(&file)?;
         if !pending.is_empty() {
             println!("{PARTIAL_LINE}: {id}: {}", pending.join(", "));
@@ -124,6 +150,11 @@ fn refusal(tasks: &Tasks, spec: &str, id: &str, file: &Path, early: bool) -> Opt
 }
 
 pub(crate) fn record_one(tasks: &Tasks, spec: &str, file: &Path) -> Result<()> {
+    let refused = oracle_errors(tasks, file)?;
+    if !refused.is_empty() {
+        bail!("nenhum detalhamento registrado:\n{}", refused.join("\n"));
+    }
+    let first_detail = !already_detailed(file);
     let (content, renames) = tasks.evidence_renames(file)?;
     if !renames.is_empty() {
         TaskDoc::at(file).write_text(&content)?;
@@ -141,7 +172,11 @@ pub(crate) fn record_one(tasks: &Tasks, spec: &str, file: &Path) -> Result<()> {
         )
     };
     tasks.append_record_row(file, step, &tasks.status.pending, &detail)?;
-    tasks.store_hash(file)
+    tasks.store_hash(file)?;
+    if first_detail {
+        oracle::mark(file)?;
+    }
+    Ok(())
 }
 
 /// Registra o detalhamento de todas as tarefas ou de nenhuma, sem contar ajuste (RN-03).
@@ -153,7 +188,10 @@ pub(super) fn record(tasks: &Tasks, spec: &str, ids: &[String], early: bool) -> 
         let file = tasks.find_task(spec, id)?;
         match refusal(tasks, spec, id, &file, early) {
             Some(problem) => problems.push(problem),
-            None => problems.extend(tasks.errors_of(spec, &file, EvidenceNames::Normalizable)?),
+            None => {
+                problems.extend(tasks.errors_of(spec, &file, EvidenceNames::Normalizable)?);
+                problems.extend(oracle_errors(tasks, &file)?);
+            }
         }
         files.push((id, file));
     }

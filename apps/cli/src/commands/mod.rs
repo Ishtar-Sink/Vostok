@@ -33,6 +33,7 @@ pub mod issue;
 pub mod loops;
 pub mod memory;
 pub mod metrics;
+pub mod oracle;
 pub mod painel;
 pub mod persona;
 pub mod personal_data;

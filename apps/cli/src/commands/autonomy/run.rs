@@ -9,7 +9,8 @@ use super::run_gates::{self, Context, Mechanical};
 use super::run_lock::RunLock;
 use super::run_out::{End, Finish, GateRun, Held, Report};
 use super::run_stops::{aval_stop, members_of, running, running_stop, stopped};
-use super::{scope, store};
+use super::run_tail::{self, Tail};
+use super::{run_commit, scope, store};
 use crate::commands::cycle::outcome::StopKind;
 use crate::commands::spec::Specs;
 use crate::commands::task::Tasks;
@@ -61,6 +62,13 @@ fn conduct(harness: &Harness, id: &str, done: &mut GateRun) -> Result<Finish> {
 
 /// Uma volta: confere o aval de novo (RN-06), calcula o portão e o executa ou para.
 fn turn(context: &Context, last: &mut Option<Dealt>, done: &mut GateRun) -> Result<Option<Finish>> {
+    match run_tail::pending(context)? {
+        Some(Tail::Commit(batch)) => {
+            return Ok(absorb(done, run_commit::approve_commit(context, &batch)?));
+        }
+        Some(Tail::Halt(finish)) => return Ok(Some(finish)),
+        None => {}
+    }
     let standing = scope::effective_standing(context.harness, context.target)?;
     let (next, reason) = match conduct_step(context.harness, context.target)? {
         Step::Gate { next, reason } => (next, reason),

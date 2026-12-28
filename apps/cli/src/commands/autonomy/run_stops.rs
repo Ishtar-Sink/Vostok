@@ -232,6 +232,15 @@ fn inactive(context: &Context, target: &Target, end: End, reason: String) -> Res
     })
 }
 
+/// O aval do alvo terminou no destino; ativo ou perdido antes dele, não.
+pub(super) fn reached_destination(context: &Context, target: &Target) -> Result<bool> {
+    let standing = scope::effective_standing(context.harness, target)?;
+    if standing == Standing::Active {
+        return Ok(false);
+    }
+    Ok(inactive_end(context, target, &standing, false)? == End::Reached)
+}
+
 /// Parada pelo aval do alvo que não está ativo.
 pub(super) fn aval_stop(
     context: &Context,

@@ -6,8 +6,9 @@ use clap::Subcommand;
 use super::grant::{self, GrantRequest};
 use super::level::{self, Standing, Step};
 use super::record::{Record, Target};
+use super::run_gates::Context;
 use super::store::{self, Write};
-use super::{propose, run, scope};
+use super::{propose, run, run_stops, scope};
 use crate::commands::loops::{self, Scope};
 use crate::commands::spec::{self, Specs};
 use crate::commands::{child_autonomy, short_output, task};
@@ -229,10 +230,30 @@ pub fn revoke(harness: &Harness, target: &Target, motivo: &str) -> Result<Vec<St
     if motivo.is_empty() {
         anyhow::bail!("a revogação precisa das palavras do usuário em --motivo");
     }
-    let Some(record) = store::load(harness, target)?.filter(|record| !record.is_revoked()) else {
+    let Some(record) = revocable(harness, target)? else {
         anyhow::bail!("{} não está sob o aval", target.id());
     };
     close(harness, target, record, motivo)
+}
+
+/// O aval a revogar: o não revogado ou o com o fim no destino, que ainda deixa commit pendente.
+pub(super) fn revocable(harness: &Harness, target: &Target) -> Result<Option<Record>> {
+    let Some(record) = store::load(harness, target)? else {
+        return Ok(None);
+    };
+    if !record.is_revoked() {
+        return Ok(Some(record));
+    }
+    if recorded_end(Some(&record)).is_none() {
+        return Ok(None);
+    }
+    let context = Context {
+        harness,
+        tasks: &task::Tasks::new(harness.clone())?,
+        target,
+        since: &record.data,
+    };
+    Ok(run_stops::reached_destination(&context, target)?.then_some(record))
 }
 
 fn revoke_command(harness: &Harness, id: &str, motivo: &str) -> Result<()> {

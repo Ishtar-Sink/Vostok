@@ -5,7 +5,6 @@ use anyhow::{bail, Result};
 use super::conduct::{self, Gate};
 use super::grant::{self, GrantRequest};
 use super::record::Target;
-use super::store;
 use crate::commands::child_autonomy;
 use crate::commands::project::{self, ProjectAutonomyState};
 use crate::commands::spec::{self, Autonomy, AutonomyState, Specs};
@@ -85,10 +84,7 @@ pub fn spec_revoke(harness: &Harness, spec_id: &str, motivo: &str) -> Result<()>
         bail!("a {spec_id} não está sob o aval");
     }
     let target = Target::Spec(spec_id.to_string());
-    if store::load(harness, &target)?
-        .filter(|record| !record.is_revoked())
-        .is_none()
-    {
+    if conduct::revocable(harness, &target)?.is_none() {
         bail!("a {spec_id} não está sob o aval");
     }
     conduct::revoke(harness, &target, motivo)?;
@@ -101,15 +97,15 @@ pub fn project_revoke(harness: &Harness, project_id: &str, motivo: &str) -> Resu
     if motivo.trim().is_empty() {
         bail!(REVOKE_NEEDS_REASON);
     }
+    let target = Target::Project(project_id.to_string());
     let current = project::project_autonomy_state(harness, project_id)?.1;
-    if current.is_none_or(|autonomy| autonomy.revogado.is_some()) {
+    if current.is_none() || conduct::revocable(harness, &target)?.is_none() {
         bail!("o {project_id} não está sob o aval");
     }
     let kids: Vec<String> = project::children(harness, project_id)?
         .into_iter()
         .map(|child| child.id)
         .collect();
-    let target = Target::Project(project_id.to_string());
     let revoked = conduct::revoke(harness, &target, motivo)?;
     let filtered: Vec<String> = kids.into_iter().filter(|id| revoked.contains(id)).collect();
     println!(

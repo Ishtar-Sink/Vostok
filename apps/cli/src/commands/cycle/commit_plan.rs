@@ -19,7 +19,7 @@ use crate::support::sha256_hex;
 
 const VERSION_LENGTH: usize = 12;
 const CONCLUSION_STEP: &str = "conclusão";
-const ACCEPTED_KEY: &str = "accepted_paths";
+pub(crate) const ACCEPTED_KEY: &str = "accepted_paths";
 const NOT_FROZEN: &str = "nao_gravada";
 const NO_DIFF: &str = "a tarefa não tem diff gravada na conclusão";
 const NOTHING: &str = "nada foi proposto";
@@ -161,7 +161,7 @@ pub(crate) fn report_paths(report: &Value) -> Vec<String> {
 }
 
 /// Data da última linha `conclusão` do registro: segunda coluna a data, terceira a etapa.
-fn conclusion_time(record: &str) -> Option<String> {
+pub(crate) fn conclusion_time(record: &str) -> Option<String> {
     record.lines().rev().find_map(|line| {
         let cells: Vec<&str> = line.split('|').map(str::trim).collect();
         let (date, step) = (*cells.get(2)?, *cells.get(3)?);

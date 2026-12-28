@@ -2,14 +2,15 @@
 
 use std::cell::RefCell;
 use std::path::PathBuf;
-use std::process::Command;
 
-use anyhow::{Context as _, Result};
+use anyhow::Result;
 
 use super::record::Target;
+use super::run_commit;
 use super::run_out::{stops_of, End, Finish, GateRun, Passed, Stopped};
 use super::run_record::{record, Decision};
 use crate::commands::cycle::advance::{self, Advanced, Run, RESULT_DONE};
+use crate::commands::cycle::commit_plan::Selection;
 use crate::commands::cycle::outcome::{StopKind, TaskResult};
 use crate::commands::cycle::wave_advance::{advance_all, finalizing_ids, wave_of};
 use crate::commands::quick::task_ref::{is_quick_id, joined};
@@ -21,7 +22,7 @@ use crate::harness::Harness;
 const APPROVE_GATE: &str = "approve-task";
 const FINISH_GATE: &str = "finish-task";
 const RESULT_ERROR: &str = "erro";
-const ERROR_PREFIX: &str = "Erro: ";
+pub(super) const ERROR_PREFIX: &str = "Erro: ";
 
 /// O alvo e a data do aval, para todos os portões.
 pub(super) struct Context<'a> {
@@ -37,7 +38,7 @@ impl Context<'_> {
         format!("{step}; depois, vostok conduct run {}", self.target.id())
     }
 
-    fn stop(&self, kind: StopKind, reason: String, step: &str) -> Finish {
+    pub(super) fn stop(&self, kind: StopKind, reason: String, step: &str) -> Finish {
         Finish {
             end: End::Stop(kind),
             reason,
@@ -50,6 +51,7 @@ impl Context<'_> {
 pub(super) enum Mechanical {
     ApproveTask { spec: String, ids: Vec<String> },
     FinishTask { spec: String, id: String },
+    ApproveCommit { spec: String, selection: Selection },
 }
 
 /// `None` é portão do agente; na avulsa, o ID único vale como spec e tarefa.
@@ -57,6 +59,10 @@ pub(super) fn parse(next: &str) -> Option<Mechanical> {
     let mut words = next.split_whitespace().map(str::to_string);
     let (gate, spec) = (words.next()?, words.next()?);
     let mut ids: Vec<String> = words.collect();
+    if gate == run_commit::COMMIT_GATE {
+        let selection = run_commit::selection_of(&spec, &ids)?;
+        return Some(Mechanical::ApproveCommit { spec, selection });
+    }
     if ids.is_empty() && is_quick_id(&spec) {
         ids.push(spec.clone());
     }
@@ -75,6 +81,10 @@ pub(super) fn execute(context: &Context, gate: &Mechanical) -> Result<GateRun> {
     match gate {
         Mechanical::ApproveTask { spec, ids } => approve(context, spec, ids),
         Mechanical::FinishTask { spec, id } => finalize(context, spec, id),
+        Mechanical::ApproveCommit { spec, selection } => {
+            let batch = run_commit::Batch::of(spec, selection.clone());
+            run_commit::approve_commit(context, &batch)
+        }
     }
 }
 
@@ -87,7 +97,7 @@ fn suffix(spec: &str, detail: &str) -> String {
     }
 }
 
-fn refused(context: &Context, error: &anyhow::Error) -> GateRun {
+pub(super) fn refused(context: &Context, error: &anyhow::Error) -> GateRun {
     let step = "mostrar a recusa ao usuário e pedir a decisão dele";
     GateRun::ended(context.stop(StopKind::User, format!("{error:#}"), step))
 }
@@ -136,7 +146,7 @@ fn approve(context: &Context, spec: &str, ids: &[String]) -> Result<GateRun> {
 }
 
 /// O alvo do passo sem onda: a spec, ou o item no aval de tarefa e de avulsa.
-fn target_text(context: &Context, spec: &str) -> String {
+pub(super) fn target_text(context: &Context, spec: &str) -> String {
     match context.target {
         Target::Task { .. } => context.target.id(),
         _ => spec.to_string(),
@@ -160,14 +170,9 @@ fn long_timeout(context: &Context, items: &str, exceptions: &[String]) -> Finish
 
 /// Roda o `task approve` no próprio binário; devolve a mensagem quando ele recusa.
 fn refusal_of(context: &Context, action: &str, items: &str) -> Result<Option<String>> {
-    let exe = std::env::current_exe().context("não foi possível achar o executável do vostok")?;
-    let root = &context.harness.root;
-    let output = Command::new(exe)
-        .args(["task", "approve", action])
-        .args(items.split_whitespace())
-        .current_dir(root.parent().unwrap_or(root))
-        .output()
-        .with_context(|| format!("não foi possível rodar vostok task approve {action} {items}"))?;
+    let mut args = vec!["task", "approve", action];
+    args.extend(items.split_whitespace());
+    let output = run_commit::child(context, &args, None)?;
     if output.status.success() {
         return Ok(None);
     }
@@ -240,6 +245,7 @@ fn finished(
     let (finish, held) = match waiting.map(|ids| stops_of(batch.spec, &advanced, &ids)) {
         Ok(Stopped::Agent(mut finish)) => {
             finish.next = context.then_again(&finish.next);
+            run_commit::add_missing_note(context, batch.spec, &batch.ids, &mut finish.reason);
             (Some(finish), Vec::new())
         }
         Ok(Stopped::User(held)) => (None, held),
@@ -352,7 +358,6 @@ mod tests {
     fn parse_leaves_the_others_to_the_agent() {
         for next in [
             "execute-task SPEC-001 onda 1",
-            "approve-commit SPEC-001 onda 1",
             "adjust-task SPEC-001 TASK-01",
             "approve-task SPEC-001",
             "finish-task SPEC-001",

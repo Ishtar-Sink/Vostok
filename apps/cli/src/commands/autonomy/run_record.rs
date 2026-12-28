@@ -10,12 +10,13 @@ use super::run_gates::Context;
 use crate::commands::decision::{append_row, cell, decisions_path, row_parts};
 use crate::commands::decision_config::required_checks;
 use crate::commands::quick::task_ref::is_quick_id;
+use crate::commands::spec::{decisions_count, max_decisions};
 use crate::support::markdown_table_rows;
 
 /// Checagens que o comando comprova; qualquer outra exigida pelo projeto recusa o portão.
 const PROVEN_CHECKS: [&str; 6] = ["C1", "C2", "C3", "C4", "C5", "C6"];
-/// Etapa que pode ser repetida depois de uma falha, sem gastar de novo o limite de decisões.
-const RETRIED_GATE: &str = "finish-task";
+/// Etapas que podem ser repetidas depois de uma falha, sem gastar de novo o limite de decisões.
+const RETRIED_GATES: [&str; 2] = ["finish-task", "approve-commit"];
 const REFUSED: &str = "a decisão não foi registrada";
 const ORIGIN: &str = "vostok conduct run";
 
@@ -35,22 +36,70 @@ pub(super) fn record(context: &Context, decision: &Decision) -> Result<()> {
         _ => None,
     };
     decision_scope(harness, decision.spec, item, REFUSED)?;
-    let checks = required_checks(harness);
+    let prepared = prepare(context, decision)?;
+    if prepared.recorded {
+        return Ok(());
+    }
+    append(context, decision, item, &prepared)
+}
+
+/// Registro do commit com o aval já terminado no destino, que o `decision_scope` recusaria (RN-02).
+pub(super) fn record_after_end(context: &Context, decision: &Decision) -> Result<()> {
+    let prepared = prepare(context, decision)?;
+    if prepared.recorded {
+        return Ok(());
+    }
+    let limit = max_decisions(context.harness)?;
+    if limit > 0 && decisions_count(context.harness, decision.spec, context.since) as u64 >= limit {
+        bail!("o aval atingiu o limite de {limit} decisões (max_decisions em config/autonomy.yml); {REFUSED}");
+    }
+    append(context, decision, None, &prepared)
+}
+
+struct Prepared {
+    checks: Vec<String>,
+    source: String,
+    recorded: bool,
+}
+
+fn prepare(context: &Context, decision: &Decision) -> Result<Prepared> {
+    let checks = required_checks(context.harness);
     check_known(&checks)?;
     let source = cell(&source_of(context.target));
-    if decision.gate == RETRIED_GATE {
-        let path = decisions_path(harness, decision.spec)?;
+    let mut recorded = false;
+    if RETRIED_GATES.contains(&decision.gate) {
+        let path = decisions_path(context.harness, decision.spec)?;
         let content = fs::read_to_string(path).unwrap_or_default();
-        if is_recorded(&content, decision, &source, context.since) {
-            return Ok(());
-        }
+        recorded = is_recorded(&content, decision, &source, context.since);
     }
+    Ok(Prepared {
+        checks,
+        source,
+        recorded,
+    })
+}
+
+fn append(
+    context: &Context,
+    decision: &Decision,
+    item: Option<&str>,
+    prepared: &Prepared,
+) -> Result<()> {
     let mut text = cell(&format!("{}: {}", decision.title, decision.ids.join(", ")));
     if let Some(item) = item {
         text = format!("{item}: {text}");
     }
     let (spec, gate) = (decision.spec, decision.gate);
-    append_row(harness, spec, gate, &text, &checks.join(","), &source).map(|_| ())
+    let checks = prepared.checks.join(",");
+    append_row(
+        context.harness,
+        spec,
+        gate,
+        &text,
+        &checks,
+        &prepared.source,
+    )
+    .map(|_| ())
 }
 
 fn source_of(target: &Target) -> String {

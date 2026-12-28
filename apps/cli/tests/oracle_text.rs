@@ -216,7 +216,7 @@ fn ct02_default_oracle_follows_the_kind() {
     assert!(items.iter().all(|item| item["campo"] == "Testes"));
     assert_eq!(items[1]["texto"], "calc::divide");
     assert_eq!(verdicts[0]["resultado"], "passou");
-    assert_eq!(verdicts[3]["resultado"], "humano");
+    assert_eq!(verdicts[3]["resultado"], "reprovou");
     assert_eq!(
         verdicts[4]["motivo"],
         "print sem acompanhante; a conferência é do usuário. Para a máquina conferir, o comando grava $VOSTOK_EVIDENCE/outra.estrutura.yml com `arvore` e `texto`."

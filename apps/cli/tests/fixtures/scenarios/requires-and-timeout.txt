@@ -35,6 +35,7 @@ exit: 0
 Evidências sem conferência humana; mostre cada uma ao usuário e, com a resposta dele, execute vostok task evidence SPEC-001 TASK-01 --reviewed <EV-NN|arquivo>:
 - EV-01 esperada.txt (<EVIDENCIAS>/esperada.txt)
 - EV-02 lenta.txt (<EVIDENCIAS>/lenta.txt)
+Versão: d638c63629cf
 
 $ vostok task evidence SPEC-001 TASK-01 --reviewed esperada.txt --reviewed lenta.txt
 exit: 0

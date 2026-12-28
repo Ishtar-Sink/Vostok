@@ -12,6 +12,7 @@ use crate::support::sha256_hex;
 pub const INDEX_DIR: &str = "evidence-index";
 const INDEX_FILE: &str = "index.yml";
 const OBJECTS_DIR: &str = "objects";
+const COMPANIONS_DIR: &str = "companions";
 pub const KINDS: [&str; 3] = ["log", "print", "video"];
 
 /// SHA-256 do comando exato da evidência.
@@ -242,6 +243,41 @@ impl ReuseIndex {
             return Ok(None);
         }
         Ok(Some((entry, bytes)))
+    }
+
+    fn companion_path(&self, key: &str) -> PathBuf {
+        self.dir.join(COMPANIONS_DIR).join(key)
+    }
+
+    /// Guarda o acompanhante do print à parte da entrada; sem conteúdo, apaga o anterior.
+    pub fn store_companion(&self, key: &str, content: Option<&[u8]>) -> Result<()> {
+        let path = self.companion_path(key);
+        let Some(content) = content else {
+            if !path.exists() {
+                return Ok(());
+            }
+            return fs::remove_file(&path)
+                .with_context(|| format!("não consegui apagar {}", path.display()));
+        };
+        let folder = self.dir.join(COMPANIONS_DIR);
+        fs::create_dir_all(&folder)
+            .with_context(|| format!("não consegui criar {}", folder.display()))?;
+        write_atomic(&path, content)
+    }
+
+    pub fn companion(&self, key: &str) -> Option<Vec<u8>> {
+        fs::read(self.companion_path(key)).ok()
+    }
+
+    /// Tira do índice as entradas do comando; as cópias em `objects/` ficam.
+    pub fn forget(&self, command_hash: &str) -> Result<()> {
+        let mut entries = self.entries()?;
+        let count = entries.len();
+        entries.retain(|entry| entry.command_hash != command_hash);
+        if entries.len() == count {
+            return Ok(());
+        }
+        self.write_entries(&mut entries)
     }
 
     /// As entradas gravadas com o mesmo comando, na ordem da chave.

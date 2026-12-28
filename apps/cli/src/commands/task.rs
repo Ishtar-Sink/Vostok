@@ -19,7 +19,9 @@ use crate::commands::evidence_marks::{given_marks, settle, MarkCheck, Marks};
 use crate::commands::evidence_tests::{self, awaits_user, has_tests};
 use crate::commands::guide::impact::{Impact, Treatment};
 use crate::commands::loops::{self, Counters, Loop, Observation, Scope, Signal, Target};
-use crate::commands::oracle::definition::is_searchable_file;
+use crate::commands::oracle::approved;
+use crate::commands::oracle::definition::is_marked;
+use crate::commands::oracle::structure;
 use crate::commands::quick::{detailing, document, task_ref};
 use crate::commands::regression_worse::{
     added_lines, has_alert, judge, marks_for, Others, Records, Verdict,
@@ -40,8 +42,8 @@ pub(crate) use crate::commands::task_detail::{dependencies_of, id_list};
 use crate::commands::task_flow::dispensed_line;
 
 use crate::support::{
-    condition_near, config_get, config_list, containing_line, evidence_subitem, excerpt_holding,
-    find_lines, frontmatter_get, frontmatter_lines, frontmatter_set, is_indented, markdown_section,
+    condition_near, config_get, config_list, evidence_subitem, excerpt_holding, find_lines,
+    frontmatter_get, frontmatter_lines, frontmatter_set, is_indented, markdown_section,
     markdown_subsection, sha256_hex, snippets_of, template_leftovers, unsearchable, yaml_escape,
     EVIDENCE_PROOF_FIELD, EVIDENCE_SHOWS_FIELD,
 };
@@ -288,6 +290,9 @@ pub enum AdjustCommand {
         /// Ajuste aplicado a partir do ensaio (origem ensaio).
         #[arg(long, conflicts_with = "revisor")]
         ensaio: bool,
+        /// Palavras do usuário que autorizam, sob o aval, o ajuste que afrouxa a prova.
+        #[arg(long = "weaken-oracle")]
+        weaken_oracle: Option<String>,
     },
 }
 
@@ -768,7 +773,7 @@ impl Tasks {
     }
 
     /// Índice de reaproveitamento, na pasta de trabalho do harness.
-    fn reuse_index(&self) -> ReuseIndex {
+    pub(super) fn reuse_index(&self) -> ReuseIndex {
         ReuseIndex::at(self.tasks_root.parent().unwrap_or(&self.tasks_root))
     }
 
@@ -1728,6 +1733,8 @@ impl Tasks {
                 ));
             }
             problems.extend(detailing::approval_errors(self, spec, file)?);
+            let loosened = approved::approval_problem(self, file)?;
+            problems.extend(loosened.map(|problem| format!("{id}: {problem}")));
         }
         Ok(problems)
     }
@@ -1742,6 +1749,7 @@ impl Tasks {
             TaskDoc::at(file).put(&approved_at, &now)?;
             TaskDoc::at(file).put(&approved_hash, &TaskDoc::at(file).get(&hash_field)?)?;
             self.store_structure_hash(file)?;
+            approved::freeze(self, file)?;
         }
         Ok(())
     }
@@ -1800,9 +1808,14 @@ impl Tasks {
                 summary,
                 revisor,
                 ensaio,
+                weaken_oracle,
             } => {
                 let (spec, task) = given(spec_id, task_id, ADJUST_USAGE)?;
                 let summary = summary.ok_or_else(|| usage(ADJUST_USAGE))?;
+                let summary = clean_summary(&summary)?;
+                let file = self.find_task(&spec, &task)?;
+                let words = weaken_oracle.as_deref();
+                let summary = approved::guard(self, &file, &summary, words)?;
                 self.record(&spec, &task, &summary, revisor, ensaio)
             }
         }
@@ -1838,8 +1851,10 @@ impl Tasks {
             return Ok(());
         }
         let summary = self.manual_summary(&file)?;
+        let summary = approved::guard(self, &file, &summary, None)?;
         let origin = self.spec_cfg("adjustment_origins.manual")?;
         let count = self.record_adjustment(&file, &origin, &summary)?;
+        approved::refreeze(self, &file)?;
         println!("Ajuste manual {count} registrado em {task}: {summary}");
         self.drop_approval(&file, task)?;
         self.restart_after_adjustment(&file, task, &summary, count)?;
@@ -1959,6 +1974,7 @@ impl Tasks {
             self.spec_cfg("adjustment_origins.agent")?
         };
         let count = self.record_adjustment(&file, &origin, &summary)?;
+        approved::refreeze(self, &file)?;
         println!("Ajuste {count} registrado em {task}: {}", file.display());
         self.drop_approval(&file, task)?;
         let loops = self.adjustment_loops(spec, task, &file)?;
@@ -2241,7 +2257,7 @@ impl Tasks {
         }
         let in_progress = self.running_status(file);
         TaskDoc::at(file).set("status", &in_progress)?;
-        TaskDoc::at(file).set("attempts", "0")?;
+        crate::commands::oracle::gate::reset_attempts(file)?;
         TaskDoc::at(file).set("evidence_result", "null")?;
         self.record_step(
             file,
@@ -3052,7 +3068,7 @@ impl Tasks {
         let doc = TaskDoc::at(&file);
         doc.set("status", &new_status)?;
         doc.set("regression_result", "null")?;
-        doc.set("attempts", "0")?;
+        crate::commands::oracle::gate::reset_attempts(&file)?;
         clear_regression_outputs(&evidence.join("validation/regression"))?;
         self.record_step(
             &file,
@@ -4401,6 +4417,7 @@ impl Tasks {
             bail!("evidências automáticas de {task} com erro; corrija e execute vostok task evidence de novo:\n{failed}");
         }
         print_kept_and_changed(&kept, &changed);
+        crate::commands::oracle::gate::finishing(self, spec, task)?;
         let record = TaskDoc::at(&file).text()?;
         let reviews = self.reviews(&file, &record)?;
         let entries = self.evidence_entries(&record)?;
@@ -4639,6 +4656,7 @@ impl Tasks {
                 println!("As evidências vieram da rodada de {at}: se mudou o que a Verificação lê, rode vostok task check {spec} {task} de novo.");
             }
         }
+        crate::commands::oracle::gate::ahead(self, spec, task, &warnings)?;
         if !pending.is_empty() {
             println!("Evidências a conferir (mostre ao usuário e, com a resposta dele, execute vostok task evidence {spec} {task} --reviewed <EV-NN|arquivo> ou --rejected <EV-NN|arquivo> --motivo \"...\"):");
             for line in &pending {
@@ -4804,7 +4822,12 @@ impl Tasks {
         let mut candidates: Vec<ReuseCandidate> = Vec::new();
         for (index, item) in items.iter().enumerate() {
             let name = evidence_name(item, &from_verify);
-            if let Some(name) = name.filter(|name| !has_tests(&text, name)) {
+            // a reprovada pelo oráculo é gerada de novo, mesmo já conferida
+            let refused = match name {
+                Some(name) => crate::commands::oracle::gate::refuses(self, file, content, name)?,
+                None => false,
+            };
+            if let Some(name) = name.filter(|name| !refused && !has_tests(&text, name)) {
                 match self.review_kept(&rows, &reviews, dir, &evidence_id(index), name)? {
                     Some(true) => continue,
                     Some(false) => {
@@ -4818,7 +4841,7 @@ impl Tasks {
                 }
             }
             if let Some(name) = evidence_name(item, &from_verify) {
-                if reviewed.iter().any(|approved| approved == name) {
+                if !refused && reviewed.iter().any(|approved| approved == name) {
                     continue;
                 }
             }
@@ -4876,19 +4899,26 @@ impl Tasks {
                 if let (true, Some(key)) = (mode.reads(), &key) {
                     if let Some((entry, bytes)) = self.reuse_lookup(name, key) {
                         fs::write(&target, &bytes)?;
-                        self.announce_reuse(file, index, name, &entry)?;
-                        continue;
+                        let declared = entries.iter().find(|entry| entry.name == name);
+                        if structure::restore(&self.reuse_index(), key, declared, &target)? {
+                            self.announce_reuse(file, index, name, &entry)?;
+                            continue;
+                        }
                     }
                 }
                 if target.exists() {
                     fs::remove_file(&target)?;
                 }
+                structure::clear(&target)?;
                 let (code, output) =
                     shell_output_with(command, &root, &[("VOSTOK_EVIDENCE", dir)])?;
                 if code == 0 && mode.writes() {
                     if let (Some(key), Some(input)) = (key, input) {
                         let content = fs::read(&target).unwrap_or_default();
-                        if !content.is_empty() && !input_changed(&root, name, input) {
+                        if !content.is_empty()
+                            && !input_changed(&root, name, input)
+                            && structure::remember(&self.reuse_index(), &key, &target)
+                        {
                             candidates.push(ReuseCandidate {
                                 name: name.to_string(),
                                 kind: index_kind(kind, name, &print).to_string(),
@@ -5009,7 +5039,9 @@ impl Tasks {
             }
         }
         let tasks_yml = self.harness.config_file("tasks.yml");
-        failed.push_str(&evidence_tests::failures(&entries, &outputs, &tasks_yml));
+        if !is_marked(content) {
+            failed.push_str(&evidence_tests::failures(&entries, &outputs, &tasks_yml));
+        }
         candidates.retain(|candidate| {
             if candidate.kind != "log" {
                 return true;
@@ -5536,12 +5568,17 @@ impl Tasks {
         file: &Path,
     ) -> Result<Vec<(&'static str, String, String)>> {
         let mut problems: Vec<(&'static str, String, String)> = Vec::new();
+        let mut refused = crate::commands::oracle::gate::finish_problems(self, spec, task)?;
         let results = [
             ("testes", "tests_result", "tests"),
             ("regressão", "regression_result", "regression"),
             ("evidências", "evidence_result", "evidence"),
         ];
         for (name, key, command) in results {
+            // antes do genérico, para o primeiro impedimento dizer qual evidência reprovou
+            if key == "evidence_result" {
+                problems.append(&mut refused);
+            }
             let value = TaskDoc::at(file).get(key).unwrap_or_default();
             if value == "passed" {
                 continue;
@@ -6145,7 +6182,7 @@ impl Tasks {
             return Ok(());
         }
         // O aceite não muda código nem testes: testes e evidências continuam valendo.
-        TaskDoc::at(&file).set("attempts", "0")?;
+        crate::commands::oracle::gate::reset_attempts(&file)?;
         TaskDoc::at(&file).set("regression_result", "null")?;
         self.record_step(&file, "retomada", validating, &detail)?;
         println!("Tarefa {task} retomada: status '{validating}', diferença aceita. Execute vostok task regression e, com ela aprovada, vostok task finish.");
@@ -6209,6 +6246,7 @@ impl Tasks {
         for dir in ["baseline", "validation"] {
             files.extend(relative_files(&source, &source.join(dir))?);
         }
+        files.extend(structure::companions(&source, &evidences));
         let decisions = persist_decisions(options, &files)?;
         let reviews = persist_reviews(&options.reviewed, &files)?;
 
@@ -6720,7 +6758,13 @@ impl Tasks {
     }
 
     /// Acrescenta uma linha ao "Registro de execução" e grava o hash do conteúdo.
-    fn record_step(&self, file: &Path, step: &str, result: &str, detail: &str) -> Result<()> {
+    pub(super) fn record_step(
+        &self,
+        file: &Path,
+        step: &str,
+        result: &str,
+        detail: &str,
+    ) -> Result<()> {
         self.append_record_row(file, step, result, detail)?;
         self.store_hash(file)
     }
@@ -8292,7 +8336,7 @@ fn print_items(root: &Path, items: &BTreeMap<String, ItemRead>) -> InputsPrint {
 }
 
 fn reset_results(file: &Path) -> Result<()> {
-    TaskDoc::at(file).set("attempts", "0")?;
+    crate::commands::oracle::gate::reset_attempts(file)?;
     for key in ["tests_result", "regression_result", "evidence_result"] {
         TaskDoc::at(file).set(key, "null")?;
     }
@@ -10801,80 +10845,7 @@ pub(crate) fn parse_evidence_entries(text: &str, from_verify: &str) -> Vec<Evide
     entries
 }
 
-/// Quais subitens a busca olha: o `Trecho` e a `Falha` na saída nova, ou só a `Falha` na saída
-/// gravada antes da mudança.
-#[derive(Clone, Copy, PartialEq)]
-pub(crate) enum Which {
-    TrechoAndFalha,
-    FalhaOnly,
-}
-
-/// Linhas de aviso da busca do `Trecho` e da `Falha` no texto de cada evidência de `dir`. Prints,
-/// binários e arquivos ausentes ficam de fora; nunca recusa.
-pub(crate) fn snippet_warnings(
-    entries: &[EvidenceEntry],
-    dir: &Path,
-    which: Which,
-    print: &str,
-) -> Vec<String> {
-    let mut lines = Vec::new();
-    for (index, entry) in entries.iter().enumerate() {
-        let Ok(log) = fs::read_to_string(dir.join(&entry.name)) else {
-            continue;
-        };
-        if entry.kind == print || !is_searchable_file(&entry.name) {
-            continue;
-        }
-        let mut found = Vec::new();
-        for (field, is_trecho) in [("Trecho", true), ("Falha", false)] {
-            if is_trecho && which == Which::FalhaOnly {
-                continue;
-            }
-            for text in entry
-                .fields
-                .get(field)
-                .map(|v| snippets_of(v))
-                .unwrap_or_default()
-            {
-                let reason = unsearchable(&text);
-                let matches = !find_lines(&log, &text).is_empty();
-                if !reason.is_empty() {
-                    if which == Which::TrechoAndFalha {
-                        found.push(format!("- {field} não dá para buscar: `{text}` ({reason})"));
-                    }
-                } else if is_trecho && !matches {
-                    found.push(match containing_line(&log, &text) {
-                        Some((index, line)) => {
-                            let shown: String = line.chars().take(80).collect();
-                            format!("- Trecho não apareceu: `{text}`; aparece só dentro de um texto maior na linha {} (`{shown}`); use `{text}...` ou o texto com o valor", index + 1)
-                        }
-                        None => format!("- Trecho não apareceu: `{text}`"),
-                    });
-                } else if !is_trecho && matches {
-                    found.push(match which {
-                        Which::TrechoAndFalha => format!("- Falha apareceu: `{text}`"),
-                        Which::FalhaOnly => format!("- `{text}`"),
-                    });
-                }
-            }
-        }
-        if found.is_empty() {
-            continue;
-        }
-        lines.push(match which {
-            Which::TrechoAndFalha => {
-                format!("Trecho e Falha de {} {}:", evidence_id(index), entry.name)
-            }
-            Which::FalhaOnly => format!(
-                "Falha que já aparece no baseline de {} {}:",
-                evidence_id(index),
-                entry.name
-            ),
-        });
-        lines.extend(found);
-    }
-    lines
-}
+pub(crate) use crate::commands::oracle::warnings::{snippet_warnings, Which};
 
 /// O `=` ou `:` em que um texto buscável termina, quando o valor viria depois dele.
 fn value_expected_after(text: &str) -> Option<char> {

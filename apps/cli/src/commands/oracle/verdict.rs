@@ -1,10 +1,17 @@
 //! Tipos do veredicto de uma evidência, na ordem do contrato da SPEC-110.
 
+use std::fs;
+use std::path::Path;
+
+use anyhow::{Context, Result};
 use serde_json::{json, Value};
 
 use super::definition::{self, Class, Oracle};
 use super::hash_of;
 use crate::commands::task::EvidenceEntry;
+
+/// Pasta dos veredictos, dentro da pasta das evidências.
+pub(super) const FOLDER: &str = "oraculos";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Status {
@@ -93,7 +100,7 @@ pub(crate) struct Verdict {
     pub(crate) resultado: Status,
     pub(crate) motivo: Option<String>,
     conteudo: Option<String>,
-    acompanhante: Option<String>,
+    pub(super) acompanhante: Option<String>,
     definicao: String,
     itens: Vec<Item>,
     cli: &'static str,
@@ -132,6 +139,22 @@ impl Verdict {
         self.conteudo = hash_of(content);
         self.acompanhante = hash_of(companion);
         self
+    }
+
+    pub(super) fn definition(&self) -> &str {
+        &self.definicao
+    }
+
+    /// Grava o veredicto com a data em `dir/oraculos/EV-NN.json`.
+    pub(super) fn store(&mut self, dir: &Path, date: String) -> Result<()> {
+        self.data = Some(date);
+        let folder = dir.join(FOLDER);
+        fs::create_dir_all(&folder)
+            .with_context(|| format!("não foi possível criar {}", folder.display()))?;
+        let path = folder.join(format!("{}.json", self.evidencia));
+        let text = format!("{}\n", serde_json::to_string_pretty(&self.json())?);
+        fs::write(&path, text)
+            .with_context(|| format!("não foi possível gravar {}", path.display()))
     }
 
     /// Campos na ordem do contrato; o `label` e os problemas soltos ficam de fora.

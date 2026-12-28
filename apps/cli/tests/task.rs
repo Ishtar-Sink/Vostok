@@ -614,9 +614,9 @@ fn evidence_baseline_same_output_warns_and_passes() {
 fn evidence_baseline_changed_output_does_not_warn() {
     let evidence = AUTOMATIC_EVIDENCE.replace("valor.txt", "outro.txt");
     let project = task_before_baseline(&[("valor.txt", "a\n")], &evidence);
-    write(&project, "outro.txt", "a\n");
-    task(&project, &["baseline"]).assert().success();
     write(&project, "outro.txt", "b\n");
+    task(&project, &["baseline"]).assert().success();
+    write(&project, "outro.txt", "a\n");
     task(&project, &["tests"]).assert().success();
     task(&project, &["regression"]).assert().success();
     let output = stdout(&mut task(&project, &["evidence"]));

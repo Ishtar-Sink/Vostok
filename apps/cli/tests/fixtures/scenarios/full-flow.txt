@@ -44,6 +44,7 @@ exit: 0
 --- stdout
 Evidências sem conferência humana; mostre cada uma ao usuário e, com a resposta dele, execute vostok task evidence SPEC-001 TASK-01 --reviewed <EV-NN|arquivo>:
 - EV-01 saida.txt (<EVIDENCIAS>/saida.txt)
+Versão: 9d3cdc073016
 
 $ vostok task evidence SPEC-001 TASK-01 --reviewed saida.txt
 exit: 0

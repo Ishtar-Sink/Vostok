@@ -6,6 +6,9 @@
 // PAINEL_DIGITAR: pares <seletor>::<texto> separados por ";;" (divisão no último "::"), digitados antes dos cliques; seletor ausente falha o print.
 // PAINEL_STORAGE: JSON com as chaves do localStorage gravadas antes de abrir a página.
 // PAINEL_PAGINA_INTEIRA: com "1", o print pega a página inteira, além da área visível.
+// Ao lado da imagem grava <nome>.estrutura.yml, com a árvore de acessibilidade e o texto visível.
+import { writeFile } from 'node:fs/promises';
+import { join, parse } from 'node:path';
 import { chromium } from 'playwright';
 
 const [url, output, size = '1280,900'] = process.argv.slice(2);
@@ -14,6 +17,19 @@ if (!url || !output) {
   process.exit(2);
 }
 const [width, height] = size.split(',').map(Number);
+
+const block = (key, content) =>
+  `${key}: |\n${content
+    .split('\n')
+    .map((line) => `  ${line}`)
+    .join('\n')}\n`;
+
+async function writeCompanion(page, image) {
+  const { dir, name } = parse(image);
+  const tree = await page.ariaSnapshot();
+  const text = await page.locator('body').innerText();
+  await writeFile(join(dir, `${name}.estrutura.yml`), block('arvore', tree) + block('texto', text));
+}
 
 const browser = await chromium.launch();
 try {
@@ -64,6 +80,7 @@ try {
   }
   await page.waitForTimeout(500);
   await page.screenshot({ path: output, fullPage: process.env.PAINEL_PAGINA_INTEIRA === '1' });
+  await writeCompanion(page, output);
 } finally {
   await browser.close();
 }

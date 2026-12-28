@@ -5,7 +5,7 @@ use clap::Subcommand;
 use serde_json::{json, Value};
 
 use super::verdict::{Status, Verdict};
-use super::{evaluate, Base};
+use super::{approved, evaluate, Base};
 use crate::commands::cycle::arguments::given;
 use crate::commands::cycle::outcome::{Exit, Outcome, StopKind};
 use crate::commands::quick::task_ref;
@@ -42,8 +42,16 @@ pub(crate) fn run(tasks: &Tasks, command: OracleCommand) -> Result<()> {
     report.print_lines()
 }
 
-fn verdicts(tasks: &Tasks, spec: &str, task: &str, wanted: &[String]) -> Result<Vec<Verdict>> {
+pub(super) fn verdicts(
+    tasks: &Tasks,
+    spec: &str,
+    task: &str,
+    wanted: &[String],
+) -> Result<Vec<Verdict>> {
     let file = tasks.find_task(spec, task)?;
+    if let Some(refusal) = approved::check(tasks, &file)? {
+        bail!(refusal);
+    }
     let entries = tasks.evidence_entries(&TaskDoc::at(&file).text()?)?;
     let selected = selected(&entries, task, wanted)?;
     let kinds = tasks.evidence_kinds();

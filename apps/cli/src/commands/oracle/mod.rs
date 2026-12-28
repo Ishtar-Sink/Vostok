@@ -1,9 +1,13 @@
 //! Oráculo das evidências: a máquina decide se cada uma comprova a tarefa (SPEC-110).
 
+pub(crate) mod approved;
 pub mod command;
 pub(crate) mod definition;
+pub(crate) mod gate;
+pub(crate) mod structure;
 pub(crate) mod text;
 pub(crate) mod verdict;
+pub(crate) mod warnings;
 
 use std::fs;
 use std::io::ErrorKind;
@@ -32,6 +36,12 @@ pub(crate) struct Base<'a> {
     pub(super) marks: &'a TestMarks,
 }
 
+/// Bytes do arquivo da evidência e do acompanhante dele.
+struct Files {
+    content: Option<Vec<u8>>,
+    companion: Option<Vec<u8>>,
+}
+
 /// Veredicto de uma evidência pelos arquivos gravados; não grava nada.
 pub(crate) fn evaluate(base: &Base, id: &str, entry: &EvidenceEntry) -> Result<Verdict> {
     let class = definition::class_of(entry, base.kinds);
@@ -40,37 +50,34 @@ pub(crate) fn evaluate(base: &Base, id: &str, entry: &EvidenceEntry) -> Result<V
         Class::Image => read_optional(&definition::companion_of(base.dir, &entry.name))?,
         _ => None,
     };
-    let declared = definition::oracle_of(entry, class, companion.is_some());
+    let files = Files { content, companion };
+    let declared = definition::oracle_of(entry, class, files.companion.is_some());
     let oracle = match &declared {
         Ok(oracle) => *oracle,
-        Err(_) => definition::default_of(class, companion.is_some()),
+        Err(_) => definition::default_of(class, files.companion.is_some()),
     };
     let ruling = Ruling { class, oracle };
-    let judged = match (&content, &declared) {
+    let judged = match (&files.content, &declared) {
         (None, _) if class != Class::Manual => missing_file(base.task),
         (_, Err(accepted)) => Judged::refused(format!(
             "Oráculo fora do formato (use: {accepted}). {NOT_PROVEN}"
         )),
-        (_, Ok(_)) => judge(base, entry, ruling, content.as_deref()),
+        (_, Ok(_)) => judge(base, entry, ruling, &files)?,
     };
     Ok(Verdict::new(id, entry, ruling, judged)
-        .with_hashes(content.as_deref(), companion.as_deref()))
+        .with_hashes(files.content.as_deref(), files.companion.as_deref()))
 }
 
 const NOT_PROVEN: &str = "A evidência não comprova a tarefa.";
 
-fn judge(base: &Base, entry: &EvidenceEntry, ruling: Ruling, content: Option<&[u8]>) -> Judged {
-    let text = String::from_utf8_lossy(content.unwrap_or_default()).into_owned();
-    match ruling.oracle {
+fn judge(base: &Base, entry: &EvidenceEntry, ruling: Ruling, files: &Files) -> Result<Judged> {
+    let text = String::from_utf8_lossy(files.content.as_deref().unwrap_or_default());
+    Ok(match ruling.oracle {
         Oracle::Testes => judge_tests(base.marks, entry, &text),
         Oracle::Texto => judge_text(base.kinds, entry, &text),
-        // o acompanhante do print ainda não é lido, então nunca passa sozinho
-        Oracle::Estrutura => Judged::human(
-            "a máquina ainda não lê o acompanhante do print; a conferência é do usuário. Nada foi registrado."
-                .to_string(),
-        ),
+        Oracle::Estrutura => structure::judge(base.dir, entry, files.companion.as_deref())?,
         Oracle::Humano => judge_human(entry, ruling.class),
-    }
+    })
 }
 
 fn missing_file(task: &str) -> Judged {
@@ -80,13 +87,18 @@ fn missing_file(task: &str) -> Judged {
 }
 
 fn judge_text(kinds: &EvidenceKinds, entry: &EvidenceEntry, log: &str) -> Judged {
-    let field = |name: &str| entry.fields.get(name).map_or("", String::as_str);
     let searched = if entry.kind == kinds.diff {
         text::added_lines(log)
     } else {
         text::without_header(log)
     };
-    let items = text::items(&searched, field(text::TRECHO), field(text::FALHA));
+    judge_search(entry, &searched)
+}
+
+/// Busca do `Trecho` e da `Falha`, comum ao log, ao diff e ao acompanhante do print.
+fn judge_search(entry: &EvidenceEntry, searched: &str) -> Judged {
+    let field = |name: &str| entry.fields.get(name).map_or("", String::as_str);
+    let items = text::items(searched, field(text::TRECHO), field(text::FALHA));
     let mut problems: Vec<String> = items.iter().filter_map(text::problem).collect();
     if !items.iter().any(|item| item.campo == text::TRECHO) {
         problems.push("o Trecho não tem texto que dê para buscar (cite entre crases).".into());

@@ -532,9 +532,7 @@ pub fn normalize(text: &str, root: &Path) -> String {
         .replace(root.to_str().unwrap(), "<ROOT>")
         .replace(GOLDEN_ROOT, "<ROOT>");
     let text = replace_volatile(&replace_tmp(&text)).replace("| <DATETIME> |", "| <DATE> |");
-    // Os scripts bash nunca gravaram o histórico de status, o commit do baseline nem as impressões
-    // dos testes (SPEC-057), nem a impressão da estrutura e a do núcleo da Verificação (SPEC-075),
-    // que só a CLI grava. O mesmo vale para a marca e o hash do oráculo (SPEC-110).
+    // O que só a CLI grava ou avisa (SPEC-057, SPEC-075 e SPEC-110) os scripts bash nunca tiveram.
     text.split_inclusive('\n')
         .filter(|line| !CLI_ONLY_FIELDS.iter().any(|field| line.starts_with(field)))
         .collect()
@@ -550,6 +548,7 @@ const CLI_ONLY_FIELDS: &[&str] = &[
     "approved_disk:",
     "baseline_dirty:",
     "oracle",
+    "Aviso: EV-",
     "Versão: ",
 ];
 
@@ -560,6 +559,7 @@ fn is_cli_only_file(path: &str) -> bool {
         || path.contains("/evidence-index/")
         || path.contains(".state/loops/")
         || path.contains("/work/voltas/")
+        || path.contains("/evidencias/oraculos/")
 }
 
 // --- Reprodução ---

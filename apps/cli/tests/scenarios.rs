@@ -877,7 +877,7 @@ fn scenario_failing_evidence() {
 fn scenario_requires_and_timeout() {
     for format in FORMATS {
         let mut s = Scenario::new("requires-and-timeout", format);
-        let evidence = "- `esperada.txt` (automática): `test -s feito.txt && echo pronto`\n  - Prova: o arquivo novo é lido.\n  - Trecho: o conteúdo.\n  - Falha: arquivo ausente.\n  - Requer: `feito.txt`\n- `lenta.txt` (automática): `echo começo; sleep 5; echo fim`\n  - Prova: o comando roda.\n  - Trecho: começo.\n  - Falha: vazio.\n  - Tempo-limite: 1";
+        let evidence = "- `esperada.txt` (automática): `test -s feito.txt && echo pronto`\n  - Prova: o arquivo novo é lido.\n  - Trecho: o conteúdo `pronto`.\n  - Falha: arquivo ausente.\n  - Requer: `feito.txt`\n- `lenta.txt` (automática): `echo começo; sleep 5; echo fim`\n  - Prova: o comando roda.\n  - Trecho: `começo`.\n  - Falha: vazio.\n  - Tempo-limite: 1";
         s.add_task(&TaskSource {
             evidence,
             ..passing_task("TASK-01", "true")

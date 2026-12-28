@@ -8,10 +8,9 @@ use anyhow::{bail, Context, Result};
 use super::command::verdicts;
 use super::definition::{self, Oracle};
 use super::verdict::{Status, Verdict, FOLDER};
-use super::{approved, evaluate, Base};
+use super::{approved, review, standing, verdict_of};
 use crate::commands::quick::task_ref;
 use crate::commands::task::{evidence_id, id_list, utc_now, EvidenceEntry, TaskDoc, Tasks};
-use crate::commands::test_results::TestMarks;
 use crate::evidence_reuse::command_hash;
 use crate::support::sha256_hex;
 
@@ -56,6 +55,17 @@ impl Checked {
             verdict.store(&self.dir, utc_now())?;
         }
         Ok(())
+    }
+
+    /// Grava os veredictos e, sem nenhuma reprovada, as aprovações da máquina; `false` com reprovada.
+    fn approve(&mut self, tasks: &Tasks) -> Result<bool> {
+        standing::retire(tasks, &self.file, None)?;
+        self.store()?;
+        if self.refused().next().is_some() {
+            return Ok(false);
+        }
+        review::record(tasks, &self.file, &self.verdicts)?;
+        Ok(true)
     }
 
     /// A tarefa sem a marca só avisa; `cited` são as linhas da busca antiga, para não repetir.
@@ -155,8 +165,7 @@ pub(crate) fn ahead(tasks: &Tasks, spec: &str, task: &str, warned: &[String]) ->
         checked.warn(warned);
         return Ok(());
     }
-    checked.store()?;
-    if checked.refused().next().is_none() {
+    if checked.approve(tasks)? {
         return Ok(());
     }
     refuse_ahead(tasks, spec, task, &checked)
@@ -169,8 +178,7 @@ pub(crate) fn finishing(tasks: &Tasks, spec: &str, task: &str) -> Result<()> {
         checked.warn(&[]);
         return Ok(());
     }
-    checked.store()?;
-    if checked.refused().next().is_none() {
+    if checked.approve(tasks)? {
         return Ok(());
     }
     refuse_finishing(tasks, task, &checked)
@@ -196,15 +204,7 @@ pub(crate) fn refuses(tasks: &Tasks, file: &Path, content: &str, name: &str) -> 
     let Some((index, entry)) = entries.iter().enumerate().find(|(_, e)| e.name == name) else {
         return Ok(false);
     };
-    let kinds = tasks.evidence_kinds();
-    let marks = TestMarks::read(&tasks.harness.config_file("tasks.yml"));
-    let base = Base {
-        dir: &dir,
-        task: "",
-        kinds: &kinds,
-        marks: &marks,
-    };
-    let verdict = evaluate(&base, &evidence_id(index), entry)?;
+    let verdict = verdict_of(tasks, &dir, &evidence_id(index), entry)?;
     Ok(verdict.resultado == Status::Reprovou)
 }
 
@@ -225,16 +225,17 @@ pub(crate) fn finish_problems(
         return Ok(Vec::new());
     }
     let next = format!("vostok task check {ids}");
-    Ok(checked
-        .refused()
-        .flat_map(|verdict| {
-            let next = next.clone();
-            verdict.problems.iter().map(move |problem| {
-                let detail = format!("{} {}: {problem}", verdict.evidencia, verdict.arquivo);
-                (STEP_FINISHING, detail, next.clone())
-            })
-        })
-        .collect())
+    let mut problems = Vec::new();
+    for verdict in checked.refused() {
+        for problem in &verdict.problems {
+            let detail = format!("{} {}: {problem}", verdict.evidencia, verdict.arquivo);
+            problems.push((STEP_FINISHING, detail, next.clone()));
+        }
+    }
+    for (detail, next) in review::finish_problems(tasks, &checked.file, &ids)? {
+        problems.push((STEP_FINISHING, detail, next));
+    }
+    Ok(problems)
 }
 
 /// Nem resultado nem tentativa mudam: a antecipada é o rascunho do agente (RN-09).

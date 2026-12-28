@@ -216,7 +216,7 @@ pub(crate) fn refreeze(tasks: &Tasks, file: &Path) -> Result<()> {
 }
 
 /// `<SPEC_ID> <TASK_ID>` pelo caminho da pasta; a avulsa é um ID só.
-fn ids_of(file: &Path) -> (String, String) {
+pub(super) fn ids_of(file: &Path) -> (String, String) {
     let name = |path: Option<&Path>| {
         path.and_then(Path::file_name)
             .map(|name| name.to_string_lossy().into_owned())
@@ -257,7 +257,7 @@ fn counts_as_aval(standing: &Standing) -> bool {
     )
 }
 
-fn under_aval(tasks: &Tasks, file: &Path) -> Result<bool> {
+pub(super) fn under_aval(tasks: &Tasks, file: &Path) -> Result<bool> {
     let (spec, task) = ids_of(file);
     let target = Target::Task {
         spec: spec.clone(),

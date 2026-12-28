@@ -6,12 +6,14 @@ use std::path::Path;
 use anyhow::{Context, Result};
 use serde_json::{json, Value};
 
-use super::definition::{self, Class, Oracle};
-use super::hash_of;
+use super::definition::{self, Class, Oracle, ORACLE_FIELD};
+use super::{hash_of, read_optional};
 use crate::commands::task::EvidenceEntry;
 
 /// Pasta dos veredictos, dentro da pasta das evidências.
 pub(super) const FOLDER: &str = "oraculos";
+const NO_COMPANION: &str = "print sem acompanhante";
+const DECLARED_HUMAN: &str = "Oráculo: humano";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Status {
@@ -92,6 +94,34 @@ impl Judged {
     }
 }
 
+/// O que o `EV-NN.json` diz da última geração.
+pub(super) struct Stored {
+    arquivo: String,
+    resultado: String,
+    definicao: String,
+    acompanhante: Option<String>,
+}
+
+impl Stored {
+    /// Arquivo ausente ou ilegível não sustenta aprovação nenhuma.
+    pub(super) fn read(dir: &Path, id: &str) -> Result<Option<Stored>> {
+        let path = dir.join(FOLDER).join(format!("{id}.json"));
+        let Some(bytes) = read_optional(&path)? else {
+            return Ok(None);
+        };
+        let Ok(value) = serde_json::from_slice::<Value>(&bytes) else {
+            return Ok(None);
+        };
+        let field = |name: &str| value[name].as_str().map(str::to_string);
+        Ok(Some(Stored {
+            arquivo: field("arquivo").unwrap_or_default(),
+            resultado: field("resultado").unwrap_or_default(),
+            definicao: field("definicao").unwrap_or_default(),
+            acompanhante: field("acompanhante"),
+        }))
+    }
+}
+
 #[derive(Debug)]
 pub(crate) struct Verdict {
     pub(crate) evidencia: String,
@@ -143,6 +173,27 @@ impl Verdict {
 
     pub(super) fn definition(&self) -> &str {
         &self.definicao
+    }
+
+    /// Por que a máquina não decide a evidência com resultado `humano`.
+    pub(super) fn human_reason(&self, entry: &EvidenceEntry) -> &'static str {
+        if [Class::Video.label(), Class::Manual.label()].contains(&self.label) {
+            self.label
+        } else if entry.fields.contains_key(ORACLE_FIELD) {
+            DECLARED_HUMAN
+        } else {
+            NO_COMPANION
+        }
+    }
+
+    /// A aprovação gravada foi dada a esta mesma definição e a este mesmo acompanhante. O
+    /// `conteudo` fica de fora porque muda com a data no cabeçalho do log.
+    pub(super) fn still_holds(&self, stored: &Stored) -> bool {
+        self.resultado == Status::Passou
+            && stored.resultado == Status::Passou.name()
+            && stored.arquivo == self.arquivo
+            && stored.definicao == self.definicao
+            && stored.acompanhante == self.acompanhante
     }
 
     /// Grava o veredicto com a data em `dir/oraculos/EV-NN.json`.

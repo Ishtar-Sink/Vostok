@@ -4,6 +4,7 @@
 use anyhow::Result;
 
 use super::autonomy::gate_command::is_inside;
+use super::oracle::review;
 use super::quick::task_ref::is_quick_id;
 use super::review::change_paths_of;
 use super::spec::{spec_tasks, TaskGate};
@@ -79,7 +80,6 @@ pub(crate) fn file_hold(harness: &Harness, spec_id: &str, task_id: &str) -> Resu
         return Ok(None);
     };
     let own = change_paths_of(harness, spec_id, task_id)?;
-    let by_user = super::spec::evidence_review(harness) != super::spec_ready::COORDINATOR;
     let mut awaiting = None;
     for other in all.iter().filter(|other| other.id != task_id) {
         if !holds(&tasks, spec_id, &all, other, wave) {
@@ -91,7 +91,7 @@ pub(crate) fn file_hold(harness: &Harness, spec_id: &str, task_id: &str) -> Resu
         let hold = Hold {
             task: other.id.clone(),
             path,
-            awaiting: by_user && other.status == tasks.status.awaiting_review,
+            awaiting: review::waits_for_user(&tasks, &tasks.task_file(spec_id, &other.id))?,
         };
         if !hold.awaiting {
             return Ok(Some(hold));
@@ -101,12 +101,21 @@ pub(crate) fn file_hold(harness: &Harness, spec_id: &str, task_id: &str) -> Resu
     Ok(awaiting)
 }
 
-/// `EV-NN arquivo` de cada evidência que o usuário ainda precisa conferir.
+/// O que o usuário ainda precisa conferir: `EV-NN arquivo` de cada evidência ou, na tarefa marcada
+/// sob o aval, um item só com o motivo de cada uma.
 pub(crate) fn pending_prints(
     harness: &Harness,
     spec_id: &str,
     task_id: &str,
 ) -> Result<Vec<String>> {
     let tasks = Tasks::new(harness.clone())?;
-    tasks.to_review(&tasks.find_task(spec_id, task_id)?)
+    let file = tasks.find_task(spec_id, task_id)?;
+    match review::pending(&tasks, &file)? {
+        Some(pending) => Ok(pending
+            .is_for_user()
+            .then(|| pending.listed())
+            .into_iter()
+            .collect()),
+        None => tasks.to_review(&file),
+    }
 }

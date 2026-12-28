@@ -8,6 +8,7 @@ use super::level::{Destinations, Standing, Step};
 use super::record::Target;
 use super::{rule, store};
 use crate::changes;
+use crate::commands::oracle::review::waits_for_user;
 use crate::commands::quick::task_ref::{folder_of, is_quick_id, joined};
 use crate::commands::quick::PROMOTED_STATUS;
 use crate::commands::{review, spec, task, task_cancel, task_detail, task_holds};
@@ -32,7 +33,6 @@ const GATES: [(&str, &str); 3] = [
 ];
 const ADJUST_GATE: &str = "adjust-task";
 const COMMIT_GATE: &str = "approve-commit";
-const COORDINATOR_REVIEW: &str = "coordenador";
 
 fn status_name(harness: &Harness, key: &str) -> Result<String> {
     config_get(&harness.config_file("tasks.yml"), &format!("status.{key}"))
@@ -216,6 +216,10 @@ pub fn next(harness: &Harness, spec_id: &str, task: &str) -> Result<Step> {
     let status = current_status(harness, spec_id, task)?;
     let reason = format!("a {task} está em {status}");
     let skill = |name: &str| gate(name, spec_id, task, reason.clone());
+    let tasks = task::Tasks::new(harness.clone())?;
+    if waits_for_user(&tasks, &task_path(harness, spec_id, task)?)? {
+        return review_stop(harness, spec_id, task);
+    }
     let step = match key_of(harness, &status)? {
         Some("blocked") => Step::Stop(format!("a {task} está bloqueada; a decisão é do usuário")),
         Some("pending") => match detail_step(harness, spec_id, task)? {
@@ -230,11 +234,7 @@ pub fn next(harness: &Harness, spec_id: &str, task: &str) -> Result<Step> {
         Some("in_progress") => {
             Step::Stop(format!("a {task} está em {status}; nada a avançar sozinho"))
         }
-        Some("executed" | "validating") => skill("finish-task"),
-        Some("awaiting_review") if spec::evidence_review(harness) == COORDINATOR_REVIEW => {
-            skill("finish-task")
-        }
-        Some("awaiting_review") => review_stop(harness, spec_id, task)?,
+        Some("executed" | "validating" | "awaiting_review") => skill("finish-task"),
         Some(_) => done_step(harness, spec_id, task)?,
         None => Step::Stop(format!("a {task} tem status desconhecido: \"{status}\"")),
     };

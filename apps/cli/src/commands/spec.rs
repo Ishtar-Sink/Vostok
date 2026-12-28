@@ -2230,6 +2230,7 @@ fn task_gate(specs: &Specs, spec_id: &str) -> Result<Step> {
         waves.entry(task.wave).or_default().push(task);
     }
     let owners = file_owners(harness, spec_id, &waves, &[&pending, &approved])?;
+    let on_user = super::oracle::review::on_user(harness, spec_id, &tasks)?;
     let mut dirty: Option<Vec<String>> = None;
     let mut waiting: Vec<&TaskGate> = Vec::new();
     let mut idle = false;
@@ -2273,21 +2274,20 @@ fn task_gate(specs: &Specs, spec_id: &str) -> Result<Step> {
             }
 
             if let Some(task) = members.iter().find(|task| {
-                (task.status == executed || task.status == validating)
+                finishing(task)
+                    && !on_user.contains(&task.id)
                     && task.closes_after.iter().all(closed_id)
             }) {
                 let retaken = task.status == validating;
                 break 'waves crate::commands::spec_ready::finish_gate(spec_id, &task.id, retaken);
             }
-            let awaiting_ids = ids_with(&awaiting);
-            let by_coordinator = evidence_review(harness) == "coordenador";
-            if let (true, Some(first)) = (by_coordinator, awaiting_ids.first()) {
-                break 'waves Step::Gate {
-                    next: format!("finish-task {spec_id} {first}"),
-                    reason: format!(
-                        "a {first} aguarda a conferência das evidências, que é do coordenador"
-                    ),
-                };
+            let (by_user, by_machine): (Vec<_>, Vec<_>) = members
+                .iter()
+                .filter(|task| task.status == awaiting || on_user.contains(&task.id))
+                .map(|task| task.id.clone())
+                .partition(|id| on_user.contains(id));
+            if let Some(first) = by_machine.first() {
+                break 'waves super::spec_ready::awaiting_gate(harness, spec_id, first);
             }
             if let Some((next, reason)) = wave_gate(harness, spec_id, wave, &ids_with(&pending))? {
                 break 'waves Step::Gate { next, reason };
@@ -2298,10 +2298,10 @@ fn task_gate(specs: &Specs, spec_id: &str) -> Result<Step> {
                     reason: format!("a onda {wave} tem tarefas aprovadas para executar"),
                 };
             }
-            if !awaiting_ids.is_empty() {
+            if !by_user.is_empty() {
                 break 'waves Step::Stop(format!(
                     "aguardando conferência do usuário: {}",
-                    awaiting_ids.join(", ")
+                    by_user.join(", ")
                 ));
             }
             if let Some(task) = members

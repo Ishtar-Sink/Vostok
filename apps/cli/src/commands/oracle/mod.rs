@@ -4,6 +4,8 @@ pub(crate) mod approved;
 pub mod command;
 pub(crate) mod definition;
 pub(crate) mod gate;
+pub(crate) mod review;
+pub(crate) mod standing;
 pub(crate) mod structure;
 pub(crate) mod text;
 pub(crate) mod verdict;
@@ -18,7 +20,7 @@ use anyhow::{Context, Result};
 use self::definition::{Class, Oracle};
 use self::verdict::{Item, Judged, Ruling, Verdict};
 use super::evidence_tests::{self, TESTS_FIELD};
-use super::task::{EvidenceEntry, EvidenceKinds, TaskDoc};
+use super::task::{EvidenceEntry, EvidenceKinds, TaskDoc, Tasks};
 use super::test_results::{read_results, Outcome, TestMarks};
 use crate::support::sha256_hex;
 
@@ -66,6 +68,17 @@ pub(crate) fn evaluate(base: &Base, id: &str, entry: &EvidenceEntry) -> Result<V
     };
     Ok(Verdict::new(id, entry, ruling, judged)
         .with_hashes(files.content.as_deref(), files.companion.as_deref()))
+}
+
+/// Veredicto de uma evidência solta, para quem não mostra a mensagem com os IDs da tarefa.
+fn verdict_of(tasks: &Tasks, dir: &Path, id: &str, entry: &EvidenceEntry) -> Result<Verdict> {
+    let base = Base {
+        dir,
+        task: "",
+        kinds: &tasks.evidence_kinds(),
+        marks: &TestMarks::read(&tasks.harness.config_file("tasks.yml")),
+    };
+    evaluate(&base, id, entry)
 }
 
 const NOT_PROVEN: &str = "A evidência não comprova a tarefa.";

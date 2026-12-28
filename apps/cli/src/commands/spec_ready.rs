@@ -6,6 +6,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use anyhow::Result;
 
 use super::cycle::commit_plan::{self, Selection};
+use super::oracle::review;
 use super::spec::{evidence_review, spec_tasks, Specs, Step, TaskGate};
 use super::task::Tasks;
 use super::task_detail::autonomy::wave_gate;
@@ -13,6 +14,7 @@ use super::task_detail::{dependencies_of, is_to_detail, open_dependencies};
 use super::task_flow::is_lean;
 use super::task_holds::{file_hold, has_open_closers, pending_prints, Hold};
 use crate::changes;
+use crate::harness::Harness;
 
 pub(crate) const COORDINATOR: &str = "coordenador";
 
@@ -36,7 +38,8 @@ struct Scene<'a> {
     spec_id: &'a str,
     tasks: Tasks,
     members: Vec<Member>,
-    by_user: bool,
+    /// Tarefas com evidência que só o usuário confere.
+    on_user: BTreeSet<String>,
 }
 
 pub(crate) fn next_or(specs: &Specs, spec_id: &str, fallback: Fallback) -> Result<Step> {
@@ -54,6 +57,19 @@ pub(crate) fn finish_gate(spec_id: &str, task: &str, validating: bool) -> Step {
         format!("a {task} está em validação; a finalização é retomada")
     } else {
         format!("a {task} foi executada")
+    };
+    Step::Gate {
+        next: format!("finish-task {spec_id} {task}"),
+        reason,
+    }
+}
+
+/// A tarefa à espera de conferência que não depende do usuário.
+pub(crate) fn awaiting_gate(harness: &Harness, spec_id: &str, task: &str) -> Step {
+    let reason = if evidence_review(harness) == COORDINATOR {
+        format!("a {task} aguarda a conferência das evidências, que é do coordenador")
+    } else {
+        format!("a {task} tem evidência a gerar de novo")
     };
     Step::Gate {
         next: format!("finish-task {spec_id} {task}"),
@@ -87,6 +103,7 @@ impl<'a> Scene<'a> {
                     && has_open_closers(&tasks, &gates, gate)
             })
             .collect();
+        let on_user = review::on_user(harness, spec_id, &gates)?;
         let mut members = Vec::new();
         for (gate, closing) in gates.into_iter().zip(closing) {
             let file = dir.join(&gate.id);
@@ -105,7 +122,7 @@ impl<'a> Scene<'a> {
             });
         }
         let scene = Scene {
-            by_user: evidence_review(harness) != COORDINATOR,
+            on_user,
             specs,
             spec_id,
             tasks,
@@ -124,7 +141,7 @@ impl<'a> Scene<'a> {
     }
 
     fn awaits_user(&self, member: &Member) -> bool {
-        self.by_user && member.gate.status == self.tasks.status.awaiting_review
+        self.on_user.contains(&member.gate.id)
     }
 
     /// Tarefas que só andam depois da conferência do usuário, com as que dependem delas em cadeia.
@@ -227,9 +244,12 @@ impl<'a> Scene<'a> {
             let step = finish_gate(self.spec_id, &member.gate.id, validating);
             return Ok(Some(step));
         }
-        let has = |status: &String| free.iter().any(|member| &member.gate.status == status);
-        if has(&known.awaiting_review) {
-            return Ok(None);
+        let awaiting = free
+            .iter()
+            .find(|member| member.gate.status == known.awaiting_review);
+        if let Some(member) = awaiting {
+            let step = awaiting_gate(&self.specs.harness, self.spec_id, &member.gate.id);
+            return Ok(Some(step));
         }
         let ready = |member: &&&Member| {
             member.lean

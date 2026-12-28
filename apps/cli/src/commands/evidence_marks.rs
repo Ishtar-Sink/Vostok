@@ -2,6 +2,7 @@
 
 use anyhow::{bail, Result};
 
+use super::oracle::standing::APPROVED_TEXT;
 use super::task::{ReviewAction, ReviewOrigin};
 
 const NOTHING: &str = "; nada foi registrado";
@@ -225,9 +226,18 @@ pub(crate) fn settle(check: MarkCheck) -> std::result::Result<(String, String), 
         must,
         text,
     } = check;
+    // a linha da máquina não leva palavra nem marca de quem pediu
+    if origin == ReviewOrigin::Oraculo {
+        return match marks {
+            Some(_) => Err(format!(
+                "{label}: a conferência é da máquina e não aceita marcas{NOTHING}"
+            )),
+            None => Ok((String::new(), APPROVED_TEXT.to_string())),
+        };
+    }
     let Some(marks) = marks else {
-        let needs_marks =
-            action == ReviewAction::Accept && must > 0 && origin != ReviewOrigin::Autonoma;
+        let by_person = origin != ReviewOrigin::Autonoma;
+        let needs_marks = action == ReviewAction::Accept && must > 0 && by_person;
         if needs_marks {
             return Err(missing_marks(label, &(1..=must).collect::<Vec<_>>()));
         }
@@ -304,6 +314,24 @@ mod tests {
                 .is_err_and(|error| error.contains("sem marca: 1, 2, 3")),
             "{from_chat:?}"
         );
+    }
+
+    #[test]
+    fn machine_accept_has_its_own_text_and_no_marks() {
+        let plain = settle(check(None, ReviewAction::Accept, ReviewOrigin::Oraculo));
+        assert_eq!(
+            plain,
+            Ok((String::new(), "aprovada pela máquina".to_string()))
+        );
+        let marks = Marks::parse_option("1:ok,2:ok,3:ok").unwrap();
+        let marked = settle(check(
+            Some(&marks),
+            ReviewAction::Accept,
+            ReviewOrigin::Oraculo,
+        ));
+        let expected =
+            "EV-01 saida.txt: a conferência é da máquina e não aceita marcas; nada foi registrado";
+        assert_eq!(marked, Err(expected.to_string()));
     }
 
     #[cfg(feature = "painel")]

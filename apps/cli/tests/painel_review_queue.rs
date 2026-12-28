@@ -300,3 +300,26 @@ fn queue_vazia_traz_total_zero() {
         r#"{"total":0,"tasks":[]}"#
     );
 }
+
+/// A concluída não é julgada de novo: a conferência da máquina segue visível depois de arquivada.
+#[test]
+fn archived_marked_task_keeps_its_reviews() {
+    let (dir, painel) = project();
+    let folder = "vostok/work/.archive/SPEC-000/tasks/TASK-01";
+    write(
+        dir.path(),
+        &format!("{folder}/estado.yml"),
+        "id: TASK-01\ntitle: \"Arquivada\"\nstatus: done\nwave: 1\noracle: 1\n",
+    );
+    let hash = sha256_hex(b"z");
+    write(
+        dir.path(),
+        &format!("{folder}/conferencias.md"),
+        &format!("| ID | Arquivo | Estado | sha256 | Data | Origem | Texto | Marcas |\n|---|---|---|---|---|---|---|---|\n| EV-01 | z.txt | conferida | {hash} | 2026-12-28T10:00:00Z | oraculo | aprovada pela máquina |  |\n"),
+    );
+    let task: Value = serde_json::from_str(&get(&painel, "/api/tarefas/SPEC-000/TASK-01")).unwrap();
+    let review = &task["reviews"][0];
+    assert_eq!(review["name"], "z.txt", "{task}");
+    assert_eq!(review["status"], "conferida");
+    assert_eq!(review["origin"], "oraculo");
+}

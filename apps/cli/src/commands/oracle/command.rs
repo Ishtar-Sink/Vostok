@@ -35,7 +35,8 @@ pub(crate) fn run(tasks: &Tasks, command: OracleCommand) -> Result<()> {
     } = command;
     let (spec, task) = given(spec_id, task_id, CHECK_USAGE)?;
     let verdicts = verdicts(tasks, &spec, &task, &evidences)?;
-    let report = Report::of(spec, task, verdicts);
+    let hint = tasks.version_hint(&tasks.find_task(&spec, &task)?, &spec)?;
+    let report = Report::of(spec, task, verdicts, &hint);
     if json {
         return report.print_json();
     }
@@ -98,7 +99,7 @@ fn selected<'e>(
 type NextStep = (Option<StopKind>, Option<String>, String);
 
 /// A reprovada pede o agente antes de o usuário conferir o resto.
-fn next_step(spec: &str, task: &str, verdicts: &[Verdict]) -> NextStep {
+fn next_step(spec: &str, task: &str, verdicts: &[Verdict], hint: &str) -> NextStep {
     let ids = task_ref::joined(spec, task, " ");
     let with = |status: Status| {
         verdicts
@@ -129,7 +130,7 @@ fn next_step(spec: &str, task: &str, verdicts: &[Verdict]) -> NextStep {
             "aguardando conferência do usuário: {task} ({})",
             human.join("; ")
         )),
-        format!("mostrar as evidências ao usuário e rodar vostok task evidence {ids} --reviewed <EV-NN> ou --rejected <EV-NN> --motivo \"...\""),
+        format!("mostrar as evidências ao usuário e rodar vostok task evidence {ids} --reviewed <EV-NN>{hint} ou --rejected <EV-NN> --motivo \"...\""),
     )
 }
 
@@ -143,8 +144,8 @@ struct Report {
 }
 
 impl Report {
-    fn of(spec: String, task: String, verdicts: Vec<Verdict>) -> Report {
-        let (stop, parar, proximo) = next_step(&spec, &task, &verdicts);
+    fn of(spec: String, task: String, verdicts: Vec<Verdict>, hint: &str) -> Report {
+        let (stop, parar, proximo) = next_step(&spec, &task, &verdicts, hint);
         Report {
             spec,
             tarefa: task,

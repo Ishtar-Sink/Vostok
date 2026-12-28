@@ -8,7 +8,7 @@ use std::path::Path;
 use anyhow::{Context, Result};
 
 use super::evidence_marks::Marks;
-use super::evidence_tests::awaits_user;
+use super::oracle::standing::Demand;
 use super::quick::{aval::require_autonomy, task_ref};
 use super::shown_version;
 use super::task::{
@@ -154,8 +154,12 @@ fn parse_history(text: &str, task: &str) -> Vec<ReviewRecord> {
 
 /// Registro vigente de cada arquivo: a última linha válida dele.
 pub(crate) fn parse_reviews(text: &str, task: &str) -> Vec<ReviewRecord> {
+    latest(parse_history(text, task))
+}
+
+pub(crate) fn latest(history: Vec<ReviewRecord>) -> Vec<ReviewRecord> {
     let mut records: Vec<ReviewRecord> = Vec::new();
-    for record in parse_history(text, task) {
+    for record in history {
         match records.iter().position(|other| other.name == record.name) {
             Some(position) => records[position] = record,
             None => records.push(record),
@@ -244,24 +248,53 @@ impl Tasks {
         write_reviews(file, &history)
     }
 
+    /// Conferência aceita da evidência `id` de uma tarefa, ativa ou arquivada.
+    pub(crate) fn accepted_in(
+        &self,
+        spec: &str,
+        task: &str,
+        id: &str,
+    ) -> Result<Option<ReviewRecord>> {
+        let active = task_ref::folder_of(&self.tasks_root, spec, task);
+        let folder = if active.join(REVIEWS_FILE).is_file() {
+            active
+        } else {
+            let archive = self.harness.path("archive")?;
+            archive.join(spec).join("tasks").join(task)
+        };
+        let Ok(text) = fs::read_to_string(folder.join(REVIEWS_FILE)) else {
+            return Ok(None);
+        };
+        Ok(parse_reviews(&text, task)
+            .into_iter()
+            .find(|record| record.id == id && record.mark == ReviewMark::Accepted))
+    }
+
     /// Versão das evidências que pedem conferência, pelos nomes e conteúdos; `None` sem nenhuma.
     pub(crate) fn evidence_version(&self, file: &Path) -> Result<Option<String>> {
         let content = self.review_content(file)?;
-        let review_kinds = self.review_kinds();
+        let demand = Demand::of(self, file)?;
         let dir = self.evidence_dir(file)?;
         let mut shown = String::new();
         for entry in self.evidence_entries(&content)? {
             let path = dir.join(&entry.name);
-            if !awaits_user(&entry, &review_kinds)
-                || !is_valid_evidence_name(&entry.name)
-                || !path.is_file()
-            {
+            if !demand.asks(&entry) || !is_valid_evidence_name(&entry.name) || !path.is_file() {
                 continue;
             }
             let hashes = self.review_hashes(&fs::read(&path)?);
             shown.push_str(&format!("{} {}\n", entry.name, hashes.current));
         }
         Ok((!shown.is_empty()).then(|| shown_version::version_of(shown.as_bytes())))
+    }
+
+    /// ` --version <versão>` para o comando sugerido, na mesma condição em que o aceite do chat a
+    /// exige; senão, vazio.
+    pub(crate) fn version_hint(&self, file: &Path, spec: &str) -> Result<String> {
+        if require_autonomy(&self.harness, spec, "").is_err() {
+            return Ok(String::new());
+        }
+        let version = self.evidence_version(file)?;
+        Ok(version.map_or(String::new(), |version| format!(" --version {version}")))
     }
 
     pub(super) fn print_evidence_version(&self, file: &Path) -> Result<()> {

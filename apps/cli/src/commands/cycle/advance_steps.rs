@@ -8,6 +8,7 @@ use anyhow::{Context, Result};
 use super::advance::Run;
 use super::outcome::StopKind;
 use super::proof::{Marking, PendingCriterion};
+use crate::commands::oracle::review::{self, UserStop};
 use crate::commands::review::{change_paths_of, diff_reviews, matching};
 use crate::commands::review_code::{other_reviewers, Pending};
 use crate::commands::spec::evidence_review;
@@ -45,7 +46,7 @@ const GUIDE_NEXT: &str = "preencher os campos do guia e revisar os binários lis
 const REJECTED_REASON: &str = "evidências: {ids} recusada(s) pelo usuário";
 const REJECTED_NEXT: &str = "refazer {ids} pelo motivo da recusa, rodar vostok task evidence {spec} {task} --antecipada e depois vostok task advance {spec} {task}";
 const USER_REVIEW_REASON: &str = "evidências: {ids} a conferir pelo usuário";
-const USER_REVIEW_NEXT: &str = "mostrar {ids} ao usuário e, com a resposta dele, rodar vostok task evidence {spec} {task} --reviewed <EV-NN> ou --rejected <EV-NN> --motivo \"<palavras do usuário>\"; {again}";
+const USER_REVIEW_NEXT: &str = "mostrar {ids} ao usuário e, com a resposta dele, rodar vostok task evidence {spec} {task} --reviewed <EV-NN>{version} ou --rejected <EV-NN> --motivo \"<palavras do usuário>\"; {again}";
 const COORDINATOR_REASON: &str = "evidências: {ids} a conferir pelo coordenador";
 const COORDINATOR_NEXT: &str = "conferir {ids} e rodar vostok task evidence {spec} {task} --reviewed <EV-NN> --origem autonoma; {again}";
 const MISSING_REASON: &str = "evidências: {ids} sem arquivo";
@@ -188,9 +189,7 @@ pub(super) fn step(call: &Call, problem: &Problem, ran: &mut Vec<&'static str>) 
     {
         return Ok(Step::Stop(tests_stop(call)?));
     }
-    let evidence = call.state("evidence_result");
-    let rejected = evidence == "failed" && !rejected_of(call.file).is_empty();
-    if name == EVIDENCE && (evidence == "pending" || rejected) {
+    if name == EVIDENCE && stops_at_evidence(call)? {
         return Ok(Step::Stop(evidence_stop(call, problem, ran)?));
     }
     let Some(command) = step_command(name).filter(|_| !ran.contains(&name)) else {
@@ -199,6 +198,16 @@ pub(super) fn step(call: &Call, problem: &Problem, ran: &mut Vec<&'static str>) 
     ran.push(name);
     let child = vostok(call, &["task", command, call.spec, call.task])?;
     after_step(call, name, &child)
+}
+
+/// A pendente que a máquina decide segue para uma nova geração, em vez de parar.
+fn stops_at_evidence(call: &Call) -> Result<bool> {
+    let evidence = call.state("evidence_result");
+    if evidence == "pending" {
+        let pending = review::pending(call.tasks, call.file)?;
+        return Ok(pending.is_none_or(|pending| pending.is_for_user()));
+    }
+    Ok(evidence == "failed" && !rejected_of(call.file).is_empty())
 }
 
 fn after_step(call: &Call, name: &str, child: &Child) -> Result<Step> {
@@ -236,6 +245,12 @@ fn evidence_ids(call: &Call, status: &str) -> Result<String> {
     Ok(ids.join(", "))
 }
 
+/// O próximo passo da conferência do usuário, com a versão que o aceite do chat exige sob o aval.
+fn user_review_next(call: &Call) -> Result<String> {
+    let version = call.tasks.version_hint(call.file, call.spec)?;
+    Ok(USER_REVIEW_NEXT.replace("{version}", &version))
+}
+
 fn evidence_stop(call: &Call, problem: &Problem, ran: &[&'static str]) -> Result<Stop> {
     let with_ids = |kind, reason: &str, next: &str, ids: &str| {
         call.stop(
@@ -253,14 +268,29 @@ fn evidence_stop(call: &Call, problem: &Problem, ran: &[&'static str]) -> Result
             &rejected,
         ));
     }
+    match review::user_stop(call.tasks, call.file)? {
+        Some(UserStop::Review { reason, ids }) => {
+            let next = user_review_next(call)?;
+            return Ok(with_ids(StopKind::User, &reason, &next, &ids));
+        }
+        Some(UserStop::Missing { ids }) => {
+            return Ok(with_ids(StopKind::User, MISSING_REASON, MISSING_NEXT, &ids));
+        }
+        None => {}
+    }
     let to_review = evidence_ids(call, TO_REVIEW_STATUS)?;
     if !to_review.is_empty() {
         if evidence_review(&call.tasks.harness) == COORDINATOR {
             let (reason, next) = (COORDINATOR_REASON, COORDINATOR_NEXT);
             return Ok(with_ids(StopKind::Agent, reason, next, &to_review));
         }
-        let (reason, next) = (USER_REVIEW_REASON, USER_REVIEW_NEXT);
-        return Ok(with_ids(StopKind::User, reason, next, &to_review));
+        let next = user_review_next(call)?;
+        return Ok(with_ids(
+            StopKind::User,
+            USER_REVIEW_REASON,
+            &next,
+            &to_review,
+        ));
     }
     let missing = evidence_ids(call, MISSING_STATUS)?;
     if !missing.is_empty() {
@@ -377,39 +407,5 @@ pub(super) fn criteria_lines(call: &Call, pending: &[PendingCriterion]) -> Vec<S
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::commands::loops::{render_block, Loop, Signal, Target};
-
-    #[test]
-    fn blocks_of_takes_the_loops_block() {
-        let volta = Loop {
-            number: 1,
-            date: "2026-12-27T10:00:00Z".into(),
-            signal: Signal::TaskAdjustments,
-            target: Target::Task("TASK-01".into()),
-            signature: "abc".into(),
-            count: 12,
-            limit: 4,
-            brake: true,
-            detail: "ajustes".into(),
-        };
-        let block = render_block(&[volta], false);
-        assert_eq!(block.lines().count(), 4, "{block}");
-        let stdout = format!("Testes: ok\n{block}Próximo: x\n");
-        assert_eq!(blocks_of(&stdout), [block.trim_end()]);
-    }
-
-    #[test]
-    fn blocks_of_takes_the_build_space_block() {
-        let block = "## Espaço de build\n\n| Pasta | Tamanho |\n|---|---|\n| app/target | 3.0 GB |\n\nTotal: 3.0 GB de 0 GB. Sugestão: vostok build clean --maiores\nPara não limpar automaticamente, peça uma regra do projeto (skill adjust-rules).";
-        let stdout = format!("Tarefa TASK-01 concluída: status 'done'.\n\n{block}\nTarefas de SPEC-001 ainda não concluídas: TASK-02\n");
-        assert_eq!(blocks_of(&stdout), [block]);
-    }
-
-    #[test]
-    fn blocks_of_without_a_title_is_empty() {
-        let stdout = "Testes: ok\n- item solto\nFreio: solto\n";
-        assert_eq!(blocks_of(stdout), Vec::<String>::new());
-    }
-}
+#[path = "advance_steps_tests.rs"]
+mod tests;

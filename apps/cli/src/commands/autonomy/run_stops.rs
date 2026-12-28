@@ -10,6 +10,7 @@ use super::run_out::{End, Finish};
 use super::{level_project, level_spec, scope, store};
 use crate::commands::cycle::advance;
 use crate::commands::cycle::outcome::StopKind;
+use crate::commands::oracle::review::waits_for_user;
 use crate::commands::project;
 use crate::commands::quick::task_ref::joined;
 use crate::commands::spec::{self, spec_tasks, Specs, TaskGate};
@@ -157,19 +158,21 @@ fn waiting_stop(
         let reason = format!("a {} está bloqueada; a decisão é do usuário", task.id);
         return Ok(halt(context, StopKind::User, reason, &step));
     }
-    if with(&known.awaiting_review).is_some() {
-        return review_stop(context, spec, members);
+    if let Some(stop) = review_stop(context, spec, members)? {
+        return Ok(stop);
     }
     let step = "mostrar o motivo ao usuário";
     Ok(halt(context, StopKind::User, reason, step))
 }
 
-/// Conferência do usuário: cita as evidências que faltam e o comando que grava a resposta.
-fn review_stop(context: &Context, spec: &str, members: &[TaskGate]) -> Result<Finish> {
+/// Conferência do usuário: cita as evidências que faltam e o comando que grava a resposta. `None` sem
+/// tarefa à espera dele.
+fn review_stop(context: &Context, spec: &str, members: &[TaskGate]) -> Result<Option<Finish>> {
     let mut listed = Vec::new();
     let mut commands = Vec::new();
     for task in members {
-        if task.status != context.tasks.status.awaiting_review {
+        let file = context.tasks.find_task(spec, &task.id)?;
+        if !waits_for_user(context.tasks, &file)? {
             continue;
         }
         let prints = pending_prints(context.harness, spec, &task.id)?;
@@ -178,14 +181,20 @@ fn review_stop(context: &Context, spec: &str, members: &[TaskGate]) -> Result<Fi
             false => format!("{} ({})", task.id, prints.join(", ")),
         });
         let item = joined(spec, &task.id, " ");
-        commands.push(format!("vostok task evidence {item} --reviewed <EV-NN>"));
+        let version = context.tasks.version_hint(&file, spec)?;
+        commands.push(format!(
+            "vostok task evidence {item} --reviewed <EV-NN>{version}"
+        ));
+    }
+    if listed.is_empty() {
+        return Ok(None);
     }
     let reason = format!("aguardando conferência do usuário: {}", listed.join(", "));
     let step = format!(
         "mostrar as evidências ao usuário e, com a resposta dele, {}",
         commands.join("; ")
     );
-    Ok(halt(context, StopKind::User, reason, &step))
+    Ok(Some(halt(context, StopKind::User, reason, &step)))
 }
 
 fn reached(reason: String) -> Finish {

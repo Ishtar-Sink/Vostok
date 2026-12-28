@@ -5,8 +5,6 @@ mod common;
 use std::fs;
 
 use common::Project;
-use vostok::commands::loops::{self, Counters, Observation, Scope, Signal, Target, LAST_GATE_KEY};
-use vostok::harness::Harness;
 
 fn run_session_start(project: &Project) -> (String, String) {
     let output = project
@@ -601,10 +599,6 @@ fn pre_edit_theme_whole_documents_file_points_to_documents() {
     );
 }
 
-fn harness(project: &Project) -> Harness {
-    Harness::locate(project.root()).unwrap()
-}
-
 fn voltas(project: &Project, name: &str) -> String {
     fs::read_to_string(project.harness().join(format!("work/voltas/{name}.md"))).unwrap_or_default()
 }
@@ -619,51 +613,12 @@ fn reason_of(project: &Project, command: &str) -> String {
         .to_string()
 }
 
-fn session_start_from(project: &Project, source: &str) -> String {
-    let input = serde_json::json!({
-        "session_id": "s",
-        "hook_event_name": "SessionStart",
-        "source": source
-    });
-    let output = project
-        .vostok()
-        .args(["hook", "session-start"])
-        .write_stdin(input.to_string())
-        .assert()
-        .success()
-        .get_output()
-        .clone();
-    String::from_utf8(output.stdout).expect("stdout em UTF-8")
-}
-
 fn write_spec(project: &Project, dir: &str, id: &str, status: &str) {
     let folder = project.harness().join("work/specs").join(dir);
     fs::create_dir_all(&folder).unwrap();
     fs::write(
         folder.join(format!("{id}-x.md")),
         format!("---\nid: {id}\ntitle: \"X\"\nstatus: {status}\n---\n\n# X\n"),
-    )
-    .unwrap();
-}
-
-fn grant(project: &Project, id: &str, ate: &str) {
-    project
-        .vostok()
-        .args([
-            "spec", "autonomy", "grant", id, "--ate", ate, "--motivo", "conduza",
-        ])
-        .assert()
-        .success();
-}
-
-fn write_task(project: &Project, spec: &str, task: &str, status: &str) {
-    let folder = project.harness().join("work/tasks").join(spec).join(task);
-    fs::create_dir_all(&folder).unwrap();
-    fs::write(
-        folder.join("estado.yml"),
-        format!(
-            "id: {task}\nspec: {spec}\ntitle: \"Tarefa\"\ndepends_on: []\ncloses_after: []\nstatus: {status}\nwave: 1\n"
-        ),
     )
     .unwrap();
 }
@@ -803,88 +758,4 @@ fn pre_bash_allowed_command_records_nothing() {
     }
     assert!(!project.harness().join("vostok/.state/loops").exists());
     assert!(!project.root().join("vostok/.state/loops").exists());
-}
-
-#[test]
-fn session_start_after_compaction_shows_where_you_were() {
-    let project = Project::new();
-    write_spec(&project, "refined", "SPEC-001", "approved");
-    grant(&project, "SPEC-001", "implemented");
-    write_task(&project, "SPEC-001", "TASK-01", "in_progress");
-    write_task(&project, "SPEC-001", "TASK-02", "queued");
-    write_task(&project, "SPEC-001", "TASK-03", "awaiting_review");
-    write_task(&project, "SPEC-001", "TASK-04", "executed");
-    write_task(&project, "SPEC-001", "TASK-05", "done");
-    write_spec(&project, "refined", "SPEC-002", "planned");
-    write_task(&project, "SPEC-002", "TASK-01", "in_progress");
-    let harness = harness(&project);
-    let scope = Scope::Spec("SPEC-001".into());
-    let mut counters = Counters::open(&harness, &scope);
-    counters.set_text(LAST_GATE_KEY, "approve-task SPEC-001 TASK-02");
-    counters.save();
-    loops::observe(
-        &harness,
-        &scope,
-        Observation {
-            signal: Signal::TaskAdjustments,
-            target: Target::Task("TASK-01".into()),
-            signature: "abc123".into(),
-            count: 5,
-            detail: String::new(),
-        },
-    );
-    let text = session_start_from(&project, "compact");
-    let mut at = position(&text, "Rode agora `vostok context load`");
-    for needle in [
-        "## Onde você estava",
-        "### SPEC-001",
-        "- Aval: ativo até implemented, desde ",
-        "- Último portão: approve-task SPEC-001 TASK-02",
-        "- Tarefas in_progress: TASK-01",
-        "- Tarefas queued: TASK-02",
-        "- Tarefas awaiting_review: TASK-03",
-        "- Tarefas executed: TASK-04",
-        "- Voltas abertas:",
-        "  - ajustes-tarefa em TASK-01: 5 de 4",
-        "### SPEC-002",
-    ] {
-        let found = text[at..]
-            .find(needle)
-            .unwrap_or_else(|| panic!("falta '{needle}' depois da posição {at} em:\n{text}"));
-        at += found + needle.len();
-    }
-    let second = &text[position(&text, "### SPEC-002")..];
-    assert!(second.contains("- Aval: nenhum ativo."), "{second}");
-    assert!(
-        second.contains("- Tarefas in_progress: TASK-01"),
-        "{second}"
-    );
-    assert!(!text.contains("TASK-05"), "{text}");
-}
-
-#[test]
-fn session_start_after_compaction_without_work_says_so() {
-    let project = Project::new();
-    let text = session_start_from(&project, "compact");
-    assert!(text.contains("## Onde você estava"), "{text}");
-    assert!(
-        text.contains(
-            "Nenhum trabalho em andamento: nenhuma spec com aval ativo nem tarefa em execução, \
-             na fila, aguardando revisão ou executada."
-        ),
-        "{text}"
-    );
-}
-
-#[test]
-fn session_start_outside_compaction_has_no_where_section() {
-    let project = Project::new();
-    write_spec(&project, "refined", "SPEC-001", "approved");
-    grant(&project, "SPEC-001", "implemented");
-    write_task(&project, "SPEC-001", "TASK-01", "in_progress");
-    for source in ["startup", "resume", "clear"] {
-        let text = session_start_from(&project, source);
-        assert!(!text.contains("## Onde você estava"), "{source}: {text}");
-    }
-    assert!(!session_start(&project).contains("## Onde você estava"));
 }

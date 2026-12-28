@@ -2,6 +2,7 @@
 
 pub mod context_size;
 pub mod switch_notice;
+pub mod where_you_were;
 
 use std::fs;
 use std::path::{Path, PathBuf};

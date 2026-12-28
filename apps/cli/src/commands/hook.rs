@@ -1,6 +1,5 @@
 //! Comandos `hook`: hooks das ferramentas de agente (SPEC-050).
 
-use std::collections::BTreeMap;
 use std::fs;
 use std::io::{IsTerminal, Read};
 use std::path::{Path, PathBuf};
@@ -10,8 +9,8 @@ use clap::Subcommand;
 
 use crate::commands::hook_commit::{self, simple_commands};
 use crate::commands::hook_refusals::{self, deny_with, refuse, CONFIG_RULE, LOAD_RULE};
-use crate::commands::loops::{self, Counters, Scope, LAST_GATE_KEY};
-use crate::commands::{hook_stop, session, spec, task};
+use crate::commands::session::where_you_were;
+use crate::commands::{hook_stop, session};
 use crate::harness::Harness;
 use crate::settings_catalog::{locate, Location};
 
@@ -43,9 +42,12 @@ pub fn run(command: HookCommand) -> Result<()> {
             hook_refusals::reset(&harness, &hook_refusals::RULES);
             hook_refusals::reset(&harness, &[hook_commit::COMMIT_RULE]);
             let mut text = core(&harness);
-            if session_source().as_deref() == Some("compact") {
-                text.push('\n');
-                text.push_str(&where_you_were(&harness));
+            if session_source().is_some_and(|source| where_you_were::shows_on(&source)) {
+                let budget = HOOK_LIMIT.saturating_sub(text.chars().count() + 2);
+                if let Some(section) = where_you_were::section(&harness, budget) {
+                    text.push('\n');
+                    text.push_str(&section);
+                }
             }
             let count = text.chars().count();
             if count >= HOOK_LIMIT {
@@ -143,141 +145,6 @@ fn session_source() -> Option<String> {
     std::io::stdin().read_to_string(&mut input).ok()?;
     let value: serde_json::Value = serde_json::from_str(&input).ok()?;
     value["source"].as_str().map(str::to_owned)
-}
-
-/// Status de tarefa que entram em "Onde você estava", na ordem em que aparecem.
-const WORKING_STATUSES: [&str; 4] = ["in_progress", "queued", "awaiting_review", "executed"];
-
-type TasksByStatus = Vec<(String, Vec<String>)>;
-
-/// Seção da retomada depois de uma compactação: specs com aval e tarefas em andamento.
-fn where_you_were(harness: &Harness) -> String {
-    let mut text = String::from("## Onde você estava\n\n");
-    let autonomies: BTreeMap<String, spec::Autonomy> = spec::active_autonomies(harness)
-        .into_iter()
-        .map(|(id, autonomy, _)| (id, autonomy))
-        .collect();
-    let tasks = working_tasks(harness);
-    let mut ids: Vec<&String> = autonomies.keys().chain(tasks.keys()).collect();
-    ids.sort();
-    ids.dedup();
-    if ids.is_empty() {
-        text.push_str(
-            "Nenhum trabalho em andamento: nenhuma spec com aval ativo nem tarefa em execução, \
-             na fila, aguardando revisão ou executada.\n",
-        );
-        return text;
-    }
-    for (position, id) in ids.into_iter().enumerate() {
-        if position > 0 {
-            text.push('\n');
-        }
-        let scope = Scope::Spec(id.clone());
-        text.push_str(&format!("### {id}\n\n"));
-        let autonomy = autonomies.get(id);
-        match autonomy {
-            Some(autonomy) => {
-                text.push_str(&format!(
-                    "- Aval: ativo até {}, desde {}.\n",
-                    autonomy.ate, autonomy.data
-                ));
-                let gate = Counters::open(harness, &scope)
-                    .text(LAST_GATE_KEY)
-                    .unwrap_or_else(|| "não registrado.".to_string());
-                text.push_str(&format!("- Último portão: {gate}\n"));
-            }
-            None => text.push_str("- Aval: nenhum ativo.\n"),
-        }
-        if let Some(by_status) = tasks.get(id) {
-            for (status, ids) in by_status {
-                text.push_str(&format!("- Tarefas {status}: {}\n", ids.join(", ")));
-            }
-        }
-        let mut open = loops::list(harness, &scope);
-        if let Some(autonomy) = autonomy {
-            open.retain(|found| found.date >= autonomy.data);
-        }
-        if open.is_empty() {
-            text.push_str("- Voltas abertas: nenhuma.\n");
-        } else {
-            text.push_str("- Voltas abertas:\n");
-            open.reverse();
-            for found in open.iter().take(5) {
-                text.push_str(&format!(
-                    "  - {} em {}: {} de {} ({})\n",
-                    found.signal.key(),
-                    found.target,
-                    found.count,
-                    found.limit,
-                    found.date
-                ));
-            }
-            if open.len() > 5 {
-                text.push_str(&format!("  - e mais {}.\n", open.len() - 5));
-            }
-        }
-    }
-    text
-}
-
-/// Tarefas em andamento por spec: status configurado e os IDs, na ordem de `WORKING_STATUSES`.
-fn working_tasks(harness: &Harness) -> BTreeMap<String, TasksByStatus> {
-    let mut result = BTreeMap::new();
-    let Ok(root) = harness.path("tasks") else {
-        return result;
-    };
-    let Ok(read) = fs::read_dir(&root) else {
-        return result;
-    };
-    let tasks_config = harness.config_file("tasks.yml");
-    let names: Vec<String> = WORKING_STATUSES
-        .iter()
-        .map(|status| {
-            crate::support::config_get(&tasks_config, &format!("status.{status}"))
-                .unwrap_or_else(|_| (*status).to_string())
-        })
-        .collect();
-    let mut folders: Vec<PathBuf> = read
-        .filter_map(|entry| entry.ok())
-        .map(|entry| entry.path())
-        .collect();
-    folders.sort();
-    for folder in folders {
-        let spec_id = folder
-            .file_name()
-            .map(|name| name.to_string_lossy().into_owned())
-            .unwrap_or_default();
-        if spec_id.starts_with('.') || !folder.is_dir() {
-            continue;
-        }
-        let Ok(entries) = task::task_entries(&folder) else {
-            continue;
-        };
-        let mut found: Vec<Vec<String>> = vec![Vec::new(); names.len()];
-        for entry in entries {
-            let Ok(status) = task::TaskDoc::at(&entry).get("status") else {
-                continue;
-            };
-            let Some(index) = names.iter().position(|name| *name == status) else {
-                continue;
-            };
-            let id = entry
-                .file_name()
-                .map(|name| name.to_string_lossy().trim_end_matches(".md").to_string())
-                .unwrap_or_default();
-            found[index].push(id);
-        }
-        let by_status: TasksByStatus = names
-            .iter()
-            .cloned()
-            .zip(found)
-            .filter(|(_, ids)| !ids.is_empty())
-            .collect();
-        if !by_status.is_empty() {
-            result.insert(spec_id, by_status);
-        }
-    }
-    result
 }
 
 /// Arquivo de `config/` do harness do projeto que `path` aponta, relativo a `config/`; a fonte do

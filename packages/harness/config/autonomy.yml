@@ -14,7 +14,9 @@ checks:
   C5: "Não tem efeito externo além do autorizado."
   C6: "A validação do harness passa e o revisor não deixou achado aberto."
 
-# Quem confere as evidências sob o aval: usuario (padrão) ou coordenador.
+# Quem confere as evidências sob o aval: usuario (padrão) ou coordenador. Com coordenador, a
+# máquina registra o que o oráculo aprova e o resto espera o usuário; na tarefa sem oracle: 1,
+# quem confere é o coordenador.
 evidence_review: usuario
 
 # Máximo de decisões por aval: inteiro maior ou igual a 0; 0 = sem limite (padrão).

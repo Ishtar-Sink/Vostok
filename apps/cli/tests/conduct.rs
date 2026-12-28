@@ -152,7 +152,7 @@ fn conduct_propose_with_an_active_aval_points_to_next() {
     assert!(!out.contains("Versão:"), "{out}");
     assert!(
         out.lines().any(
-            |line| line == "Aval ativo: até implemented; siga com vostok conduct next SPEC-002"
+            |line| line == "Aval ativo: até implemented; siga com vostok conduct run SPEC-002"
         ),
         "{out}"
     );

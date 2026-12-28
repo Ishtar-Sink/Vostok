@@ -106,7 +106,7 @@ fn ct13_finish_task_runs_ready_after_done() {
         &[
             "**Detalhar as prontas:**",
             "caminho \"detalhar\" da skill `adjust-task`",
-            "version: \"1.6.0\"",
+            "version: \"1.7.0\"",
         ],
     );
     let finish = content

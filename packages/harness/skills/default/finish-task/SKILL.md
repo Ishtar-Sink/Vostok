@@ -3,7 +3,7 @@ name: finish-task
 description: "Finaliza uma tarefa em execução, em work/tasks/, só a pedido do usuário: executa os testes da Verificação, compara com o baseline para achar regressões, grava as evidências, confere os critérios de conclusão e marca a tarefa como done, e a spec como implemented na última tarefa. Bloqueia a tarefa depois do máximo de falhas ou numa regressão e a retoma com a decisão do usuário. Use quando o usuário pedir para finalizar, concluir, validar, testar ou revalidar uma tarefa em andamento, ou para retomar uma tarefa bloqueada. Vale também para a tarefa avulsa QT-NNN."
 allowed-tools: Read Edit Write Glob Grep Bash
 metadata:
-  version: "1.6.0"
+  version: "1.7.0"
   author: "Victor Batalha"
   scripts: "vostok context load, vostok task load, vostok memory search, vostok task resume, vostok task tests, vostok task regression, vostok task evidence, vostok task persist, vostok task finish, vostok task advance, vostok task wave advance, vostok task detail ready, vostok task status, vostok review personas, vostok review brief, vostok review record, vostok review decide, vostok build clean"
   templates: "templates/responses/question.md templates/responses/blocker.md templates/responses/completion.md"
@@ -42,7 +42,7 @@ Esta skill atua como QA, carregada(s) no passo 1 pelo `vostok context load`. Ao 
 [finish-task-09]: A conferência de qualquer evidência, de qualquer tipo, é sempre do usuário, nunca do agente. Execute `--reviewed`, `--rejected --motivo` ou `--undo --motivo` só com o aceite ou a rejeição explícitos dele no chat, e só para as tarefas que ele citou (RN-01). A conferência, a recusa ou a retirada feita pelo usuário no painel já é dele e vale sem nova confirmação no chat (DEC-006). Sob o aval, vale `evidence_review` de `config/autonomy.yml`. Com `usuario`, só a evidência de tipo exigido em `evidence_review_kinds` de `config/tasks.yml` deixa a tarefa aguardando conferência; as demais não param a finalização, e o Coordenador segue com o que não depende dela. Com `coordenador`, ele confere e registra com `vostok task evidence <SPEC_ID> <TASK_ID> --reviewed <EV-NN> --origem autonoma`, que grava a origem `autonoma` e é aceita só sob o aval da própria spec e com `coordenador`, e com `vostok decision log`, com a fonte. A evidência com `Testes:` não espera o usuário: vale o resultado dos testes.
 [finish-task-10]: Execute `vostok task baseline <SPEC_ID> <TASK_ID> --recoletar --motivo "<decisão do usuário>"` só com a decisão explícita do usuário no chat, citando-a no motivo. Ofereça a recoleta como opção, nunca a rode por conta própria nem a use para esconder uma regressão.
 [finish-task-11]: Nunca limpe pastas de build sem a escolha do usuário na pergunta do passo 8, nem sob o aval: a limpeza apaga artefatos de outros checkouts e é sempre decisão dele (RN-02).
-[finish-task-12]: Tarefa avulsa (`QT-NNN`, pasta `vostok/work/tasks/QT-NNN/`): onde esta skill escreve `<SPEC_ID> <TASK_ID>` vai só o ID dela, como em `vostok task advance QT-NNN --pedido "<palavras do usuário>"`; os comandos `vostok review` pedem o ID duas vezes (`QT-NNN QT-NNN`). Não há onda, `wave advance`, `closes-after`, detalhamento das prontas nem `vostok task status`: informe o status da avulsa. Depois do `done`, o commit (skill `approve-commit`) e os documentos finais (skill `finalize-spec`) são pedidos do usuário.
+[finish-task-12]: Tarefa avulsa (`QT-NNN`, pasta `vostok/work/tasks/QT-NNN/`): onde esta skill escreve `<SPEC_ID> <TASK_ID>` vai só o ID dela, como em `vostok task advance QT-NNN --pedido "<palavras do usuário>"`; os comandos `vostok review` pedem o ID duas vezes (`QT-NNN QT-NNN`). Não há onda, `wave advance`, `closes-after`, detalhamento das prontas nem `vostok task status`: informe o status da avulsa. Depois do `done`, o commit (skill `approve-commit`) e os documentos finais (skill `finalize-spec`) são pedidos do usuário; na condução sob o aval, o commit é do `vostok conduct run`.
 [finish-task-13]: Tarefa nova só entra em spec já iniciada quando um critério da spec não fecha sem ela. Nesse caso, explique ao usuário qual critério não fecha e peça o aceite antes de `vostok plan extend <SPEC_ID> --delivery <IDs>`. O que não impede a entrega vai em `vostok task later add <SPEC_ID> "<título>" --motivo "<motivo>"` e é mostrado uma vez, no fim da spec. O pedido direto do usuário leva `--pedido "<palavras do usuário>"`.
 
 ## Sob o aval
@@ -109,7 +109,7 @@ Pedido de finalizar uma onda ("finaliza a onda 2"): execute
 vostok task wave advance <SPEC_ID> <N> --pedido "<palavras do usuário>"
 ```
 
-O comando finaliza num só pedido as tarefas prontas da onda, na ordem de `depends_on`, `closes_after` e ID, segue com as demais quando uma para e termina com a tabela por tarefa e a lista `Decisões do usuário`. Siga a linha `Próximo:` que o comando imprime; com a onda concluída, ela aponta `vostok task commit propose <SPEC_ID> --onda <N>`, da skill `approve-commit`, que só roda com o pedido de commit do usuário ([finish-task-05]).
+O comando finaliza num só pedido as tarefas prontas da onda, na ordem de `depends_on`, `closes_after` e ID, segue com as demais quando uma para e termina com a tabela por tarefa e a lista `Decisões do usuário`. Siga a linha `Próximo:` que o comando imprime; com a onda concluída, ela aponta `vostok task commit propose <SPEC_ID> --onda <N>`, da skill `approve-commit`, que só roda com o pedido de commit do usuário ([finish-task-05]). Na condução sob o aval, quem commita é o `vostok conduct run`.
 
 ### 3. Executar os testes
 
@@ -185,6 +185,16 @@ Espera de outra tarefa (`vostok task closes-after`): quando uma evidência ou um
 **Texto de entrega:** na tarefa com `flow: 2` no `estado.yml`, não há enriquecimento. Se faltar o `entrega.md`, execute `vostok task describe <SPEC_ID> <TASK_ID>` e escreva-o sem subagente e sem reescrever `executivo.md` nem `tecnico.md`, a partir do código pronto e das evidências, com as seções `## O que foi executado`, `## Problemas encontrados` e `## Como interpretar as evidências`.
 
 **Documentos da tarefa (em pasta, sem `flow: 2`):** depois das evidências e dos critérios, `executivo.md` e `tecnico.md` são enriquecidos com o que foi feito. Execute `vostok task describe <SPEC_ID> <TASK_ID>` e dispare um subagente de perfil `mecanica` (o mais simples de `vostok/config/models.yml`) com essa saída e os dois documentos como contexto: ele mantém o que o planejamento escreveu, corrige o que mudou e acrescenta o que foi feito, pedindo o executivo (para quem não é técnico: o que mudou e o valor) e o técnico (para quem mantém o código: o que foi feito, como, decisões e pontos de atenção), na **Forma do técnico** da skill `approve-plan`, sem passos encadeados por ponto e vírgula. Confira o texto contra o `describe` antes de seguir. Sem subagente disponível, enriqueça os dois na própria sessão a partir do mesmo `describe`. No formato antigo, pule este bloco.
+
+**Mensagem de commit:** com o aval da condução até `done` na tarefa, ou até `implemented` ou além na spec e no projeto, grave a mensagem de cada tarefa em pasta junto com os documentos dela, com e sem `flow: 2`, antes do `vostok conduct run`:
+
+```bash
+vostok task commit message <SPEC_ID> <TASK_ID> <<'MSG'
+tipo(escopo): resumo no formato das regras do projeto
+MSG
+```
+
+A primeira linha é o título do commit; linhas finais `Chave: valor`, como `Co-Authored-By`, só quando o projeto ou o usuário pedirem. A CLI nunca inventa a mensagem: sem ela, o `vostok conduct run` para e lista a tarefa. Na tarefa avulsa, passe só o ID dela. Tarefa em arquivo único não guarda mensagem.
 
 ### 8. Concluir
 

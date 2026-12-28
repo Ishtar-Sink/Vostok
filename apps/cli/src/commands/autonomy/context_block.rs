@@ -22,7 +22,8 @@ const INSTRUCTIONS: &str = r#"Cada aval acima vale só para o item citado na lin
 4. Diante de trabalho de outra spec (uma spec criada durante a condução, a próxima da fila ou uma dependência), **PARE** e pergunte com o template `question`, sem começar nenhuma ação nela: o aval vale só para a spec que o recebeu.
 5. Pedido do usuário para parar: execute `vostok spec autonomy revoke <SPEC_ID> --motivo "<palavras do usuário>"` e siga sem o aval.
 6. Achado do revisor com "Muda o escopo" igual a `sim`: tente cumprir o critério da spec ajustando só as tarefas (ou o plano, antes de elas existirem), nunca a spec, e registre o ajuste como decisão. Se a saída exigir mudar a spec, **PARE** e pergunte com o template `question`: sob o aval, a spec nunca muda sem o usuário.
-7. O relatório das decisões lista cada linha de `work/decisoes/<SPEC_ID>.md`, com as checagens, a fonte, os commits feitos sob o aval e o que ficou pendente."#;
+7. O relatório das decisões lista cada linha de `work/decisoes/<SPEC_ID>.md`, com as checagens, a fonte, os commits feitos sob o aval e o que ficou pendente.
+8. Na condução, aprovar, finalizar e commitar são do `vostok conduct run <ID>`: a CLI confere o aval, registra as decisões em `work/decisoes/` e commita, inclusive a última onda. Não registre de novo com `decision log` o que o comando fez nem commite esses arquivos por outro caminho, salvo quando a linha `Próximo:` dele pedir."#;
 
 const QUICK_NOTE: &str = "Na tarefa avulsa, <SPEC_ID> é o próprio QT-NNN: confira o aval com `vostok conduct status QT-NNN` e revogue com `vostok conduct revoke QT-NNN`; os comandos `vostok spec autonomy` não a aceitam.";
 

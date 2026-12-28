@@ -56,16 +56,16 @@ fn conduct_skill_without_text_asks_for_the_scope() {
 }
 
 #[test]
-fn conduct_skill_loops_on_next_until_stop() {
+fn conduct_skill_loops_on_run_until_stop() {
     let content = skill();
     assert_contains(
         "conduct",
         &content,
         &[
-            "vostok conduct next <ID>",
+            "vostok conduct run <ID>",
             "Próximo:",
             "Parar:",
-            "O próximo portão vem só do `next`",
+            "O próximo portão vem só da CLI",
             "Portão `adjust-task <SPEC_ID> <TASK_ID>...`",
             "caminho \"detalhar\" da skill `adjust-task`",
             "--etapa adjust-task",

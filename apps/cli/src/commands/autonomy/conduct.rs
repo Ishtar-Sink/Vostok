@@ -132,7 +132,7 @@ fn propose_command(harness: &Harness, id: Option<&str>, ate: Option<&str>) -> Re
     }
     match active_record(harness, &target)? {
         Some(record) => println!(
-            "Aval ativo: até {}; siga com vostok conduct next {}",
+            "Aval ativo: até {}; siga com vostok conduct run {}",
             record.ate,
             target.id()
         ),

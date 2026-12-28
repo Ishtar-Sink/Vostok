@@ -150,7 +150,7 @@ pub fn route(painel: &Painel, parts: &[&str], query: &str) -> Option<Reply> {
     let layout = Layout::new(painel);
     let reply = match parts {
         ["api", "visao"] => Ok(json(super::quick_tasks::overview(&layout))),
-        ["api", "conferencia"] => Ok(json(layout.review_queue())),
+        ["api", "conferencia"] => Ok(json(layout.review_queue(query))),
         ["api", "versao"] => Ok(json(format!(
             "{{\"versao\":\"{}\"}}",
             live::version(&painel.work)
@@ -401,7 +401,7 @@ impl Layout<'_> {
     }
 
     /// A fila de conferência: as evidências a conferir das specs abertas, num pedido só (RF-82).
-    fn review_queue(&self) -> String {
+    fn review_queue(&self, query: &str) -> String {
         let specs: Vec<super::review_queue::QueueSpec> = self
             .specs()
             .iter()
@@ -411,7 +411,7 @@ impl Layout<'_> {
                 tasks_dir: self.tasks.join(&spec.id),
             })
             .collect();
-        super::review_queue::queue_json(&self.harness(), &specs)
+        super::review_queue::answer(&self.harness(), &specs, query)
     }
 
     fn specs(&self) -> Vec<SpecFile> {

@@ -296,8 +296,7 @@ fn rf05_rejected_evidence_goes_back_to_the_agent() {
     grant_spec(&project);
     let stdout = run_exits(&project, "SPEC-001", 3);
     assert_field(&stdout, "Parar: ", &["evidência recusada pelo usuário"]);
-    let next = ["vostok task wave advance SPEC-001 1", AGAIN];
-    assert_field(&stdout, "Próximo: ", &next);
+    assert_field(&stdout, "Próximo: ", &["execute-task SPEC-001 TASK-01"]);
     assert_eq!(status(&project, "TASK-01"), "in_progress");
     assert_eq!(decision_count(&project, "SPEC-001"), 0);
 }

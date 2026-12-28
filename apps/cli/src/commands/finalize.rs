@@ -15,7 +15,7 @@ use clap::Subcommand;
 use crate::changes::change_item;
 use crate::commands::evidence_tests::has_tests;
 use crate::commands::finalize_cancelled::{self, CancelledTask};
-use crate::commands::finalize_checks::{self, CriterionResult};
+use crate::commands::finalize_checks::{self, open_warned, CriterionResult};
 use crate::commands::finalize_files::{copy_dir, copy_file, mkdir_p, remove_path};
 use crate::commands::finalize_inline::inline;
 use crate::commands::finalize_light as light;
@@ -45,7 +45,7 @@ pub enum FinalizeCommand {
     Archive { spec_id: String },
 }
 
-const CONTENT_FILE: &str = "content.md";
+pub(crate) const CONTENT_FILE: &str = "content.md";
 pub(crate) const EVIDENCE_HOW: &str = "Como chegar";
 pub(crate) const EVIDENCE_READ: &str = "Como ler";
 pub(crate) const EVIDENCE_PROOF: &str = "Prova";
@@ -86,10 +86,10 @@ fn dispatch(command: FinalizeCommand) -> Result<()> {
     let harness = Harness::from_current_dir()?;
     match command {
         FinalizeCommand::Sources { spec_id } => Finalization::open(harness, &spec_id)?.sources(),
-        FinalizeCommand::Create { spec_id } => Finalization::open(harness, &spec_id)?.create(),
-        FinalizeCommand::Validate { spec_id } => Finalization::open(harness, &spec_id)?.validate(),
+        FinalizeCommand::Create { spec_id } => open_warned(harness, &spec_id)?.create(),
+        FinalizeCommand::Validate { spec_id } => open_warned(harness, &spec_id)?.validate(),
         FinalizeCommand::Build { spec_id } => Finalization::open(harness, &spec_id)?.build(),
-        FinalizeCommand::Archive { spec_id } => Finalization::open(harness, &spec_id)?.archive(),
+        FinalizeCommand::Archive { spec_id } => open_warned(harness, &spec_id)?.archive(),
     }
 }
 

@@ -22,7 +22,7 @@ use crate::commands::loops::{self, Counters, Loop, Observation, Scope, Signal, T
 use crate::commands::oracle::definition::is_marked;
 use crate::commands::oracle::standing::{self, Demand};
 use crate::commands::oracle::structure;
-use crate::commands::oracle::{self, approved};
+use crate::commands::oracle::{self, approved, reopen, watch_list};
 use crate::commands::quick::{detailing, document, task_ref};
 use crate::commands::regression_worse::{
     added_lines, has_alert, judge, marks_for, Others, Records, Verdict,
@@ -954,12 +954,12 @@ impl Tasks {
     }
 
     /// Texto de uma subseção de "Execução", sem as quebras de linha do fim. Vazio se ela não existir.
-    fn subsection(&self, content: &str, key: &str) -> Result<String> {
+    pub(super) fn subsection(&self, content: &str, key: &str) -> Result<String> {
         let text = markdown_subsection(content, &self.cfg("execution_section")?, &self.cfg(key)?);
         Ok(trim_newlines(&text.unwrap_or_default()).to_string())
     }
 
-    pub(super) fn evidence_dir(&self, file: &Path) -> Result<PathBuf> {
+    pub(crate) fn evidence_dir(&self, file: &Path) -> Result<PathBuf> {
         if is_task_folder(file) {
             return Ok(file.join(&layout().evidence_dir));
         }
@@ -1151,7 +1151,7 @@ impl Tasks {
 
     /// Texto com a verificação e o registro, as únicas partes que a conferência lê; na pasta, o
     /// painel funciona mesmo sem os outros arquivos da tarefa.
-    pub(super) fn review_content(&self, file: &Path) -> Result<String> {
+    pub(crate) fn review_content(&self, file: &Path) -> Result<String> {
         if !is_task_folder(file) {
             return read(file);
         }
@@ -4296,8 +4296,18 @@ impl Tasks {
         marks: Option<&Marks>,
         skip_reuse: bool,
     ) -> Result<()> {
-        let file = self.find_task(spec, task)?;
-        self.require_running(&file, task)?;
+        let file = watch_list::find_or_archived(self, spec, task)?;
+        let cited: Vec<&str> = reviewed
+            .iter()
+            .map(String::as_str)
+            .chain(rejected)
+            .collect();
+        let action = match rejected {
+            Some(_) => ReviewAction::Reject,
+            None => ReviewAction::Accept,
+        };
+        let decision = (undo.is_none() && origem.is_none()).then_some((action, &cited[..]));
+        watch_list::require_open(self, &file, task, decision)?;
         let review_origin = if let Some(origem) = origem {
             self.require_autonomous_review(&file, spec, origem)?;
             oracle::review::autonomous(self, &file, reviewed)?
@@ -5308,10 +5318,9 @@ impl Tasks {
         request: &ReviewRequest,
     ) -> Result<(PathBuf, ReviewRecord, Option<ReviewRecord>), ReviewError> {
         let (spec, task) = (request.spec, request.task);
-        let file = self
-            .find_task(spec, task)
-            .map_err(|error| ReviewError::TaskNotFound(error.to_string()))?;
-        self.require_running(&file, task)
+        let file = watch_list::find_or_archived(self, spec, task)?;
+        let decision = Some((request.action, &[request.evidence][..]));
+        watch_list::require_open(self, &file, task, decision)
             .map_err(|error| ReviewError::Closed(error.to_string()))?;
         if normalized_reason(request.text).is_empty() && request.action != ReviewAction::Accept {
             return Err(ReviewError::MissingText(request.action));
@@ -5358,15 +5367,23 @@ impl Tasks {
             text,
             marks,
         };
+        if request.action == ReviewAction::Reject && status_of(&file) == self.status.done {
+            let reason = format!("{} recusada: {}", record.id, record.text);
+            reopen::reopen(self, (spec, task), &reason, |copy| {
+                self.apply_review(copy, record.clone(), &hashes).map(|_| ())
+            })?;
+            return Ok((file, record, previous));
+        }
         let record = self.apply_review(&file, record, &hashes)?;
         Ok((file, record, previous))
     }
 
     /// `record_review` mais as linhas que o comando mostra ao usuário.
     fn review(&self, request: &ReviewRequest) -> Result<ReviewOutcome, ReviewError> {
-        let (file, record, previous) = self.record_review(request)?;
         let (spec, task) = (request.spec, request.task);
-        let messages = match record.mark {
+        let before = reopen::Before::of(self, spec, task)?;
+        let (file, record, previous) = self.record_review(request)?;
+        let mut messages = match record.mark {
             ReviewMark::Accepted => {
                 let dir = self.evidence_dir(&file)?;
                 self.review_outcome(&file, spec, task, &dir)?
@@ -5398,6 +5415,7 @@ impl Tasks {
                 )]
             }
         };
+        messages.extend(before.changes(self)?);
         let task_status = status_of(&file);
         Ok(ReviewOutcome {
             record,
@@ -6074,14 +6092,7 @@ impl Tasks {
             bail!("{}", refusal_message(task, &problems));
         }
         if is_task_folder(&file) {
-            let mut changes = crate::changes::report(&self.harness, spec, task)?;
-            changes["frozen"] = serde_json::Value::Bool(true);
-            let frozen = file.join("mudancas.json");
-            fs::write(
-                &frozen,
-                format!("{}\n", serde_json::to_string_pretty(&changes)?),
-            )
-            .with_context(|| format!("não foi possível gravar {}", frozen.display()))?;
+            crate::frozen_changes::write(&self.harness, (spec, task), &file)?;
         }
 
         let done = &self.status.done;
@@ -6205,7 +6216,7 @@ impl Tasks {
     }
 
     /// Evidências de "Evidências" com os subitens de cada uma.
-    pub(super) fn evidence_entries(&self, content: &str) -> Result<Vec<EvidenceEntry>> {
+    pub(crate) fn evidence_entries(&self, content: &str) -> Result<Vec<EvidenceEntry>> {
         let text = self.subsection(content, "evidence_subsection")?;
         Ok(parse_evidence_entries(&text, &self.evidence_from_verify()))
     }
@@ -8329,7 +8340,7 @@ fn print_items(root: &Path, items: &BTreeMap<String, ItemRead>) -> InputsPrint {
     }
 }
 
-fn reset_results(file: &Path) -> Result<()> {
+pub(crate) fn reset_results(file: &Path) -> Result<()> {
     crate::commands::oracle::gate::reset_attempts(file)?;
     for key in ["tests_result", "regression_result", "evidence_result"] {
         TaskDoc::at(file).set(key, "null")?;
@@ -9484,7 +9495,7 @@ fn evidence_name<'a>(line: &'a str, from_verify: &str) -> Option<&'a str> {
 }
 
 /// ID da evidência pela posição do item em "Evidências": `EV-01`, `EV-02`...
-pub(super) fn evidence_id(index: usize) -> String {
+pub(crate) fn evidence_id(index: usize) -> String {
     format!("EV-{:02}", index + 1)
 }
 

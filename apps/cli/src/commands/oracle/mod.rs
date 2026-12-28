@@ -4,12 +4,14 @@ pub(crate) mod approved;
 pub mod command;
 pub(crate) mod definition;
 pub(crate) mod gate;
+pub(crate) mod reopen;
 pub(crate) mod review;
 pub(crate) mod standing;
 pub(crate) mod structure;
 pub(crate) mod text;
 pub(crate) mod verdict;
 pub(crate) mod warnings;
+pub(crate) mod watch_list;
 
 use std::fs;
 use std::io::ErrorKind;

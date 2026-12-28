@@ -39,19 +39,18 @@ pub(super) fn members_of(context: &Context, spec: &str) -> Result<Vec<TaskGate>>
     }])
 }
 
-/// Primeira tarefa em execução, com (`rejected`) ou sem evidência recusada pelo usuário.
+/// Primeira tarefa em execução sem evidência recusada pelo usuário.
 pub(super) fn running<'a>(
     context: &Context,
     spec: &str,
     members: &'a [TaskGate],
-    rejected: bool,
 ) -> Result<Option<&'a TaskGate>> {
     for task in members {
         if task.status != context.tasks.status.in_progress {
             continue;
         }
         let file = context.tasks.find_task(spec, &task.id)?;
-        if advance::finalizing(context.tasks, &file) == rejected {
+        if !advance::finalizing(context.tasks, &file) {
             return Ok(Some(task));
         }
     }
@@ -82,16 +81,6 @@ pub(super) fn running_stop(context: &Context, spec: &str, task: &TaskGate) -> Fi
     );
     let step = format!("ao terminar a execução, {command}");
     halt(context, StopKind::Agent, reason, &step)
-}
-
-fn rejected_stop(context: &Context, spec: &str, task: &TaskGate) -> Finish {
-    let command = if is_task_aval(context) {
-        format!("vostok task advance {}", joined(spec, &task.id, " "))
-    } else {
-        format!("vostok task wave advance {spec} {}", task.wave)
-    };
-    let reason = format!("a {} tem evidência recusada pelo usuário", task.id);
-    halt(context, StopKind::Agent, reason, &command)
 }
 
 /// Primeira spec filha abaixo do destino do projeto; `None` com todas no destino.
@@ -127,10 +116,7 @@ pub(super) fn stopped(context: &Context, reason: String, started: bool) -> Resul
         }
     };
     let members = members_of(context, &spec)?;
-    if let Some(task) = running(context, &spec, &members, true)? {
-        return Ok(rejected_stop(context, &spec, task));
-    }
-    if let Some(task) = running(context, &spec, &members, false)? {
+    if let Some(task) = running(context, &spec, &members)? {
         return Ok(running_stop(context, &spec, task));
     }
     waiting_stop(context, &spec, &members, reason)

@@ -15,7 +15,10 @@ use crate::commands::finalize::{
 use crate::commands::finalize_files::remove_path;
 use crate::commands::finalize_light as light;
 use crate::commands::loops::{Counters, Scope};
+use crate::commands::oracle::watch_list;
 use crate::commands::quick::task_ref::{is_quick_id, quick_prefix};
+use crate::commands::task::Tasks;
+use crate::harness::Harness;
 use crate::support::sha256_hex;
 
 const FAILURE_KEY: &str = "finalize-validate";
@@ -25,6 +28,18 @@ const DOCUMENTS: [(&str, &str); 3] = [
     ("Técnico", "technical"),
     ("Evidências", "evidence"),
 ];
+
+/// Abre a finalização e avisa dos prints que o usuário ainda não olhou: arquivada a spec, recusar um
+/// deles pede uma spec de correção.
+pub(crate) fn open_warned(harness: Harness, id: &str) -> Result<Finalization> {
+    let finalization = Finalization::open(harness.clone(), id)?;
+    match Tasks::new(harness).and_then(|tasks| watch_list::warning(&tasks, id)) {
+        Ok(Some(warning)) => println!("{warning}"),
+        Ok(None) => {}
+        Err(error) => eprintln!("Aviso: a lista de prints para olhar depois falhou: {error:#}"),
+    }
+    Ok(finalization)
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum CriterionResult {

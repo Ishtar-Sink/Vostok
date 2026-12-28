@@ -6,7 +6,8 @@ use std::path::Path;
 
 use super::json_string;
 use super::read::yaml_group;
-use crate::commands::task::{evidence_review_states, ReviewState};
+use crate::commands::oracle::watch_list;
+use crate::commands::task::{evidence_review_states, ReviewState, Tasks};
 use crate::harness::Harness;
 use crate::support::{markdown_cell, markdown_table_rows};
 
@@ -27,10 +28,12 @@ pub struct EvidenceCounts {
     pub nao_geradas: usize,
     pub recusadas: usize,
     pub conferidas: usize,
+    /// Prints que só a máquina aprovou; a conferência deles já conta em `conferidas`.
+    pub para_olhar: usize,
 }
 
 impl EvidenceCounts {
-    fn of(reviews: &[ReviewState]) -> Self {
+    fn of(reviews: &[ReviewState], para_olhar: usize) -> Self {
         let count = |state: &str| {
             reviews
                 .iter()
@@ -42,13 +45,18 @@ impl EvidenceCounts {
             nao_geradas: count(REVIEW_NOT_GENERATED),
             recusadas: count(REVIEW_REJECTED),
             conferidas: count(REVIEW_ACCEPTED),
+            para_olhar,
         }
     }
 
     fn json(&self) -> String {
         format!(
-            "{{\"a_conferir\":{},\"nao_geradas\":{},\"recusadas\":{},\"conferidas\":{}}}",
-            self.a_conferir, self.nao_geradas, self.recusadas, self.conferidas
+            "{{\"a_conferir\":{},\"nao_geradas\":{},\"recusadas\":{},\"conferidas\":{},\"para_olhar\":{}}}",
+            self.a_conferir,
+            self.nao_geradas,
+            self.recusadas,
+            self.conferidas,
+            self.para_olhar
         )
     }
 }
@@ -62,7 +70,10 @@ pub struct TaskFacts {
 impl TaskFacts {
     /// Lê a tarefa em pasta: as conferências pelo `ReviewState` e a entrada no status pelo `registro.md`.
     pub fn read(harness: &Harness, dir: &Path) -> Self {
-        let counts = EvidenceCounts::of(&evidence_review_states(&harness.root, dir));
+        let counts = EvidenceCounts::of(
+            &evidence_review_states(&harness.root, dir),
+            unseen_count(harness, dir),
+        );
         let registro = fs::read_to_string(dir.join("registro.md")).unwrap_or_default();
         let status_since = status_since(&registro, &current_status(dir), &status_names(harness));
         Self {
@@ -88,6 +99,15 @@ impl TaskFacts {
             json_string(&self.status_since)
         )
     }
+}
+
+/// Prints da tarefa para olhar depois; a arquivada não aceita mais decisão e conta 0.
+fn unseen_count(harness: &Harness, dir: &Path) -> usize {
+    Tasks::new(harness.clone())
+        .ok()
+        .filter(|tasks| dir.starts_with(&tasks.tasks_root))
+        .and_then(|tasks| watch_list::unseen(&tasks, dir).ok())
+        .map_or(0, |items| items.len())
 }
 
 fn current_status(dir: &Path) -> String {

@@ -5,6 +5,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use anyhow::Result;
 
+use super::cycle::advance::finalizing;
 use super::cycle::commit_plan::{self, Selection};
 use super::oracle::review;
 use super::spec::{evidence_review, spec_tasks, Specs, Step, TaskGate};
@@ -42,7 +43,38 @@ struct Scene<'a> {
     on_user: BTreeSet<String>,
 }
 
+/// O próximo passo da spec; na falta de um, a correção de uma evidência recusada pelo usuário.
 pub(crate) fn next_or(specs: &Specs, spec_id: &str, fallback: Fallback) -> Result<Step> {
+    let step = planned_step(specs, spec_id, fallback)?;
+    if matches!(step, Step::Gate { .. }) {
+        return Ok(step);
+    }
+    Ok(first_correction(&specs.harness, spec_id)?.unwrap_or(step))
+}
+
+fn first_correction(harness: &Harness, spec_id: &str) -> Result<Option<Step>> {
+    let tasks = Tasks::new(harness.clone())?;
+    let dir = tasks.tasks_root.join(spec_id);
+    let mut gates = spec_tasks(harness, spec_id)?;
+    gates.sort_by_key(|gate| gate.wave);
+    let refused = gates.iter().find(|gate| {
+        gate.status == tasks.status.in_progress && finalizing(&tasks, &dir.join(&gate.id))
+    });
+    Ok(refused.map(|gate| correction_gate(&format!("{spec_id} {}", gate.id), &gate.id)))
+}
+
+/// Portão da tarefa com evidência recusada: a correção é do agente. `ids` são os IDs como os
+/// comandos os recebem.
+pub(crate) fn correction_gate(ids: &str, task: &str) -> Step {
+    Step::Gate {
+        next: format!("execute-task {ids}"),
+        reason: format!(
+            "a {task} tem evidência recusada pelo usuário; corrija o que o motivo em conferencias.md aponta e gere de novo com vostok task evidence {ids} --antecipada"
+        ),
+    }
+}
+
+fn planned_step(specs: &Specs, spec_id: &str, fallback: Fallback) -> Result<Step> {
     let Some(scene) = Scene::read(specs, spec_id)? else {
         return fallback(specs, spec_id);
     };

@@ -155,6 +155,7 @@ pub(crate) fn report_paths(report: &Value) -> Vec<String> {
         .as_array()
         .into_iter()
         .flatten()
+        .filter(|change| change["earlier"] != true)
         .filter_map(|change| change["path"].as_str())
         .map(str::to_string)
         .collect()

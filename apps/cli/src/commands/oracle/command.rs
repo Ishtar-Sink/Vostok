@@ -1,11 +1,12 @@
-//! `vostok task oracle`: refaz a conferência das evidências sem rodar comando nem gravar.
+//! `vostok task oracle`: refaz a conferência das evidências e lista o que só a máquina aprovou, sem
+//! rodar comando nem gravar.
 
 use anyhow::{bail, Result};
 use clap::Subcommand;
 use serde_json::{json, Value};
 
 use super::verdict::{Status, Verdict};
-use super::{approved, evaluate, Base};
+use super::{approved, evaluate, watch_list, Base};
 use crate::commands::cycle::arguments::given;
 use crate::commands::cycle::outcome::{Exit, Outcome, StopKind};
 use crate::commands::quick::task_ref;
@@ -24,17 +25,39 @@ pub enum OracleCommand {
         #[arg(long)]
         json: bool,
     },
+    /// Lista os prints aprovados só pela máquina que o usuário ainda não olhou.
+    List {
+        /// Spec ou tarefa avulsa; sem ID, todas.
+        spec_id: Option<String>,
+        #[arg(long)]
+        json: bool,
+    },
 }
 
 pub(crate) fn run(tasks: &Tasks, command: OracleCommand) -> Result<()> {
-    let OracleCommand::Check {
-        spec_id,
-        task_id,
-        evidences,
-        json,
-    } = command;
-    let (spec, task) = given(spec_id, task_id, CHECK_USAGE)?;
-    let verdicts = verdicts(tasks, &spec, &task, &evidences)?;
+    match command {
+        OracleCommand::Check {
+            spec_id,
+            task_id,
+            evidences,
+            json,
+        } => check(
+            tasks,
+            given(spec_id, task_id, CHECK_USAGE)?,
+            &evidences,
+            json,
+        ),
+        OracleCommand::List { spec_id, json } => watch_list::print(tasks, spec_id.as_deref(), json),
+    }
+}
+
+fn check(
+    tasks: &Tasks,
+    (spec, task): (String, String),
+    evidences: &[String],
+    json: bool,
+) -> Result<()> {
+    let verdicts = verdicts(tasks, &spec, &task, evidences)?;
     let hint = tasks.version_hint(&tasks.find_task(&spec, &task)?, &spec)?;
     let report = Report::of(spec, task, verdicts, &hint);
     if json {

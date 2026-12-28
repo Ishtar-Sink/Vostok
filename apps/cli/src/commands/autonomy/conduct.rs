@@ -179,7 +179,7 @@ fn grant_command(harness: &Harness, id: &str, ate: &str, versao: &str, motivo: &
 }
 
 /// O fim do aval gravado pelo `next` fica como revogação com este prefixo no motivo.
-pub(super) fn recorded_end(record: Option<&Record>) -> Option<String> {
+pub(crate) fn recorded_end(record: Option<&Record>) -> Option<String> {
     let motivo = record?.revogado_motivo.as_deref()?;
     motivo.strip_prefix(END_PREFIX).map(str::to_string)
 }

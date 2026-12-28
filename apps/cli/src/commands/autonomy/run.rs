@@ -109,7 +109,7 @@ fn turn(context: &Context, last: &mut Option<Dealt>, done: &mut GateRun) -> Resu
     let Some(gate) = run_gates::parse(&dealt.next) else {
         return Ok(Some(for_agent(dealt.reason.clone())));
     };
-    if let Some(task) = running(context, &spec, &members, false)? {
+    if let Some(task) = running(context, &spec, &members)? {
         return Ok(Some(running_stop(context, &spec, task)));
     }
     *last = Some(dealt);

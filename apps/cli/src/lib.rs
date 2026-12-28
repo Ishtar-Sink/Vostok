@@ -6,6 +6,7 @@ pub mod cli;
 pub mod commands;
 pub mod embedded;
 pub mod evidence_reuse;
+mod frozen_changes;
 pub mod harness;
 mod head_changes;
 pub mod manifest;

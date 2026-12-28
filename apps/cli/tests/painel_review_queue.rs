@@ -1,6 +1,10 @@
 //! Fila de conferência da leitura do painel: `GET /api/conferencia` (SPEC-117, RF-82, CT-58).
 #![cfg(feature = "painel")]
 
+mod aval;
+mod common;
+mod oracle_fixture;
+
 use std::fs;
 use std::path::Path;
 
@@ -183,8 +187,9 @@ fn project() -> (TempDir, Painel) {
 }
 
 fn get(painel: &Painel, target: &str) -> String {
-    let parts: Vec<&str> = target.trim_matches('/').split('/').collect();
-    let reply = route(painel, &parts, "").expect("rota existe");
+    let (path, query) = target.split_once('?').unwrap_or((target, ""));
+    let parts: Vec<&str> = path.trim_matches('/').split('/').collect();
+    let reply = route(painel, &parts, query).expect("rota existe");
     assert_eq!(reply.status, 200, "{target}");
     String::from_utf8(reply.body).unwrap()
 }
@@ -322,4 +327,93 @@ fn archived_marked_task_keeps_its_reviews() {
     assert_eq!(review["name"], "z.txt", "{task}");
     assert_eq!(review["status"], "conferida");
     assert_eq!(review["origin"], "oraculo");
+}
+
+/// Só o `verdict` entra, no fim de cada evidência; valor desconhecido de `lista` dá a mesma fila.
+#[test]
+fn queue_without_the_parameter_keeps_its_items() {
+    let (_dir, painel) = project();
+    let text = get(&painel, "/api/conferencia");
+    let last = format!(
+        r#"{{"spec":"SPEC-002","spec_title":"Segunda","task":"TASK-02","task_title":"Tarefa TASK-02","evidences":[{{"id":"EV-01","title":"b.txt","type":"log","notes":{{}},"must":[],"hash":"{}","verdict":null}}]}}]}}"#,
+        hash8("b")
+    );
+    assert!(text.starts_with(r#"{"total":5,"tasks":[{"spec":"SPEC-001""#));
+    assert!(text.ends_with(&last), "{text}");
+    assert_eq!(text.matches(r#","verdict":null}"#).count(), 5);
+    assert_eq!(get(&painel, "/api/conferencia?lista=outra"), text);
+}
+
+/// A TASK-01 da SPEC-001 e a avulsa QT-001 concluídas, com o texto e o print aprovados pela máquina.
+fn done_by_the_machine() -> common::Project {
+    use oracle_fixture::*;
+    let evidences = format!("{}{}", text(), approved_print());
+    let project = under_aval("[automática, print]", COORDINATOR, &evidences);
+    ahead(&project, 0);
+    set_status(&project, TASK, "done");
+    let from = project.root().join(folder(TASK));
+    let to = project.root().join("vostok/work/tasks/QT-001");
+    for sub in ["", "evidencias", "evidencias/oraculos"] {
+        fs::create_dir_all(to.join(sub)).unwrap();
+        for entry in fs::read_dir(from.join(sub)).unwrap().flatten() {
+            if entry.path().is_file() {
+                fs::copy(entry.path(), to.join(sub).join(entry.file_name())).unwrap();
+            }
+        }
+    }
+    let ids = ("id: TASK-01\nspec: SPEC-001\n", "id: QT-001\nkind: quick\n");
+    let state = "vostok/work/tasks/QT-001/estado.yml";
+    replace_in(&project, state, ids.0, ids.1);
+    project
+}
+
+#[test]
+fn later_list_uses_the_same_rule() {
+    use oracle_fixture::{expect, folder, replace_in, TASK};
+    let project = done_by_the_machine();
+    let painel = painel_of(&project.dir);
+    let later = || -> Value {
+        serde_json::from_str(&get(&painel, "/api/conferencia?lista=depois")).unwrap()
+    };
+    let shown = later();
+    let listed = expect(&project, &["task", "oracle", "list", "--json"], 0);
+    let listed: Value = serde_json::from_str(&listed).unwrap();
+    assert_eq!((&shown["total"], &listed["total"]), (&json!(2), &json!(2)));
+    for (index, title) in ["X", ""].iter().enumerate() {
+        let (task, item) = (&shown["tasks"][index], &listed["itens"][index]);
+        let evidence = &task["evidences"][0];
+        assert_eq!(task["evidences"].as_array().unwrap().len(), 1);
+        assert_eq!(task["spec_title"], *title);
+        for (left, right) in [
+            (&task["spec"], "spec"),
+            (&task["task"], "tarefa"),
+            (&evidence["id"], "evidencia"),
+            (&evidence["title"], "titulo"),
+        ] {
+            assert_eq!(left, &item[right]);
+        }
+        assert_eq!(evidence["type"], "print");
+        let verdict = &evidence["verdict"];
+        assert_eq!(verdict["resultado"], "passou", "{evidence}");
+        assert_eq!(verdict["oraculo"], "estrutura");
+        assert_eq!(verdict["itens"][0]["texto"], "Spec cancelada");
+        let route = ["/api/tarefas/SPEC-001/TASK-01", "/api/tarefas/QT-001"][index];
+        assert!(get(&painel, route).contains("\"para_olhar\":1"), "{route}");
+    }
+    assert_eq!(
+        get(&painel, "/api/conferencia"),
+        r#"{"total":0,"tasks":[]}"#
+    );
+
+    let image = project
+        .root()
+        .join(folder(TASK))
+        .join("evidencias/tela.png");
+    fs::write(&image, "PNG9").unwrap();
+    assert_eq!(later()["tasks"][0]["evidences"][0]["verdict"], Value::Null);
+    fs::write(&image, "PNG1").unwrap();
+    assert_ne!(later()["tasks"][0]["evidences"][0]["verdict"], Value::Null);
+    let verification = format!("{}/verificacao.md", folder(TASK));
+    replace_in(&project, &verification, "`Spec cancelada`", "`cancelada`");
+    assert_eq!(later()["tasks"][0]["evidences"][0]["verdict"], Value::Null);
 }

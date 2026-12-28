@@ -8,10 +8,11 @@ use super::level::{Destinations, Standing, Step};
 use super::record::Target;
 use super::{rule, store};
 use crate::changes;
+use crate::commands::cycle::advance::finalizing;
 use crate::commands::oracle::review::waits_for_user;
 use crate::commands::quick::task_ref::{folder_of, is_quick_id, joined};
 use crate::commands::quick::PROMOTED_STATUS;
-use crate::commands::{review, spec, task, task_cancel, task_detail, task_holds};
+use crate::commands::{review, spec, spec_ready, task, task_cancel, task_detail, task_holds};
 use crate::harness::Harness;
 use crate::support::config_get;
 
@@ -85,6 +86,13 @@ fn ate_position(harness: &Harness, spec: &str, task: &str, ate: &str) -> Result<
     let id = joined(spec, task, "/");
     let what = format!("o ate {ate} do aval de {id} não é status de tarefa");
     position(&cycle(harness)?, ate, &what)
+}
+
+/// O status da tarefa já chegou ao `ate` ou passou dele.
+pub(crate) fn reached(harness: &Harness, status: &str, ate: &str) -> Result<bool> {
+    let cycle = cycle(harness)?;
+    let at = |name: &str| position(&cycle, name, &format!("{name} não é status de tarefa"));
+    Ok(at(status)? >= at(ate)?)
 }
 
 /// Motivo de o aval ter terminado pelo status da tarefa, ou `None` se ele segue.
@@ -208,6 +216,12 @@ fn review_stop(harness: &Harness, spec: &str, task: &str) -> Result<Step> {
     }))
 }
 
+/// A tarefa em execução espera a correção de uma evidência recusada pelo usuário.
+fn refused(harness: &Harness, spec: &str, task: &str) -> Result<bool> {
+    let tasks = task::Tasks::new(harness.clone())?;
+    Ok(finalizing(&tasks, &task_path(harness, spec, task)?))
+}
+
 pub fn next(harness: &Harness, spec_id: &str, task: &str) -> Result<Step> {
     let state = standing(harness, spec_id, task)?;
     if state != Standing::Active {
@@ -231,6 +245,9 @@ pub fn next(harness: &Harness, spec_id: &str, task: &str) -> Result<Step> {
             None => skill("execute-task"),
         },
         Some("queued") => skill("execute-task"),
+        Some("in_progress") if refused(harness, spec_id, task)? => {
+            spec_ready::correction_gate(&joined(spec_id, task, " "), task).into()
+        }
         Some("in_progress") => {
             Step::Stop(format!("a {task} está em {status}; nada a avançar sozinho"))
         }

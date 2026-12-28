@@ -33,10 +33,10 @@ impl Write {
 }
 
 /// Arquivo pronto para gravar, com o conteúdo lido para restaurar numa falha.
-pub(super) struct Pending {
-    pub(super) path: PathBuf,
-    pub(super) original: String,
-    pub(super) updated: String,
+pub(crate) struct Pending {
+    pub(crate) path: PathBuf,
+    pub(crate) original: String,
+    pub(crate) updated: String,
 }
 
 /// Arquivo da spec: o primeiro fora do arquivo morto; o arquivado só na leitura.
@@ -110,7 +110,7 @@ fn is_markdown(path: &Path) -> bool {
 }
 
 /// Conteúdo novo do arquivo com o aval gravado; o resto do arquivo fica igual.
-fn render(path: &Path, content: &str, write: &Write) -> Result<String> {
+pub(crate) fn render(path: &Path, content: &str, write: &Write) -> Result<String> {
     if is_markdown(path) {
         return render_markdown(path, content, write);
     }
@@ -229,14 +229,22 @@ pub fn save(harness: &Harness, write: Write) -> Result<()> {
     save_all(harness, &[write])
 }
 
+/// Pasta do estado local de cada clone, fora do git.
+pub(crate) fn state_dir(harness: &Harness) -> PathBuf {
+    harness
+        .path("state")
+        .unwrap_or_else(|_| harness.root.join(".state"))
+}
+
+/// Trava do aval, solta quando o valor sai de escopo.
+pub(crate) fn lock(harness: &Harness) -> Result<Lock> {
+    Lock::acquire(&state_dir(harness).join("autonomy"), LOCK_NAME).map_err(|_| anyhow!(LOCK_BUSY))
+}
+
 /// Grava vários avais, tudo ou nada, sob a trava do aval: monta todos os arquivos, confere que
 /// cada um pode ser gravado e só então grava.
 pub fn save_all(harness: &Harness, writes: &[Write]) -> Result<()> {
-    let state = harness
-        .path("state")
-        .unwrap_or_else(|_| harness.root.join(".state"));
-    let _lock =
-        Lock::acquire(&state.join("autonomy"), LOCK_NAME).map_err(|_| anyhow!(LOCK_BUSY))?;
+    let _lock = lock(harness)?;
     let pending = prepare(harness, writes)?;
     for item in &pending {
         if let Err(error) = OpenOptions::new().append(true).open(&item.path) {
@@ -283,7 +291,7 @@ fn remove_temps(pending: &[Pending]) {
     }
 }
 
-fn commit(pending: &[Pending]) -> Result<()> {
+pub(crate) fn commit(pending: &[Pending]) -> Result<()> {
     commit_with(pending, |from, to| fs::rename(from, to))
 }
 

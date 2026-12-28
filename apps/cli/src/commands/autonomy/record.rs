@@ -103,6 +103,12 @@ impl Record {
         self.revogado_motivo = Some(motivo.to_string());
     }
 
+    /// Desfaz o fim gravado: o aval volta a valer até o mesmo `ate`.
+    pub fn reactivate(&mut self) {
+        self.revogado = None;
+        self.revogado_motivo = None;
+    }
+
     pub fn extra(&self, key: &str) -> Option<&str> {
         self.extras
             .iter()

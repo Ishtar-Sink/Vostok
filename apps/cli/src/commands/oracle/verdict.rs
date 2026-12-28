@@ -9,9 +9,14 @@ use serde_json::{json, Value};
 use super::definition::{self, Class, Oracle, ORACLE_FIELD};
 use super::{hash_of, read_optional};
 use crate::commands::task::EvidenceEntry;
+#[cfg(feature = "painel")]
+use crate::commands::task::Tasks;
 
 /// Pasta dos veredictos, dentro da pasta das evidências.
 pub(super) const FOLDER: &str = "oraculos";
+/// Campos do veredicto que mudam quando a evidência ou o que ela promete muda.
+#[cfg(feature = "painel")]
+const COMPARED: [&str; 4] = ["arquivo", "conteudo", "acompanhante", "definicao"];
 const NO_COMPANION: &str = "print sem acompanhante";
 const DECLARED_HUMAN: &str = "Oráculo: humano";
 
@@ -228,4 +233,20 @@ impl Verdict {
         }
         verdict
     }
+}
+
+/// O veredicto gravado, para o painel: `None` se ele falta, está ilegível ou a evidência mudou depois.
+#[cfg(feature = "painel")]
+pub(crate) fn shown(tasks: &Tasks, dir: &Path, id: &str, entry: &EvidenceEntry) -> Option<Value> {
+    let bytes = read_optional(&dir.join(FOLDER).join(format!("{id}.json"))).ok()??;
+    let stored: Value = serde_json::from_slice(&bytes).ok()?;
+    let current = super::verdict_of(tasks, dir, id, entry).ok()?.json();
+    if COMPARED.iter().any(|key| stored[*key] != current[*key]) {
+        return None;
+    }
+    Some(json!({
+        "resultado": stored["resultado"],
+        "oraculo": stored["oraculo"],
+        "itens": stored["itens"],
+    }))
 }

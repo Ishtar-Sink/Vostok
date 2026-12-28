@@ -321,7 +321,11 @@ impl Tasks {
         if given.is_none() {
             println!("{}", shown_version::version_line(&current));
         }
-        let shown_by = format!("vostok task reviews {}", task_ref::joined(spec, task, " "));
+        let shown_by = if self.reviewing_status(file) {
+            format!("vostok task reviews {}", task_ref::joined(spec, task, " "))
+        } else {
+            format!("vostok task oracle list {spec}")
+        };
         shown_version::require(&current, given, &shown_by)
     }
 }

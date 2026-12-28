@@ -15,7 +15,7 @@ const SPEC_GATES: [&[&str]; 5] = [
     &["finalize-spec"],
 ];
 
-fn cycle(harness: &Harness) -> Result<Vec<String>> {
+pub(crate) fn cycle(harness: &Harness) -> Result<Vec<String>> {
     spec::lifecycle(&Specs {
         harness: harness.clone(),
     })
@@ -37,14 +37,20 @@ pub fn standing(harness: &Harness, spec_id: &str) -> Result<Standing> {
     })
 }
 
+impl From<spec::Step> for Step {
+    fn from(step: spec::Step) -> Self {
+        match step {
+            spec::Step::Gate { next, reason } => Step::Gate { next, reason },
+            spec::Step::Stop(reason) => Step::Stop(reason),
+        }
+    }
+}
+
 pub fn next(harness: &Harness, spec_id: &str) -> Result<Step> {
     let specs = Specs {
         harness: harness.clone(),
     };
-    Ok(match spec::next_gate(&specs, spec_id)? {
-        spec::Step::Gate { next, reason } => Step::Gate { next, reason },
-        spec::Step::Stop(reason) => Step::Stop(reason),
-    })
+    Ok(spec::next_gate(&specs, spec_id)?.into())
 }
 
 pub(super) fn position(cycle: &[String], status: &str, what: &str) -> Result<usize> {
@@ -55,7 +61,7 @@ pub(super) fn position(cycle: &[String], status: &str, what: &str) -> Result<usi
 }
 
 /// O status já chegou ao `ate` ou passou dele.
-pub(super) fn reached(cycle: &[String], status: &str, ate: &str) -> Result<bool> {
+pub(crate) fn reached(cycle: &[String], status: &str, ate: &str) -> Result<bool> {
     Ok(position(cycle, status, "a spec")? >= position(cycle, ate, "o ate")?)
 }
 

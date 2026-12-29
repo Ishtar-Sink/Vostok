@@ -109,6 +109,7 @@ O comando aprova, finaliza e commita sob o aval, registra cada decisão e só pa
 - Na tarefa com `flow: 2` no `estado.yml`, o `conduct run` segue com a tarefa livre, sem esperar o preparo das outras nem a conferência das evidências. Na parada `aguardando conferência do usuário`, peça todas as listadas numa única pergunta, com o motivo de cada uma, e não as confira você ([agent/evidence-06]). O commit da onda leva só as tarefas concluídas.
 - Quando um portão pergunta ao usuário, a condução espera, e a resposta retoma o laço por este passo.
 - Portão `parar-e-perguntar` na linha `Próximo:` (freio de emergência das voltas): não siga nenhum portão. **PARE** e pergunte ao usuário com o template `question`, com o resumo das voltas: a linha `Parar:`, o bloco `## Voltas detectadas` e a saída de `vostok loops status <SPEC_ID>`. A resposta do usuário retoma o laço por este passo.
+- Caso manual que falta testar, bloqueado ou à espera do teste de antes: só o usuário testa e decide, mesmo sob o aval. Peça o teste com o template `question`, pelos passos de [execute-task/references/teste-manual.md](../execute-task/references/teste-manual.md), grave a resposta e rode o `conduct run` de novo. Se ele parar outra vez só por um caso que segue bloqueado, vá para o passo 6 citando o impedimento, sem perguntar de novo.
 - Outro código 4: mostre o motivo da linha `Parar:` e pergunte com o template `question`.
 - Código 0 (destino do aval) ou 1 (recusa): vá para o passo 6 com a linha `Parar:`.
 

@@ -2,6 +2,34 @@
 
 Mudanças de cada versão publicada do vostok. A versão mais recente fica no topo.
 
+## [0.20.0] - 2026-12-29
+
+Rode `vostok update` em cada projeto para receber as skills, as regras e as configurações novas. O fluxo mais leve e a conferência pela máquina valem para as tarefas criadas a partir desta versão; as que já existem seguem como estavam.
+
+### Recursos
+
+- Condução num comando: `vostok conduct run` aprova, finaliza e commita sozinho sob o aval, registra cada decisão, retoma de onde parou e só para quando precisa do agente ou do usuário. `vostok task commit message` guarda a mensagem de commit junto da tarefa. (SPEC-112)
+- Conferência de evidências pela máquina: a evidência é comparada com o que a tarefa prometeu, inclusive o print, pelo texto da página, e a reprovada impede a conclusão. `vostok task oracle check` refaz a comparação. Sob o aval, com `evidence_review: coordenador`, o que a máquina aprova segue sozinho e fica em `vostok task oracle list` e na lista "Para olhar depois" do painel; recusar um desses prints reabre a tarefa. (SPEC-110)
+- Próximo passo calculado para spec, plano e projeto: `vostok spec next`, `vostok plan next` e `vostok project next` mostram o que falta e o que fazer. `vostok spec candidates|impact|ids`, `vostok project candidates` e `vostok plan graph` mostram os itens de cada skill, o impacto de um ajuste, a cobertura e as dependências. (SPEC-113)
+- Texto de entrega: cada tarefa nova termina com um `entrega.md` curto, com o que foi feito, os problemas encontrados e como ler as evidências, pronto para colar num card. O painel o mostra na aba Entrega, com botão de copiar. (SPEC-130)
+- Ideias guardadas: `vostok task later` anota o que não impede a entrega e mostra a lista uma vez, no fim da spec. (SPEC-130)
+
+### Melhorias
+
+- Fluxo de tarefa mais leve: o ensaio e a revisão do roteiro ficam só para as tarefas de risco, a regressão só para quando algo piora, a evidência de teste é aprovada pelo resultado de cada teste citado e a condução segue com as tarefas livres sem esperar a onda inteira. Tarefa nova numa spec já iniciada exige o motivo ou o pedido do usuário. (SPEC-130)
+- As respostas do agente terminam com "Preciso de você" quando algo depende do usuário. (SPEC-130)
+- Sessões mais curtas: a CLI avisa quando o contexto passa do limite e quando é boa hora de trocar de sessão, com a frase pronta para continuar, e a sessão nova começa mostrando onde você estava. (SPEC-112)
+- Os comandos que mudam uma spec, um plano ou um projeto terminam com a linha `Próximo:`, e as skills desses fluxos ficaram menores. (SPEC-113)
+- Sob o aval, aceitar uma evidência pelo chat exige `--version` com a versão mostrada. (SPEC-110)
+- Ao concluir um refinamento no painel, um botão copia a frase para continuar no chat.
+
+### Correções
+
+- Uma queda de energia ou o disco cheio no meio de uma gravação não zera mais os arquivos do vostok: cada um fica como estava ou é trocado inteiro. Cada gravação passa a esperar o disco, o que deixa um pouco mais lentos os comandos que gravam muitos arquivos. (SPEC-134)
+- Arquivo só de leitura, ou numa pasta sem permissão de escrita, é recusado com o nome do arquivo, e a mensagem de erro não se perde com o disco cheio. (SPEC-134)
+- Recusar um print de uma tarefa concluída e ser interrompido no meio não perde a recusa: ela aparece na lista e pode ser repetida. (SPEC-134)
+- O `vostok update` não apaga mais as perguntas de refinamento gravadas no projeto. (SPEC-133)
+
 ## [0.19.1] - 2026-12-26
 
 Reúne tudo o que mudou desde a 0.18.0; a 0.19.0 não foi publicada.

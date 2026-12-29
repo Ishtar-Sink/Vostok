@@ -74,6 +74,12 @@ export interface ReviewActionsProps {
   must?: number;
   /** Marcas do usuário por número de item. */
   marks?: Marks;
+  /** Item da lista para olhar depois: decide como se estivesse a conferir, sem importar o que já está registrado. */
+  unseen?: boolean;
+  /** Aviso de que a recusa reabre a tarefa; entra no começo da descrição da caixa. */
+  reopens?: string;
+  /** Visita da lista para olhar depois: o 409 mostra o texto do servidor. */
+  listed?: boolean;
 }
 
 function Key({ children }: { children: string }) {
@@ -85,12 +91,12 @@ function Key({ children }: { children: string }) {
 }
 
 /** Botões do rodapé do modal: Recusar e Aceitar na evidência a conferir, Retirar na já decidida. */
-export function ReviewActions({ spec, task, entry, onDone, onChanged, shortcut, onSkip, keys, must = 0, marks }: ReviewActionsProps) {
+export function ReviewActions({ spec, task, entry, onDone, onChanged, shortcut, onSkip, keys, must = 0, marks, unseen, reopens, listed }: ReviewActionsProps) {
   const hintId = useId();
   const [asking, setAsking] = useState<ReviewAction | null>(null);
   const [sending, setSending] = useState(false);
   const [error, setError] = useState('');
-  const status = entry.review?.status;
+  const status = unseen ? 'a conferir' : entry.review?.status;
   const state = marksState(must, marks ?? {});
   const acceptOff = must > 0 && !state.complete;
 
@@ -113,8 +119,9 @@ export function ReviewActions({ spec, task, entry, onDone, onChanged, shortcut, 
   }
 
   function askDescription(action: ReviewAction): string {
-    if (action === 'recusar' && must > 0 && state.failed.length > 0) return rejectHint(state);
-    return ASK[action].description;
+    if (action !== 'recusar') return ASK[action].description;
+    const description = must > 0 && state.failed.length > 0 ? rejectHint(state) : ASK.recusar.description;
+    return reopens ? `${reopens} ${description}` : description;
   }
 
   async function send(texto: string) {
@@ -129,7 +136,7 @@ export function ReviewActions({ spec, task, entry, onDone, onChanged, shortcut, 
       onDone(action);
     } else if (result.status === CONFLICT) {
       setAsking(null);
-      onChanged(result.message);
+      onChanged(listed && result.served ? result.served : result.message);
     } else {
       setError(result.message);
     }

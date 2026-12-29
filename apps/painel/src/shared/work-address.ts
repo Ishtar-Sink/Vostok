@@ -22,11 +22,15 @@ export interface ConferenceEntry {
   spec: string | null;
   task: string | null;
   evidence: string | null;
+  /** Presente só na lista "Para olhar depois". */
+  later?: true;
 }
 
 const WORK_PATH = '/trabalho';
 const CONFERENCE_PATH = '/conferir';
 const PENDING_ON = '1';
+const LIST_PARAM = 'lista';
+const LATER_LIST = 'depois';
 
 function oneOf<T extends string>(options: readonly T[], value: string | null, fallback: T): T {
   return options.find((option) => option === value) ?? fallback;
@@ -62,22 +66,39 @@ export function workHref(overrides: Partial<WorkParams> = {}): string {
 }
 
 /** A tarefa só vale com a spec, e a evidência só vale com a tarefa. */
-function normalized({ spec, task, evidence }: Partial<ConferenceEntry>): ConferenceEntry {
+function normalized({ spec, task, evidence, later }: Partial<ConferenceEntry>): ConferenceEntry {
   const validSpec = spec || null;
   const validTask = validSpec ? task || null : null;
-  return { spec: validSpec, task: validTask, evidence: validTask ? evidence || null : null };
+  const entry = { spec: validSpec, task: validTask, evidence: validTask ? evidence || null : null };
+  return later ? { ...entry, later } : entry;
 }
 
 export function parseConferenceEntry(search: string): ConferenceEntry {
   const query = new URLSearchParams(search);
-  return normalized({ spec: query.get('spec'), task: query.get('tarefa'), evidence: query.get('evidencia') });
+  return normalized({
+    spec: query.get('spec'),
+    task: query.get('tarefa'),
+    evidence: query.get('evidencia'),
+    later: query.get(LIST_PARAM) === LATER_LIST ? true : undefined,
+  });
 }
 
 export function conferenceHref(entry: Partial<ConferenceEntry> = {}): string {
-  const { spec, task, evidence } = normalized(entry);
+  const { spec, task, evidence, later } = normalized(entry);
   const query = new URLSearchParams();
+  if (later) query.set(LIST_PARAM, LATER_LIST);
   if (spec) query.set('spec', spec);
   if (task) query.set('tarefa', task);
   if (evidence) query.set('evidencia', evidence);
   return withQuery(CONFERENCE_PATH, query);
+}
+
+/** Na tarefa avulsa a API repete o ID no lugar da spec. */
+export function taskPath(spec: string, task: string): string {
+  const id = encodeURIComponent(task);
+  return spec === task ? `/tarefas/${id}` : `/tarefas/${encodeURIComponent(spec)}/${id}`;
+}
+
+export function taskLabel(spec: string, task: string): string {
+  return spec === task ? task : `${spec} · ${task}`;
 }

@@ -1,12 +1,14 @@
 import type { OpenSpec, TaskSummary } from '../../shared/api';
 import { reviewsOf } from '../../shared/attention';
-import { conferenceHref } from '../../shared/work-address';
+import type { ConferenceQueue } from '../../shared/review-queue-api';
+import { conferenceHref, taskLabel } from '../../shared/work-address';
 import { taskLevel, type LevelId } from '../../shared/work-item/level-chip';
+import { plural } from '../conference/conference-queue';
 import { questionHref } from '../questions/questions-order';
 import type { QuestionScope } from '../questions/questions-scopes';
 
-export type Verb = 'approve' | 'review' | 'unblock' | 'run';
-export type GroupId = 'attention' | 'approvals' | 'running';
+export type Verb = 'approve' | 'review' | 'unblock' | 'run' | 'look';
+export type GroupId = 'attention' | 'approvals' | 'running' | 'later';
 
 export interface WaitingItem {
   key: string;
@@ -166,4 +168,19 @@ export function homeGroups(specs: OpenSpec[], scopes: QuestionScope[] = []): Hom
     { id: 'approvals', label: 'Aprovações', items: approvals },
     { id: 'running', label: 'Em execução', items: runningItems(specs) },
   ];
+}
+
+/** Uma linha por tarefa com print para olhar depois; não é pendência e fica fora de `homeGroups`. */
+export function laterGroup(queue: ConferenceQueue): HomeGroup {
+  const items: WaitingItem[] = (queue.tasks ?? []).map((task) => ({
+    key: `${task.spec}/${task.task}:olhar`,
+    verb: 'look',
+    action: 'Olhar depois',
+    level: 'task',
+    itemId: taskLabel(task.spec, task.task),
+    title: task.task_title,
+    href: conferenceHref({ later: true, spec: task.spec, task: task.task }),
+    quantity: plural(task.evidences.length, 'print', 'prints'),
+  }));
+  return { id: 'later', label: 'Para olhar depois', items };
 }

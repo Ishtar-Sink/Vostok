@@ -2,6 +2,20 @@ import { useResource, type Resource } from './api';
 
 export type ConferenceEvidenceType = 'log' | 'diff' | 'print' | 'video';
 
+export interface MachineItem {
+  campo: string;
+  texto: string;
+  passou: boolean;
+  linha: number | null;
+}
+
+/** O que a máquina comparou; nulo quando a evidência mudou depois ou o registro falta. */
+export interface MachineVerdict {
+  resultado: 'passou' | 'reprovou' | 'humano';
+  oraculo: string;
+  itens: MachineItem[];
+}
+
 export interface ConferenceEvidence {
   id: string;
   title: string;
@@ -11,6 +25,7 @@ export interface ConferenceEvidence {
   /** Itens do `Deve:` na ordem; ausente ou vazia sem `Deve:`, conferida como antes (SPEC-105, RF-42). */
   must?: string[];
   hash: string;
+  verdict?: MachineVerdict | null;
 }
 
 export interface ConferenceTask {
@@ -28,7 +43,9 @@ export interface ConferenceQueue {
 }
 
 export const CONFERENCE_URL = '/api/conferencia';
+/** Os prints aprovados pela máquina que o usuário ainda não olhou. */
+export const LATER_URL = '/api/conferencia?lista=depois';
 
-export function useConferenceQueue(version: number): Resource<ConferenceQueue> {
-  return useResource<ConferenceQueue>(CONFERENCE_URL, version);
+export function useConferenceQueue(version: number, later = false): Resource<ConferenceQueue> {
+  return useResource<ConferenceQueue>(later ? LATER_URL : CONFERENCE_URL, version);
 }

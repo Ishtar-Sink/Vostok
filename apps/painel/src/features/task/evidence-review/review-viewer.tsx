@@ -1,12 +1,15 @@
 import { useEffect, useMemo, useRef, useState, type HTMLAttributes, type KeyboardEvent, type ReactNode } from 'react';
 import { readTextPreview } from '../../../shared/api';
+import type { MachineVerdict } from '../../../shared/review-queue-api';
 import { onLinkClick } from '../../../shared/router';
+import { taskLabel, taskPath } from '../../../shared/work-address';
 import { Badge, type BadgeTone } from '../../../ui/badge/badge';
 import { Button } from '../../../ui/button/button';
 import type { ReviewValue } from '../../../ui';
 import { IconButton } from '../../../ui/icon-button/icon-button';
 import { CATEGORIES, type EvidenceEntry } from '../evidence-list/evidence-items';
 import { EvidenceViewer, TEXT, type TextState } from './evidence-viewer';
+import { isUnseen } from './machine-verdict';
 import { nextToReview } from './next-to-review';
 import { DecisionPanel } from './decision-panel';
 import { RichSide } from './rich-side';
@@ -20,6 +23,7 @@ import styles from './evidence-review.module.css';
 const COPY_MESSAGE_MS = 1500;
 const MOBILE = '(max-width: 760px)';
 const NO_MARKS: Marks = {};
+const SWAPPED = 'A imagem mudou depois de aberta. Confira a nova antes de decidir.';
 const NO_TEXT: TextState = { value: null, total: null, failed: false };
 
 function statusBadge(entry: EvidenceEntry): { label: string; tone: BadgeTone } {
@@ -57,6 +61,15 @@ function useEvidenceText(entry: EvidenceEntry, reload: number): TextState {
     };
   }, [entry.name, reload]);
   return text;
+}
+
+/** Conta as trocas do arquivo com o item aberto, para a tela nunca mostrar o antigo com o hash do novo. */
+function useSwaps({ name, review }: EvidenceEntry): number {
+  const sha = review?.sha256;
+  const [held, setHeld] = useState({ name, sha, swaps: 0 });
+  const same = held.name === name;
+  if (!same || held.sha !== sha) setHeld({ name, sha, swaps: same ? held.swaps + 1 : 0 });
+  return same ? held.swaps : 0;
 }
 
 function useCopyMessage() {
@@ -101,6 +114,18 @@ export interface ReviewViewerProps {
   onContinueQueue?: () => void;
   /** Tela cheia da fila: mostra no topo da explicação a spec e a tarefa, com link, e o tipo da evidência ao lado do ID. */
   origin?: { taskTitle: string };
+  /** Visita da lista para olhar depois; ausente na fila de conferência e na tarefa. */
+  later?: LaterReview;
+}
+
+export interface LaterReview {
+  verdict: MachineVerdict | null;
+  /** Mensagem do servidor que motivou a releitura da lista. */
+  notice?: string;
+  /** Conta as releituras, para o navegador não mostrar a imagem antiga. */
+  visit: number;
+  /** A gravação foi recusada porque a lista mudou. */
+  onStale: (message: string) => void;
 }
 
 export interface QueueNavigation {
@@ -132,42 +157,62 @@ function eyebrowOf(entry: EvidenceEntry, withType: boolean): ReactNode {
 function OriginLine({ spec, task, taskTitle }: { spec: string; task: string; taskTitle: string }) {
   return (
     <p className={styles.origin}>
-      <a href={`/tarefas/${encodeURIComponent(spec)}/${encodeURIComponent(task)}`} onClick={onLinkClick} title={`Abrir a página da ${task}`}>
-        {`${spec} · ${task}`}
+      <a href={taskPath(spec, task)} onClick={onLinkClick} title={`Abrir a página da ${task}`}>
+        {taskLabel(spec, task)}
       </a>
       {taskTitle ? ` · ${taskTitle}` : null}
     </p>
   );
 }
 
+function reopenWarning(spec: string, task: string): string {
+  const first = `Recusar reabre a tarefa ${task}, que volta para execução.`;
+  return spec === task ? first : `${first} Se a spec já foi entregue, ela volta a planejada.`;
+}
+
+/** O veredicto é do arquivo que a lista leu: trocado, ele não vale mais. */
+function verdictShown(later: LaterReview, { review }: EvidenceEntry, swaps: number): MachineVerdict | null {
+  return swaps > 0 || review?.status === 'a conferir' ? null : later.verdict;
+}
+
 /** Visor da conferência: a explicação da evidência à esquerda e a evidência aberta à direita. */
-export function ReviewViewer({ spec, task, taskStatus, entries, current, onNavigate, onClose, rootProps, queue, archived = false, onContinueQueue, origin }: ReviewViewerProps) {
+export function ReviewViewer({ spec, task, taskStatus, entries, current, onNavigate, onClose, rootProps, queue, archived = false, onContinueQueue, origin, later }: ReviewViewerProps) {
   const rootRef = useRef<HTMLDivElement>(null);
-  const [reload, setReload] = useState(0);
+  const [reload, setReload] = useState(later?.visit ?? 0);
   const [notice, setNotice] = useState<{ text: string; alert: boolean } | null>(null);
   const [shortcut, setShortcut] = useState<{ action: 'aceitar' | 'recusar'; n: number } | undefined>();
-  const text = useEvidenceText(current, reload);
+  const swaps = useSwaps(current);
+  const version = reload + swaps;
+  const text = useEvidenceText(current, version);
   const [active, setActive] = useState<{ field: CheckField; id: string } | null>(null);
   const [pane, setPane] = useState<ReviewFrameProps['pane']>('side');
   const { message, copy } = useCopyMessage();
   const [held, setHeld] = useState<{ name: string; marks: Marks }>({ name: current.name, marks: {} });
-  const marks = held.name === current.name ? held.marks : NO_MARKS;
+  const markKey = later ? `${current.name}#${swaps}` : current.name;
+  const marks = held.name === markKey ? held.marks : NO_MARKS;
   const must = current.notes.must ?? [];
   const rich = isRich(current);
-  const editable = current.review?.status === 'a conferir' && taskStatus !== 'done' && !archived;
+  const unseen = later !== undefined && !archived && isUnseen(current.review);
+  const pending = unseen || current.review?.status === 'a conferir';
+  const actionable = !archived && (unseen || taskStatus !== 'done');
+  const editable = pending && actionable;
 
   function mark(item: number, value: ReviewValue | null) {
     const next = { ...marks };
     if (value === null) delete next[item];
     else next[item] = value;
-    setHeld({ name: current.name, marks: next });
+    setHeld({ name: markKey, marks: next });
   }
 
   useEffect(() => {
     setActive(null);
     setPane('side');
-    setNotice(null);
+    setNotice(later?.notice ? { text: later.notice, alert: true } : null);
   }, [current.name]);
+
+  useEffect(() => {
+    if (later && swaps > 0) setNotice({ text: SWAPPED, alert: true });
+  }, [swaps]);
 
   const checks = useMemo<Record<CheckField, SnippetCheck[]>>(() => {
     if (isVisual(current.kindLabel)) return { excerpt: [], failure: [] };
@@ -233,14 +278,15 @@ export function ReviewViewer({ spec, task, taskStatus, entries, current, onNavig
       return;
     }
     const key = event.key.toLowerCase();
-    if (!queue || current.review?.status !== 'a conferir' || (event.target as Element).closest?.('[role="dialog"]')) return;
-    if (key === 'a' || key === 'r') {
-      event.preventDefault();
-      setShortcut((previous) => ({ action: key === 'a' ? 'aceitar' : 'recusar', n: (previous?.n ?? 0) + 1 }));
-    } else if (key === 's') {
+    if (!queue || (event.target as Element).closest?.('[role="dialog"]')) return;
+    if (key === 's' && (pending || later !== undefined)) {
       event.preventDefault();
       queue.onSkip?.();
+      return;
     }
+    if (!pending || (key !== 'a' && key !== 'r')) return;
+    event.preventDefault();
+    setShortcut((previous) => ({ action: key === 'a' ? 'aceitar' : 'recusar', n: (previous?.n ?? 0) + 1 }));
   }
 
   function done(action: ReviewAction) {
@@ -259,12 +305,16 @@ export function ReviewViewer({ spec, task, taskStatus, entries, current, onNavig
   }
 
   function changed(message: string) {
+    if (later) {
+      later.onStale(message);
+      return;
+    }
     setNotice({ text: message, alert: true });
     setReload((value) => value + 1);
   }
 
-  const badge = statusBadge(current);
-  const evidenceViewer = <EvidenceViewer entry={current} text={text} hits={hits} marks={lineMarks} version={reload} />;
+  const badge: { label: string; tone: BadgeTone } = unseen ? { label: 'Aprovada pela máquina', tone: 'info' } : statusBadge(current);
+  const evidenceViewer = <EvidenceViewer entry={current} text={text} hits={hits} marks={lineMarks} version={version} />;
 
   return (
     <ReviewFrame
@@ -281,7 +331,7 @@ export function ReviewViewer({ spec, task, taskStatus, entries, current, onNavig
         <>
           {origin ? <OriginLine spec={spec} task={task} taskTitle={origin.taskTitle} /> : null}
           {rich ? <RichSide entry={current} log={text.value} /> : null}
-          <ReviewExplanation key={current.name} hideCovers={rich} exitCode={exitCodeOf(text.value)} onSeek={seek} entry={current} checks={checks} logNote={logNote} active={active} onSelect={select} copied={message} />
+          <ReviewExplanation key={current.name} hideCovers={rich} exitCode={exitCodeOf(text.value)} onSeek={seek} entry={current} checks={checks} logNote={logNote} active={active} onSelect={select} copied={message} verdict={unseen ? verdictShown(later, current, swaps) : undefined} />
         </>
       }
       main={
@@ -310,7 +360,12 @@ export function ReviewViewer({ spec, task, taskStatus, entries, current, onNavig
               Continuar na fila
             </Button>
           ) : null}
-          {taskStatus !== 'done' && !archived ? (
+          {!unseen && (later || archived) && queue?.onSkip ? (
+            <Button variant="ghost" title="Pular (S)" onClick={queue.onSkip}>
+              Pular
+            </Button>
+          ) : null}
+          {actionable ? (
             <ReviewActions
               spec={spec}
               task={task}
@@ -322,6 +377,9 @@ export function ReviewViewer({ spec, task, taskStatus, entries, current, onNavig
               keys={Boolean(queue)}
               must={editable ? must.length : undefined}
               marks={editable ? marks : undefined}
+              unseen={unseen}
+              listed={later !== undefined}
+              reopens={unseen && taskStatus === 'done' ? reopenWarning(spec, task) : undefined}
             />
           ) : null}
         </>

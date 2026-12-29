@@ -2,11 +2,12 @@ import { sessionToken } from './session-token';
 
 export type ReviewAction = 'aceitar' | 'recusar' | 'retirar';
 
-export type ReviewResult = { ok: true } | { ok: false; status: number; message: string };
+export type ReviewResult = { ok: true } | { ok: false; status: number; message: string; served?: string };
 
 type ReviewMarksBody = Record<string, 'ok' | 'falhou' | 'na'>;
 
 const BAD_REQUEST = 400;
+const CONFLICT = 409;
 
 const REVIEW_ERRORS: Record<number, string> = {
   400: 'Escreva o motivo.',
@@ -22,6 +23,11 @@ function bodyOf(texto: string, sha256: string, marks?: ReviewMarksBody) {
 
 async function failureOf(response: Response, withMarks: boolean): Promise<ReviewResult> {
   const known = REVIEW_ERRORS[response.status] ?? `Erro ${response.status}.`;
+  if (response.status === CONFLICT) {
+    const served = (await response.text()).trim();
+    const failure = { ok: false as const, status: response.status, message: known };
+    return served ? { ...failure, served } : failure;
+  }
   if (!withMarks || response.status !== BAD_REQUEST) return { ok: false, status: response.status, message: known };
   const served = (await response.text()).trim();
   return { ok: false, status: response.status, message: served || known };

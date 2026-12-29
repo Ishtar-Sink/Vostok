@@ -5,7 +5,9 @@ import { Badge } from '../../../ui/badge/badge';
 import { Button } from '../../../ui/button/button';
 import { CheckList } from '../../../ui/check-list/check-list';
 import { CopyButton } from '../../../ui/copy-button/copy-button';
+import type { MachineVerdict } from '../../../shared/review-queue-api';
 import type { EvidenceEntry } from '../evidence-list/evidence-items';
+import { MachineVerdictBlock } from './machine-verdict';
 import { NotApplicable } from './not-applicable';
 import { isVisual, verificationOf, type SnippetCheck } from './snippet-checks';
 import { VerificationSummary } from './verification-summary';
@@ -27,6 +29,8 @@ export interface ReviewExplanationProps {
   onSeek: (seconds: number) => void;
   /** Os IDs cobertos já aparecem na coluna da esquerda: o bloco `Cobre` sai daqui. */
   hideCovers?: boolean;
+  /** Presente no print da lista para olhar depois: entra no lugar da verificação automática. */
+  verdict?: MachineVerdict | null;
 }
 
 const FIELD = {
@@ -77,7 +81,7 @@ export function timeParts(text: string): (string | { label: string; seconds: num
 }
 
 /** Explicação da evidência, na ordem da conferência: o que mostra, onde olhar, a falha e, recolhido, o resto. */
-export function ReviewExplanation({ entry, checks, exitCode, logNote, active, onSelect, copied, onSeek, hideCovers = false }: ReviewExplanationProps) {
+export function ReviewExplanation({ entry, checks, exitCode, logNote, active, onSelect, copied, onSeek, hideCovers = false, verdict }: ReviewExplanationProps) {
   const { notes, review } = entry;
   const visual = isVisual(entry.kindLabel);
   const video = entry.kindLabel === 'Vídeo';
@@ -126,7 +130,11 @@ export function ReviewExplanation({ entry, checks, exitCode, logNote, active, on
 
   return (
     <>
-      <VerificationSummary visual={visual} video={video} note={logNote} verification={verificationOf(checks, exitCode)} />
+      {verdict === undefined ? (
+        <VerificationSummary visual={visual} video={video} note={logNote} verification={verificationOf(checks, exitCode)} />
+      ) : (
+        <MachineVerdictBlock verdict={verdict} />
+      )}
       <Block title="O que mostra">
         {shows ? <Markdown source={shows} /> : <p className={styles.note}>O planejamento não descreveu o que esta evidência mostra.</p>}
       </Block>

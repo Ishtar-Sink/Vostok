@@ -1,4 +1,4 @@
-import type { ConferenceQueue, ConferenceTask } from '../../shared/review-queue-api';
+import type { ConferenceQueue, ConferenceTask, MachineVerdict } from '../../shared/review-queue-api';
 import type { ConferenceEntry } from '../../shared/work-address';
 import type { ProgressSegment } from '../../ui/segmented-progress/segmented-progress.types';
 
@@ -33,6 +33,11 @@ export function sessionOf(queue: ConferenceQueue, entry: ConferenceEntry): Sessi
   const inEntry = (item: QueueItem) => item.spec === entry.spec && item.task === entry.task && item.id === entry.evidence;
   const start = found >= 0 && entry.task && entry.evidence ? Math.max(items.findIndex(inEntry), 0) : 0;
   return { tasks, items, start };
+}
+
+export function verdictOf(session: Session, item: QueueItem): MachineVerdict | null {
+  const task = session.tasks.find((candidate) => sameTask(item, candidate));
+  return task?.evidences.find((evidence) => evidence.id === item.id)?.verdict ?? null;
 }
 
 export function positionText(items: QueueItem[], index: number): string {

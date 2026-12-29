@@ -99,6 +99,7 @@ describe('Chamadas de conferência', () => {
         ok: false,
         status: Number(status),
         message,
+        ...(status === '409' ? { served: 'erro' } : {}),
       });
     }
   });

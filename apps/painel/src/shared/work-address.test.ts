@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { conferenceHref, DEFAULT_WORK_PARAMS, parseConferenceEntry, parseWorkParams, workHref } from './work-address';
+import { conferenceHref, DEFAULT_WORK_PARAMS, parseConferenceEntry, parseWorkParams, taskLabel, taskPath, workHref } from './work-address';
 
 describe('parseWorkParams', () => {
   it('devolve o padrão sem parâmetros', () => {
@@ -56,5 +56,20 @@ describe('conferência', () => {
     expect(conferenceHref({ spec: 'SPEC-117' })).toBe('/conferir?spec=SPEC-117');
     expect(conferenceHref({ spec: 'SPEC-117', task: 'TASK-15', evidence: 'EV-02' })).toBe('/conferir?spec=SPEC-117&tarefa=TASK-15&evidencia=EV-02');
     expect(conferenceHref({ task: 'TASK-15' })).toBe('/conferir');
+  });
+
+  it('lê e monta o endereço da lista para olhar depois', () => {
+    expect(parseConferenceEntry('?lista=depois')).toEqual({ spec: null, task: null, evidence: null, later: true });
+    expect(parseConferenceEntry('?lista=depois&spec=SPEC-117&tarefa=TASK-15')).toEqual({ spec: 'SPEC-117', task: 'TASK-15', evidence: null, later: true });
+    expect(parseConferenceEntry('?lista=outra')).not.toHaveProperty('later');
+    expect(conferenceHref({ later: true })).toBe('/conferir?lista=depois');
+    expect(conferenceHref({ later: true, spec: 'QT-001', task: 'QT-001' })).toBe('/conferir?lista=depois&spec=QT-001&tarefa=QT-001');
+  });
+
+  it('a avulsa tem o caminho e o rótulo só com o ID', () => {
+    expect(taskPath('QT-001', 'QT-001')).toBe('/tarefas/QT-001');
+    expect(taskPath('SPEC-117', 'TASK 15')).toBe('/tarefas/SPEC-117/TASK%2015');
+    expect(taskLabel('QT-001', 'QT-001')).toBe('QT-001');
+    expect(taskLabel('SPEC-117', 'TASK-15')).toBe('SPEC-117 · TASK-15');
   });
 });

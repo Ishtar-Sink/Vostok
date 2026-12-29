@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { renderHook, waitFor } from '@testing-library/react';
-import { CONFERENCE_URL, useConferenceQueue, type ConferenceQueue } from './review-queue-api';
+import { CONFERENCE_URL, LATER_URL, useConferenceQueue, type ConferenceQueue } from './review-queue-api';
 
 const QUEUE: ConferenceQueue = {
   total: 2,
@@ -34,6 +34,14 @@ describe('useConferenceQueue', () => {
     expect(result.current).toMatchObject({ kind: 'ready', data: QUEUE });
     expect(fake).toHaveBeenCalledWith(CONFERENCE_URL);
     expect(CONFERENCE_URL).toBe('/api/conferencia');
+  });
+
+  it('lê a lista para olhar depois pelo endereço próprio', async () => {
+    const fake = stubFetch(new Response(JSON.stringify(QUEUE)));
+    const { result } = renderHook(() => useConferenceQueue(0, true));
+    await waitFor(() => expect(result.current.kind).toBe('ready'));
+    expect(fake).toHaveBeenCalledWith(LATER_URL);
+    expect(LATER_URL).toBe('/api/conferencia?lista=depois');
   });
 
   it('mostra o erro quando a leitura falha', async () => {

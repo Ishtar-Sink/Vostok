@@ -50,3 +50,17 @@ describe('envio da conferência com marcas', () => {
     expect(sentBody(fetchMock)).toEqual({ texto: 'motivo', sha256: 'abc' });
   });
 });
+
+describe('envio da conferência recusado por conflito', () => {
+  it('o 409 guarda a mensagem do servidor', async () => {
+    stubFetch(409, 'A spec SPEC-051 foi arquivada.\n');
+    await expect(rejectEvidence('SPEC-051', 'TASK-01', 'EV-02', '631f2c29', 'motivo')).resolves.toEqual({
+      ok: false,
+      status: 409,
+      message: 'A evidência mudou ou a tarefa não está em conferência: recarregue a página.',
+      served: 'A spec SPEC-051 foi arquivada.',
+    });
+    stubFetch(409, '  ');
+    await expect(acceptEvidence('SPEC-051', 'TASK-01', 'EV-02', '631f2c29', 'ok')).resolves.not.toHaveProperty('served');
+  });
+});

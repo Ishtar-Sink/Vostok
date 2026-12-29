@@ -1,27 +1,29 @@
 import type { ReactNode } from 'react';
 import { useResource } from '../../shared/api';
-import type { Overview } from '../../shared/api';
+import type { Overview, Resource } from '../../shared/api';
+import { useConferenceQueue, type ConferenceQueue } from '../../shared/review-queue-api';
 import { navigate, onLinkClick } from '../../shared/router';
 import { SeeAllLink } from '../../shared/see-all-link';
 import { conferenceHref, workHref } from '../../shared/work-address';
 import { LevelChip } from '../../shared/work-item/level-chip';
 import { Badge, Button, Card, ChevronRightIcon, EmptyState, ErrorState, EyeIcon, LoadingState, PageHeader } from '../../ui';
+import { LaterError } from '../conference/conference-later';
 import { openLabel, useQuestionScopes } from '../questions/questions-scopes';
 import { ActionIcon } from './home-icons';
 import styles from './home-page.module.css';
 import { countOf, evidenceTotal, homeSummary } from './home-summary';
-import { homeGroups } from './pending-queues';
+import { homeGroups, laterGroup } from './pending-queues';
 import type { GroupId, HomeGroup, Verb, WaitingItem } from './pending-queues';
 import { waitingAge } from './waiting-age';
 
-/** Máximo de linhas do grupo "Aprovações"; o resto fica atrás de "Ver todas (N)". */
-const APPROVALS_LIMIT = 10;
+/** Máximo de linhas dos grupos "Aprovações" e "Para olhar depois"; o resto fica atrás de "Ver todas (N)". */
+const ROWS_LIMIT = 10;
 /** Tela Trabalho com o filtro de pendência. */
 const APPROVALS_MORE = workHref({ pending: true });
 /** Botão de destino da linha: só o bloqueio e a conferência têm; as demais usam a seta. */
-const GO_LABEL: Partial<Record<Verb, string>> = { unblock: 'Abrir', review: 'Conferir' };
+const GO_LABEL: Partial<Record<Verb, string>> = { unblock: 'Abrir', review: 'Conferir', look: 'Olhar' };
 /** Texto ao lado do nome do grupo. */
-const GROUP_HINT: Partial<Record<GroupId, string>> = { attention: 'Agente em espera', running: 'Sem ação pendente' };
+const GROUP_HINT: Partial<Record<GroupId, string>> = { attention: 'Agente em espera', running: 'Sem ação pendente', later: 'Não bloqueia nada' };
 
 const DATE_FORMAT = new Intl.DateTimeFormat('pt-BR', { weekday: 'long', day: 'numeric', month: 'long' });
 
@@ -130,7 +132,7 @@ function Pending({ groups }: { groups: [HomeGroup, HomeGroup] }) {
           <GroupSection
             key={group.id}
             group={group}
-            limit={group.id === 'approvals' ? APPROVALS_LIMIT : undefined}
+            limit={group.id === 'approvals' ? ROWS_LIMIT : undefined}
             moreHref={APPROVALS_MORE}
             action={group.id === 'attention' ? reviewAll(group) : undefined}
           />
@@ -139,9 +141,29 @@ function Pending({ groups }: { groups: [HomeGroup, HomeGroup] }) {
   );
 }
 
+function laterAction(total: number): ReactNode {
+  return (
+    <>
+      <Badge tone="info">Aprovada pela máquina</Badge>
+      <Button variant="secondary" icon={<EyeIcon size={16} />} className={styles.reviewAll} onClick={() => navigate(conferenceHref({ later: true }))}>
+        {`Olhar todos (${String(total)})`}
+      </Button>
+    </>
+  );
+}
+
+function LaterSection({ queue }: { queue: Resource<ConferenceQueue> }) {
+  if (queue.kind === 'loading') return null;
+  if (queue.kind === 'error') return <LaterError message={queue.message} onRetry={queue.retry} />;
+  const group = laterGroup(queue.data);
+  if (group.items.length === 0) return null;
+  return <GroupSection group={group} limit={ROWS_LIMIT} moreHref={conferenceHref({ later: true })} action={laterAction(countOf(group.items))} />;
+}
+
 export function HomePage({ version }: { version: number }) {
   const overview = useResource<Overview>('/api/visao', version);
   const scopes = useQuestionScopes(version);
+  const later = useConferenceQueue(version, true);
   if (overview.kind === 'loading') return <LoadingState label="Carregando as pendências" rows={4} />;
   if (overview.kind === 'error') {
     return <ErrorState title="Não foi possível ler o harness" description={overview.message} retryLabel="Tentar de novo" onRetry={overview.retry} />;
@@ -151,6 +173,7 @@ export function HomePage({ version }: { version: number }) {
     <div className={styles.page}>
       <PageHeader eyebrow={todayLabel()} title="Início" />
       <Pending groups={[attention, approvals]} />
+      <LaterSection queue={later} />
       {running.items.length > 0 ? <GroupSection group={running} /> : null}
     </div>
   );

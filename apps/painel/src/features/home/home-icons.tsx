@@ -7,6 +7,7 @@ const PlayIcon = createIcon(Play, 'PlayIcon');
 const ACTION_ICONS: Partial<Record<string, typeof EyeIcon>> = {
   Destravar: AlertTriangleIcon,
   Conferir: EyeIcon,
+  'Olhar depois': EyeIcon,
   'Em execução': PlayIcon,
   'Aguarda o agente': ClockIcon,
 };

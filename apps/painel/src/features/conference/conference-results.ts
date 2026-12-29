@@ -1,6 +1,6 @@
 import type { OpenSpec } from '../../shared/api';
 import type { BadgeTone } from '../../ui/badge/badge';
-import { plural, resultCounts, resultParts, sameTask, type Decision, type ResultCounts, type Session } from './conference-queue';
+import { itemKey, plural, resultCounts, resultParts, sameTask, type Decision, type QueueItem, type ResultCounts, type Session } from './conference-queue';
 
 export interface TaskResult {
   spec: string;
@@ -20,6 +20,8 @@ const SEPARATOR = ' · ';
 const READY: TaskResult['outcome'] = { label: 'pronta para finalizar', tone: 'success' };
 const REJECTED: TaskResult['outcome'] = { label: 'volta para correção', tone: 'danger' };
 const INCOMPLETE: TaskResult['outcome'] = { label: 'conferência incompleta', tone: 'warning' };
+const SKIPPED: TaskResult['outcome'] = { label: 'pulada', tone: 'warning' };
+const LEFT: TaskResult['outcome'] = { label: 'saiu da lista', tone: 'success' };
 
 /** O que a tarefa tem fora da fila: a recusada numa visita anterior e a não gerada. */
 function outsideCounts(specs: OpenSpec[], spec: string, task: string): OutsideCounts {
@@ -32,7 +34,9 @@ function outcomeOf(counts: ResultCounts, outside: OutsideCounts): TaskResult['ou
   return counts.skipped + outside.missing > 0 ? INCOMPLETE : READY;
 }
 
-export function taskResults(session: Session, decisions: ReadonlyMap<string, Decision>, skipped: ReadonlySet<string>, specs: OpenSpec[]): TaskResult[] {
+type OutcomeRule = (counts: ResultCounts, task: Session['tasks'][number]) => TaskResult['outcome'];
+
+function resultsOf(session: Session, decisions: ReadonlyMap<string, Decision>, skipped: ReadonlySet<string>, outcome: OutcomeRule): TaskResult[] {
   return session.tasks.map((task) => {
     const ofTask = session.items.filter((item) => sameTask(item, task));
     const counts = resultCounts(ofTask, decisions, skipped);
@@ -41,9 +45,22 @@ export function taskResults(session: Session, decisions: ReadonlyMap<string, Dec
       task: task.task,
       title: task.task_title,
       summary: resultParts(counts).join(SEPARATOR),
-      outcome: outcomeOf(counts, outsideCounts(specs, task.spec, task.task)),
+      outcome: outcome(counts, task),
     };
   });
+}
+
+export function taskResults(session: Session, decisions: ReadonlyMap<string, Decision>, skipped: ReadonlySet<string>, specs: OpenSpec[]): TaskResult[] {
+  return resultsOf(session, decisions, skipped, (counts, task) => outcomeOf(counts, outsideCounts(specs, task.spec, task.task)));
+}
+
+function laterOutcome(counts: ResultCounts): TaskResult['outcome'] {
+  if (counts.rejected > 0) return REJECTED;
+  return counts.skipped > 0 ? SKIPPED : LEFT;
+}
+
+export function laterResults(session: Session, decisions: ReadonlyMap<string, Decision>, skipped: ReadonlySet<string>): TaskResult[] {
+  return resultsOf(session, decisions, skipped, laterOutcome);
 }
 
 /** O total da visita, como "38 aceitas · 1 recusada · 3 tarefas". */
@@ -51,9 +68,17 @@ export function totalText(session: Session, counts: ResultCounts): string {
   return [...resultParts(counts), plural(session.tasks.length, 'tarefa', 'tarefas')].join(SEPARATOR);
 }
 
-/** Uma frase para o chat por spec da fila. */
+/** Uma frase para o chat por spec, sem repetir. */
+export function phrasesOf(specs: string[]): string[] {
+  return [...new Set(specs)].map((spec) => `conferi a ${spec}`);
+}
+
 export function chatPhrases(session: Session): string[] {
-  return [...new Set(session.tasks.map((task) => task.spec))].map((spec) => `conferi a ${spec}`);
+  return phrasesOf(session.tasks.map((task) => task.spec));
+}
+
+export function rejectedSpecs(items: QueueItem[], decisions: ReadonlyMap<string, Decision>): string[] {
+  return [...new Set(items.filter((item) => decisions.get(itemKey(item)) === 'recusada').map((item) => item.spec))];
 }
 
 export function exitLabel(pending: number): string {

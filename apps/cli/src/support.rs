@@ -163,7 +163,7 @@ fn write_lines(path: &Path, lines: &[String], trailing_newline: bool) -> Result<
     if trailing_newline {
         out.push('\n');
     }
-    fs::write(path, out).with_context(|| format!("não foi possível gravar {}", path.display()))
+    crate::safe_write::write(path, out)
 }
 
 // --- Front-matter ---

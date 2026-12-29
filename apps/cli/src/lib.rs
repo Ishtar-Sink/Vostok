@@ -15,6 +15,7 @@ pub mod output_budget;
 #[cfg(feature = "painel")]
 pub mod painel;
 pub mod routing;
+pub mod safe_write;
 pub mod settings;
 pub mod settings_catalog;
 pub mod settings_catalog_class;

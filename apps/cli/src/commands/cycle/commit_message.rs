@@ -26,8 +26,7 @@ pub fn save(folder: &Path, message: &str) -> Result<PathBuf> {
         bail!("a mensagem de commit está vazia ou começa com linha em branco; comece pela linha do título; nada foi gravado");
     };
     let path = folder.join(MESSAGE_FILE);
-    fs::write(&path, format!("{message}\n"))
-        .with_context(|| format!("não foi possível gravar {}", path.display()))?;
+    crate::safe_write::write(&path, format!("{message}\n"))?;
     Ok(path)
 }
 

@@ -10,6 +10,7 @@ use super::record::{parse_block, Record, Target, BLOCK_KEY};
 use crate::commands::metrics::cursors::Lock;
 use crate::commands::{project, task};
 use crate::harness::Harness;
+use crate::safe_write::{stage_suffixed, Staged};
 use crate::support::frontmatter_lines;
 
 const HISTORY_KEY: &str = "autonomy_history";
@@ -279,16 +280,19 @@ fn prepare(harness: &Harness, writes: &[Write]) -> Result<Vec<Pending>> {
     Ok(pending)
 }
 
-fn temp_path(path: &Path) -> PathBuf {
-    let mut name = path.file_name().unwrap_or_default().to_os_string();
-    name.push(TEMP_SUFFIX);
-    path.with_file_name(name)
-}
-
-fn remove_temps(pending: &[Pending]) {
-    for item in pending {
-        let _ = fs::remove_file(temp_path(&item.path));
-    }
+/// Prepara todos os temporários; numa falha, os já prontos são apagados ao sair de escopo.
+fn stage_all(pending: &[Pending]) -> Result<Vec<Staged>> {
+    pending
+        .iter()
+        .map(|item| {
+            stage_suffixed(&item.path, TEMP_SUFFIX, item.updated.as_bytes()).map_err(|error| {
+                anyhow!(
+                    "não foi possível gravar {}: {error}; nada foi gravado",
+                    item.path.display()
+                )
+            })
+        })
+        .collect()
 }
 
 pub(crate) fn commit(pending: &[Pending]) -> Result<()> {
@@ -296,26 +300,18 @@ pub(crate) fn commit(pending: &[Pending]) -> Result<()> {
 }
 
 /// Grava todos os temporários e só então renomeia; numa falha no meio, restaura os já
-/// renomeados e apaga os temporários que sobraram.
+/// renomeados.
 pub(super) fn commit_with(
     pending: &[Pending],
     rename: impl Fn(&Path, &Path) -> io::Result<()>,
 ) -> Result<()> {
-    for item in pending {
-        if let Err(error) = fs::write(temp_path(&item.path), &item.updated) {
-            remove_temps(pending);
-            bail!(
-                "não foi possível gravar {}: {error}; nada foi gravado",
-                item.path.display()
-            );
-        }
-    }
-    for (index, item) in pending.iter().enumerate() {
-        if let Err(error) = rename(&temp_path(&item.path), &item.path) {
+    let staged = stage_all(pending)?;
+    for (index, (item, ready)) in pending.iter().zip(&staged).enumerate() {
+        if let Err(error) = rename(&ready.temp, &ready.dest) {
             for done in &pending[..index] {
-                let _ = fs::write(&done.path, &done.original);
+                // O erro a relatar é o da troca; a volta é melhor esforço.
+                let _ = crate::safe_write::write(&done.path, &done.original);
             }
-            remove_temps(&pending[index..]);
             bail!(
                 "não foi possível gravar {}: {error}; os arquivos já gravados voltaram ao conteúdo anterior",
                 item.path.display()

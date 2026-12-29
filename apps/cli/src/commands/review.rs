@@ -895,8 +895,8 @@ fn write_review(path: &Path, review: &DiffReview) -> Result<()> {
         fs::create_dir_all(parent)
             .map_err(|error| anyhow!("não foi possível criar {}: {error}", parent.display()))?;
     }
-    fs::write(path, text)
-        .map_err(|error| anyhow!("não foi possível gravar {}: {error}", path.display()))
+    crate::safe_write::write(path, text)?;
+    Ok(())
 }
 
 fn persona_text(harness: &Harness, name: &str) -> Result<String> {

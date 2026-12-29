@@ -123,8 +123,7 @@ fn write_header(f: &Finalization, files: &TaskFiles) -> Result<()> {
         }
     }
     fs::create_dir_all(f.content_dir()?)?;
-    fs::write(&f.spec, lines.join("\n") + "\n")
-        .with_context(|| format!("não foi possível gravar {}", f.spec.display()))
+    crate::safe_write::write(&f.spec, lines.join("\n") + "\n")
 }
 
 pub(crate) fn docs_dir(f: &Finalization) -> Result<PathBuf> {

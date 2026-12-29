@@ -246,7 +246,7 @@ fn settings_error(error: SettingsError) -> Reply {
         SettingsError::Conflict { file } => json_reply(409, serde_json::json!({"arquivo": file})),
         SettingsError::Io(error) => text(
             500,
-            &format!("não foi possível gravar as configurações: {error}"),
+            &format!("não foi possível gravar as configurações: {error:#}"),
         ),
     }
 }
@@ -294,7 +294,7 @@ fn all_settings_error(error: SettingsError) -> Reply {
         SettingsError::Conflict { file } => json_reply(409, serde_json::json!({"arquivo": file})),
         SettingsError::Io(error) => text(
             500,
-            &format!("não foi possível gravar as configurações: {error}"),
+            &format!("não foi possível gravar as configurações: {error:#}"),
         ),
     }
 }

@@ -3,7 +3,7 @@
 //! continuar a leitura.
 
 use std::fs::{self, File};
-use std::io::{self, IsTerminal, Write};
+use std::io::{self, IsTerminal, Seek, Write};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::{Duration, SystemTime};
@@ -48,7 +48,7 @@ pub fn guard(exempt: bool) -> Result<()> {
 fn run_child(args: &[String]) -> Result<i32> {
     let capture_path =
         std::env::temp_dir().join(format!("vostok-saida-{}.tmp", std::process::id()));
-    let capture = File::create(&capture_path)?;
+    let capture = open_capture(&capture_path)?;
     let mut command = Command::new(std::env::current_exe()?);
     command.args(args).env(CHILD_ENV, "1").stdout(capture);
     // O stderr é retido para sair depois do stdout, na ordem em que o comando os escreve. No
@@ -56,7 +56,7 @@ fn run_child(args: &[String]) -> Result<i32> {
     let errors_path = capture_path.with_extension("err.tmp");
     let interactive = io::stdin().is_terminal() && io::stderr().is_terminal();
     if !interactive {
-        command.stderr(File::create(&errors_path)?);
+        command.stderr(open_capture(&errors_path)?);
     }
     let status = command.status()?;
     let bytes = fs::read(&capture_path)?;
@@ -67,6 +67,24 @@ fn run_child(args: &[String]) -> Result<i32> {
     }
     emitted?;
     Ok(status.code().unwrap_or(1))
+}
+
+/// Prova que o arquivo recebe conteúdo antes de reter a saída nele: sem isso, o erro do filho
+/// sumiria junto com o arquivo que não recebe nada.
+fn open_capture(path: &Path) -> io::Result<File> {
+    let mut file = File::create(path)?;
+    let proven = file
+        .write_all(b"\n")
+        .and_then(|()| file.set_len(0))
+        .and_then(|()| file.rewind());
+    match proven {
+        Ok(()) => Ok(file),
+        Err(error) => {
+            // O erro a relatar é o da prova.
+            let _ = fs::remove_file(path);
+            Err(error)
+        }
+    }
 }
 
 /// Copia o stderr retido do filho, sem alterar os bytes, e remove o arquivo.

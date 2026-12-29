@@ -84,7 +84,7 @@ pub(crate) fn create(harness: &Harness, spec: &NewReport, summary: &str) -> Resu
     }
     let content = prefilled(harness, spec, &summary, created_at)?;
     fs::create_dir_all(&spec.dir)?;
-    fs::write(&path, &content)?;
+    crate::safe_write::write(&path, &content)?;
     print_pending_sections(&shown, &content);
     Outcome::new(format!(
         "preencher as seções e rodar {} {shown}",

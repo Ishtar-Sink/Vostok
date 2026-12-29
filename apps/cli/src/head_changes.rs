@@ -197,7 +197,40 @@ fn candidates(repo: &Repo, base: &str) -> Result<Vec<(String, ChangeAction, bool
     paths.extend(
         nul_records(&output)
             .filter_map(|path| repo.to_root(&path))
+            .filter(|path| !crate::safe_write::is_temp_path(path))
             .map(|path| (path, ChangeAction::Created, false)),
     );
     Ok(paths)
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use std::fs;
+    use std::process::Command;
+
+    use super::*;
+
+    fn run_git(root: &Path, args: &[&str]) {
+        let status = Command::new("git")
+            .args(["-c", "user.name=t", "-c", "user.email=t@t"])
+            .args(args)
+            .current_dir(root)
+            .status()
+            .unwrap();
+        assert!(status.success(), "{args:?}");
+    }
+
+    #[test]
+    fn rf05_sobra_fora_dos_arquivos_da_tarefa() {
+        let dir = tempfile::tempdir().unwrap();
+        fs::write(dir.path().join("a.txt"), "a").unwrap();
+        run_git(dir.path(), &["init", "-q"]);
+        run_git(dir.path(), &["add", "a.txt"]);
+        run_git(dir.path(), &["commit", "-qm", "a"]);
+        fs::write(dir.path().join(".a.txt.1-0.tmp"), "sobra").unwrap();
+        fs::write(dir.path().join("novo.txt"), "novo").unwrap();
+        let found = candidates(&repo(dir.path()).unwrap(), "HEAD").unwrap();
+        let names: Vec<&str> = found.iter().map(|(path, ..)| path.as_str()).collect();
+        assert_eq!(names, ["novo.txt"]);
+    }
 }

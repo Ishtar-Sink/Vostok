@@ -72,7 +72,7 @@ fn save(harness: &Harness, spec: &str, stored: &Stored) -> Result<()> {
             .with_context(|| format!("não foi possível criar {}", dir.display()))?;
     }
     let text = format!("{}\n", serde_json::to_string_pretty(&value)?);
-    fs::write(&path, text).with_context(|| format!("não foi possível gravar {}", path.display()))
+    crate::safe_write::write(&path, text)
 }
 
 fn strings(value: &Value) -> Option<Vec<String>> {

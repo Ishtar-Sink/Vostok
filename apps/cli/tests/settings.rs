@@ -2159,3 +2159,25 @@ fn loops_catalog_write_refuses_brake_below_two_and_negative_limit() {
     );
     assert_eq!(config(&harness, "loops.yml"), before);
 }
+
+#[cfg(unix)]
+#[test]
+fn rf02_configuracao_so_de_leitura_cita_o_arquivo() {
+    use std::os::unix::fs::PermissionsExt;
+    let (_project, harness) = project();
+    let current = snapshot(&harness);
+    let before = config(&harness, TASKS);
+    let locked = fs::Permissions::from_mode(0o444);
+    fs::set_permissions(harness.config_file(TASKS), locked).unwrap();
+    let change = [("tasks.persist_max_mb", SettingValue::Int(20))];
+    let result = write_evidence_settings(&harness, &request(&current, &change));
+    let Err(SettingsError::Io(error)) = result else {
+        panic!("esperava Io, veio {result:?}");
+    };
+    let message = format!("{error:#}");
+    assert!(
+        message.contains("não foi possível gravar") && message.contains(TASKS),
+        "{message}"
+    );
+    assert_eq!(config(&harness, TASKS), before);
+}

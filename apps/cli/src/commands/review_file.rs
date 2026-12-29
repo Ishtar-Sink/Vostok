@@ -5,7 +5,7 @@
 use std::fs;
 use std::path::Path;
 
-use anyhow::{Context, Result};
+use anyhow::Result;
 
 use super::evidence_marks::Marks;
 use super::oracle::standing::Demand;
@@ -13,7 +13,7 @@ use super::quick::{aval::require_autonomy, task_ref};
 use super::shown_version;
 use super::task::{
     escape_pipes, is_evidence_id, is_task_folder, is_valid_evidence_name, read, record_cells,
-    task_id_of, utc_now, write, ReviewOrigin, Tasks, REMOVED_ID, REVIEWS_FILE,
+    task_id_of, utc_now, ReviewOrigin, Tasks, REMOVED_ID, REVIEWS_FILE,
 };
 
 const REVIEWS_HEADER: &str =
@@ -79,10 +79,7 @@ pub(crate) fn write_reviews(task_dir: &Path, records: &[ReviewRecord]) -> Result
             escape_pipes(&record.marks)
         ));
     }
-    let temporary = task_dir.join(format!("{REVIEWS_FILE}.tmp"));
-    write(&temporary, &text)?;
-    fs::rename(&temporary, task_dir.join(REVIEWS_FILE))
-        .with_context(|| format!("não foi possível gravar {REVIEWS_FILE}"))
+    crate::safe_write::write(&task_dir.join(REVIEWS_FILE), text)
 }
 
 fn is_review_hash(text: &str) -> bool {

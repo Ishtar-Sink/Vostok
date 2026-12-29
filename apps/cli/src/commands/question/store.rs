@@ -182,18 +182,14 @@ impl QuestionFile {
         self.questions.iter_mut().find(|question| question.id == id)
     }
 
-    /// Grava num arquivo temporário e renomeia, para nunca deixar o arquivo pela metade.
+    /// Grava o arquivo inteiro ou o deixa como estava.
     pub fn save(&self, harness: &Harness) -> Result<()> {
         let path = file_path(harness, &self.scope)?;
         if let Some(folder) = path.parent() {
             fs::create_dir_all(folder)
                 .with_context(|| format!("não foi possível criar {}", folder.display()))?;
         }
-        let temporary = path.with_extension("yml.tmp");
-        fs::write(&temporary, yaml::emit(&self.to_value()))
-            .with_context(|| format!("não foi possível gravar {}", temporary.display()))?;
-        fs::rename(&temporary, &path)
-            .with_context(|| format!("não foi possível gravar {}", path.display()))
+        crate::safe_write::write(&path, yaml::emit(&self.to_value()))
     }
 
     fn to_value(&self) -> Value {

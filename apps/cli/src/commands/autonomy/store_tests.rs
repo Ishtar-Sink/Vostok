@@ -359,3 +359,25 @@ fn save_all_waits_for_the_lock_and_gives_up() {
     );
     assert_eq!(read(&path), before);
 }
+
+#[cfg(unix)]
+#[test]
+fn commit_mantem_o_link_e_a_permissao() {
+    use std::os::unix::fs::{symlink, PermissionsExt};
+    let dir = TempDir::new().unwrap();
+    let dest = dir.path().join("real.yml");
+    put(&dest, "antes\n");
+    fs::set_permissions(&dest, fs::Permissions::from_mode(0o600)).unwrap();
+    let link = dir.path().join("a.yml");
+    symlink("real.yml", &link).unwrap();
+    let pending = [Pending {
+        path: link.clone(),
+        original: "antes\n".into(),
+        updated: "depois\n".into(),
+    }];
+    commit_with(&pending, |from, to| fs::rename(from, to)).unwrap();
+    assert!(fs::symlink_metadata(&link).unwrap().is_symlink());
+    assert_eq!(read(&dest), "depois\n");
+    let mode = fs::metadata(&dest).unwrap().permissions().mode() & 0o7777;
+    assert_eq!(mode, 0o600);
+}

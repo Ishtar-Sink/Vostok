@@ -963,6 +963,46 @@ fn persist_refuses_foreign_files_and_unfinished_tasks() {
     assert!(refused.contains("status 'in_progress'"), "{refused}");
 }
 
+#[cfg(unix)]
+#[test]
+fn rf02_persist_impedido_mantem_o_guia() {
+    let project = validated_task("a\n");
+    task(&project, &["persist", "--reviewed", "tela.png=agente"])
+        .assert()
+        .success();
+    fill_trechos(&project);
+    let before = guide(&project);
+    // O sinal ignorado é herdado, e toda escrita devolve erro em vez de encerrar o processo.
+    let output = std::process::Command::new("sh")
+        .args(["-c", "trap '' XFSZ; ulimit -f 0; exec \"$0\" \"$@\""])
+        .arg(env!("CARGO_BIN_EXE_vostok"))
+        .args(["task", "persist", "SPEC-001", "TASK-01"])
+        .current_dir(project.root())
+        .env("PWD", project.root())
+        .output()
+        .unwrap();
+    assert!(!output.status.success());
+    assert_eq!(guide(&project), before);
+}
+
+#[test]
+fn rf05_persist_ignora_a_sobra() {
+    let project = validated_task("a\n");
+    task(&project, &["persist"]).assert().success();
+    let leftovers = [".saida.txt.1-0.tmp", "baseline/.01.out.1-0.tmp"];
+    for name in leftovers {
+        write(&project, &format!("{PERSIST_DIR}/{name}"), "sobra");
+    }
+    task(&project, &["persist"]).assert().success();
+    for name in leftovers {
+        assert!(
+            !exists(&project, &format!("{PERSIST_DIR}/{name}")),
+            "{name}"
+        );
+    }
+    assert!(exists(&project, &format!("{PERSIST_DIR}/saida.txt")));
+}
+
 #[test]
 fn persist_is_refused_when_disabled() {
     let project = validated_task("a\n");

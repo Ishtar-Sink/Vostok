@@ -6165,13 +6165,11 @@ impl Tasks {
         if !acceptances.is_empty() {
             let mut accepted = fs::read_to_string(dir.join(ACCEPTED_FILE)).unwrap_or_default();
             for item in &acceptances {
-                fs::copy(
-                    dir.join(diff_name(item.number)),
-                    dir.join(accepted_diff_name(item.number)),
-                )?;
+                let diff = fs::read(dir.join(diff_name(item.number)))?;
+                crate::safe_write::write(&dir.join(accepted_diff_name(item.number)), diff)?;
                 accepted.push_str(&item.line);
             }
-            fs::write(dir.join(ACCEPTED_FILE), accepted)?;
+            crate::safe_write::write(&dir.join(ACCEPTED_FILE), accepted)?;
             let numbers: Vec<String> = acceptances
                 .iter()
                 .map(|item| item.number.to_string())
@@ -6308,12 +6306,16 @@ impl Tasks {
 
         let readme_path = target.join(&settings.readme);
         let previous = fs::read_to_string(&readme_path).unwrap_or_default();
+        let guide =
+            self.persist_guide(spec, task, &file, &evidences, &copies, &reviews, &previous)?;
         if target.exists() {
             let mut allowed: HashSet<String> = files.iter().cloned().collect();
             allowed.insert(settings.readme.clone());
-            let foreign: Vec<String> = relative_files(&target, &target)?
-                .into_iter()
-                .filter(|name| !allowed.contains(name))
+            let existing = relative_files(&target, &target)?;
+            let foreign: Vec<&str> = existing
+                .iter()
+                .filter(|name| !allowed.contains(*name) && !crate::safe_write::is_temp_path(name))
+                .map(String::as_str)
                 .collect();
             if !foreign.is_empty() {
                 bail!(
@@ -6322,7 +6324,7 @@ impl Tasks {
                     foreign.join("\n- ")
                 );
             }
-            fs::remove_dir_all(&target)?;
+            crate::safe_write::remove_all_but(&target, &existing, &settings.readme)?;
         }
         fs::create_dir_all(&target)?;
         let mut copied = 0;
@@ -6340,9 +6342,7 @@ impl Tasks {
             copied += 1;
         }
 
-        let guide =
-            self.persist_guide(spec, task, &file, &evidences, &copies, &reviews, &previous)?;
-        fs::write(&readme_path, &guide)?;
+        crate::safe_write::write(&readme_path, &guide)?;
 
         let skipped = copies.len() - copied;
         println!(
@@ -7170,7 +7170,7 @@ pub(super) fn read(path: &Path) -> Result<String> {
 }
 
 pub(crate) fn write(path: &Path, content: &str) -> Result<()> {
-    fs::write(path, content).with_context(|| format!("não foi possível gravar {}", path.display()))
+    crate::safe_write::write(path, content)
 }
 
 pub(crate) fn task_id_of(file: &Path) -> String {
@@ -7584,8 +7584,7 @@ impl<'a> TaskDoc<'a> {
         if has_all_sections || has_data_row {
             return Ok(false);
         }
-        fs::write(&path, template)
-            .with_context(|| format!("não foi possível gravar {}", path.display()))?;
+        crate::safe_write::write(&path, template)?;
         Ok(true)
     }
 

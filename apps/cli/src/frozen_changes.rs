@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 use std::fs;
 use std::path::Path;
 
-use anyhow::{Context, Result};
+use anyhow::Result;
 use serde_json::{json, Value};
 
 use crate::changes;
@@ -23,11 +23,10 @@ pub(crate) fn write(harness: &Harness, ids: (&str, &str), folder: &Path) -> Resu
         merge(&harness.path("root")?, &mut report, &previous)?;
     }
     report["frozen"] = json!(true);
-    fs::write(
+    crate::safe_write::write(
         &path,
         format!("{}\n", serde_json::to_string_pretty(&report)?),
     )
-    .with_context(|| format!("não foi possível gravar {}", path.display()))
 }
 
 /// O registro anterior com arquivos; o ausente e o ilegível são regravados, como na primeira conclusão.

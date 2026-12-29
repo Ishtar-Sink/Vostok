@@ -17,13 +17,13 @@ use crate::commands::review::finding_cells;
 use crate::commands::task::{evidence_review_states, ReviewState};
 use crate::commands::task_documents;
 use crate::harness::Harness;
-use crate::models;
 use crate::settings::{
     read_all_settings, read_evidence_settings, CatalogReading, SettingsSnapshot,
 };
 use crate::support::{
     config_get, frontmatter_get, frontmatter_lines, markdown_table_rows, sha256_hex, yaml_unescape,
 };
+use crate::{models, safe_write::is_not_temp};
 
 /// Os únicos HTML que abrem na tela, e sem a origem do painel (RF-56).
 const FINAL_DOCUMENTS: &[&str] = &["executivo.html", "tecnico.html", "evidencias.html"];
@@ -273,7 +273,7 @@ fn sorted_names(mut names: Vec<String>) -> Vec<String> {
 fn folder_entries(dir: &Path, project: &Path) -> std::io::Result<(Vec<String>, Vec<String>)> {
     let mut folders = Vec::new();
     let mut files = Vec::new();
-    for entry in fs::read_dir(dir)?.flatten() {
+    for entry in fs::read_dir(dir)?.flatten().filter(is_not_temp) {
         // Nome fora de UTF-8 não poderia ser pedido de volta nem gravado como caminho.
         let Ok(name) = entry.file_name().into_string() else {
             continue;

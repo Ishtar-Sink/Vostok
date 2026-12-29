@@ -36,8 +36,7 @@ pub(crate) fn deliver(args: &BrandArgs, harness: &Harness, brand: &Brand) -> Res
         let current = version_of(&shown_content(harness, brand)?);
         require(&current, args.version.as_deref(), &show_command(args))?;
     }
-    fs::write(&brand.path, &brand.next)
-        .with_context(|| format!("não foi possível gravar {}", brand.path.display()))?;
+    crate::safe_write::write(&brand.path, &brand.next)?;
     print_report(brand);
     println!("Identidade gravada em vostok/config/documents.yml");
     Ok(())

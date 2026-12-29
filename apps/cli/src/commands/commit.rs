@@ -610,11 +610,7 @@ impl Repo {
             fs::create_dir_all(parent)
                 .with_context(|| format!("não foi possível criar {}", parent.display()))?;
         }
-        let temporary = self.ack.with_extension("tmp");
-        fs::write(&temporary, self.snapshot()?)
-            .with_context(|| format!("não foi possível gravar {}", temporary.display()))?;
-        fs::rename(&temporary, &self.ack)
-            .with_context(|| format!("não foi possível gravar {}", self.ack.display()))
+        crate::safe_write::write(&self.ack, self.snapshot()?)
     }
 }
 

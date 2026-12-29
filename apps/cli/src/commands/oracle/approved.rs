@@ -193,8 +193,7 @@ fn store(tasks: &Tasks, file: &Path) -> Result<()> {
         fs::create_dir_all(folder)
             .with_context(|| format!("não foi possível criar {}", folder.display()))?;
     }
-    fs::write(&path, &text)
-        .with_context(|| format!("não foi possível gravar {}", path.display()))?;
+    crate::safe_write::write(&path, &text)?;
     TaskDoc::at(file).put(HASH_FIELD, &sha256_hex(text.as_bytes()))
 }
 

@@ -36,8 +36,7 @@ pub(crate) fn swap_factory_values(harness: &Harness) -> Result<Vec<String>> {
         .with_context(|| format!("não foi possível ler {}", path.display()))?;
     let (swapped, lines) = swap_in(&content);
     if !lines.is_empty() {
-        fs::write(&path, swapped)
-            .with_context(|| format!("não foi possível gravar {}", path.display()))?;
+        crate::safe_write::write(&path, swapped)?;
     }
     Ok(lines)
 }

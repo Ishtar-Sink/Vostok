@@ -124,7 +124,7 @@ fn with_context(draft: &str, context: &str) -> String {
 
 fn write_draft(file: &Path, id: &str, context: &str) -> Result<String> {
     let draft = fs::read_to_string(file)?;
-    fs::write(file, with_context(&draft, context))?;
+    crate::safe_write::write(file, with_context(&draft, context))?;
     spec::frontmatter_put(file, "promoted_from", id)?;
     frontmatter_get(file, "id")
 }
@@ -166,7 +166,7 @@ impl Before {
         fs::remove_file(draft)?;
         config_set(&self.sequences, SEQUENCE, &self.sequence)?;
         for (path, content) in &self.files {
-            fs::write(path, content)?;
+            crate::safe_write::write(path, content)?;
         }
         Ok(())
     }

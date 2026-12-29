@@ -340,7 +340,7 @@ pub fn dirty_files(root: &Path) -> Result<Vec<(String, String)>> {
     let mut files: Vec<(String, String)> = nul_records(&output)
         .filter_map(|record| record.get(3..).map(str::to_string))
         .filter_map(|path| repo.to_root(&path))
-        .filter(|path| !harness_work(path))
+        .filter(|path| !harness_work(path) && !crate::safe_write::is_temp_path(path))
         .map(|path| {
             let hash = content_hash(root, &path);
             (path, hash)

@@ -170,8 +170,7 @@ fn add_context_entry(harness: &Harness, name: &str) -> Result<()> {
     } else {
         format!("{content}\n# Regras e arquivos carregados por cada skill (`vostok context load --skill <nome>`).\nskills:\n{entry}\n")
     };
-    fs::write(&path, updated)
-        .with_context(|| format!("não foi possível gravar {}", path.display()))?;
+    crate::safe_write::write(&path, updated)?;
     println!("Mapa de contexto atualizado: {}", path.display());
     Ok(())
 }
@@ -534,8 +533,7 @@ pub fn update_catalog(
             out.push(&row);
         }
     }
-    fs::write(&catalog, join_lines(&out))
-        .with_context(|| format!("não foi possível gravar {}", catalog.display()))?;
+    crate::safe_write::write_if_changed(&catalog, join_lines(&out))?;
     Ok(catalog)
 }
 
@@ -573,7 +571,7 @@ fn write_new(path: &Path, content: &str) -> Result<()> {
         fs::create_dir_all(parent)
             .with_context(|| format!("não foi possível criar {}", parent.display()))?;
     }
-    fs::write(path, content).with_context(|| format!("não foi possível gravar {}", path.display()))
+    crate::safe_write::write_if_changed(path, content)
 }
 
 /// Linhas de um arquivo, sem a quebra do fim.

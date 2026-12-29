@@ -183,7 +183,7 @@ fn write_persona(harness: &Harness, name: &str, content: &str) -> Result<()> {
     fs::create_dir_all(&dir)
         .with_context(|| format!("não foi possível criar {}", dir.display()))?;
     let path = dir.join(format!("{name}.md"));
-    fs::write(&path, content).with_context(|| format!("não foi possível gravar {}", path.display()))
+    crate::safe_write::write(&path, content)
 }
 
 fn finalize(harness: &Harness, name: &str) -> Result<()> {

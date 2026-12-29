@@ -358,7 +358,7 @@ pub(crate) fn create_new(specs: &Specs, title: String) -> Result<PathBuf> {
             ("SPEC_TITLE", title),
         ]),
     );
-    fs::write(&target, content)?;
+    crate::safe_write::write(&target, content)?;
 
     config_set(&sequences, "specs", &(number + 1).to_string())?;
     println!("{spec_id} criada em {}", target.display());
@@ -541,7 +541,7 @@ fn create_refined(specs: &Specs, spec_id: &str, kind: &str) -> Result<()> {
             ("ADJUSTMENT_HISTORY", read_trimmed(&history)?),
         ]),
     );
-    fs::write(&target, refined)?;
+    crate::safe_write::write(&target, refined)?;
     println!(
         "Spec refinada {spec_id} ({kind}) criada em {}",
         target.display()
@@ -1338,7 +1338,7 @@ fn record_adjustment(specs: &Specs, file: &Path, origin: &str, summary: &str) ->
         eprintln!("seção ausente: '## {heading}'; nenhum ajuste registrado");
         std::process::exit(1);
     };
-    fs::write(file, updated)?;
+    crate::safe_write::write(file, updated)?;
     frontmatter_put(file, "adjustments", &count.to_string())?;
     frontmatter_put(file, "adjusted_at", &now)?;
     frontmatter_put(file, "updated_at", &now)?;
@@ -1427,7 +1427,7 @@ pub(crate) fn frontmatter_put(path: &Path, key: &str, value: &str) -> Result<()>
     if !found {
         bail!("Front-matter não encontrado em {}", path.display());
     }
-    fs::write(path, out)?;
+    crate::safe_write::write(path, out)?;
     Ok(())
 }
 
@@ -1807,7 +1807,7 @@ fn rewrite_front_matter(file: &Path, edit: impl FnOnce(&mut Vec<String>)) -> Res
         out.push('\n');
     }
     raw[closing..].iter().for_each(|line| out.push_str(line));
-    fs::write(file, out)?;
+    crate::safe_write::write(file, out)?;
     Ok(())
 }
 

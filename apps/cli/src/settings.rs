@@ -1389,30 +1389,23 @@ fn render_effects(content: &str, enabled: &[String]) -> String {
     rendered
 }
 
-fn tmp_path(path: &Path) -> PathBuf {
-    let mut name = path.file_name().unwrap_or_default().to_os_string();
-    name.push(".tmp");
-    path.with_file_name(name)
-}
-
 /// Grava cada arquivo num `.tmp` e só depois renomeia; numa falha, restaura os já renomeados.
 fn commit_files(writes: &[(&ConfigFile, String)]) -> Result<(), SettingsError> {
-    for (file, content) in writes {
-        if let Err(error) = fs::write(tmp_path(&file.path), content) {
-            for (file, _) in writes {
-                let _ = fs::remove_file(tmp_path(&file.path));
-            }
-            return Err(error.into());
-        }
-    }
-    for (index, (file, _)) in writes.iter().enumerate() {
-        if let Err(error) = fs::rename(tmp_path(&file.path), &file.path) {
+    let cant_write = |path: &Path| format!("não foi possível gravar {}", path.display());
+    let staged = writes
+        .iter()
+        .map(|(file, content)| {
+            crate::safe_write::stage(&file.path, content.as_bytes())
+                .with_context(|| cant_write(&file.path))
+        })
+        .collect::<anyhow::Result<Vec<_>>>()?;
+    for (index, (ready, (file, _))) in staged.iter().zip(writes).enumerate() {
+        if let Err(error) = fs::rename(&ready.temp, &ready.dest) {
             for (renamed, _) in &writes[..index] {
-                let _ = fs::write(&renamed.path, &renamed.content);
+                // O erro a relatar é o da troca; a volta é melhor esforço.
+                let _ = crate::safe_write::write(&renamed.path, &renamed.content);
             }
-            for (pending, _) in &writes[index..] {
-                let _ = fs::remove_file(tmp_path(&pending.path));
-            }
+            let error = anyhow::Error::new(error).context(cant_write(&file.path));
             return Err(error.into());
         }
     }

@@ -3,7 +3,7 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use anyhow::{Context, Result};
+use anyhow::Result;
 
 use crate::harness::Harness;
 use crate::manifest;
@@ -309,7 +309,7 @@ fn ensure_list_items(
 }
 
 fn write(path: &Path, content: &[u8]) -> Result<()> {
-    fs::write(path, content).with_context(|| format!("não foi possível gravar {}", path.display()))
+    crate::safe_write::write(path, content)
 }
 
 #[cfg(test)]

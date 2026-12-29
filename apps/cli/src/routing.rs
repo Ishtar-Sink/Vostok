@@ -286,7 +286,15 @@ pub fn keep_local(path: &Path) -> Result<PathBuf> {
     let mut local = path.as_os_str().to_owned();
     local.push(LOCAL_SUFFIX);
     let local = PathBuf::from(local);
-    fs::copy(path, &local)
+    fs::read(path)
+        .map_err(anyhow::Error::from)
+        .and_then(|content| crate::safe_write::write(&local, content))
+        .and_then(|()| {
+            Ok(fs::set_permissions(
+                &local,
+                fs::metadata(path)?.permissions(),
+            )?)
+        })
         .with_context(|| format!("não foi possível guardar {}", local.display()))?;
     Ok(local)
 }
@@ -372,5 +380,25 @@ fn write(path: &Path, content: &str) -> Result<()> {
         fs::create_dir_all(parent)
             .with_context(|| format!("não foi possível criar {}", parent.display()))?;
     }
-    fs::write(path, content).with_context(|| format!("não foi possível gravar {}", path.display()))
+    crate::safe_write::write(path, content)
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use std::fs;
+    use std::os::unix::fs::PermissionsExt;
+
+    use super::keep_local;
+
+    #[test]
+    fn copia_local_mantem_a_permissao() {
+        let dir = tempfile::tempdir().unwrap();
+        let original = dir.path().join("AGENTS.md");
+        fs::write(&original, "meu").unwrap();
+        fs::set_permissions(&original, fs::Permissions::from_mode(0o600)).unwrap();
+        let local = keep_local(&original).unwrap();
+        assert_eq!(fs::read_to_string(&local).unwrap(), "meu");
+        let mode = fs::metadata(&local).unwrap().permissions().mode() & 0o7777;
+        assert_eq!(mode, 0o600);
+    }
 }

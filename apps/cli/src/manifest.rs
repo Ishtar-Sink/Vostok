@@ -68,8 +68,7 @@ impl Manifest {
         if fs::read_to_string(&path).is_ok_and(|current| current == content) {
             return Ok(false);
         }
-        fs::write(&path, content)
-            .with_context(|| format!("não foi possível gravar {}", path.display()))?;
+        crate::safe_write::write(&path, content)?;
         Ok(true)
     }
 

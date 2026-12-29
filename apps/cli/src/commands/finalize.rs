@@ -1864,8 +1864,7 @@ impl Finalization {
             }
         }
         fs::create_dir_all(self.content_dir()?)?;
-        fs::write(&file, content)
-            .with_context(|| format!("não foi possível gravar {}", file.display()))?;
+        crate::safe_write::write(&file, content)?;
         println!(
             "Conteúdo de {} criado em {}: {blocks} bloco(s) de evidência.",
             self.id,
@@ -4184,7 +4183,7 @@ fn frontmatter_put(path: &Path, key: &str, value: &str) -> Result<()> {
     lines.insert(closing, format!("{key}: {value}"));
     let mut out = lines.join("\n");
     out.push('\n');
-    fs::write(path, out)?;
+    crate::safe_write::write(path, out)?;
     Ok(())
 }
 

@@ -2,7 +2,7 @@
 
 use std::fs;
 
-use anyhow::{Context, Result};
+use anyhow::Result;
 
 use super::context::{is_blank_or_comment, is_map_item, map_item};
 use super::rules_budget::{
@@ -44,8 +44,7 @@ pub(crate) fn drop_required_items(harness: &Harness) -> Result<ListChanges> {
     let Some(cleanup) = drop_covered_items(&content) else {
         return Ok(ListChanges::default());
     };
-    fs::write(&path, cleanup.content)
-        .with_context(|| format!("não foi possível gravar {}", path.display()))?;
+    crate::safe_write::write(&path, cleanup.content)?;
     Ok(ListChanges {
         added: Vec::new(),
         removed: cleanup.removed,

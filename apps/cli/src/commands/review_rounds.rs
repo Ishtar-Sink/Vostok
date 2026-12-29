@@ -360,7 +360,5 @@ fn save(file: &Path, registry: &Registry) -> Result<()> {
     if let Some(dir) = file.parent() {
         fs::create_dir_all(dir).with_context(write_error)?;
     }
-    let temporary = file.with_extension("yml.tmp");
-    fs::write(&temporary, render(registry)).with_context(write_error)?;
-    fs::rename(&temporary, file).with_context(write_error)
+    crate::safe_write::write(file, render(registry))
 }

@@ -46,8 +46,7 @@ impl ProjectState {
     /// Regrava o `estado.yml` inteiro, nas chaves e na ordem do template.
     pub fn save(&self, harness: &Harness) -> Result<()> {
         let file = project_dir(harness, &self.id).join(STATE_FILE);
-        fs::write(&file, self.render())
-            .with_context(|| format!("não foi possível gravar {}", file.display()))
+        crate::safe_write::write(&file, self.render())
     }
 
     fn render(&self) -> String {

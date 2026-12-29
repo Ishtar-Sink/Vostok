@@ -34,8 +34,7 @@ pub(crate) fn create(f: &Finalization, file: &Path) -> Result<()> {
         evidence_blocks(f)?
     );
     fs::create_dir_all(f.content_dir()?)?;
-    fs::write(file, content)
-        .with_context(|| format!("não foi possível gravar {}", file.display()))?;
+    crate::safe_write::write(file, content)?;
     println!(
         "Finalização leve: {} ({} tarefas). content.md montado pela CLI, sem síntese.",
         f.id,

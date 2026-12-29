@@ -668,7 +668,7 @@ fn write(path: &Path, content: &[u8]) -> Result<()> {
         fs::create_dir_all(parent)
             .with_context(|| format!("não foi possível criar {}", parent.display()))?;
     }
-    fs::write(path, content).with_context(|| format!("não foi possível gravar {}", path.display()))
+    crate::safe_write::write(path, content)
 }
 
 fn remove_file(path: &Path) -> Result<()> {

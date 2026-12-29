@@ -119,8 +119,7 @@ fn save(path: &Path, owner: &str, ideas: &[Idea]) -> Result<()> {
         .enumerate()
         .map(|(index, idea)| idea.row(index + 1))
         .collect();
-    fs::write(path, format!("# Para depois: {owner}\n\n{HEADER}{rows}"))
-        .with_context(|| format!("não foi possível gravar {}", path.display()))
+    crate::safe_write::write(path, format!("# Para depois: {owner}\n\n{HEADER}{rows}"))
 }
 
 /// Arquivos de tarefa de uma pasta, sem a lista de ideias, que fica junto deles.

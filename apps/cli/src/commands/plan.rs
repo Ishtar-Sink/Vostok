@@ -3270,7 +3270,7 @@ fn read(path: &Path) -> Result<String> {
 }
 
 fn write(path: &Path, content: &str) -> Result<()> {
-    fs::write(path, content).with_context(|| format!("não foi possível gravar {}", path.display()))
+    crate::safe_write::write(path, content)
 }
 
 /// Texto da tarefa, nos dois formatos.

@@ -38,7 +38,7 @@ fn write_issue(path: &Path, issue: u64) -> Result<()> {
         )
     })?;
     let updated = format!("{front_matter}\nissue: {issue}{FRONT_MATTER_END}{body}");
-    fs::write(path, updated)?;
+    crate::safe_write::write(path, updated)?;
     Ok(())
 }
 

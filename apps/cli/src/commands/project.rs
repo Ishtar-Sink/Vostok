@@ -648,7 +648,7 @@ fn create(harness: &Harness, title: &str) -> Result<()> {
     fs::create_dir_all(&target)
         .with_context(|| format!("não foi possível criar {}", target.display()))?;
     for (file, content) in rendered {
-        fs::write(target.join(file), content)?;
+        crate::safe_write::write(&target.join(file), content)?;
     }
     advance_sequence(&sequences, sequence.is_some(), number + 1)?;
     println!("{project_id} criado em {}", target.display());
@@ -680,8 +680,7 @@ fn advance_sequence(sequences: &Path, has_key: bool, next: u64) -> Result<()> {
         content.push('\n');
     }
     content.push_str(&format!("{SEQUENCE_KEY}: {next}\n"));
-    fs::write(sequences, content)
-        .with_context(|| format!("não foi possível gravar {}", sequences.display()))
+    crate::safe_write::write(sequences, content)
 }
 
 // --- list e status ---
@@ -1093,7 +1092,7 @@ pub fn append_history(
     if content.ends_with('\n') {
         out.push('\n');
     }
-    fs::write(&path, out).with_context(|| format!("não foi possível gravar {}", path.display()))?;
+    crate::safe_write::write(&path, out)?;
     Ok(number)
 }
 
@@ -1487,7 +1486,7 @@ pub(crate) fn frontmatter_remove(path: &Path, key: &str) -> Result<()> {
         }
         out.push_str(raw);
     }
-    fs::write(path, out).with_context(|| format!("não foi possível gravar {}", path.display()))
+    crate::safe_write::write(path, out)
 }
 
 fn approve(harness: &Harness, project_id: &str, version: Option<&str>) -> Result<()> {
@@ -1534,11 +1533,10 @@ fn approve(harness: &Harness, project_id: &str, version: Option<&str>) -> Result
         frontmatter_put(&path, "parent", project_id)?;
         project_wave::put(&path, item)?;
         let text = read_project_file(&dir, DECOMPOSITION_FILE)?;
-        fs::write(
+        crate::safe_write::write(
             &decomposition_path,
             set_spec_column(&text, &item.id, &spec_id),
-        )
-        .with_context(|| format!("não foi possível gravar {}", decomposition_path.display()))?;
+        )?;
         state.decomposition_hash = Some(decomposition_hash(harness, project_id)?);
         state.save(harness)?;
         println!("{} → {spec_id} criada em {}", item.id, path.display());
@@ -1553,8 +1551,7 @@ fn approve(harness: &Harness, project_id: &str, version: Option<&str>) -> Result
         let body = draft_context(project_id, item, &requirements, &spec_ids);
         let content = fs::read_to_string(path)
             .with_context(|| format!("não foi possível ler {}", path.display()))?;
-        fs::write(path, replace_context(&content, &body))
-            .with_context(|| format!("não foi possível gravar {}", path.display()))?;
+        crate::safe_write::write(path, replace_context(&content, &body))?;
     }
     let pairs: Vec<String> = proposed
         .iter()

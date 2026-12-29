@@ -2090,7 +2090,7 @@ impl Tasks {
             self.save_previous_verification(file)?;
         }
         self.store_structure_hash(file)?;
-        Ok(())
+        crate::commands::manual_gate::remind_missing_before(self, file)
     }
 
     /// Texto da "Verificação" e das evidências de agora: o arquivo de verificação da pasta ou a
@@ -2882,9 +2882,10 @@ impl Tasks {
         if restart {
             return self.restart_task(&file, task, model, fila);
         }
+        crate::commands::manual_gate::stop_without_before(self, &file)?;
         // O status muda antes da coleta, que pode demorar; se a coleta falhar, a tarefa continua
         // no status sem baseline, e o `vostok task baseline` coleta de novo.
-        let status = self.start_status(fila);
+        let (status, place) = self.start_status(fila);
         TaskDoc::at(&file).set("status", status)?;
         let approved_at = TaskDoc::at(&file)
             .get("approved_at")
@@ -2896,7 +2897,6 @@ impl Tasks {
         }
         self.record_step(&file, "início", status, &detail)?;
         TaskDoc::at(&file).store_document_hashes()?;
-        let place = if fila { "na fila" } else { "em execução" };
         println!("Tarefa {task} {place}: status '{status}'. Coletando o baseline:");
         let mode = self.reuse_mode(skip_reuse);
         let (dir, baseline_detail, reused) =
@@ -2911,17 +2911,17 @@ impl Tasks {
     }
 
     /// Status do início: em execução, ou na fila com `--fila`, à espera do `vostok task begin`.
-    fn start_status(&self, fila: bool) -> &str {
+    fn start_status(&self, fila: bool) -> (&str, &'static str) {
         if fila {
-            &self.status.queued
+            (&self.status.queued, "na fila")
         } else {
-            &self.status.in_progress
+            (&self.status.in_progress, "em execução")
         }
     }
 
     /// Recomeça a tarefa desbloqueada: mantém o baseline, os hashes dos documentos e a aprovação.
     fn restart_task(&self, file: &Path, task: &str, model: Option<&str>, fila: bool) -> Result<()> {
-        let status = self.start_status(fila);
+        let (status, place) = self.start_status(fila);
         TaskDoc::at(file).set("status", status)?;
         let mut detail = String::from("baseline mantido");
         if let Some(model) = model {
@@ -2929,9 +2929,8 @@ impl Tasks {
             detail.push_str(&format!("; modelo: {model}"));
         }
         self.record_step(file, "recomeço", status, &detail)?;
-        let place = if fila { "na fila" } else { "em execução" };
         println!("Tarefa {task} recomeçada {place}: status '{status}', com o baseline mantido.");
-        Ok(())
+        crate::commands::manual_gate::remind_missing_before(self, file)
     }
 
     /// Tira da fila a tarefa que começa de fato a ser executada.

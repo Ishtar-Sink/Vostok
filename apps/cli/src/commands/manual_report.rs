@@ -16,6 +16,8 @@ use super::review_hash::{ContentState, ReviewHashes};
 use super::task::{evidence_id, is_valid_evidence_name, EvidenceEntry, Tasks};
 
 const UNMARKED: &str = "sem marca";
+const BEFORE_TOO_LATE: &str =
+    "Antes (a tarefa já começou sem este resultado; falta o motivo de não haver o antes):";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum CaseResult {
@@ -46,6 +48,8 @@ struct Standing {
     progress: Progress,
     attachments: Vec<Listed>,
     notice: Option<String>,
+    /// O andamento não pôde ser lido; `notice` traz o erro.
+    unreadable: bool,
 }
 
 impl Standing {
@@ -57,6 +61,7 @@ impl Standing {
             progress: Progress::default(),
             attachments: Vec::new(),
             notice: Some(notice),
+            unreadable: true,
         }
     }
 
@@ -68,14 +73,34 @@ impl Standing {
 
 /// Caso como a impressão mostra.
 pub(crate) struct CaseView {
-    id: String,
-    name: String,
-    title: String,
+    pub(crate) id: String,
+    pub(crate) name: String,
+    pub(crate) title: String,
     request: String,
     objective: String,
     fails_if: String,
-    script: ManualCase,
+    pub(crate) script: ManualCase,
     standing: Standing,
+    /// A tarefa já começou: não dá mais para testar o antes.
+    started: bool,
+}
+
+impl CaseView {
+    /// Falta o resultado de antes, sem motivo para ele não existir; no ilegível, não dá para saber.
+    pub(crate) fn asks_before(&self) -> bool {
+        let before = &self.standing.progress.before;
+        self.standing.result == CaseResult::Missing && before.is_pending(self.script.before.len())
+    }
+
+    pub(crate) fn unreadable(&self) -> Option<&str> {
+        let notice = self.standing.notice.as_deref();
+        notice.filter(|_| self.standing.unreadable)
+    }
+
+    pub(crate) fn notice(&self) -> Option<&str> {
+        let notice = self.standing.notice.as_deref();
+        notice.filter(|_| !self.standing.unreadable)
+    }
 }
 
 /// Quantos casos da tarefa estão em cada resultado.
@@ -125,6 +150,7 @@ struct Scene<'t> {
     dir: PathBuf,
     reviews: Vec<ReviewRecord>,
     demand: Demand,
+    started: bool,
 }
 
 /// Casos de teste manual da tarefa, na ordem de "Evidências".
@@ -134,6 +160,7 @@ pub(crate) fn cases(tasks: &Tasks, file: &Path) -> Result<Vec<CaseView>> {
         dir: tasks.evidence_dir(file)?,
         reviews: tasks.reviews(file, &content)?,
         demand: Demand::of(tasks, file)?,
+        started: tasks.rehearsal_started(file)?,
         section: tasks.subsection(&content, "evidence_subsection")?,
         tasks,
         content,
@@ -165,6 +192,7 @@ fn view_of(scene: &Scene, id: String, entry: &EvidenceEntry) -> CaseView {
         // um caso ilegível não pode esconder os outros
         standing: standing_of(scene, entry, manual_case::has_script(&lines))
             .unwrap_or_else(|error| Standing::unknown(format!("{error:#}"))),
+        started: scene.started,
     }
 }
 
@@ -199,6 +227,7 @@ fn standing_of(scene: &Scene, entry: &EvidenceEntry, has_script: bool) -> Result
         attachments: case.attachments(&loaded.progress),
         progress: loaded.progress,
         notice: loaded.discarded.map(str::to_string),
+        unreadable: false,
     })
 }
 
@@ -296,11 +325,10 @@ fn before_section(case: &CaseView) -> Vec<String> {
         let reason = format!("sem comparação possível: {}", before.missing_reason);
         return sentence("Antes", &reason);
     }
-    let pending = standing.result == CaseResult::Missing && before.is_pending(items.len());
-    let title = if pending {
-        "Antes (falta registrar):"
-    } else {
-        "Antes:"
+    let title = match (case.asks_before(), case.started) {
+        (true, true) => BEFORE_TOO_LATE,
+        (true, false) => "Antes (falta registrar):",
+        (false, _) => "Antes:",
     };
     listed(title, marked(case, MarkList::Before, items))
 }

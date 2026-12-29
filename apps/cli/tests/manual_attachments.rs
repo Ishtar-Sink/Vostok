@@ -7,8 +7,9 @@ use std::io::{self, Read};
 use std::path::{Path, PathBuf};
 use std::thread;
 
-use common::closing::{add, project, start, PASSING};
+use common::closing::{add, project, PASSING};
 use common::detail_fixture::{run, task_file, write_file};
+use common::manual_fixture::start_without_comparison;
 use common::Project;
 use vostok::commands::evidence_fields::evidence_lines;
 use vostok::commands::evidence_marks::Marks;
@@ -39,7 +40,7 @@ fn reviewing(evidence: &str) -> Project {
         &format!("{TASK_DIR}/verificacao.md"),
         &format!("### Baseline\n\n- `cat valor.txt`\n\n### Verificação\n\n{PASSING}\n\n### Evidências\n\n{evidence}\n"),
     );
-    start(&p, "TASK-01");
+    start_without_comparison(&p);
     review(&p, &[]);
     p
 }

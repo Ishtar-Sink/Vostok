@@ -34,9 +34,48 @@ pub fn written(kinds: &str, evidences: &[&str]) -> Project {
 /// TASK-01 em execução, com as evidências já pedidas.
 pub fn running(kinds: &str, evidences: &[&str]) -> Project {
     let p = written(kinds, evidences);
-    closing::start(&p, TASK);
+    start_without_comparison(&p);
     decide(&p, &[]);
     p
+}
+
+/// Inicia a TASK-01 com o motivo de não haver o antes e apaga o andamento, para os casos ficarem sem
+/// nada gravado.
+pub fn start_without_comparison(p: &Project) {
+    case(p, "protecao.png")
+        .update(|progress| {
+            progress.before.missing_reason = "sem comparação".to_string();
+            Ok(())
+        })
+        .unwrap();
+    closing::start(p, TASK);
+    std::fs::remove_dir_all(manual_dir(p)).unwrap();
+}
+
+fn manual_dir(p: &Project) -> PathBuf {
+    p.root().join(TASK_DIR).join("evidencias/manual")
+}
+
+/// Acrescenta a evidência no fim da `verificacao.md` da TASK-01.
+pub fn append(p: &Project, evidence: &str) {
+    let text = task_file(p, TASK, "verificacao.md");
+    let text = format!("{text}{evidence}\n");
+    write_file(p, &format!("{TASK_DIR}/verificacao.md"), &text);
+}
+
+#[track_caller]
+pub fn replace(p: &Project, from: &str, to: &str) {
+    let text = task_file(p, TASK, "verificacao.md");
+    let changed = text.replace(from, to);
+    assert_ne!(text, changed, "{from:?} não está na verificacao.md");
+    write_file(p, &format!("{TASK_DIR}/verificacao.md"), &changed);
+}
+
+/// Deixa ilegível o andamento do caso.
+pub fn broken(p: &Project, name: &str) {
+    let dir = manual_dir(p).join(name);
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("andamento.yml"), "marks: 3\n").unwrap();
 }
 
 /// Código, saída padrão e saída de erro do `vostok task manual` da TASK-01.

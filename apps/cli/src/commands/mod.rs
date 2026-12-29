@@ -34,6 +34,7 @@ pub mod loops;
 pub mod manual_attachment;
 pub mod manual_case;
 pub mod manual_command;
+pub(crate) mod manual_gate;
 pub mod manual_progress;
 pub mod manual_report;
 pub mod memory;

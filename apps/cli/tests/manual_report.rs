@@ -25,7 +25,7 @@ Passos:
 1. Abrir o aplicativo.
 2. Tentar conectar a ferramenta.
 
-Antes (falta registrar):
+Antes (a tarefa já começou sem este resultado; falta o motivo de não haver o antes):
 A1. A ferramenta se conecta. [sem marca]
 A2. O aplicativo abre. [sem marca]
 

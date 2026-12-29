@@ -378,7 +378,7 @@ fn review_json(outcome: &ReviewOutcome) -> String {
     let status = match record.mark {
         ReviewMark::Accepted => "conferida",
         ReviewMark::Rejected => "recusada",
-        ReviewMark::Withdrawn | ReviewMark::Removed => "a conferir",
+        ReviewMark::Withdrawn | ReviewMark::Blocked | ReviewMark::Removed => "a conferir",
     };
     format!(
         "{{\"id\":{},\"name\":{},\"status\":{},\"reason\":{},\"reviewed_at\":{},\"origin\":{},\"task_status\":{}}}",

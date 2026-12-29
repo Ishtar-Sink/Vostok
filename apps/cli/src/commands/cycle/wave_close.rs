@@ -6,14 +6,13 @@ use anyhow::{Context, Result};
 
 use super::wave_close_out;
 use super::wave_plan::{self, OutKind, Row};
+use crate::commands::manual_pending::{self, Waiting};
 use crate::commands::review::{change_paths_of, pattern_matches};
 use crate::commands::review_code::{self, Pending};
 use crate::commands::task::{status_of, Tasks};
 use crate::harness::Harness;
 
 const AFTER_CHECK: &str = "after_check";
-const PENDING_HEADER: &str = "Evidências a conferir";
-const EVIDENCE_LINE: &str = "- EV-";
 const REASON_NOT_STARTED: &str = "ainda não iniciada";
 const REASON_NOT_RUNNING: &str = "status {status} fora da execução";
 
@@ -64,17 +63,6 @@ fn call(args: &[&str]) -> Result<(bool, String)> {
         output.status.success(),
         String::from_utf8_lossy(&output.stdout).into_owned(),
     ))
-}
-
-fn pending_ids(stdout: &str) -> Vec<String> {
-    stdout
-        .lines()
-        .skip_while(|line| !line.starts_with(PENDING_HEADER))
-        .skip(1)
-        .take_while(|line| line.starts_with(EVIDENCE_LINE))
-        .filter_map(|line| line.trim_start_matches("- ").split_whitespace().next())
-        .map(str::to_string)
-        .collect()
 }
 
 fn personas_of(tasks: &Tasks, spec: &str, task: &str) -> Result<Vec<Persona>> {
@@ -133,18 +121,20 @@ fn close_task(tasks: &Tasks, spec: &str, row: &Row) -> Result<Item> {
     }
     let notice = review_code::notice(&tasks.harness, spec, &row.id)?;
     let personas = personas_of(tasks, spec, &row.id)?;
-    let (generated, stdout) = call(&["task", "evidence", spec, &row.id, "--antecipada"])?;
+    let (generated, _) = call(&["task", "evidence", spec, &row.id, "--antecipada"])?;
     if !generated {
         return Ok(Item {
             notice,
             ..item(row, Verdict::EvidenceFailed)
         });
     }
-    let status = status_of(&tasks.find_task(spec, &row.id)?);
+    let file = tasks.find_task(spec, &row.id)?;
+    let status = status_of(&file);
+    let waiting = manual_pending::list(tasks, &file)?;
     Ok(Item {
         status,
         personas,
-        pending: pending_ids(&stdout),
+        pending: waiting.iter().map(Waiting::label).collect(),
         notice,
         ..item(row, Verdict::Generated)
     })

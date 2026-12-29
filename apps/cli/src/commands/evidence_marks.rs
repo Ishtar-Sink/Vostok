@@ -5,6 +5,7 @@ use std::fmt;
 use anyhow::{bail, Result};
 
 use super::evidence_fields::{BEFORE_FIELD, EDGES_FIELD, MUST_FIELD};
+use super::manual_block;
 use super::oracle::standing::APPROVED_TEXT;
 use super::task::{ReviewAction, ReviewOrigin};
 
@@ -146,7 +147,7 @@ fn collect(pairs: &[(&str, &str)]) -> std::result::Result<Marks, String> {
     Ok(Marks(marks))
 }
 
-fn listed(items: &[MarkItem]) -> String {
+pub(super) fn listed(items: &[MarkItem]) -> String {
     let items: Vec<String> = items.iter().map(MarkItem::to_string).collect();
     items.join(", ")
 }
@@ -220,7 +221,7 @@ impl Marks {
         self.0.iter().map(|(item, _)| *item)
     }
 
-    fn with(&self, mark: Mark) -> Vec<MarkItem> {
+    pub(super) fn with(&self, mark: Mark) -> Vec<MarkItem> {
         self.0
             .iter()
             .filter(|(_, given)| *given == mark)
@@ -229,7 +230,7 @@ impl Marks {
     }
 
     /// Itens com falha que contam: no `Antes:` a falha é o esperado.
-    fn failed(&self) -> Vec<MarkItem> {
+    pub(super) fn failed(&self) -> Vec<MarkItem> {
         let mut failed = self.with(Mark::Failed);
         failed.retain(|item| item.list != MarkList::Before);
         failed
@@ -264,6 +265,8 @@ pub(crate) struct MarkCheck<'a> {
     /// `<EV-NN> <arquivo>`, citado nas recusas.
     pub label: &'a str,
     pub items: MarkItems,
+    /// Evidência manual: só ela pode ficar bloqueada.
+    pub manual: bool,
     pub text: String,
 }
 
@@ -329,11 +332,17 @@ fn acceptable(marks: &Marks, label: &str, items: MarkItems) -> std::result::Resu
     Err(missing_marks(label, items, &missing))
 }
 
-fn rejection_text(failed: &[MarkItem], text: String) -> String {
-    match failed {
-        [] => text,
+/// O bloqueio que acompanha a falha vai no texto: a recusa é uma linha só.
+fn rejection_text(failed: &[MarkItem], blocked: &[MarkItem], text: String) -> String {
+    let text = match failed {
+        [] => return text,
         [item] => format!("Item {item} falhou: {text}"),
         items => format!("Itens {} falharam: {text}", listed(items)),
+    };
+    match blocked {
+        [] => text,
+        [item] => format!("{text} · item {item} bloqueado"),
+        items => format!("{text} · itens {} bloqueados", listed(items)),
     }
 }
 
@@ -345,6 +354,7 @@ pub(crate) fn settle(check: MarkCheck) -> std::result::Result<(String, String), 
         origin,
         label,
         items,
+        manual,
         text,
     } = check;
     // a linha da máquina não leva palavra nem marca de quem pediu
@@ -355,6 +365,9 @@ pub(crate) fn settle(check: MarkCheck) -> std::result::Result<(String, String), 
             )),
             None => Ok((String::new(), APPROVED_TEXT.to_string())),
         };
+    }
+    if action == ReviewAction::Block {
+        return manual_block::settle(marks, label, items, text);
     }
     let Some(marks) = marks else {
         let by_person = origin != ReviewOrigin::Autonoma;
@@ -372,7 +385,13 @@ pub(crate) fn settle(check: MarkCheck) -> std::result::Result<(String, String), 
         acceptable(marks, label, items)?;
         return Ok((marks.cell(), text));
     }
-    let text = rejection_text(&marks.failed(), text);
+    let (failed, blocked) = (marks.failed(), marks.with(Mark::Blocked));
+    if manual && failed.is_empty() && !blocked.is_empty() {
+        return Err(format!(
+            "{label}: nenhum item falhou; para o caso que não pôde ser testado, use --blocked com as mesmas marcas{NOTHING}"
+        ));
+    }
+    let text = rejection_text(&failed, &blocked, text);
     Ok((marks.cell(), text))
 }
 

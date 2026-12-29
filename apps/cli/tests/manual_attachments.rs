@@ -25,7 +25,7 @@ const SCRIPT: &str = "- `protecao.png` (manual): resultado da ferramenta no apar
 const OLD: &str = "- `protecao.png` (manual): foto do aparelho\n  - Prova: a proteção aparece.\n  - Trecho: o aviso.\n  - Falha: sem aviso.\n  - Deve:\n    1. A foto mostra o aviso.";
 const ALL_MARKED: [&str; 4] = ["--reviewed", "EV-01", "--marcas", "1:ok,B1:na"];
 const UNREVIEWED: &str = "sem conferência humana";
-const WITHOUT_FILE: &str = "sem arquivo";
+const WITHOUT_FILE: &str = "Casos de teste manual sem resultado";
 
 fn evidence_dir(p: &Project) -> PathBuf {
     p.root().join(TASK_DIR).join("evidencias")
@@ -216,7 +216,7 @@ fn ct11_swapped_attachment_drops_the_result() {
     let stdout = accepted(&p, &ALL_MARKED);
     assert!(stdout.contains("Resultado: passed"), "{stdout}");
     assert!(!row(&p).contains("sem anexo"), "{}", row(&p));
-    let asks = |p: &Project| accepted(p, &[]).contains(UNREVIEWED);
+    let asks = |p: &Project| accepted(p, &[]).contains(WITHOUT_FILE);
     fs::write(&path, "outro").unwrap();
     assert!(asks(&p));
     fs::write(&path, "dois").unwrap();

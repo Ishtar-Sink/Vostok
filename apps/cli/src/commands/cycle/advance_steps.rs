@@ -8,11 +8,12 @@ use anyhow::{Context, Result};
 use super::advance::Run;
 use super::outcome::StopKind;
 use super::proof::{Marking, PendingCriterion};
+use crate::commands::manual_pending::{self, stop_text, Waiting, Waits};
 use crate::commands::oracle::review::{self, UserStop};
 use crate::commands::review::{change_paths_of, diff_reviews, matching};
 use crate::commands::review_code::{other_reviewers, Pending};
 use crate::commands::spec::evidence_review;
-use crate::commands::task::{is_task_folder, rejected_of, status_of, TaskDoc, Tasks};
+use crate::commands::task::{is_task_folder, rejected_of, status_of, ReviewState, TaskDoc, Tasks};
 use crate::support::config_get;
 
 const TESTS: &str = "testes";
@@ -34,7 +35,6 @@ const BEFORE_DONE: &str = "before_done";
 const COORDINATOR: &str = "coordenador";
 const REJECTED_STATUS: &str = "recusada";
 const TO_REVIEW_STATUS: &str = "a conferir";
-const MISSING_STATUS: &str = "não gerada";
 
 const AGAIN: &str = "depois, vostok task advance {spec} {task}";
 const TESTS_REASON: &str =
@@ -45,12 +45,13 @@ const SENSITIVE_NEXT: &str = "mostrar os achados ao usuário e, com a decisão d
 const GUIDE_NEXT: &str = "preencher os campos do guia e revisar os binários listados (vostok task persist {spec} {task} --reviewed <arquivo>=<agente|usuário>); {again}";
 const REJECTED_REASON: &str = "evidências: {ids} recusada(s) pelo usuário";
 const REJECTED_NEXT: &str = "refazer {ids} pelo motivo da recusa, rodar vostok task evidence {spec} {task} --antecipada e depois vostok task advance {spec} {task}";
+const REJECTED_CASE: &str = "; se a correção foi fora dos arquivos de Mudar, pedir ao usuário o novo teste (vostok task manual {spec} {task}) e gravar a resposta dele";
 const USER_REVIEW_REASON: &str = "evidências: {ids} a conferir pelo usuário";
 const USER_REVIEW_NEXT: &str = "mostrar {ids} ao usuário e, com a resposta dele, rodar vostok task evidence {spec} {task} --reviewed <EV-NN>{version} ou --rejected <EV-NN> --motivo \"<palavras do usuário>\"; {again}";
 const COORDINATOR_REASON: &str = "evidências: {ids} a conferir pelo coordenador";
 const COORDINATOR_NEXT: &str = "conferir {ids} e rodar vostok task evidence {spec} {task} --reviewed <EV-NN> --origem autonoma; {again}";
-const MISSING_REASON: &str = "evidências: {ids} sem arquivo";
-const MISSING_NEXT: &str = "pedir ao usuário o arquivo de {ids}, rodar vostok task evidence {spec} {task} e depois vostok task advance {spec} {task}";
+const TEST_REASON: &str = "evidências: {cases}";
+const TEST_NEXT: &str = "pedir ao usuário o teste de {ids} (vostok task manual {spec} {task}); com a resposta, gravar com vostok task evidence {spec} {task} --reviewed <EV-NN>{version}, --rejected <EV-NN> ou --blocked <EV-NN>; {again}";
 const CRITERIA_REASON: &str = "critérios: {count} de {task} sem marcar";
 const CRITERIA_NEXT: &str =
     "conferir os critérios {ids} e rodar vostok task mark-criteria {spec} {task} {args}; {again}";
@@ -245,10 +246,35 @@ fn evidence_ids(call: &Call, status: &str) -> Result<String> {
     Ok(ids.join(", "))
 }
 
-/// O próximo passo da conferência do usuário, com a versão que o aceite do chat exige sob o aval.
-fn user_review_next(call: &Call) -> Result<String> {
+/// `next` com a versão que o aceite do chat exige sob o aval.
+fn with_version(call: &Call, next: &str) -> Result<String> {
     let version = call.tasks.version_hint(call.file, call.spec)?;
-    Ok(USER_REVIEW_NEXT.replace("{version}", &version))
+    Ok(next.replace("{version}", &version))
+}
+
+/// Parada dos casos que só o usuário testa ou desbloqueia; `None` sem nenhum.
+fn case_stop(call: &Call, only_user: &[Waiting]) -> Result<Option<Stop>> {
+    let cases = stop_text(only_user);
+    if cases.is_empty() {
+        return Ok(None);
+    }
+    let to_test = only_user.iter().filter(|case| case.waits != Waits::Review);
+    let ids: Vec<&str> = to_test.map(|case| case.id.as_str()).collect();
+    let next = with_version(call, TEST_NEXT)?.replace("{ids}", &ids.join(", "));
+    let reason = TEST_REASON.replace("{cases}", &cases);
+    Ok(Some(call.stop(StopKind::User, &reason, &next)))
+}
+
+/// Saída do caso manual recusado que não volta sozinho para teste.
+fn rejected_case_hint(call: &Call) -> Result<&'static str> {
+    let manual = call.tasks.manual_kind();
+    let states = call.tasks.evidence_review_list(call.file)?;
+    let is_case = |item: &ReviewState| item.status == REJECTED_STATUS && item.kind == manual;
+    Ok(if states.iter().any(is_case) {
+        REJECTED_CASE
+    } else {
+        ""
+    })
 }
 
 fn evidence_stop(call: &Call, problem: &Problem, ran: &[&'static str]) -> Result<Stop> {
@@ -261,47 +287,30 @@ fn evidence_stop(call: &Call, problem: &Problem, ran: &[&'static str]) -> Result
     };
     let rejected = evidence_ids(call, REJECTED_STATUS)?;
     if !rejected.is_empty() {
-        return Ok(with_ids(
-            StopKind::Agent,
-            REJECTED_REASON,
-            REJECTED_NEXT,
-            &rejected,
-        ));
+        let next = format!("{REJECTED_NEXT}{}", rejected_case_hint(call)?);
+        return Ok(with_ids(StopKind::Agent, REJECTED_REASON, &next, &rejected));
     }
+    let only_user = manual_pending::only_user(call.tasks, call.file)?;
+    let cases = case_stop(call, &only_user)?;
+    let mut to_review = evidence_ids(call, TO_REVIEW_STATUS)?;
     match review::user_stop(call.tasks, call.file)? {
         Some(UserStop::Review { reason, ids }) => {
-            let next = user_review_next(call)?;
+            let next = with_version(call, USER_REVIEW_NEXT)?;
             return Ok(with_ids(StopKind::User, &reason, &next, &ids));
         }
-        Some(UserStop::Missing { ids }) => {
-            return Ok(with_ids(StopKind::User, MISSING_REASON, MISSING_NEXT, &ids));
-        }
-        None => {}
+        Some(UserStop::Cases) if cases.is_some() => to_review.clear(),
+        _ => {}
     }
-    let to_review = evidence_ids(call, TO_REVIEW_STATUS)?;
     if !to_review.is_empty() {
-        if evidence_review(&call.tasks.harness) == COORDINATOR {
+        let is_case = only_user.iter().any(|case| case.waits == Waits::Review);
+        if evidence_review(&call.tasks.harness) == COORDINATOR && !is_case {
             let (reason, next) = (COORDINATOR_REASON, COORDINATOR_NEXT);
             return Ok(with_ids(StopKind::Agent, reason, next, &to_review));
         }
-        let next = user_review_next(call)?;
-        return Ok(with_ids(
-            StopKind::User,
-            USER_REVIEW_REASON,
-            &next,
-            &to_review,
-        ));
+        let (reason, next) = (USER_REVIEW_REASON, with_version(call, USER_REVIEW_NEXT)?);
+        return Ok(with_ids(StopKind::User, reason, &next, &to_review));
     }
-    let missing = evidence_ids(call, MISSING_STATUS)?;
-    if !missing.is_empty() {
-        return Ok(with_ids(
-            StopKind::User,
-            MISSING_REASON,
-            MISSING_NEXT,
-            &missing,
-        ));
-    }
-    Ok(generic(call, problem, ran))
+    Ok(cases.unwrap_or_else(|| generic(call, problem, ran)))
 }
 
 /// Parada pelo impedimento como o `finish` o descreve; só o usuário decide arquivo fora de

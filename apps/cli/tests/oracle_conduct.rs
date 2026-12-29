@@ -98,7 +98,7 @@ fn each_reason_is_named() {
     expect(&project, &reject, 0);
     write_file(&project, IMAGE, "PNG2");
     ahead(&project, 0);
-    let reasons = "EV-01, vídeo; EV-02, manual; EV-03, manual sem arquivo; EV-04, print sem acompanhante; EV-05, Oráculo: humano; EV-06, recusada antes pelo usuário";
+    let reasons = "EV-01, vídeo; EV-02, manual; EV-03, falta testar; EV-04, print sem acompanhante; EV-05, Oráculo: humano; EV-06, recusada antes pelo usuário";
     assert_next(&project, SPEC, &format!("{WAITING} TASK-01 ({reasons})"));
 
     let both = format!("{}{}", approved_print(), text());

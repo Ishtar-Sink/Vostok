@@ -35,6 +35,8 @@ pub struct Progress {
     pub notes: BTreeMap<String, String>,
     pub attachments: Vec<Attachment>,
     pub retest_reason: String,
+    /// Impressão do código que o usuário recusou ou não conseguiu testar; vazia sem decisão assim.
+    pub tested_code: String,
 }
 
 /// Resultado do teste antes da mudança, ou por que ele não existe.
@@ -161,6 +163,10 @@ impl Case {
         self.folder().join(stage.folder())
     }
 
+    pub(super) fn name(&self) -> &str {
+        &self.name
+    }
+
     pub(crate) fn has_script(&self) -> bool {
         self.has_script
     }
@@ -203,7 +209,13 @@ impl Case {
         })
     }
 
-    fn stored(&self) -> Result<Progress> {
+    /// O andamento no disco é do roteiro de agora.
+    pub(super) fn has_same_script(&self) -> Result<bool> {
+        Ok(self.stored()?.script_hash == self.script_hash)
+    }
+
+    /// O que está no disco, inclusive o que o roteiro novo descarta.
+    pub(super) fn stored(&self) -> Result<Progress> {
         let path = self.file();
         let text = match fs::read_to_string(&path) {
             Ok(text) => text,
@@ -229,7 +241,7 @@ impl Case {
         Ok(loaded)
     }
 
-    fn lock(&self) -> Result<Lock> {
+    pub(super) fn lock(&self) -> Result<Lock> {
         let folder = std::path::absolute(self.folder())?;
         let mut name = sha256_hex(folder.to_string_lossy().as_bytes());
         name.truncate(LOCK_NAME_LENGTH);
@@ -259,7 +271,7 @@ impl Case {
     }
 }
 
-fn unreadable(path: &Path, reason: &anyhow::Error) -> anyhow::Error {
+pub(super) fn unreadable(path: &Path, reason: &anyhow::Error) -> anyhow::Error {
     anyhow!(
         "{} ilegível: {reason:#}; corrija ou apague o arquivo; nada foi gravado",
         path.display()
@@ -267,7 +279,7 @@ fn unreadable(path: &Path, reason: &anyhow::Error) -> anyhow::Error {
 }
 
 /// Valor de `key`, ou o vazio do tipo quando a chave falta.
-fn text_of(map: &Map<String, Value>, key: &str) -> Result<String> {
+pub(super) fn text_of(map: &Map<String, Value>, key: &str) -> Result<String> {
     match map.get(key) {
         None => Ok(String::new()),
         Some(Value::String(text)) => Ok(text.clone()),
@@ -275,7 +287,7 @@ fn text_of(map: &Map<String, Value>, key: &str) -> Result<String> {
     }
 }
 
-fn map_of(value: Option<&Value>, name: &str) -> Result<Map<String, Value>> {
+pub(super) fn map_of(value: Option<&Value>, name: &str) -> Result<Map<String, Value>> {
     match value {
         None => Ok(Map::new()),
         Some(Value::Object(map)) => Ok(map.clone()),
@@ -284,34 +296,44 @@ fn map_of(value: Option<&Value>, name: &str) -> Result<Map<String, Value>> {
     }
 }
 
-fn marks_of(map: &Map<String, Value>) -> Result<Marks> {
+pub(super) fn marks_of(map: &Map<String, Value>) -> Result<Marks> {
     let cell = text_of(map, "marks")?;
     Marks::parse_cell(&cell).with_context(|| format!("marcas inválidas: '{cell}'"))
 }
 
 fn parse_progress(value: &Value) -> Result<Progress> {
     let map = map_of(Some(value), FILE)?;
-    let before = map_of(map.get("before"), "before")?;
-    let notes = map_of(map.get("notes"), "notes")?;
-    let attachments = match map.get("attachments") {
-        None => Vec::new(),
-        Some(Value::Array(items)) => items.iter().map(parse_attachment).collect::<Result<_>>()?,
-        Some(_) => bail!("'attachments' deve ser uma lista"),
-    };
     Ok(Progress {
         script_hash: text_of(&map, "script_hash")?,
-        before: Before {
-            marks: marks_of(&before)?,
-            missing_reason: text_of(&before, "missing_reason")?,
-        },
+        before: parse_before(&map)?,
         marks: marks_of(&map)?,
-        notes: notes
-            .keys()
-            .map(|item| Ok((item.clone(), text_of(&notes, item)?)))
-            .collect::<Result<_>>()?,
-        attachments,
+        notes: parse_notes(&map)?,
+        attachments: parse_attachments(&map)?,
         retest_reason: text_of(&map, "retest_reason")?,
+        tested_code: text_of(&map, "tested_code")?,
     })
+}
+
+pub(super) fn parse_before(map: &Map<String, Value>) -> Result<Before> {
+    let before = map_of(map.get("before"), "before")?;
+    Ok(Before {
+        marks: marks_of(&before)?,
+        missing_reason: text_of(&before, "missing_reason")?,
+    })
+}
+
+pub(super) fn parse_notes(map: &Map<String, Value>) -> Result<BTreeMap<String, String>> {
+    let notes = map_of(map.get("notes"), "notes")?;
+    let note = |item: &String| Ok((item.clone(), text_of(&notes, item)?));
+    notes.keys().map(note).collect()
+}
+
+pub(super) fn parse_attachments(map: &Map<String, Value>) -> Result<Vec<Attachment>> {
+    match map.get("attachments") {
+        None => Ok(Vec::new()),
+        Some(Value::Array(items)) => items.iter().map(parse_attachment).collect(),
+        Some(_) => bail!("'attachments' deve ser uma lista"),
+    }
 }
 
 fn parse_attachment(value: &Value) -> Result<Attachment> {
@@ -330,7 +352,7 @@ fn parse_attachment(value: &Value) -> Result<Attachment> {
     })
 }
 
-fn object<const N: usize>(pairs: [(&str, Value); N]) -> Value {
+pub(super) fn object<const N: usize>(pairs: [(&str, Value); N]) -> Value {
     Value::Object(
         pairs
             .into_iter()
@@ -339,34 +361,40 @@ fn object<const N: usize>(pairs: [(&str, Value); N]) -> Value {
     )
 }
 
-fn progress_value(progress: &Progress) -> Value {
-    let attachments = progress.attachments.iter().map(|attachment| {
+pub(super) fn attachments_value(attachments: &[Attachment]) -> Value {
+    let value_of = |attachment: &Attachment| {
         object([
             ("stage", attachment.stage.as_str().into()),
             ("file", attachment.file.as_str().into()),
             ("origin", attachment.origin.as_str().into()),
             ("sha256", attachment.sha256.as_str().into()),
         ])
-    });
-    let notes = progress
-        .notes
+    };
+    Value::Array(attachments.iter().map(value_of).collect())
+}
+
+pub(super) fn before_value(before: &Before) -> Value {
+    object([
+        ("marks", before.marks.cell().into()),
+        ("missing_reason", before.missing_reason.as_str().into()),
+    ])
+}
+
+pub(super) fn notes_value(notes: &BTreeMap<String, String>) -> Value {
+    let pairs = notes
         .iter()
         .map(|(item, note)| (item.clone(), Value::from(note.as_str())));
+    Value::Object(pairs.collect())
+}
+
+fn progress_value(progress: &Progress) -> Value {
     object([
         ("script_hash", progress.script_hash.as_str().into()),
-        (
-            "before",
-            object([
-                ("marks", progress.before.marks.cell().into()),
-                (
-                    "missing_reason",
-                    progress.before.missing_reason.as_str().into(),
-                ),
-            ]),
-        ),
+        ("before", before_value(&progress.before)),
         ("marks", progress.marks.cell().into()),
-        ("notes", Value::Object(notes.collect())),
-        ("attachments", Value::Array(attachments.collect())),
+        ("notes", notes_value(&progress.notes)),
+        ("attachments", attachments_value(&progress.attachments)),
         ("retest_reason", progress.retest_reason.as_str().into()),
+        ("tested_code", progress.tested_code.as_str().into()),
     ])
 }

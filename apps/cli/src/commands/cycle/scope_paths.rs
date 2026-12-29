@@ -6,6 +6,7 @@ use std::path::Path;
 use anyhow::{bail, Result};
 
 use crate::commands::autonomy::{gate_command, scope};
+use crate::commands::manual_rounds;
 use crate::commands::review::change_paths_of;
 use crate::commands::task::{is_task_folder, TaskDoc, Tasks};
 use crate::commands::task_detail::id_list;
@@ -103,7 +104,8 @@ fn skipped_reason(checked: Result<Checked>) -> Option<String> {
     }
 }
 
-/// Roda a verificação e só depois avisa: ela pode criar arquivos, e o aviso precisa vê-los.
+/// Roda a verificação e só depois avisa: ela pode criar arquivos, e o aviso precisa vê-los. Aprovada,
+/// ela devolve para teste os casos manuais recusados ou bloqueados que a mudança corrigiu.
 pub(crate) fn check(tasks: &Tasks, spec: &str, task: &str) -> Result<()> {
     let file = tasks.find_task(spec, task)?;
     tasks.require_running(&file, task)?;
@@ -117,7 +119,10 @@ pub(crate) fn check(tasks: &Tasks, spec: &str, task: &str) -> Result<()> {
     if let Some(reason) = skipped_reason(checked) {
         warn_skipped(task, &reason);
     }
-    verified
+    verified?;
+    let returned = manual_rounds::return_after_fix(tasks, &file)?;
+    manual_rounds::print_returned(&file, &returned);
+    Ok(())
 }
 
 /// Impedimento do `finish` enquanto houver arquivo fora de "Mudar" sem aceite.

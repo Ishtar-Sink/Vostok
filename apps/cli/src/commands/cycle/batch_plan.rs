@@ -5,8 +5,9 @@ use std::path::{Path, PathBuf};
 
 use anyhow::Result;
 
+use crate::commands::manual_pending::{plan_text, Waiting, Waits};
 use crate::commands::shown_version;
-use crate::commands::task::{escape_pipes, id_list, status_of, task_id_of, Tasks};
+use crate::commands::task::{escape_pipes, evidence_id, id_list, status_of, task_id_of, Tasks};
 
 const FINALIZE: &str = "finalizar";
 const FIX: &str = "corrigir";
@@ -24,9 +25,13 @@ enum Decision {
     Accepted,
     Rejected {
         rejected: Vec<String>,
-        pending: Vec<String>,
+        /// O que mais falta na tarefa; vazio sem nada.
+        rest: String,
     },
-    Pending(Vec<String>),
+    /// O usuário ainda tem o que conferir ou testar.
+    Pending(String),
+    /// Só casos que o usuário não consegue testar agora.
+    Blocked(String),
     Outside,
 }
 
@@ -48,22 +53,42 @@ fn decision_of(tasks: &Tasks, file: &Path) -> Result<Decision> {
     if !tasks.reviewing_status(file) {
         return Ok(Decision::Outside);
     }
-    let (mut rejected, mut pending) = (Vec::new(), Vec::new());
+    let (mut rejected, mut waiting) = (Vec::new(), Vec::new());
     for (index, state) in tasks.evidence_review_list(file)?.iter().enumerate() {
-        let id = format!("EV-{:02}", index + 1);
         match state.status {
-            "conferida" | "não gerada" | "sem aval" => {}
-            "recusada" => rejected.push(id),
-            _ => pending.push(id),
+            "recusada" => rejected.push(evidence_id(index)),
+            _ => waiting.extend(Waiting::of_state(index, state)),
         }
     }
+    let rest = rest_of(&waiting);
     Ok(if !rejected.is_empty() {
-        Decision::Rejected { rejected, pending }
-    } else if !pending.is_empty() {
-        Decision::Pending(pending)
-    } else {
+        Decision::Rejected { rejected, rest }
+    } else if waiting.is_empty() {
         Decision::Accepted
+    } else if waiting
+        .iter()
+        .all(|case| matches!(case.waits, Waits::Blocked(_)))
+    {
+        Decision::Blocked(rest)
+    } else {
+        Decision::Pending(rest)
     })
+}
+
+/// `a conferir: EV-01; falta testar: EV-02; bloqueada: EV-03 (motivo)`, só com o que houver.
+fn rest_of(waiting: &[Waiting]) -> String {
+    let to_review: Vec<String> = waiting
+        .iter()
+        .filter(|case| case.waits == Waits::Review)
+        .map(|case| case.id.clone())
+        .collect();
+    let mut parts = Vec::new();
+    if !to_review.is_empty() {
+        parts.push(format!("a conferir: {}", joined(&to_review)));
+    }
+    parts.push(plan_text(waiting));
+    parts.retain(|part| !part.is_empty());
+    parts.join("; ")
 }
 
 fn closing_of(tasks: &Tasks, spec: &str, file: &Path) -> Vec<(String, String)> {
@@ -182,24 +207,26 @@ fn plan(mut entries: Vec<Entry>) -> Vec<Row> {
     for entry in &entries {
         match &entry.decision {
             Decision::Accepted => {}
-            Decision::Rejected { rejected, pending } => {
-                let to_check = if pending.is_empty() {
-                    String::new()
-                } else {
-                    format!("; a conferir: {}", joined(pending))
-                };
+            Decision::Rejected { rejected, rest } => {
+                let separator = if rest.is_empty() { "" } else { "; " };
                 numbered.push(Row {
                     order: Some(numbered.len() + 1),
                     id: entry.id.clone(),
                     action: FIX,
-                    reason: format!("recusada: {}{to_check}", joined(rejected)),
+                    reason: format!("recusada: {}{separator}{rest}", joined(rejected)),
                 });
             }
-            Decision::Pending(pending) => unnumbered.push(Row {
+            Decision::Pending(reason) => unnumbered.push(Row {
                 order: None,
                 id: entry.id.clone(),
                 action: ASK,
-                reason: format!("a conferir: {}", joined(pending)),
+                reason: reason.clone(),
+            }),
+            Decision::Blocked(reason) => unnumbered.push(Row {
+                order: None,
+                id: entry.id.clone(),
+                action: WAIT,
+                reason: reason.clone(),
             }),
             Decision::Outside => unnumbered.push(Row {
                 order: None,

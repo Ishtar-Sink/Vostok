@@ -22,9 +22,11 @@ TASK-01
 <OUTSIDE>
 @stdin 0
 
-@stdout 254
+@stdout 469
 Evidências sem conferência humana; mostre cada uma ao usuário e, com a resposta dele, execute vostok task evidence SPEC-008 TASK-01 --reviewed <EV-NN|arquivo>:
 - EV-01 saida.txt (<ROOT>/packages/harness/work/tasks/SPEC-008/evidence/TASK-01/saida.txt)
+Casos de teste manual sem resultado (peça o teste ao usuário: vostok task manual SPEC-008 TASK-01):
+- EV-02 nota.txt (<ROOT>/packages/harness/work/tasks/SPEC-008/evidence/TASK-01/nota.txt): anotação do usuário
 
 @stderr 0
 

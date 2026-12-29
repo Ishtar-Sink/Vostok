@@ -14,6 +14,7 @@ fn check(marks: Option<&Marks>, action: ReviewAction, origin: ReviewOrigin) -> M
             edges: 0,
         },
         text: "motivo".to_string(),
+        manual: true,
     }
 }
 
@@ -197,4 +198,24 @@ fn rejection_cites_failed_must_and_edges_only() {
         result.map(|(_, text)| text),
         Ok("Itens 1, B1 falharam: motivo".to_string())
     );
+}
+
+#[test]
+fn rejection_with_only_blocks_is_refused_in_a_manual_case() {
+    let marks = Marks::parse_option("1:ok,B1:bloqueado").unwrap();
+    let rejected = |manual| {
+        let check = check(Some(&marks), ReviewAction::Reject, ReviewOrigin::Chat);
+        settle(MarkCheck {
+            items: ONE_OF_EACH,
+            manual,
+            ..check
+        })
+    };
+    let refusal = rejected(true).unwrap_err();
+    assert!(
+        refusal.contains("use --blocked com as mesmas marcas"),
+        "{refusal}"
+    );
+    let expected = ("1:ok B1:bloqueado".to_string(), "motivo".to_string());
+    assert_eq!(rejected(false), Ok(expected));
 }

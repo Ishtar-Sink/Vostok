@@ -3,6 +3,7 @@
 
 use anyhow::Result;
 
+use crate::commands::manual_pending::{BLOCKED, TO_TEST};
 use crate::commands::task::{
     labeled_commands, parse_evidence_entries, verify_block, ReviewState, TaskDoc, Tasks,
     TestedCode, DEFAULT_EVIDENCE_FROM_VERIFY, DEFAULT_VERIFY_LABEL,
@@ -262,6 +263,8 @@ impl Proofs {
             "sem aval" => Some(format!("{id}: a etapa de evidências ainda não passou")),
             "recusada" => Some(format!("{id} foi recusada: {}", review.reason)),
             "não gerada" => Some(format!("{id} ainda não foi gerada")),
+            TO_TEST => Some(format!("{id} falta testar")),
+            BLOCKED => Some(format!("{id} está bloqueada: {}", review.reason)),
             _ => Some(format!("{id} espera a conferência do usuário")),
         }
     }

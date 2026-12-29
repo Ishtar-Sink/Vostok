@@ -10,6 +10,7 @@ use super::run_out::{End, Finish};
 use super::{level_project, level_spec, scope, store};
 use crate::commands::cycle::advance;
 use crate::commands::cycle::outcome::StopKind;
+use crate::commands::manual_pending::{only_user, stop_text};
 use crate::commands::oracle::review::waits_for_user;
 use crate::commands::project;
 use crate::commands::quick::task_ref::joined;
@@ -168,6 +169,12 @@ fn review_stop(context: &Context, spec: &str, members: &[TaskGate]) -> Result<Op
         });
         let item = joined(spec, &task.id, " ");
         let version = context.tasks.version_hint(&file, spec)?;
+        let cases = stop_text(&only_user(context.tasks, &file)?);
+        if !cases.is_empty() {
+            commands.push(format!(
+                "pedir o teste com vostok task manual {item} ({cases})"
+            ));
+        }
         commands.push(format!(
             "vostok task evidence {item} --reviewed <EV-NN>{version}"
         ));

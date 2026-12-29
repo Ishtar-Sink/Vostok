@@ -25,6 +25,8 @@ pub(crate) enum ReviewMark {
     Accepted,
     Rejected,
     Withdrawn,
+    /// O usuário não conseguiu testar; não é defeito.
+    Blocked,
     /// Conferência de um arquivo que saiu de "Evidências": fica no histórico e não conta.
     Removed,
 }
@@ -35,6 +37,7 @@ impl ReviewMark {
             Self::Accepted => "conferida",
             Self::Rejected => "recusada",
             Self::Withdrawn => "retirada",
+            Self::Blocked => "bloqueada",
             Self::Removed => "removida",
         }
     }
@@ -44,6 +47,7 @@ impl ReviewMark {
             Self::Accepted,
             Self::Rejected,
             Self::Withdrawn,
+            Self::Blocked,
             Self::Removed,
         ]
         .into_iter()
@@ -166,7 +170,7 @@ pub(crate) fn latest(history: Vec<ReviewRecord>) -> Vec<ReviewRecord> {
     records
 }
 
-fn last_of<'a>(history: &'a [ReviewRecord], name: &str) -> Option<&'a ReviewRecord> {
+pub(crate) fn last_of<'a>(history: &'a [ReviewRecord], name: &str) -> Option<&'a ReviewRecord> {
     history.iter().rev().find(|record| record.name == name)
 }
 

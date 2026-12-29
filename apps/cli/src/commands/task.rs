@@ -19,10 +19,12 @@ use crate::commands::evidence_marks::{given_marks, settle, MarkCheck, Marks};
 use crate::commands::evidence_tests::{self, has_tests};
 use crate::commands::guide::impact::{Impact, Treatment};
 use crate::commands::loops::{self, Counters, Loop, Observation, Scope, Signal, Target};
+use crate::commands::manual_block::{self, BlockRequest};
 use crate::commands::manual_case::mark_items;
+use crate::commands::manual_pending::{self, Place, Waiting};
 use crate::commands::manual_progress::FOLDER as MANUAL_FOLDER;
 use crate::commands::oracle::definition::is_marked;
-use crate::commands::oracle::standing::{self, Demand};
+use crate::commands::oracle::standing;
 use crate::commands::oracle::structure;
 use crate::commands::oracle::{self, approved, reopen, watch_list};
 use crate::commands::quick::{detailing, document, task_ref};
@@ -199,16 +201,19 @@ pub enum TaskCommand {
         /// Evidência rejeitada pelo usuário, pelo ID (EV-NN) ou pelo arquivo; exige --motivo e devolve a tarefa para in_progress, sem bloquear.
         #[arg(long, value_name = "EV-NN|ARQUIVO")]
         rejected: Option<String>,
+        /// Evidência manual que o usuário não conseguiu testar, pelo ID (EV-NN) ou pelo arquivo; exige --motivo e não abre correção.
+        #[arg(long, value_name = "EV-NN|ARQUIVO", conflicts_with_all = ["reviewed", "rejected", "version", "undo", "origem", "antecipada"])]
+        blocked: Option<String>,
         /// Versão das evidências mostrada ao usuário; sob o aval, --reviewed a exige.
         #[arg(long, value_name = "HASH", requires = "reviewed")]
         version: Option<String>,
         /// Retira a conferência ou a recusa de uma evidência, pelo ID (EV-NN) ou pelo arquivo; exige --motivo, sem ajuste nem retomada.
         #[arg(long, value_name = "EV-NN|ARQUIVO", conflicts_with_all = ["reviewed", "rejected", "antecipada"])]
         undo: Option<String>,
-        /// Motivo da rejeição ou da retirada (obrigatório) ou aval da conferência (opcional), nas palavras do usuário.
+        /// Motivo da rejeição, do bloqueio ou da retirada (obrigatório) ou aval da conferência (opcional), nas palavras do usuário.
         #[arg(long, value_name = "MOTIVO", allow_hyphen_values = true)]
         motivo: Option<String>,
-        /// Marcas dos itens de uma evidência: 1 é do Deve:, A1 do Antes: e B1 das Bordas:; ok, falhou, na ou bloqueado; com --reviewed ou --rejected.
+        /// Marcas dos itens de uma evidência: 1 é do Deve:, A1 do Antes: e B1 das Bordas:; ok, falhou, na ou bloqueado; com --reviewed, --rejected ou --blocked.
         #[arg(long, value_name = "1:ok,2:falhou,3:na", allow_hyphen_values = true, conflicts_with_all = ["undo", "origem", "antecipada"])]
         marcas: Option<String>,
         /// Origem da conferência: só autonoma, registrada pelo Coordenador sob o aval da própria spec com evidence_review: coordenador.
@@ -582,6 +587,7 @@ pub fn run(command: TaskCommand) -> Result<()> {
             task_id,
             reviewed,
             rejected,
+            blocked,
             version,
             undo,
             motivo,
@@ -593,6 +599,16 @@ pub fn run(command: TaskCommand) -> Result<()> {
             let (spec, task) = given(spec_id, task_id, FINISH_USAGE)?;
             if antecipada {
                 return super::cycle::ahead_gate::evidence(&tasks, &spec, &task, sem_reaproveitar);
+            }
+            if let Some(evidence) = blocked {
+                let request = BlockRequest {
+                    spec: &spec,
+                    task: &task,
+                    evidence: &evidence,
+                    reason: motivo.as_deref(),
+                    marks: marcas.as_deref(),
+                };
+                return manual_block::run(&tasks, &request);
             }
             let marks = given_marks(marcas.as_deref(), &reviewed, rejected.as_deref())?;
             tasks.evidence(
@@ -1111,46 +1127,7 @@ impl Tasks {
 
     /// Estado de conferência de cada evidência da tarefa, em pasta ou em arquivo único.
     pub(crate) fn evidence_review_list(&self, file: &Path) -> Result<Vec<ReviewState>> {
-        let content = self.review_content(file)?;
-        let reviews = self.reviews(file, &content)?;
-        let demand = Demand::of(self, file)?;
-        let evidence_dir = self.evidence_dir(file)?;
-        let mut states = Vec::new();
-        for entry in self.evidence_entries(&content)? {
-            let mut sha256 = String::new();
-            let mut review = match self.evidence_content(&content, &evidence_dir, &entry) {
-                Ok(found) => {
-                    let review = review_status(&reviews, &entry.name, &found.hashes);
-                    if found.state == ContentState::Absent && review.0 == TO_REVIEW {
-                        ("não gerada", review.1, review.2, review.3)
-                    } else {
-                        sha256 = found.hashes.short().to_string();
-                        review
-                    }
-                }
-                // o erro de uma evidência não pode esconder as outras
-                Err(error) => (
-                    TO_REVIEW,
-                    format!("{error:#}"),
-                    String::new(),
-                    String::new(),
-                ),
-            };
-            if !demand.asks(&entry) {
-                review = ("sem aval", String::new(), String::new(), String::new());
-            }
-            let (status, reason, reviewed_at, origin) = review;
-            states.push(ReviewState {
-                name: entry.name,
-                kind: entry.kind,
-                status,
-                reason,
-                reviewed_at,
-                origin,
-                sha256,
-            });
-        }
-        Ok(states)
+        manual_pending::states(self, file)
     }
 
     /// Texto com a verificação e o registro, as únicas partes que a conferência lê; na pasta, o
@@ -1265,14 +1242,16 @@ impl Tasks {
                 if state.status == "sem aval" {
                     continue;
                 }
-                let id = format!("EV-{:02}", index + 1);
+                let id = evidence_id(index);
                 match state.status {
                     "conferida" => accepted.push(format!("{id} ({})", state.origin)),
                     "recusada" => {
                         rejected.push(format!("{id} ({}): {}", state.origin, state.reason))
                     }
                     "não gerada" => missing.push(id),
-                    _ => pending.push(id),
+                    _ => pending.extend(
+                        Waiting::of_state(index, state).map(|case| escape_pipes(&case.label())),
+                    ),
                 }
             }
             let column = |items: Vec<String>| {
@@ -4378,6 +4357,12 @@ impl Tasks {
             self.reviewable(&content, &dir, &name, request.origin)?;
             self.marked(&content, (&id, &name), request)?;
         }
+        let place = Place {
+            tasks: self,
+            file: &file,
+            spec,
+            task,
+        };
         if !requests.is_empty() {
             if origem.is_none() {
                 self.require_shown_version(&file, spec, task, version)?;
@@ -4385,7 +4370,7 @@ impl Tasks {
             for request in &requests {
                 self.record_review(request)?;
             }
-            return self.print_lines(&self.review_outcome(&file, spec, task, &dir)?);
+            return self.print_lines(&manual_pending::review_outcome(&place)?);
         }
         let text = self.subsection(&content, "evidence_subsection")?;
         let items: Vec<&str> = text
@@ -4404,7 +4389,6 @@ impl Tasks {
 
         let Generated {
             same,
-            missing,
             failed,
             kept,
             changed,
@@ -4423,47 +4407,13 @@ impl Tasks {
         }
         print_kept_and_changed(&kept, &changed);
         crate::commands::oracle::gate::finishing(self, spec, task)?;
-        let record = TaskDoc::at(&file).text()?;
-        let reviews = self.reviews(&file, &record)?;
-        let entries = self.evidence_entries(&record)?;
-        let demand = Demand::of(self, &file)?;
-        let mut unreviewed: Vec<String> = Vec::new();
-        for (index, entry) in entries.iter().enumerate() {
-            if !demand.asks(entry) {
-                continue;
-            }
-            let path = dir.join(&entry.name);
-            let found = self.evidence_content(&record, &dir, entry)?;
-            if found.unreviewed(&reviews, &entry.name) {
-                unreviewed.push(evidence_line(index, &entry.name, &path, ""));
-            }
-        }
-        if !unreviewed.is_empty() {
+        let waiting = manual_pending::list(self, &file)?;
+        if !waiting.is_empty() {
             TaskDoc::at(&file).set("evidence_result", "pending")?;
-            self.record_step(
-                &file,
-                "evidências",
-                "pending",
-                &with_kept("evidência sem conferência humana", &kept, &changed),
-            )?;
-            let hint = self.version_hint(&file, spec)?;
-            println!("Evidências sem conferência humana; mostre cada uma ao usuário e, com a resposta dele, execute vostok task evidence {spec} {task} --reviewed <EV-NN|arquivo>{hint}:");
-            for line in unreviewed {
-                println!("{line}");
-            }
-            self.print_evidence_version(&file)?;
-            print_same_as_baseline(&same);
-            return Ok(());
-        }
-        if !missing.is_empty() {
-            TaskDoc::at(&file).set("evidence_result", "pending")?;
-            self.record_step(
-                &file,
-                "evidências",
-                "pending",
-                &with_kept("evidência manual sem arquivo", &kept, &changed),
-            )?;
-            print!("Evidências manuais de {task} sem arquivo; peça ao usuário para anexá-las e execute vostok task evidence de novo:\n{missing}");
+            let detail = with_kept(manual_pending::pending_detail(&waiting), &kept, &changed);
+            self.record_step(&file, "evidências", "pending", &detail)?;
+            let heading = manual_pending::unreviewed_heading(&place)?;
+            manual_pending::print(&place, &waiting, &heading)?;
             print_same_as_baseline(&same);
             return Ok(());
         }
@@ -4494,67 +4444,6 @@ impl Tasks {
         );
         print_same_as_baseline(&same);
         Ok(())
-    }
-
-    /// Depois de gravar conferências, recalcula o resultado sem gerar nem apagar evidências: só
-    /// muda `evidence_result` quando ele está `pending`, que é o estado da finalização. Devolve as
-    /// linhas que o comando mostra.
-    fn review_outcome(
-        &self,
-        file: &Path,
-        spec: &str,
-        task: &str,
-        dir: &Path,
-    ) -> Result<Vec<String>> {
-        let record = TaskDoc::at(file).text()?;
-        let reviews = self.reviews(file, &record)?;
-        let demand = Demand::of(self, file)?;
-        let mut unreviewed: Vec<String> = Vec::new();
-        let mut missing: Vec<String> = Vec::new();
-        let mut total = 0;
-        for (index, entry) in self.evidence_entries(&record)?.iter().enumerate() {
-            total += 1;
-            let path = dir.join(&entry.name);
-            if self.missing_manual(&record, dir, entry, &reviews)? {
-                missing.push(evidence_line(index, &entry.name, &path, &entry.rest));
-            }
-            let found = self.evidence_content(&record, dir, entry)?;
-            if demand.asks(entry) && found.unreviewed(&reviews, &entry.name) {
-                unreviewed.push(evidence_line(index, &entry.name, &path, ""));
-            }
-        }
-        let pending = TaskDoc::at(file).get("evidence_result")? == "pending";
-        if pending && unreviewed.is_empty() && missing.is_empty() {
-            TaskDoc::at(file).set("evidence_result", "passed")?;
-            let folder = dir
-                .strip_prefix(file.parent().unwrap_or(Path::new("")))
-                .unwrap_or(dir)
-                .to_string_lossy();
-            self.record_step(
-                file,
-                "evidências",
-                "passed",
-                &format!("{total} evidência(s) em {folder}/"),
-            )?;
-            return Ok(vec![
-                "Conferência registrada. Resultado: passed.".to_string()
-            ]);
-        }
-        let mut lines: Vec<String> = Vec::new();
-        if pending {
-            TaskDoc::at(file).set("evidence_result", "pending")?;
-        } else {
-            lines.push("Conferência registrada; resultados sem mudança.".to_string());
-        }
-        if !unreviewed.is_empty() {
-            let hint = self.version_hint(file, spec)?;
-            lines.push(format!("Evidências sem conferência humana; mostre cada uma ao usuário e, com a resposta dele, execute vostok task evidence {spec} {task} --reviewed <EV-NN|arquivo>{hint}:"));
-            lines.extend(unreviewed);
-        }
-        if !missing.is_empty() {
-            lines.push(format!("Evidências manuais de {task} sem arquivo; peça ao usuário para anexá-las e execute vostok task evidence de novo:\n{}", missing.join("\n")));
-        }
-        Ok(lines)
     }
 
     fn print_lines(&self, lines: &[String]) -> Result<()> {
@@ -4636,33 +4525,21 @@ impl Tasks {
             }
         }
         crate::commands::oracle::gate::ahead(self, spec, task, &warnings)?;
-        let reviews = self.reviews(&file, &content)?;
-        let demand = Demand::of(self, &file)?;
-        let mut pending: Vec<String> = Vec::new();
-        let mut pending_labels: Vec<String> = Vec::new();
-        for (index, entry) in entries.iter().enumerate() {
-            let path = dir.join(&entry.name);
-            let found = self.evidence_content(&content, &dir, entry)?;
-            if demand.asks(entry) && found.unreviewed(&reviews, &entry.name) {
-                pending.push(evidence_line(index, &entry.name, &path, ""));
-                pending_labels.push(format!("{} {}", evidence_id(index), entry.name));
-            }
-        }
-        if !pending.is_empty() {
-            let hint = self.version_hint(&file, spec)?;
-            println!("Evidências a conferir (mostre ao usuário e, com a resposta dele, execute vostok task evidence {spec} {task} --reviewed <EV-NN|arquivo>{hint} ou --rejected <EV-NN|arquivo> --motivo \"...\"):");
-            for line in &pending {
-                println!("{line}");
-            }
-            self.print_evidence_version(&file)?;
-        }
-        if !generated.missing.is_empty() {
-            print!("Evidências manuais sem arquivo:\n{}", generated.missing);
-        }
-        let listed = if pending_labels.is_empty() {
+        let waiting = manual_pending::list(self, &file)?;
+        let hint = self.version_hint(&file, spec)?;
+        let heading = format!("Evidências a conferir (mostre ao usuário e, com a resposta dele, execute vostok task evidence {spec} {task} --reviewed <EV-NN|arquivo>{hint} ou --rejected <EV-NN|arquivo> --motivo \"...\"):");
+        let place = Place {
+            tasks: self,
+            file: &file,
+            spec,
+            task,
+        };
+        manual_pending::print(&place, &waiting, &heading)?;
+        let labels: Vec<String> = waiting.iter().map(Waiting::named_label).collect();
+        let listed = if labels.is_empty() {
             "-".to_string()
         } else {
-            pending_labels.join(", ")
+            labels.join(", ")
         };
         self.record_step(
             &file,
@@ -4673,22 +4550,10 @@ impl Tasks {
         self.settle_reviews(&file, task, "evidências antecipadas geradas sem erro")
     }
 
-    /// Evidências que ainda pedem o usuário: as de `review_kinds` geradas e sem conferência válida e
-    /// as manuais sem arquivo.
+    /// Evidências que ainda pedem o usuário, pela regra de `manual_pending`.
     pub(crate) fn to_review(&self, file: &Path) -> Result<Vec<String>> {
-        let content = TaskDoc::at(file).text()?;
-        let dir = self.evidence_dir(file)?;
-        let reviews = self.reviews(file, &content)?;
-        let demand = Demand::of(self, file)?;
-        let mut pending = Vec::new();
-        for (index, entry) in self.evidence_entries(&content)?.into_iter().enumerate() {
-            let found = self.evidence_content(&content, &dir, &entry)?;
-            let unreviewed = demand.asks(&entry) && found.unreviewed(&reviews, &entry.name);
-            if unreviewed || self.missing_manual(&content, &dir, &entry, &reviews)? {
-                pending.push(format!("{} {}", evidence_id(index), entry.name));
-            }
-        }
-        Ok(pending)
+        let waiting = manual_pending::list(self, file)?;
+        Ok(waiting.iter().map(Waiting::named_label).collect())
     }
 
     /// Deixa a tarefa aguardando conferência quando falta o usuário conferir algo; senão, pronta
@@ -4771,7 +4636,6 @@ impl Tasks {
             .evidence_baseline_dir()
             .map(|sub| dir.join("baseline").join(sub));
         let mut same: Vec<(String, String)> = Vec::new();
-        let mut missing = String::new();
         let mut failed = String::new();
         let from_verify = self.evidence_from_verify();
         let diff = self.evidence_diff();
@@ -5006,11 +4870,6 @@ impl Tasks {
                         fs::remove_file(&target)?;
                     }
                 }
-            } else if let Some(entry) = entries.iter().find(|entry| entry.name == name) {
-                if self.missing_manual(content, dir, entry, &reviews)? {
-                    missing.push_str(&evidence_line(index, name, &target, rest));
-                    missing.push('\n');
-                }
             }
         }
 
@@ -5046,7 +4905,6 @@ impl Tasks {
         self.clear_changed_rejections(file, dir, &reviews)?;
         Ok(Generated {
             same,
-            missing,
             failed,
             kept,
             changed,
@@ -5153,7 +5011,7 @@ impl Tasks {
             bail!("'{name}' não é uma evidência desta tarefa; nada foi registrado");
         };
         let by_user = matches!(origin, ReviewOrigin::Chat | ReviewOrigin::Painel);
-        let by_hand = by_user && entry.kind == self.cfg("evidence_manual")?;
+        let by_hand = by_user && entry.kind == self.manual_kind();
         let found = self.evidence_content(content, dir, entry)?;
         match found.state {
             ContentState::Empty => bail!("'{name}' está vazia; nada foi registrado"),
@@ -5243,12 +5101,13 @@ impl Tasks {
                     in_progress,
                     &evidence_rejection(&record.id, &record.name, hashes, &record.text),
                 )?,
-                ReviewMark::Withdrawn | ReviewMark::Removed => self.record_step(
-                    file,
-                    WITHDRAWN_STEP,
-                    "usuário",
-                    &format!("{} {}: \"{}\"", record.id, record.name, record.text),
-                )?,
+                ReviewMark::Withdrawn | ReviewMark::Blocked | ReviewMark::Removed => self
+                    .record_step(
+                        file,
+                        WITHDRAWN_STEP,
+                        "usuário",
+                        &format!("{} {}: \"{}\"", record.id, record.name, record.text),
+                    )?,
             }
         }
         let mut rejected = rejected_of(file);
@@ -5294,7 +5153,7 @@ impl Tasks {
         request: &ReviewRequest,
     ) -> Result<(String, String), ReviewError> {
         let section = self.subsection(content, "evidence_subsection")?;
-        let kind = self.cfg("evidence_manual")?;
+        let kind = self.manual_kind();
         let entries = self.evidence_entries(content)?;
         let manual = entries
             .iter()
@@ -5305,6 +5164,7 @@ impl Tasks {
             origin: request.origin,
             label: &format!("{id} {name}"),
             items: mark_items(&evidence_lines(&section, name), manual),
+            manual,
             text: normalized_reason(request.text),
         })
         .map_err(ReviewError::InvalidMarks)
@@ -5330,6 +5190,9 @@ impl Tasks {
             .resolve_evidence(&content, task, request.evidence)
             .map_err(|error| ReviewError::UnknownEvidence(error.to_string()))?;
         let label = format!("{id} {name}");
+        if request.action == ReviewAction::Block {
+            manual_block::require_manual(self, &file, &content, &name)?;
+        }
         let reviews = self.reviews(&file, &content)?;
         let previous = current_review(&reviews, &name).cloned();
         let found = match self.reviewable(&content, &dir, &name, request.origin) {
@@ -5345,7 +5208,7 @@ impl Tasks {
         let (marks, mut text) = self.marked(&content, (&id, &name), request)?;
         if let Some(found) = found
             .as_ref()
-            .filter(|_| request.action != ReviewAction::Withdraw)
+            .filter(|_| matches!(request.action, ReviewAction::Accept | ReviewAction::Reject))
         {
             text = found.with_note(text);
         }
@@ -5360,6 +5223,7 @@ impl Tasks {
             ReviewAction::Accept => ReviewMark::Accepted,
             ReviewAction::Reject => ReviewMark::Rejected,
             ReviewAction::Withdraw => ReviewMark::Withdrawn,
+            ReviewAction::Block => ReviewMark::Blocked,
         };
         let record = ReviewRecord {
             id,
@@ -5371,6 +5235,7 @@ impl Tasks {
             text,
             marks,
         };
+        manual_block::before_decision(self, &file, &record, previous.as_ref())?;
         if request.action == ReviewAction::Reject && status_of(&file) == self.status.done {
             let reason = format!("{} recusada: {}", record.id, record.text);
             reopen::reopen(self, (spec, task), &reason, |copy| {
@@ -5389,8 +5254,13 @@ impl Tasks {
         let (file, record, previous) = self.record_review(request)?;
         let mut messages = match record.mark {
             ReviewMark::Accepted => {
-                let dir = self.evidence_dir(&file)?;
-                self.review_outcome(&file, spec, task, &dir)?
+                let (tasks, file) = (self, &file);
+                manual_pending::review_outcome(&Place {
+                    tasks,
+                    file,
+                    spec,
+                    task,
+                })?
             }
             ReviewMark::Rejected => {
                 let content = TaskDoc::at(&file).text()?;
@@ -5408,8 +5278,16 @@ impl Tasks {
                     pending.join(", ")
                 )]
             }
+            ReviewMark::Blocked => vec![manual_block::message(&record, task)],
             ReviewMark::Withdrawn | ReviewMark::Removed => {
                 let kind = match previous {
+                    Some(previous) if previous.mark == ReviewMark::Blocked => {
+                        return Ok(ReviewOutcome {
+                            messages: vec![manual_block::undone(&record)],
+                            task_status: status_of(&file),
+                            record,
+                        });
+                    }
                     Some(previous) if previous.mark == ReviewMark::Rejected => "Recusa",
                     _ => "Conferência",
                 };
@@ -7841,7 +7719,7 @@ pub(crate) fn rejected_of(file: &Path) -> Vec<String> {
 }
 
 /// Grava as recusas pendentes, acrescentando o campo nas tarefas antigas.
-fn write_rejected(file: &Path, names: &[String]) -> Result<()> {
+pub(super) fn write_rejected(file: &Path, names: &[String]) -> Result<()> {
     TaskDoc::at(file).put(REJECTED_FIELD, &format!("[{}]", names.join(", ")))
 }
 
@@ -9521,7 +9399,7 @@ pub(crate) fn is_evidence_id(text: &str) -> bool {
 }
 
 /// Item de lista de evidências: `- EV-NN arquivo (caminho)`, com `: descrição` quando há.
-fn evidence_line(index: usize, name: &str, path: &Path, description: &str) -> String {
+pub(super) fn evidence_line(index: usize, name: &str, path: &Path, description: &str) -> String {
     let line = format!("- {} {name} ({})", evidence_id(index), path.display());
     if description.is_empty() {
         line
@@ -9580,6 +9458,8 @@ pub(crate) enum ReviewAction {
     Accept,
     Reject,
     Withdraw,
+    /// Só na evidência manual.
+    Block,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -9649,6 +9529,12 @@ impl std::fmt::Display for ReviewError {
                 write!(
                     formatter,
                     "informe o motivo da retirada em --motivo; nada foi registrado"
+                )
+            }
+            Self::MissingText(ReviewAction::Block) => {
+                write!(
+                    formatter,
+                    "informe o motivo do bloqueio em --motivo; nada foi registrado"
                 )
             }
             Self::MissingText(_) => {
@@ -9923,32 +9809,6 @@ pub(crate) struct ReviewState {
     pub sha256: String,
 }
 
-const TO_REVIEW: &str = "a conferir";
-
-/// Estado de `name` pelo registro vigente com o hash dos bytes atuais; sem registro válido fica
-/// `a conferir`.
-fn review_status(
-    reviews: &[ReviewRecord],
-    name: &str,
-    hashes: &ReviewHashes,
-) -> (&'static str, String, String, String) {
-    match current_review(reviews, name) {
-        Some(record) if record.mark == ReviewMark::Accepted && hashes.matches(&record.hash) => (
-            "conferida",
-            record.text.clone(),
-            record.date.clone(),
-            record.origin.clone(),
-        ),
-        Some(record) if hashes.matches(&record.hash) => (
-            "recusada",
-            record.text.clone(),
-            record.date.clone(),
-            record.origin.clone(),
-        ),
-        _ => (TO_REVIEW, String::new(), String::new(), String::new()),
-    }
-}
-
 #[cfg(feature = "painel")]
 #[allow(dead_code)]
 /// Confere, recusa ou retira uma evidência para o servidor do painel, com a mesma função do comando.
@@ -9973,7 +9833,8 @@ fn review_states(harness: &Path, task_dir: &Path) -> Result<Vec<ReviewState>> {
     let tasks = Tasks::new(Harness {
         root: harness.to_path_buf(),
     })?;
-    tasks.evidence_review_list(task_dir)
+    let states = tasks.evidence_review_list(task_dir)?;
+    Ok(states.into_iter().map(manual_pending::for_painel).collect())
 }
 
 /// Detalhe da linha `evidências` do registro, com as conferências mantidas e as que mudaram.
@@ -10773,7 +10634,6 @@ enum PersistCopy {
 /// Resultado da geração das evidências de uma tarefa.
 struct Generated {
     same: Vec<(String, String)>,
-    missing: String,
     failed: String,
     kept: Vec<String>,
     changed: Vec<String>,

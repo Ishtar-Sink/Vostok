@@ -13,9 +13,9 @@ use super::verdict::{Status, Verdict};
 use super::{approved, command, verdict_of};
 use crate::commands::autonomy::level::Standing;
 use crate::commands::autonomy::{record::Target, scope};
+use crate::commands::manual_pending::{self, Waits, BLOCKED, TO_TEST};
 use crate::commands::quick::task_ref;
 use crate::commands::review_file::ReviewRecord;
-use crate::commands::review_hash::ContentState;
 use crate::commands::spec::{evidence_review, TaskGate};
 use crate::commands::spec_ready::COORDINATOR;
 use crate::commands::task::{
@@ -24,12 +24,11 @@ use crate::commands::task::{
 };
 use crate::harness::Harness;
 
-const MANUAL_MISSING: &str = "manual sem arquivo";
 const REJECTED_BEFORE: &str = "recusada antes pelo usuário";
 
 /// Evidências que só o usuário decide, com o motivo de cada uma.
 pub(crate) struct Pending {
-    by_user: Vec<(String, &'static str)>,
+    by_user: Vec<Waiting>,
 }
 
 impl Pending {
@@ -42,22 +41,17 @@ impl Pending {
         let items: Vec<String> = self
             .by_user
             .iter()
-            .map(|(id, reason)| format!("{id}, {reason}"))
+            .map(|item| format!("{}, {}", item.id, item.reason))
             .collect();
         items.join("; ")
     }
 
-    fn ids(&self) -> String {
-        let ids: Vec<&str> = self.by_user.iter().map(|(id, _)| id.as_str()).collect();
-        ids.join(", ")
-    }
-
-    /// IDs das que já têm arquivo para mostrar.
+    /// IDs das que já dá para conferir.
     fn generated(&self) -> Vec<&str> {
         self.by_user
             .iter()
-            .filter(|(_, reason)| *reason != MANUAL_MISSING)
-            .map(|(id, _)| id.as_str())
+            .filter(|item| !item.is_case)
+            .map(|item| item.id.as_str())
             .collect()
     }
 }
@@ -68,10 +62,8 @@ pub(crate) enum UserStop {
         reason: String,
         ids: String,
     },
-    /// Só falta o arquivo da manual: não há o que conferir ainda.
-    Missing {
-        ids: String,
-    },
+    /// Só há caso por testar ou bloqueado: não há o que conferir ainda.
+    Cases,
 }
 
 /// A máquina só grava com o aval ativo; o parado ainda deixa a evidência manual com o usuário.
@@ -178,23 +170,44 @@ pub(crate) fn autonomous(tasks: &Tasks, file: &Path, given: &[String]) -> Result
 struct Waiting {
     id: String,
     name: String,
-    reason: &'static str,
+    reason: String,
     by_user: bool,
+    /// Caso manual por testar ou bloqueado: não há o que conferir ainda.
+    is_case: bool,
+}
+
+/// Motivo do caso que espera teste ou desbloqueio.
+fn reason_of(case: &manual_pending::Waiting) -> Option<String> {
+    match &case.waits {
+        Waits::Review => None,
+        Waits::Test => Some(TO_TEST.to_string()),
+        Waits::Blocked(reason) => Some(format!("{BLOCKED}: {reason}")),
+    }
 }
 
 /// A reprovada e a automática sem arquivo ficam de fora: quem as resolve é uma nova geração.
 fn waiting(tasks: &Tasks, file: &Path) -> Result<Vec<Waiting>> {
     let machine = machine_mode(tasks, file)?;
     let scene = Scene::read(tasks, file)?;
+    let cases = manual_pending::only_user(tasks, file)?;
     let mut waiting = Vec::new();
     for (index, entry) in scene.entries.iter().enumerate() {
-        let Some(state) = scene.to_decide(tasks, entry)? else {
-            continue;
-        };
         let id = evidence_id(index);
+        if let Some(reason) = cases.iter().find(|case| case.id == id).and_then(reason_of) {
+            waiting.push(Waiting {
+                id,
+                name: entry.name.clone(),
+                reason,
+                by_user: true,
+                is_case: true,
+            });
+            continue;
+        }
+        if scene.to_decide(tasks, entry)?.is_none() {
+            continue;
+        }
         let verdict = verdict_of(tasks, &scene.dir, &id, entry)?;
         let (reason, by_user) = match verdict.resultado {
-            Status::Humano if state != ContentState::Ready => (MANUAL_MISSING, true),
             Status::Humano => (verdict.human_reason(entry), true),
             Status::Passou if rejected_before(&scene.history, &entry.name) => {
                 (REJECTED_BEFORE, true)
@@ -205,8 +218,9 @@ fn waiting(tasks: &Tasks, file: &Path) -> Result<Vec<Waiting>> {
         waiting.push(Waiting {
             id,
             name: entry.name.clone(),
-            reason,
+            reason: reason.to_string(),
             by_user,
+            is_case: false,
         });
     }
     Ok(waiting)
@@ -220,7 +234,6 @@ pub(crate) fn pending(tasks: &Tasks, file: &Path) -> Result<Option<Pending>> {
     let by_user = waiting(tasks, file)?
         .into_iter()
         .filter(|item| item.by_user)
-        .map(|item| (item.id, item.reason))
         .collect();
     Ok(Some(Pending { by_user }))
 }
@@ -246,7 +259,9 @@ pub(super) fn finish_problems(
         if expired.iter().any(|(id, _)| *id == item.id) {
             continue;
         }
-        let next = if item.by_user && item.reason != MANUAL_MISSING {
+        let next = if item.is_case {
+            format!("vostok task manual {ids}")
+        } else if item.by_user {
             format!("{again} --reviewed {}{hint}", item.id)
         } else {
             again.clone()
@@ -267,7 +282,7 @@ pub(crate) fn user_stop(tasks: &Tasks, file: &Path) -> Result<Option<UserStop>> 
     };
     let ids = pending.generated().join(", ");
     if ids.is_empty() {
-        return Ok(Some(UserStop::Missing { ids: pending.ids() }));
+        return Ok(Some(UserStop::Cases));
     }
     let (_, task) = approved::ids_of(file);
     Ok(Some(UserStop::Review {
@@ -290,6 +305,9 @@ pub(crate) fn waits_for_user(tasks: &Tasks, file: &Path) -> Result<bool> {
             .is_ok_and(|result| result == "pending");
     if !awaiting && !validating {
         return Ok(false);
+    }
+    if !manual_pending::only_user(tasks, file)?.is_empty() {
+        return Ok(true);
     }
     Ok(match pending(tasks, file)? {
         Some(pending) => pending.is_for_user(),

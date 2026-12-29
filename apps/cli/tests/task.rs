@@ -7382,7 +7382,7 @@ fn antecipada_lists_pending_reviews_and_manual_without_file() {
     with_review_kinds(&project, "");
     let stdout = success_stdout(&mut ahead(&project));
     let (reviews, manuals) = stdout
-        .split_once("Evidências manuais sem arquivo")
+        .split_once("Casos de teste manual sem resultado")
         .unwrap_or_else(|| panic!("sem manuais: {stdout}"));
     assert!(reviews.contains("Evidências a conferir"), "{stdout}");
     assert!(

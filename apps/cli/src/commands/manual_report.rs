@@ -23,6 +23,7 @@ const BEFORE_TOO_LATE: &str =
 pub(crate) enum CaseResult {
     Passed,
     Failed,
+    Blocked,
     Missing,
     /// Evidência manual sem roteiro, em que o arquivo basta.
     NotAsked,
@@ -33,6 +34,7 @@ impl CaseResult {
         match self {
             Self::Passed => "passou",
             Self::Failed => "falhou",
+            Self::Blocked => "bloqueado",
             Self::Missing => "falta testar",
             Self::NotAsked => "vale o arquivo anexado; a conferência não foi pedida",
         }
@@ -128,7 +130,7 @@ fn counted(count: usize, one: &str, many: &str) -> String {
     format!("{count} {}", if count == 1 { one } else { many })
 }
 
-/// Aceite ou recusa de `name` que vale para o conteúdo atual.
+/// Aceite, recusa ou bloqueio de `name` que vale para o conteúdo atual.
 pub(crate) fn decision_of<'r>(
     reviews: &'r [ReviewRecord],
     name: &str,
@@ -136,7 +138,7 @@ pub(crate) fn decision_of<'r>(
 ) -> Option<&'r ReviewRecord> {
     reviews.iter().find(|record| {
         record.name == name
-            && matches!(record.mark, ReviewMark::Accepted | ReviewMark::Rejected)
+            && !matches!(record.mark, ReviewMark::Withdrawn | ReviewMark::Removed)
             && hashes.matches(&record.hash)
     })
 }
@@ -210,6 +212,7 @@ fn standing_of(scene: &Scene, entry: &EvidenceEntry, has_script: bool) -> Result
         !has_script && found.state == ContentState::Ready && !scene.demand.asks(entry);
     let result = match decision.map(|record| record.mark) {
         Some(ReviewMark::Accepted) => CaseResult::Passed,
+        Some(ReviewMark::Blocked) => CaseResult::Blocked,
         Some(_) => CaseResult::Failed,
         None if file_is_enough => CaseResult::NotAsked,
         None => CaseResult::Missing,
@@ -237,6 +240,7 @@ pub(crate) fn tally(cases: &[CaseView]) -> Tally {
         match case.standing.result {
             CaseResult::Passed => tally.passed += 1,
             CaseResult::Failed => tally.failed += 1,
+            CaseResult::Blocked => tally.blocked += 1,
             CaseResult::Missing => tally.missing += 1,
             CaseResult::NotAsked => {}
         }
@@ -285,6 +289,9 @@ fn header(case: &CaseView) -> Vec<String> {
         format!("Evidência: {} (`{}`)", case.request, case.name),
         result,
     ];
+    if standing.result == CaseResult::Missing {
+        lines.extend(sentence("Novo teste", &standing.progress.retest_reason));
+    }
     lines.extend(sentence("Objetivo", &case.objective));
     lines.extend(sentence(
         "Aviso",

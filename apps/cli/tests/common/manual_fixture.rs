@@ -106,11 +106,68 @@ pub fn refused(p: &Project, args: &[&str], code: i32, message: &str) {
     assert!(snapshot(p) == before, "{args:?} mudou arquivos");
 }
 
-#[track_caller]
-pub fn decide(p: &Project, args: &[&str]) {
+pub fn evidence(p: &Project, args: &[&str]) -> (bool, String, String) {
     let command = ["task", "evidence", SPEC, TASK];
-    let (ok, stdout, stderr) = run(p, &[command.as_slice(), args].concat());
+    run(p, &[command.as_slice(), args].concat())
+}
+
+/// Registra a decisão e devolve a saída padrão.
+#[track_caller]
+pub fn decide(p: &Project, args: &[&str]) -> String {
+    let (ok, stdout, stderr) = evidence(p, args);
     assert!(ok, "{args:?}: {stdout}{stderr}");
+    stdout
+}
+
+/// Exige a recusa do `task evidence` com `message`, sem mudar nenhum arquivo do trabalho.
+#[track_caller]
+pub fn not_decided(p: &Project, args: &[&str], message: &str) {
+    let before = snapshot(p);
+    let (ok, stdout, stderr) = evidence(p, args);
+    assert!(!ok, "{args:?} foi aceito: {stdout}");
+    assert!(stderr.contains(message), "faltou {message:?} em {stderr}");
+    assert!(snapshot(p) == before, "{args:?} mudou arquivos");
+}
+
+pub fn check(p: &Project) -> (bool, String, String) {
+    run(p, &["task", "check", SPEC, TASK])
+}
+
+/// Muda o arquivo de "Mudar", como a correção do código faria.
+pub fn fix(p: &Project, text: &str) {
+    write_file(p, "novo.txt", text);
+}
+
+/// Linha mais nova da evidência `id` no `conferencias.md`.
+pub fn row(p: &Project, id: &str) -> String {
+    let text = task_file(p, TASK, "conferencias.md");
+    let start = format!("| {id} |");
+    let found = text.lines().rfind(|line| line.starts_with(&start));
+    found.unwrap_or_default().to_string()
+}
+
+/// Valor de `key` no `estado.yml`.
+pub fn field(p: &Project, key: &str) -> String {
+    let text = task_file(p, TASK, "estado.yml");
+    let prefix = format!("{key}: ");
+    let found = text.lines().find_map(|line| line.strip_prefix(&prefix));
+    found.unwrap_or_default().to_string()
+}
+
+pub fn status(p: &Project) -> String {
+    field(p, "status")
+}
+
+/// Gera as evidências antecipadas, que levam a tarefa a `awaiting_review` ou a `executed`.
+pub fn ahead(p: &Project) {
+    closing::checked_ahead(p, SPEC, TASK).assert().success();
+}
+
+pub fn reviews(p: &Project) -> String {
+    let (ok, stdout, stderr) = run(p, &["task", "reviews", SPEC]);
+    assert!(ok, "{stdout}{stderr}");
+    assert!(!stderr.contains("Aviso"), "{stderr}");
+    stdout
 }
 
 pub fn case(p: &Project, name: &str) -> Case {
@@ -141,4 +198,48 @@ pub fn has(text: &str, expected: &str) {
 #[track_caller]
 pub fn lacks(text: &str, unexpected: &str) {
     assert!(!text.contains(unexpected), "{unexpected:?} em:\n{text}");
+}
+
+/// Arquivo da pasta do caso `name`.
+pub fn inside(p: &Project, name: &str, relative: &str) -> PathBuf {
+    let folder = p.root().join(TASK_DIR).join("evidencias/manual");
+    folder.join(name).join(relative)
+}
+
+/// O `resultado.yml` da rodada `number`; vazio sem ela.
+pub fn round(p: &Project, name: &str, number: u32) -> String {
+    let path = inside(p, name, &format!("rodadas/{number}/resultado.yml"));
+    std::fs::read_to_string(path).unwrap_or_default()
+}
+
+#[track_caller]
+pub fn checked(p: &Project) -> String {
+    let (ok, stdout, stderr) = check(p);
+    assert!(ok, "{stdout}{stderr}");
+    stdout
+}
+
+#[track_caller]
+pub fn corrected(p: &Project) -> String {
+    fix(p, "novo\n");
+    checked(p)
+}
+
+/// Coluna "Estado" da linha mais nova da evidência.
+pub fn state(p: &Project, id: &str) -> String {
+    let line = row(p, id);
+    line.split('|')
+        .nth(3)
+        .unwrap_or_default()
+        .trim()
+        .to_string()
+}
+
+pub fn note(p: &Project, item: &str, text: &str) {
+    case(p, "protecao.png")
+        .update(|progress| {
+            progress.notes.insert(item.to_string(), text.to_string());
+            Ok(())
+        })
+        .unwrap();
 }

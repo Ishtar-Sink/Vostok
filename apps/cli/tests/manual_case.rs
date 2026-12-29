@@ -335,8 +335,13 @@ fn deleted_attachment_counts_as_missing() {
     let case = with_saved_note(&p);
     let incoming = receive(&case, "a.log", &mut &b"um"[..], 100).unwrap();
     let (stored, _) = store(&case, incoming, Stage::After, Origin::User).unwrap();
-    assert!(!run(&p, &EVIDENCE).1.contains("sem arquivo"));
+    assert!(!run(&p, &EVIDENCE)
+        .1
+        .contains("Casos de teste manual sem resultado"));
     std::fs::remove_file(case.folder().join("depois").join(stored.file)).unwrap();
     let (_, stdout, _) = run(&p, &EVIDENCE);
-    assert!(stdout.contains("sem arquivo"), "{stdout}");
+    assert!(
+        stdout.contains("Casos de teste manual sem resultado"),
+        "{stdout}"
+    );
 }

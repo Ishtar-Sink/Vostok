@@ -13,6 +13,7 @@ use super::manual_attachment::{max_bytes, receive, store};
 use super::manual_case::{self, ManualCase};
 use super::manual_progress::{Before, Case, Origin, Progress, Stage};
 use super::manual_report::{cases, decision_of, tally, text};
+use super::manual_rounds;
 use super::quick::task_ref::joined;
 use super::task::{is_valid_evidence_name, normalized_reason, status_of, EvidenceEntry, Tasks};
 use crate::harness::Harness;
@@ -54,6 +55,15 @@ pub struct ManualArgs {
         allow_hyphen_values = true
     )]
     no_before: Option<String>,
+    /// Devolve para teste um caso já aprovado, com o motivo, e guarda o resultado de agora como rodada anterior.
+    #[arg(
+        long,
+        value_name = "MOTIVO",
+        requires = "evidence",
+        conflicts_with_all = ["attach", "before", "no_before"],
+        allow_hyphen_values = true
+    )]
+    retest: Option<String>,
 }
 
 fn stage_of(text: &str) -> std::result::Result<Stage, String> {
@@ -65,6 +75,7 @@ pub(crate) fn run(args: ManualArgs) -> Result<()> {
     let file = tasks.find_task(&args.spec_id, &args.task_id)?;
     let writes = args.attach.is_some() || args.before.is_some() || args.no_before.is_some();
     match args.evidence.as_deref() {
+        Some(given) if args.retest.is_some() => retest(&tasks, &file, &args, given),
         Some(given) if writes => write(&tasks, &file, &args, given),
         only => show(&tasks, &file, &args, only),
     }
@@ -100,7 +111,7 @@ fn cited(tasks: &Tasks, file: &Path, args: &ManualArgs, given: &str) -> Result<C
     let content = tasks.review_content(file)?;
     let (id, name) = tasks.resolve_evidence(&content, &args.task_id, given)?;
     let label = format!("{id} {name}");
-    let manual = tasks.evidence_kinds().manual;
+    let manual = tasks.manual_kind();
     let mut entries = tasks.evidence_entries(&content)?.into_iter();
     let Some(entry) = entries.find(|entry| entry.name == name && entry.kind == manual) else {
         bail!("{label} não é um caso de teste manual{NOTHING}");
@@ -113,14 +124,29 @@ fn cited(tasks: &Tasks, file: &Path, args: &ManualArgs, given: &str) -> Result<C
     })
 }
 
+fn retest(tasks: &Tasks, file: &Path, args: &ManualArgs, given: &str) -> Result<()> {
+    let cited = cited(tasks, file, args, given)?;
+    let reason = args.retest.as_deref().unwrap_or_default();
+    let number = manual_rounds::retest(tasks, file, &cited.entry.name, reason)?;
+    println!(
+        "{} volta para teste (rodada {number} guardada).\nPeça o novo teste ao usuário: vostok task manual {} {}",
+        cited.label,
+        joined(&args.spec_id, &args.task_id, " "),
+        cited.id
+    );
+    Ok(())
+}
+
 /// Caso que vai receber anexo ou resultado de antes.
-struct Target {
+struct Target<'a> {
+    tasks: &'a Tasks,
+    file: &'a Path,
     label: String,
     script: ManualCase,
     case: Case,
 }
 
-impl Target {
+impl Target<'_> {
     fn requires_before(&self) -> Result<()> {
         if self.script.before.is_empty() {
             bail!(
@@ -136,6 +162,7 @@ impl Target {
             progress.before = before;
             Ok(())
         };
+        manual_rounds::begin_new_test(self.tasks, self.file, self.case.name())?;
         Ok(self.case.update(change)?.discarded)
     }
 }
@@ -156,6 +183,8 @@ fn write(tasks: &Tasks, file: &Path, args: &ManualArgs, given: &str) -> Result<(
     let dir = tasks.evidence_dir(file)?;
     let section = tasks.subsection(&cited.content, "evidence_subsection")?;
     let target = Target {
+        tasks,
+        file,
         label: cited.label.clone(),
         script: manual_case::read(&evidence_lines(&section, name)),
         case: tasks.manual_case(&cited.content, &dir, name)?,
@@ -212,6 +241,7 @@ fn attach(target: &Target, args: &ManualArgs, path: &Path, limit: u64) -> Result
     let mut content = File::open(path)
         .with_context(|| format!("não foi possível ler {}{NOTHING}", path.display()))?;
     let incoming = receive(&target.case, &name, &mut content, limit)?;
+    manual_rounds::begin_new_test(target.tasks, target.file, target.case.name())?;
     let (stored, discarded) = store(&target.case, incoming, stage, origin)?;
     let message = format!(
         "anexo {}/{} gravado, com a origem {}.",

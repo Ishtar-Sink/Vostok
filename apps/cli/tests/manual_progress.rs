@@ -73,6 +73,7 @@ fn progress_survives_the_round_trip() {
             attachment(Stage::After, "01-c.log", Origin::User),
         ],
         retest_reason: "corrigido".to_string(),
+        tested_code: "abc".to_string(),
     };
     let wanted = expected.clone();
     case.update(|progress| {

@@ -17,7 +17,7 @@ use crate::support::sha256_hex;
 
 const SHORT_HASH: usize = 8;
 /// No lugar do hash do anexo que está na lista e não está no disco.
-const GONE: &str = "ausente";
+pub(super) const GONE: &str = "ausente";
 const WITHOUT_ATTACHMENT: &str = "sem anexo";
 
 /// Hashes com que uma linha de conferência ou rejeição vale para a evidência atual.
@@ -84,15 +84,6 @@ impl EvidenceContent {
         self.state != ContentState::Absent && !review_is_valid(reviews, name, &self.hashes)
     }
 
-    /// Falta o arquivo, e o usuário não aceitou o resultado sem ele.
-    fn missing(&self, reviews: &[ReviewRecord], name: &str) -> bool {
-        match self.state {
-            ContentState::Ready => false,
-            ContentState::Empty => true,
-            ContentState::Absent => !review_is_valid(reviews, name, &self.hashes),
-        }
-    }
-
     /// Deixa escrito na conferência que não havia arquivo nenhum.
     pub(crate) fn with_note(&self, text: String) -> String {
         match (self.state, text.is_empty()) {
@@ -139,7 +130,7 @@ fn hash_of(case: &Case, attachments: &[Listed]) -> Result<String> {
     Ok(sha256_hex(text.as_bytes()))
 }
 
-fn file_hash(path: &Path) -> Result<String> {
+pub(super) fn file_hash(path: &Path) -> Result<String> {
     let hashed = File::open(path).and_then(|mut file| copy_hashed(&mut file, &mut io::sink()));
     match hashed {
         Ok((_, hash)) => Ok(hash),
@@ -182,7 +173,7 @@ impl Tasks {
                 by_case: false,
             });
         }
-        if entry.kind == self.cfg("evidence_manual")? {
+        if entry.kind == self.manual_kind() {
             let case = self.manual_case(content, dir, &entry.name)?;
             if case.uses_case_hash() {
                 return self.case_content(&case);
@@ -237,19 +228,9 @@ impl Tasks {
         })
     }
 
-    /// Evidência manual que ainda espera o arquivo ou o aceite do usuário sem ele.
-    pub(crate) fn missing_manual(
-        &self,
-        content: &str,
-        dir: &Path,
-        entry: &EvidenceEntry,
-        reviews: &[ReviewRecord],
-    ) -> Result<bool> {
-        if entry.kind != self.cfg("evidence_manual")? {
-            return Ok(false);
-        }
-        let found = self.evidence_content(content, dir, entry)?;
-        Ok(found.missing(reviews, &entry.name))
+    /// Tipo da evidência manual; um projeto antigo pode não ter a chave na configuração.
+    pub(crate) fn manual_kind(&self) -> String {
+        self.evidence_kinds().manual
     }
 
     /// O resultado gravado com `hash` valia para `before` e deixa de valer para `after`.

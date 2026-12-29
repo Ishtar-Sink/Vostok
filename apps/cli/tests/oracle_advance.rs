@@ -185,10 +185,13 @@ fn missing_manual_file_comes_before_the_accept() {
     let text = expect(&project, &ADVANCE, STOP_USER);
     assert_eq!(
         line_of(&text, "Parar:"),
-        "Parar: evidências: EV-02 sem arquivo"
+        "Parar: evidências: falta testar EV-02"
     );
     let next = line_of(&text, "Próximo:");
-    assert_has(&next, "pedir ao usuário o arquivo de EV-02");
+    assert_has(
+        &next,
+        "pedir ao usuário o teste de EV-02 (vostok task manual SPEC-001 TASK-01)",
+    );
     assert_lacks(&next, "--origem autonoma");
     put_evidence(&project, TASK, PHOTO, "foto");
     expect(&project, &["task", "evidence", SPEC, TASK], 0);

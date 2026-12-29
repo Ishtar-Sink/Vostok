@@ -27,8 +27,6 @@ const LEGACY_PREFIX: &str = "00-";
 
 /// Teste anterior do caso, como o usuário o decidiu.
 #[derive(Debug)]
-// A leitura inteira é dos documentos finais (TASK-09) e da tela (TASK-08).
-#[allow(dead_code)]
 pub(crate) struct Round {
     pub number: u32,
     pub result: String,
@@ -38,6 +36,8 @@ pub(crate) struct Round {
     pub before: Before,
     pub attachments: Vec<Listed>,
     pub date: String,
+    // guardada para a consulta à mão: nenhum comando a lê
+    #[allow(dead_code)]
     pub origin: String,
     pub hash: String,
 }

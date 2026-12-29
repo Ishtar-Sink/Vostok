@@ -73,7 +73,7 @@ pub struct MarkItem {
 }
 
 impl MarkItem {
-    fn parse(text: &str) -> Option<Self> {
+    pub(crate) fn parse(text: &str) -> Option<Self> {
         let (list, digits) = match text.split_at_checked(1) {
             Some(("A", rest)) => (MarkList::Before, rest),
             Some(("B", rest)) => (MarkList::Edges, rest),
@@ -98,7 +98,7 @@ pub(crate) struct MarkItems {
 }
 
 impl MarkItems {
-    fn of(self, list: MarkList) -> usize {
+    pub(crate) fn of(self, list: MarkList) -> usize {
         match list {
             MarkList::Must => self.must,
             MarkList::Before => self.before,
@@ -201,6 +201,13 @@ impl Marks {
             .map(|(item, mark)| (*item, mark.as_str()))
             .collect();
         collect(&pairs).map(Some)
+    }
+
+    /// As marcas que `keep` aceita, na mesma ordem.
+    #[cfg(feature = "painel")]
+    pub(crate) fn only(&self, keep: impl Fn(MarkItem, Mark) -> bool) -> Self {
+        let kept = self.0.iter().filter(|(item, mark)| keep(*item, *mark));
+        Self(kept.copied().collect())
     }
 
     pub fn cell(&self) -> String {

@@ -121,10 +121,32 @@ pub fn case_hash(case: &Case) -> Result<String> {
 }
 
 fn hash_of(case: &Case, attachments: &[Listed]) -> Result<String> {
+    hash_with(case, attachments, |listed| file_hash(&listed.path))
+}
+
+/// Impressão do caso como era antes de um anexo sumir do disco: vale o SHA-256 guardado dele.
+pub(super) fn hash_with_lost_files(case: &Case, attachments: &[Listed]) -> Result<ReviewHashes> {
+    let hash = hash_with(case, attachments, |listed| {
+        let hash = file_hash(&listed.path)?;
+        let lost = hash == GONE;
+        Ok(if lost {
+            listed.attachment.sha256.clone()
+        } else {
+            hash
+        })
+    })?;
+    Ok(ReviewHashes::recorded(hash))
+}
+
+fn hash_with(
+    case: &Case,
+    attachments: &[Listed],
+    hash: impl Fn(&Listed) -> Result<String>,
+) -> Result<String> {
     let mut text = format!("caso {}\n", case.script_hash());
     for listed in attachments {
         let (stage, file) = (listed.attachment.stage, &listed.attachment.file);
-        let hash = file_hash(&listed.path)?;
+        let hash = hash(listed)?;
         text.push_str(&format!("{} {file} {hash}\n", stage.as_str()));
     }
     Ok(sha256_hex(text.as_bytes()))

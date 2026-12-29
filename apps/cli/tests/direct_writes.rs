@@ -41,7 +41,7 @@ const EXCEPTIONS: &[Exception] = &[
     except("commands/spec.rs", "copy_tree", ARCHIVE_COPY),
     except("commands/spec.rs", "copy_cancelled", ARCHIVE_COPY),
     except("commands/finalize.rs", "generate", FINAL_DOCUMENT),
-    except("commands/finalize.rs", "media_html", FINAL_DOCUMENT),
+    except("commands/finalize_media.rs", "media_html", FINAL_DOCUMENT),
     except("commands/finalize_files.rs", "copy_file", ARCHIVE_COPY),
     except("commands/oracle/reopen.rs", "copy", "cópia de trabalho"),
     except(

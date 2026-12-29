@@ -1,4 +1,4 @@
-//! Servidor HTTP do painel: escuta só em `127.0.0.1`, serve o bundle de `apps/painel` com o token da sessão, despacha os GET para a leitura e o aviso ao vivo e aceita POST só nas três rotas de conferência de evidências (DEC-006), na de configurações das evidências (DEC-007), na de todas as configurações (SPEC-092), na de cancelamento de spec (SPEC-100) e na de resposta às perguntas (SPEC-105, DEC-008); os demais métodos e rotas respondem 405.
+//! Servidor HTTP do painel: escuta só em `127.0.0.1`, serve o bundle de `apps/painel` com o token da sessão, despacha os GET para a leitura e o aviso ao vivo e aceita POST só nas quatro rotas de conferência de evidências (DEC-006), nas de anexo e andamento do caso manual (SPEC-135), na de configurações das evidências (DEC-007), na de todas as configurações (SPEC-092), na de cancelamento de spec (SPEC-100) e na de resposta às perguntas (SPEC-105, DEC-008); os demais métodos e rotas respondem 405.
 
 use std::fs::File;
 use std::io::{self, Read, Seek, SeekFrom};
@@ -10,13 +10,10 @@ use anyhow::{anyhow, Result};
 
 pub use super::post_guard::PostHeaders;
 use super::post_guard::{trusted_request, write_guard};
-use super::review_body::ReviewBody;
+use super::review_post::review_post;
 use super::{
-    json, json_string, live, not_found, questions, read, safe_segment, text, Painel, Reply, Session,
-};
-use crate::commands::task::{
-    review_evidence, ReviewAction, ReviewError, ReviewMark, ReviewOrigin, ReviewOutcome,
-    ReviewRequest,
+    json, live, manual_routes, manual_upload, not_found, questions, read, safe_segment, text,
+    Painel, Reply, Session,
 };
 use crate::harness::Harness;
 use crate::settings::{
@@ -97,6 +94,11 @@ fn handle(painel: &Painel, session: &Session, mut request: tiny_http::Request) {
     let method = request.method().as_str().to_string();
     let url = request.url().to_string();
     if method == "POST" {
+        if let Some(ids) = manual_upload::target(&url) {
+            let reply = manual_upload::reply(painel, session, &url, ids, &mut request);
+            let _ = request.respond(to_response(reply));
+            return;
+        }
         let headers = PostHeaders::of(&request);
         let mut body = Vec::new();
         let read = request
@@ -128,7 +130,8 @@ fn handle(painel: &Painel, session: &Session, mut request: tiny_http::Request) {
 
 /// Despacha um POST: a rota de todas as configurações (SPEC-092), a de configurações das
 /// evidências (DEC-007), a de cancelamento de spec (SPEC-100), a de resposta às perguntas
-/// (SPEC-105, DEC-008) ou as três de conferência (DEC-006); o resto responde 405 em `review_post`.
+/// (SPEC-105, DEC-008), as do caso manual (SPEC-135) ou as quatro de conferência, com `bloquear`
+/// (DEC-006); o resto responde 405 em `review_post`.
 pub fn post_route(
     painel: &Painel,
     session: &Session,
@@ -143,6 +146,12 @@ pub fn post_route(
         ["api", "specs", spec, "cancelar"] => cancel_post(painel, session, spec, headers, body),
         ["api", "perguntas", target @ .., "responder"] => {
             questions::answer_post(painel, session, target, headers, body)
+        }
+        ["api", "tarefas", spec, task, "evidencias", id, "anexos", "remover"] => {
+            manual_routes::remove_post(painel, session, [spec, task, id], headers, body)
+        }
+        ["api", "tarefas", spec, task, "evidencias", id, "andamento"] => {
+            manual_routes::progress_post(painel, session, [spec, task, id], headers, body)
         }
         _ => review_post(painel, session, url, headers, body),
     }
@@ -305,93 +314,6 @@ fn json_reply(status: u16, value: serde_json::Value) -> Reply {
     reply
 }
 
-/// POST de conferência: só `/api/tarefas/<SPEC>/<TASK>/evidencias/<EV-NN>/aceitar|recusar|retirar`,
-/// com o token da sessão e `Host` e `Origin` do próprio painel; grava pela mesma função do
-/// `vostok task evidence`, com a origem `painel`.
-pub fn review_post(
-    painel: &Painel,
-    session: &Session,
-    url: &str,
-    headers: &PostHeaders,
-    body: &[u8],
-) -> Reply {
-    let path = url.split('?').next().unwrap_or_default();
-    let parts: Vec<&str> = path.trim_matches('/').split('/').collect();
-    let (spec, task, evidence, action) = match parts.as_slice() {
-        ["api", "tarefas", spec, task, "evidencias", evidence, action] => {
-            let action = match *action {
-                "aceitar" => ReviewAction::Accept,
-                "recusar" => ReviewAction::Reject,
-                "retirar" => ReviewAction::Withdraw,
-                _ => return text(405, "método não permitido"),
-            };
-            (*spec, *task, *evidence, action)
-        }
-        _ => return text(405, "método não permitido"),
-    };
-    if !trusted_request(session, headers) {
-        return text(403, "token ou origem recusados; nada foi registrado");
-    }
-    let evidence_id = evidence
-        .strip_prefix("EV-")
-        .is_some_and(|digits| !digits.is_empty() && digits.chars().all(|c| c.is_ascii_digit()));
-    if safe_segment(spec).is_err() || safe_segment(task).is_err() || !evidence_id {
-        return not_found();
-    }
-    let review = match ReviewBody::parse(body) {
-        Ok(review) => review,
-        Err(message) => return text(400, &message),
-    };
-    let request = ReviewRequest {
-        spec,
-        task,
-        evidence,
-        action,
-        text: &review.text,
-        marks: review.marks.as_ref(),
-        origin: ReviewOrigin::Painel,
-        expected_hash: review.sha256.as_deref(),
-    };
-    let result = {
-        let _guard = write_guard();
-        review_evidence(&painel.root, &request)
-    };
-    match result {
-        Ok(outcome) => json(review_json(&outcome)),
-        Err(ReviewError::MissingText(_)) => text(400, "informe o texto; nada foi registrado"),
-        Err(error @ ReviewError::InvalidMarks(_)) => text(400, &error.to_string()),
-        Err(error @ (ReviewError::TaskNotFound(_) | ReviewError::UnknownEvidence(_))) => {
-            text(404, &error.to_string())
-        }
-        Err(
-            error @ (ReviewError::NotReviewable(_)
-            | ReviewError::Changed(_)
-            | ReviewError::Closed(_)
-            | ReviewError::NothingToWithdraw(_)),
-        ) => text(409, &error.to_string()),
-        Err(error @ ReviewError::Other(_)) => text(500, &error.to_string()),
-    }
-}
-
-fn review_json(outcome: &ReviewOutcome) -> String {
-    let record = &outcome.record;
-    let status = match record.mark {
-        ReviewMark::Accepted => "conferida",
-        ReviewMark::Rejected => "recusada",
-        ReviewMark::Withdrawn | ReviewMark::Blocked | ReviewMark::Removed => "a conferir",
-    };
-    format!(
-        "{{\"id\":{},\"name\":{},\"status\":{},\"reason\":{},\"reviewed_at\":{},\"origin\":{},\"task_status\":{}}}",
-        json_string(&record.id),
-        json_string(&record.name),
-        json_string(status),
-        json_string(&record.text),
-        json_string(&record.date),
-        json_string(&record.origin),
-        json_string(&outcome.task_status),
-    )
-}
-
 /// Interpreta `Range: bytes=...` de um só intervalo (início-fim, início- ou -final) sobre um
 /// arquivo de `size` bytes; o fim é limitado ao último byte. `None` para o que não é atendível.
 fn byte_range(value: &str, size: u64) -> Option<(u64, u64)> {
@@ -500,7 +422,9 @@ pub fn dispatch(painel: &Painel, session: &Session, method: &str, url: &str) -> 
     let parts: Vec<&str> = path.trim_matches('/').split('/').collect();
     match method {
         "GET" if matches!(parts.first(), Some(&"api" | &"arquivos")) => {
-            read::route(painel, &parts, query).unwrap_or_else(not_found)
+            manual_routes::route(painel, &parts)
+                .or_else(|| read::route(painel, &parts, query))
+                .unwrap_or_else(not_found)
         }
         "GET" => asset(path, &session.token),
         _ => text(405, "método não permitido"),

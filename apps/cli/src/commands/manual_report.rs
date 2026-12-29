@@ -30,7 +30,7 @@ pub(crate) enum CaseResult {
 }
 
 impl CaseResult {
-    fn text(self) -> &'static str {
+    pub(crate) fn text(self) -> &'static str {
         match self {
             Self::Passed => "passou",
             Self::Failed => "falhou",
@@ -42,16 +42,18 @@ impl CaseResult {
 }
 
 /// Onde o caso está: a decisão que vale agora ou o andamento salvo.
-struct Standing {
-    result: CaseResult,
+pub(crate) struct Standing {
+    pub(crate) result: CaseResult,
     /// Texto da conferência que vale.
-    reason: String,
-    marks: Marks,
-    progress: Progress,
-    attachments: Vec<Listed>,
-    notice: Option<String>,
+    pub(crate) reason: String,
+    /// Data da decisão que vale; vazia sem decisão.
+    pub(crate) decided_at: String,
+    pub(crate) marks: Marks,
+    pub(crate) progress: Progress,
+    pub(crate) attachments: Vec<Listed>,
+    pub(crate) notice: Option<String>,
     /// O andamento não pôde ser lido; `notice` traz o erro.
-    unreadable: bool,
+    pub(crate) unreadable: bool,
 }
 
 impl Standing {
@@ -59,6 +61,7 @@ impl Standing {
         Self {
             result: CaseResult::Missing,
             reason: String::new(),
+            decided_at: String::new(),
             marks: Marks::default(),
             progress: Progress::default(),
             attachments: Vec::new(),
@@ -80,9 +83,10 @@ pub(crate) struct CaseView {
     pub(crate) title: String,
     request: String,
     objective: String,
-    fails_if: String,
+    pub(crate) fails_if: String,
+    pub(crate) has_script: bool,
     pub(crate) script: ManualCase,
-    standing: Standing,
+    pub(crate) standing: Standing,
     /// A tarefa já começou: não dá mais para testar o antes.
     started: bool,
 }
@@ -183,6 +187,7 @@ fn view_of(scene: &Scene, id: String, entry: &EvidenceEntry) -> CaseView {
         let text = lines.iter().find_map(|line| opening_text(line, field));
         text.unwrap_or_default().to_string()
     };
+    let has_script = manual_case::has_script(&lines);
     CaseView {
         id,
         name: entry.name.clone(),
@@ -190,9 +195,10 @@ fn view_of(scene: &Scene, id: String, entry: &EvidenceEntry) -> CaseView {
         request: entry.rest.clone(),
         objective: text_of(OBJECTIVE_FIELD),
         fails_if: text_of(FAILS_IF_FIELD),
+        has_script,
         script: manual_case::read(&lines),
         // um caso ilegível não pode esconder os outros
-        standing: standing_of(scene, entry, manual_case::has_script(&lines))
+        standing: standing_of(scene, entry, has_script)
             .unwrap_or_else(|error| Standing::unknown(format!("{error:#}"))),
         started: scene.started,
     }
@@ -210,10 +216,8 @@ fn standing_of(scene: &Scene, entry: &EvidenceEntry, has_script: bool) -> Result
     let decision = decision_of(&scene.reviews, name, &found.hashes);
     let file_is_enough =
         !has_script && found.state == ContentState::Ready && !scene.demand.asks(entry);
-    let result = match decision.map(|record| record.mark) {
-        Some(ReviewMark::Accepted) => CaseResult::Passed,
-        Some(ReviewMark::Blocked) => CaseResult::Blocked,
-        Some(_) => CaseResult::Failed,
+    let result = match decision {
+        Some(record) => record.mark.into(),
         None if file_is_enough => CaseResult::NotAsked,
         None => CaseResult::Missing,
     };
@@ -221,11 +225,13 @@ fn standing_of(scene: &Scene, entry: &EvidenceEntry, has_script: bool) -> Result
         Some(record) => Marks::parse_cell(&record.marks).unwrap_or_default(),
         None => loaded.progress.marks.clone(),
     };
+    let (reason, decided_at) = decision
+        .map(|record| (record.text.clone(), record.date.clone()))
+        .unwrap_or_default();
     Ok(Standing {
         result,
-        reason: decision
-            .map(|record| record.text.clone())
-            .unwrap_or_default(),
+        reason,
+        decided_at,
         marks,
         attachments: case.attachments(&loaded.progress),
         progress: loaded.progress,
@@ -259,8 +265,19 @@ pub(crate) fn text(cases: &[CaseView], only: Option<&str>) -> String {
 }
 
 fn case_text(case: &CaseView) -> String {
+    let mut parts = sections(case);
+    let attachments = listed("Anexos:", attachment_lines(&case.standing));
+    if !attachments.is_empty() {
+        parts.push(attachments);
+    }
+    let texts: Vec<String> = parts.iter().map(|lines| lines.join("\n")).collect();
+    texts.join("\n\n")
+}
+
+/// Partes do caso, sem os anexos: a primeira é o título, e a segunda começa por `Evidência:`.
+pub(crate) fn sections(case: &CaseView) -> Vec<Vec<String>> {
     let script = &case.script;
-    let sections = [
+    let parts = [
         vec![format!("#### {}: {}", case.id, case.title)],
         header(case),
         listed("Preparar:", numbered(&script.prepare)),
@@ -272,11 +289,9 @@ fn case_text(case: &CaseView) -> String {
         ),
         sentence("Falha se", &case.fails_if),
         edges_section(case),
-        listed("Anexos:", attachment_lines(&case.standing)),
     ];
-    let filled = sections.iter().filter(|lines| !lines.is_empty());
-    let texts: Vec<String> = filled.map(|lines| lines.join("\n")).collect();
-    texts.join("\n\n")
+    let filled = parts.into_iter().filter(|lines| !lines.is_empty());
+    filled.collect()
 }
 
 fn header(case: &CaseView) -> Vec<String> {

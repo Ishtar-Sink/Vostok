@@ -309,24 +309,24 @@ pub(crate) fn print_returned(file: &Path, returned: &[(String, u32)]) {
 }
 
 /// Chamado antes de gravar no caso: com a recusa ou o bloqueio sem valer mais para o conteúdo atual, o
-/// que chega é de outro teste, e o anterior vai para a rodada dele.
-pub(crate) fn begin_new_test(tasks: &Tasks, file: &Path, name: &str) -> Result<()> {
+/// que chega é de outro teste, e o anterior vai para a rodada dele, cujo número é devolvido.
+pub(crate) fn begin_new_test(tasks: &Tasks, file: &Path, name: &str) -> Result<Option<u32>> {
     let content = tasks.review_content(file)?;
     let entries = tasks.evidence_entries(&content)?;
     let scene = Scene::read(tasks, file, content)?;
     let found = entries.iter().enumerate().find(|(_, e)| e.name == name);
     let (Some((index, entry)), Some(record)) = (found, last_of(&scene.history, name)) else {
-        return Ok(());
+        return Ok(None);
     };
     if !matches!(record.mark, ReviewMark::Rejected | ReviewMark::Blocked) {
-        return Ok(());
+        return Ok(None);
     }
     let returning = scene.returning(evidence_id(index), entry, record)?;
     if returning.decided.is_current {
-        return Ok(());
+        return Ok(None);
     }
     let reason = format!("o caso mudou depois da decisão: {}", record.text);
-    returning.send_back(&reason).map(drop)
+    returning.send_back(&reason).map(Some)
 }
 
 /// Aceite que uma volta interrompida já guardou numa rodada, mas não chegou a retirar.

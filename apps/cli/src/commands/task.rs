@@ -27,6 +27,11 @@ use crate::commands::oracle::definition::is_marked;
 use crate::commands::oracle::standing;
 use crate::commands::oracle::structure;
 use crate::commands::oracle::{self, approved, reopen, watch_list};
+use crate::commands::persist_copy::{
+    persist_decisions, persist_reviews, Copies, PersistCopy, PersistDecision, PersistOptions,
+    PersistSettings,
+};
+use crate::commands::persist_manual::PersistedCases;
 use crate::commands::quick::{detailing, document, task_ref};
 use crate::commands::regression_worse::{
     added_lines, has_alert, judge, marks_for, Others, Records, Verdict,
@@ -419,7 +424,6 @@ const PERSIST_TEMPLATE: &str = "task/persist-readme.md";
 const PERSIST_ENTRY_MARKER: &str = "<!-- entrada -->\n";
 const PERSIST_TRECHO_LABEL: &str = "- **Trecho que prova:** ";
 const PERSIST_REVIEW_LABEL: &str = "- **Revisão:** ";
-const REVIEWERS: [&str; 2] = ["agente", "usuário"];
 
 /// Ações aceitas em "Mudar", as mesmas dos componentes afetados da spec.
 const COMPONENT_ACTIONS: [&str; 3] = ["criar", "alterar", "remover"];
@@ -6116,10 +6120,21 @@ impl Tasks {
         let source = self.evidence_dir(&file)?;
         let content = TaskDoc::at(&file).text()?;
         let evidences = self.evidence_entries(&content)?;
+        let cases = PersistedCases::open(self, &file)?;
+        let problems = cases.problems();
+        if !problems.is_empty() {
+            bail!(
+                "não dá para persistir as evidências de {task}; nada foi copiado:\n{}",
+                problems.join("\n")
+            );
+        }
 
         let mut files: Vec<String> = Vec::new();
         for evidence in &evidences {
             if !source.join(&evidence.name).is_file() {
+                if cases.holds(&evidence.name) {
+                    continue;
+                }
                 bail!(
                     "evidência {} não encontrada em {}; execute vostok task evidence {spec} {task}",
                     evidence.name,
@@ -6132,6 +6147,7 @@ impl Tasks {
             files.extend(relative_files(&source, &source.join(dir))?);
         }
         files.extend(structure::companions(&source, &evidences));
+        files.extend(cases.files());
         let decisions = persist_decisions(options, &files)?;
         let reviews = persist_reviews(&options.reviewed, &files)?;
 
@@ -6140,8 +6156,7 @@ impl Tasks {
         let mut findings = String::new();
         for name in &files {
             let path = source.join(name);
-            let bytes = fs::read(&path)
-                .with_context(|| format!("não foi possível ler {}", path.display()))?;
+            let bytes = cases.read(&source, name)?;
             let decision = decisions.get(name.as_str()).copied();
             let copy = if bytes.len() as u64 > limit {
                 PersistCopy::Large {
@@ -6188,8 +6203,12 @@ impl Tasks {
 
         let readme_path = target.join(&settings.readme);
         let previous = fs::read_to_string(&readme_path).unwrap_or_default();
-        let guide =
-            self.persist_guide(spec, task, &file, &evidences, &copies, &reviews, &previous)?;
+        let shown = Copies {
+            copies: &copies,
+            reviews: &reviews,
+            previous: &previous,
+        };
+        let guide = self.persist_guide(&file, &evidences, &shown, &cases)?;
         if target.exists() {
             let mut allowed: HashSet<String> = files.iter().cloned().collect();
             allowed.insert(settings.readme.clone());
@@ -6197,6 +6216,7 @@ impl Tasks {
             let foreign: Vec<&str> = existing
                 .iter()
                 .filter(|name| !allowed.contains(*name) && !crate::safe_write::is_temp_path(name))
+                .filter(|name| !cases.is_ours(name))
                 .map(String::as_str)
                 .collect();
             if !foreign.is_empty() {
@@ -6245,6 +6265,7 @@ impl Tasks {
                 matches!(copy, PersistCopy::Binary(_))
                     && !reviews.contains_key(name.as_str())
                     && !previous_review_done(&previous, name)
+                    && !cases.is_reviewed(name, &shown)
             })
             .map(|(name, _)| name.as_str())
             .collect();
@@ -6261,17 +6282,14 @@ impl Tasks {
         Ok(())
     }
 
-    #[allow(clippy::too_many_arguments)]
     fn persist_guide(
         &self,
-        spec: &str,
-        task: &str,
         file: &Path,
         evidences: &[EvidenceEntry],
-        copies: &[(String, PersistCopy)],
-        reviews: &HashMap<&str, &str>,
-        previous: &str,
+        shown: &Copies,
+        cases: &PersistedCases,
     ) -> Result<String> {
+        let (spec, task) = (spec_of(file), task_id_of(file));
         let template_path = self.harness.path("templates")?.join(PERSIST_TEMPLATE);
         let template = read(&template_path)?;
         let template = strip_leading_comment(&template);
@@ -6281,27 +6299,6 @@ impl Tasks {
                 template_path.display()
             )
         })?;
-        let today = &utc_now()[..10];
-        let note_of = |name: &str| -> String {
-            match copies
-                .iter()
-                .find(|(copied, _)| copied == name)
-                .map(|(_, copy)| copy)
-            {
-                Some(PersistCopy::Text {
-                    note: Some(note), ..
-                }) => format!(" ({note})"),
-                Some(PersistCopy::Excluded) => {
-                    " (não copiado: excluído por decisão do usuário)".to_string()
-                }
-                Some(PersistCopy::Large { size, hash, origin }) => format!(
-                    " (não copiado: {}, SHA-256 `{hash}`, original em `{origin}`)",
-                    human_size(*size)
-                ),
-                _ => String::new(),
-            }
-        };
-
         let regression = self.evidence_dir(file)?.join("validation/regression");
         let accepted = accepted_regressions(&regression);
         let accepted_text = if accepted.is_empty() {
@@ -6320,22 +6317,23 @@ impl Tasks {
                 .collect()
         };
         let evidence_names: HashSet<&str> = evidences.iter().map(|e| e.name.as_str()).collect();
-        let support: Vec<String> = copies
+        let support: Vec<String> = shown
+            .copies
             .iter()
-            .filter(|(name, _)| !evidence_names.contains(name.as_str()))
+            .filter(|(name, _)| !evidence_names.contains(name.as_str()) && !cases.is_ours(name))
             .map(|(name, copy)| match copy {
                 PersistCopy::Text { .. } | PersistCopy::Binary(_) => {
-                    format!("- [{name}]({name}){}", note_of(name))
+                    format!("- [{name}]({name}){}", copy.note())
                 }
-                _ => format!("- {name}{}", note_of(name)),
+                _ => format!("- {name}{}", copy.note()),
             })
             .collect();
         let title = TaskDoc::at(file).get("title").unwrap_or_default();
         let mut values: HashMap<&str, String> = HashMap::from([
-            ("TASK_ID", task.to_string()),
+            ("TASK_ID", task),
             ("TASK_TITLE", title),
-            ("SPEC_ID", spec.to_string()),
-            ("DATE", today.to_string()),
+            ("SPEC_ID", spec),
+            ("DATE", utc_now()[..10].to_string()),
             (
                 "TESTS_RESULT",
                 TaskDoc::at(file).get("tests_result").unwrap_or_default(),
@@ -6360,33 +6358,20 @@ impl Tasks {
                     .cloned()
                     .unwrap_or_else(|| missing.to_string())
             };
-            let copy = copies
-                .iter()
-                .find(|(name, _)| *name == evidence.name)
-                .map(|(_, copy)| copy);
-            let file_text = match copy {
-                Some(PersistCopy::Text { .. } | PersistCopy::Binary(_)) => {
-                    format!("[{0}]({0}){1}", evidence.name, note_of(&evidence.name))
-                }
-                _ => format!("{}{}", evidence.name, note_of(&evidence.name)),
+            let note = shown.note(&evidence.name);
+            let file_text = if shown.is_copied(&evidence.name) {
+                format!("[{0}]({0}){note}", evidence.name)
+            } else {
+                format!("{}{note}", evidence.name)
             };
             let command = if evidence.kind == automatic {
                 evidence.rest.clone()
             } else {
                 format!("evidência manual: {}", evidence.rest)
             };
-            let review = match copy {
-                Some(PersistCopy::Binary(_)) => match reviews.get(evidence.name.as_str()) {
-                    Some(who) => format!("revisado pelo {who} em {today}, sem dado sensível."),
-                    None => previous_value(previous, &evidence.name, PERSIST_REVIEW_LABEL)
-                        .unwrap_or_else(|| "#{REVISAO}".to_string()),
-                },
-                Some(PersistCopy::Text { .. }) => {
-                    "texto conferido automaticamente; caminhos pessoais trocados por `~`."
-                        .to_string()
-                }
-                _ => "não copiado.".to_string(),
-            };
+            let review = shown.review_or(&evidence.name, || {
+                previous_value(shown.previous, &evidence.name, PERSIST_REVIEW_LABEL)
+            });
             values = HashMap::from([
                 ("NAME", evidence.name.clone()),
                 (
@@ -6403,14 +6388,16 @@ impl Tasks {
                 ("TRECHO_ESPERADO", field("Trecho", "#{TRECHO_ESPERADO}")),
                 (
                     "TRECHO",
-                    previous_value(previous, &evidence.name, PERSIST_TRECHO_LABEL)
+                    previous_value(shown.previous, &evidence.name, PERSIST_TRECHO_LABEL)
                         .unwrap_or_else(|| "#{TRECHO}".to_string()),
                 ),
                 ("FALHA", field("Falha", "#{FALHA}")),
                 ("ARTEFATO", field("Artefato", "não se aplica.")),
                 ("REVISAO", review),
             ]);
+            cases.fill(&evidence.name, &mut values);
             guide.push_str(&render_known(entry, &values));
+            guide.push_str(&cases.block(&evidence.name, shown));
         }
         Ok(guide)
     }
@@ -6439,6 +6426,12 @@ impl Tasks {
                     settings.readme, evidence.name
                 ));
             }
+        }
+        for name in PersistedCases::open(self, file)?.outdated(&guide) {
+            problems.push(format!(
+                "o guia {} não traz o teste atual de {name}; execute vostok task persist {spec} {task} de novo",
+                settings.readme
+            ));
         }
         for (line, text) in template_leftovers(&guide) {
             problems.push(format!(
@@ -10591,46 +10584,6 @@ fn indented_tail(output: &[u8], count: usize) -> String {
         .collect()
 }
 
-struct PersistSettings {
-    dir: String,
-    readme: String,
-    max_mb: f64,
-}
-
-impl PersistSettings {
-    fn target(&self, root: &Path, spec: &str, task: &str) -> PathBuf {
-        root.join(self.dir.replace("<SPEC>", spec).replace("<TASK>", task))
-    }
-}
-
-struct PersistOptions {
-    redact: Vec<String>,
-    exclude: Vec<String>,
-    accept: Vec<String>,
-    reviewed: Vec<String>,
-}
-
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum PersistDecision {
-    Redact,
-    Exclude,
-    Accept,
-}
-
-enum PersistCopy {
-    Text {
-        content: String,
-        note: Option<&'static str>,
-    },
-    Binary(Vec<u8>),
-    Excluded,
-    Large {
-        size: u64,
-        hash: String,
-        origin: String,
-    },
-}
-
 /// Resultado da geração das evidências de uma tarefa.
 struct Generated {
     same: Vec<(String, String)>,
@@ -10716,50 +10669,6 @@ pub(crate) struct EvidenceEntry {
     pub(crate) kind: String,
     pub(crate) rest: String,
     pub(crate) fields: HashMap<String, String>,
-}
-
-/// Decisões do usuário por arquivo; um arquivo desconhecido ou com duas decisões é recusado.
-fn persist_decisions<'a>(
-    options: &'a PersistOptions,
-    files: &[String],
-) -> Result<HashMap<&'a str, PersistDecision>> {
-    let mut decisions = HashMap::new();
-    for (names, decision) in [
-        (&options.redact, PersistDecision::Redact),
-        (&options.exclude, PersistDecision::Exclude),
-        (&options.accept, PersistDecision::Accept),
-    ] {
-        for name in names {
-            if !files.contains(name) {
-                bail!("arquivo '{name}' não está entre as evidências da tarefa");
-            }
-            if decisions.insert(name.as_str(), decision).is_some() {
-                bail!("o arquivo '{name}' tem mais de uma decisão");
-            }
-        }
-    }
-    Ok(decisions)
-}
-
-/// Revisões de binários (`arquivo=agente` ou `arquivo=usuário`).
-fn persist_reviews<'a>(
-    reviewed: &'a [String],
-    files: &[String],
-) -> Result<HashMap<&'a str, &'a str>> {
-    let mut reviews = HashMap::new();
-    for item in reviewed {
-        let Some((name, who)) = item.split_once('=') else {
-            bail!("revisão fora do formato: '{item}' (use <arquivo>=<agente|usuário>)");
-        };
-        if !REVIEWERS.contains(&who) {
-            bail!("revisão com revisor inválido: '{who}' (use agente ou usuário)");
-        }
-        if !files.iter().any(|file| file == name) {
-            bail!("arquivo '{name}' não está entre as evidências da tarefa");
-        }
-        reviews.insert(name, who);
-    }
-    Ok(reviews)
 }
 
 /// Arquivos de `dir`, recursivamente, com o caminho relativo a `base`, em ordem.
@@ -11059,10 +10968,6 @@ fn previous_value(guide: &str, name: &str, label: &str) -> Option<String> {
 
 fn previous_review_done(guide: &str, name: &str) -> bool {
     previous_value(guide, name, PERSIST_REVIEW_LABEL).is_some()
-}
-
-fn human_size(bytes: u64) -> String {
-    format!("{:.1} MB", bytes as f64 / 1_048_576.0)
 }
 
 /// Saída completa do `diff` entre o baseline e a nova saída.

@@ -20,6 +20,8 @@ use crate::commands::finalize_files::{copy_dir, copy_file, mkdir_p, remove_path}
 use crate::commands::finalize_inline::inline;
 use crate::commands::finalize_light as light;
 use crate::commands::finalize_light_content as light_content;
+use crate::commands::finalize_manual::TaskCases;
+use crate::commands::finalize_media::{MediaCounts, MediaOut, Piece};
 use crate::commands::metrics::consumption::{self, plural};
 use crate::commands::quick::task_ref::is_quick_id;
 use crate::commands::record_time::{record_day, seconds_of};
@@ -61,7 +63,7 @@ const EXECUTIVE_TEMPLATE: &str = "finalize/executive.html";
 const TECHNICAL_TEMPLATE: &str = "finalize/technical.html";
 const EVIDENCE_TEMPLATE: &str = "finalize/evidence.html";
 const EVIDENCE_ITEM_TEMPLATE: &str = "finalize/evidence-item.html";
-const ASSETS_DIR: &str = "assets";
+pub(super) const ASSETS_DIR: &str = "assets";
 const DIFFS_MARKER: &str = "@@FINALIZE_DIFFS@@";
 const MEDIA_MARKER: &str = "@@FINALIZE_MEDIA@@";
 const ITEMS_MARKER: &str = "@@FINALIZE_ITEMS@@";
@@ -852,9 +854,10 @@ impl Finalization {
             push_line(out, "");
             let evidence_dir = self.task_evidence_dir(task)?;
             let items = self.evidence_items(task)?;
+            let cases = TaskCases::of(&self.harness, &task.path)?;
             for (name, kind) in &items {
                 let path = evidence_dir.join(name);
-                let state = if path.is_file() { "existe" } else { "ausente" };
+                let state = cases.state(&path, name);
                 push_line(out, &format!("- `{}` ({kind}): {state}", self.rel(&path)));
             }
             if items.is_empty() {
@@ -1973,10 +1976,11 @@ impl Finalization {
         for task in &self.tasks {
             let task_id = task.id();
             let evidence_dir = self.task_evidence_dir(task)?;
+            let cases = TaskCases::of(&self.harness, &task.path)?;
             for (index, (name, _)) in self.evidence_items(task)?.into_iter().enumerate() {
                 let path = evidence_dir.join(&name);
-                if !path.is_file() {
-                    errors.push(format!("{task_id}: evidência ausente: {}", self.rel(&path)));
+                if let Some(problem) = cases.problem(&path, &self.rel(&path), &name) {
+                    errors.push(format!("{task_id}: {problem}"));
                 }
                 if evidence_heading_in(&content, &task_id, index, &name).is_none() {
                     let block = evidence_heading(&task_id, index, &name);
@@ -2542,7 +2546,7 @@ pub(crate) fn html_escape(text: &str) -> String {
         .replace('\'', "&#39;")
 }
 
-fn html_escape_bytes(bytes: &[u8]) -> Vec<u8> {
+pub(super) fn html_escape_bytes(bytes: &[u8]) -> Vec<u8> {
     let mut out = Vec::with_capacity(bytes.len());
     for byte in bytes {
         match byte {
@@ -2913,13 +2917,6 @@ fn read_template(path: &Path, errors: &mut String) -> String {
 }
 
 // --- Documentos ---
-
-/// Quantas evidências foram embutidas no documento e quantas foram para `assets/`.
-#[derive(Default)]
-struct MediaCounts {
-    embedded: usize,
-    assets: usize,
-}
 
 /// Valores comuns ao cabeçalho dos três documentos.
 struct Header {
@@ -3719,18 +3716,23 @@ impl Finalization {
                 html_escape(&task_title)
             ).into_bytes());
             let evidences = self.evidence_items(task)?;
+            let cases = TaskCases::of(&self.harness, &task.path)?;
             let mut notes = self.evidence_notes(task)?.into_iter();
             for (index, (name, kind)) in evidences.iter().enumerate() {
                 total += 1;
                 let note = notes.next().unwrap_or_default();
-                let media = self.media_html(
-                    &evidence_dir.join(name),
-                    &task_id,
-                    name,
+                let mut out = MediaOut {
+                    config: self.documents_config(),
                     stage,
                     counts,
                     errors,
-                )?;
+                };
+                let piece = Piece {
+                    source: &evidence_dir.join(name),
+                    folder: &task_id,
+                    name,
+                };
+                let media = cases.html(&mut out, &piece)?;
                 let heading = evidence_heading_in(&content, &task_id, index, name)
                     .unwrap_or_else(|| legacy_evidence_heading(&task_id, name));
                 let label = html_escape(&finalize_checks::piece_label(index, name));
@@ -3867,57 +3869,10 @@ impl Finalization {
             "<p class=\"piece-label\">Antes da tarefa</p><pre><code>{escaped}</code></pre><p class=\"piece-label\">Depois da tarefa</p>"
         )
     }
-
-    /// HTML da mídia de uma evidência. Imagem e vídeo até o limite vão em base64 e texto, escapado num
-    /// bloco de código; o resto é copiado para `<montagem>/assets/<TASK_ID>/` e citado por link.
-    fn media_html(
-        &self,
-        source: &Path,
-        task_id: &str,
-        name: &str,
-        stage: &Path,
-        counts: &mut MediaCounts,
-        errors: &mut String,
-    ) -> Result<Vec<u8>> {
-        let config = self.documents_config();
-        let kind = media_type(&config, name, errors);
-        let size = fs::metadata(source).map(|meta| meta.len()).unwrap_or(0);
-        let limit_mb = config_get(&config, "embed_max_mb").unwrap_or_else(|error| {
-            errors.push_str(&format!("{error}\n"));
-            String::new()
-        });
-        let limit = (limit_mb.parse::<f64>().unwrap_or(0.0) * 1_048_576.0) as u64;
-        let reason = if kind == MediaType::Other {
-            Some("tipo sem visualização no documento".to_string())
-        } else if size > limit {
-            Some(format!("acima do limite de {limit_mb} MB para embutir"))
-        } else {
-            None
-        };
-        let Some(reason) = reason else {
-            counts.embedded += 1;
-            let bytes = fs::read(source)
-                .with_context(|| format!("não foi possível ler {}", source.display()))?;
-            return Ok(embedded_media(kind, name, &bytes));
-        };
-        counts.assets += 1;
-        let target_dir = stage.join(ASSETS_DIR).join(task_id);
-        fs::create_dir_all(&target_dir)?;
-        fs::copy(source, target_dir.join(name))
-            .with_context(|| format!("não foi possível copiar {}", source.display()))?;
-        let link = format!("{ASSETS_DIR}/{task_id}/{name}");
-        Ok(format!(
-            "<p class=\"asset\"><a href=\"{}\">{}</a><small>{}, {reason}; abre ao lado do documento.</small></p>",
-            html_escape(&url_path(&link)),
-            html_escape(name),
-            human_size(size)
-        )
-        .into_bytes())
-    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum MediaType {
+pub(super) enum MediaType {
     Text,
     Image,
     Video,
@@ -3925,7 +3880,7 @@ enum MediaType {
 }
 
 /// Tipo de uma evidência pela extensão do nome, segundo as listas de `documents.yml`.
-fn media_type(config: &Path, name: &str, errors: &mut String) -> MediaType {
+pub(super) fn media_type(config: &Path, name: &str, errors: &mut String) -> MediaType {
     let Some((_, extension)) = name.rsplit_once('.') else {
         return MediaType::Other;
     };
@@ -3944,7 +3899,7 @@ fn media_type(config: &Path, name: &str, errors: &mut String) -> MediaType {
     MediaType::Other
 }
 
-fn mime_type(name: &str) -> &'static str {
+pub(super) fn mime_type(name: &str) -> &'static str {
     let extension = name.rsplit('.').next().unwrap_or("").to_ascii_lowercase();
     match extension.as_str() {
         "png" => "image/png",
@@ -3958,35 +3913,10 @@ fn mime_type(name: &str) -> &'static str {
     }
 }
 
-fn embedded_media(kind: MediaType, name: &str, bytes: &[u8]) -> Vec<u8> {
-    match kind {
-        MediaType::Text => [
-            b"<pre><code>".as_slice(),
-            &html_escape_bytes(bytes),
-            b"</code></pre>",
-        ]
-        .concat(),
-        MediaType::Image => format!(
-            "<img alt=\"{}\" src=\"data:{};base64,{}\">",
-            html_escape(name),
-            mime_type(name),
-            base64(bytes)
-        )
-        .into_bytes(),
-        MediaType::Video => format!(
-            "<video controls preload=\"metadata\" src=\"data:{};base64,{}\"></video>",
-            mime_type(name),
-            base64(bytes)
-        )
-        .into_bytes(),
-        MediaType::Other => Vec::new(),
-    }
-}
-
 /// Tamanho máximo do ícone da marca embutido no topo dos documentos.
 const BRAND_ICON_MAX_BYTES: usize = 256 * 1024;
 
-fn base64(bytes: &[u8]) -> String {
+pub(super) fn base64(bytes: &[u8]) -> String {
     const ALPHABET: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
     let mut out = String::with_capacity(bytes.len().div_ceil(3) * 4);
     for chunk in bytes.chunks(3) {
@@ -4004,24 +3934,6 @@ fn base64(bytes: &[u8]) -> String {
         }
     }
     out
-}
-
-/// Tamanho legível: KB ou MB, com uma casa decimal.
-fn human_size(bytes: u64) -> String {
-    let bytes = bytes as f64;
-    if bytes >= 1_048_576.0 {
-        format!("{:.1} MB", bytes / 1_048_576.0)
-    } else {
-        format!("{:.1} KB", bytes / 1024.0)
-    }
-}
-
-/// Caminho relativo seguro para um `href`: `%`, espaço, `#` e `?` codificados.
-fn url_path(path: &str) -> String {
-    path.replace('%', "%25")
-        .replace(' ', "%20")
-        .replace('#', "%23")
-        .replace('?', "%3F")
 }
 
 /// Texto de um campo ("Como chegar" ou "Como ler") do bloco `## <TASK_ID> / <nome>` do conteúdo.

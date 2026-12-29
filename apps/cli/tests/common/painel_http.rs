@@ -188,6 +188,11 @@ pub fn send(
         .set_read_timeout(Some(Duration::from_secs(10)))
         .unwrap();
     stream.write_all(raw.as_bytes()).unwrap();
+    read_answer(stream)
+}
+
+/// Lê a resposta até o fim da conexão.
+pub fn read_answer(mut stream: TcpStream) -> Raw {
     let mut bytes = Vec::new();
     stream.read_to_end(&mut bytes).unwrap();
     let split = bytes
@@ -200,6 +205,55 @@ pub fn send(
     }
 }
 
+/// Cabeçalhos de um POST da própria página.
+pub fn signed(painel: &Running) -> Vec<(String, String)> {
+    let token = page_token(painel.address);
+    trusted(painel.address, "127.0.0.1", &token)
+}
+
+/// Abre um POST e escreve só os cabeçalhos; o corpo fica com quem chamou.
+pub fn open_upload(
+    address: SocketAddr,
+    target: &str,
+    headers: &[(String, String)],
+    length: Option<usize>,
+) -> TcpStream {
+    let mut raw = format!("POST {target} HTTP/1.1\r\nConnection: close\r\n");
+    if !headers.iter().any(|(name, _)| name == "Host") {
+        raw.push_str("Host: x\r\n");
+    }
+    for (name, value) in headers {
+        raw.push_str(&format!("{name}: {value}\r\n"));
+    }
+    if let Some(length) = length {
+        raw.push_str(&format!("Content-Length: {length}\r\n"));
+    }
+    raw.push_str("\r\n");
+    let mut stream = TcpStream::connect(address).unwrap();
+    stream
+        .set_read_timeout(Some(Duration::from_secs(60)))
+        .unwrap();
+    stream.write_all(raw.as_bytes()).unwrap();
+    stream
+}
+
+/// Envia um arquivo inteiro como corpo.
+pub fn post_file(
+    address: SocketAddr,
+    target: &str,
+    headers: &[(String, String)],
+    body: &[u8],
+) -> Raw {
+    let mut stream = open_upload(address, target, headers, Some(body.len()));
+    stream.write_all(body).unwrap();
+    read_answer(stream)
+}
+
+pub fn json_of(raw: &Raw) -> serde_json::Value {
+    serde_json::from_slice(&raw.body)
+        .unwrap_or_else(|error| panic!("{error}: {} {}", raw.status(), body_text(raw)))
+}
+
 pub fn post(address: SocketAddr, target: &str, headers: &[(String, String)], body: &str) -> Raw {
     send(address, "POST", target, headers, body)
 }
@@ -210,4 +264,70 @@ pub fn task_file(project: &Project, name: &str) -> String {
 
 pub fn body_text(raw: &Raw) -> String {
     String::from_utf8_lossy(&raw.body).into_owned()
+}
+
+/// Caso manual da EV-02 visto pelo painel aberto na pasta do projeto.
+pub struct CasePanel {
+    pub painel: Running,
+    pub headers: Vec<(String, String)>,
+}
+
+impl CasePanel {
+    pub fn open(p: &Project) -> Self {
+        let painel = start(p.root());
+        let headers = signed(&painel);
+        Self { painel, headers }
+    }
+
+    pub fn get(&self) -> Raw {
+        get_raw(self.painel.address, &route("andamento"), None)
+    }
+
+    pub fn state(&self) -> serde_json::Value {
+        self.at(200, "", self.get())
+    }
+
+    pub fn post(&self, action: &str, body: &str) -> Raw {
+        post(self.painel.address, &route(action), &self.headers, body)
+    }
+
+    pub fn upload(&self, query: &str, body: &[u8]) -> Raw {
+        let target = route(&format!("anexos?{query}"));
+        post_file(self.painel.address, &target, &self.headers, body)
+    }
+
+    #[track_caller]
+    pub fn sent(&self, query: &str, body: &[u8]) -> serde_json::Value {
+        self.at(200, "", self.upload(query, body))
+    }
+
+    #[track_caller]
+    pub fn posted(&self, action: &str, body: &str) -> serde_json::Value {
+        self.at(200, "", self.post(action, body))
+    }
+
+    /// Exige o código e o texto na resposta; devolve o JSON dela no 200.
+    #[track_caller]
+    pub fn at(&self, status: u16, text: &str, raw: Raw) -> serde_json::Value {
+        answered(status, text, &raw);
+        if status == 200 {
+            json_of(&raw)
+        } else {
+            serde_json::Value::Null
+        }
+    }
+}
+
+/// Rota da EV-02 da TASK-01.
+pub fn route(action: &str) -> String {
+    format!("/api/tarefas/SPEC-001/TASK-01/evidencias/EV-02/{action}")
+}
+
+#[track_caller]
+pub fn answered(status: u16, text: &str, raw: &Raw) {
+    let body = body_text(raw);
+    let found = raw.status().split_whitespace().nth(1);
+    let expected = status.to_string();
+    assert_eq!(found, Some(expected.as_str()), "{body}");
+    assert!(body.contains(text), "faltou {text:?} em {body}");
 }

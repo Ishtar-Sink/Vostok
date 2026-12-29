@@ -2,6 +2,8 @@
 //! a leitura dos arquivos de `vostok/` e o aviso ao vivo das mudanças.
 
 pub mod live;
+mod manual_routes;
+mod manual_upload;
 pub mod overview_data;
 mod post_guard;
 mod projects;
@@ -10,6 +12,7 @@ mod questions_index;
 mod quick_tasks;
 pub mod read;
 mod review_body;
+mod review_post;
 pub mod review_queue;
 pub mod server;
 

@@ -4,18 +4,17 @@
 use std::fs::File;
 use std::path::{Path, PathBuf};
 
-use anyhow::{bail, Context, Error, Result};
+use anyhow::{anyhow, bail, Context, Error, Result};
 use clap::Args;
 
-use super::evidence_fields::evidence_lines;
 use super::evidence_marks::{known_items, Mark, MarkItem, MarkItems, MarkList, Marks};
-use super::manual_attachment::{max_bytes, receive, store};
-use super::manual_case::{self, ManualCase};
-use super::manual_progress::{Before, Case, Origin, Progress, Stage};
-use super::manual_report::{cases, decision_of, tally, text};
+use super::manual_attachment::max_bytes;
+use super::manual_progress::{Before, Origin, Stage};
+use super::manual_report::{cases, tally, text};
 use super::manual_rounds;
+use super::manual_target::{cited, open, require_open, Saved, Target, WriteError};
 use super::quick::task_ref::joined;
-use super::task::{is_valid_evidence_name, normalized_reason, status_of, EvidenceEntry, Tasks};
+use super::task::{normalized_reason, Tasks};
 use crate::harness::Harness;
 
 const NOTHING: &str = "; nada foi gravado";
@@ -83,7 +82,7 @@ pub(crate) fn run(args: ManualArgs) -> Result<()> {
 
 fn show(tasks: &Tasks, file: &Path, args: &ManualArgs, only: Option<&str>) -> Result<()> {
     let id = match only {
-        Some(given) => Some(cited(tasks, file, args, given)?.id),
+        Some(given) => Some(cited(tasks, file, given)?.id),
         None => None,
     };
     let cases = cases(tasks, file)?;
@@ -98,34 +97,8 @@ fn show(tasks: &Tasks, file: &Path, args: &ManualArgs, only: Option<&str>) -> Re
     Ok(())
 }
 
-/// Evidência manual que o usuário citou, com o texto da tarefa de onde ela saiu.
-struct Cited {
-    id: String,
-    /// `EV-NN arquivo`, citado nas mensagens.
-    label: String,
-    entry: EvidenceEntry,
-    content: String,
-}
-
-fn cited(tasks: &Tasks, file: &Path, args: &ManualArgs, given: &str) -> Result<Cited> {
-    let content = tasks.review_content(file)?;
-    let (id, name) = tasks.resolve_evidence(&content, &args.task_id, given)?;
-    let label = format!("{id} {name}");
-    let manual = tasks.manual_kind();
-    let mut entries = tasks.evidence_entries(&content)?.into_iter();
-    let Some(entry) = entries.find(|entry| entry.name == name && entry.kind == manual) else {
-        bail!("{label} não é um caso de teste manual{NOTHING}");
-    };
-    Ok(Cited {
-        id,
-        label,
-        entry,
-        content,
-    })
-}
-
 fn retest(tasks: &Tasks, file: &Path, args: &ManualArgs, given: &str) -> Result<()> {
-    let cited = cited(tasks, file, args, given)?;
+    let cited = cited(tasks, file, given)?;
     let reason = args.retest.as_deref().unwrap_or_default();
     let number = manual_rounds::retest(tasks, file, &cited.entry.name, reason)?;
     println!(
@@ -137,97 +110,45 @@ fn retest(tasks: &Tasks, file: &Path, args: &ManualArgs, given: &str) -> Result<
     Ok(())
 }
 
-/// Caso que vai receber anexo ou resultado de antes.
-struct Target<'a> {
-    tasks: &'a Tasks,
-    file: &'a Path,
-    label: String,
-    script: ManualCase,
-    case: Case,
-}
-
-impl Target<'_> {
-    fn requires_before(&self) -> Result<()> {
-        if self.script.before.is_empty() {
-            bail!(
-                "{} não tem 'Antes:'; não há etapa de antes neste caso{NOTHING}",
-                self.label
-            );
-        }
-        Ok(())
-    }
-
-    fn update_before(&self, before: Before) -> Result<Option<&'static str>> {
-        let change = |progress: &mut Progress| {
-            progress.before = before;
-            Ok(())
-        };
-        manual_rounds::begin_new_test(self.tasks, self.file, self.case.name())?;
-        Ok(self.case.update(change)?.discarded)
-    }
-}
-
 fn write(tasks: &Tasks, file: &Path, args: &ManualArgs, given: &str) -> Result<()> {
-    let status = status_of(file);
-    if tasks.status.closed(&status) {
-        bail!(
-            "a tarefa {} está com status '{status}'; o caso não recebe mais anexo nem resultado de antes{NOTHING}",
-            args.task_id
-        );
-    }
-    let cited = cited(tasks, file, args, given)?;
-    let name = &cited.entry.name;
-    if !is_valid_evidence_name(name) {
-        bail!("nome de evidência inválido: '{name}'{NOTHING}");
-    }
-    let dir = tasks.evidence_dir(file)?;
-    let section = tasks.subsection(&cited.content, "evidence_subsection")?;
-    let target = Target {
-        tasks,
-        file,
-        label: cited.label.clone(),
-        script: manual_case::read(&evidence_lines(&section, name)),
-        case: tasks.manual_case(&cited.content, &dir, name)?,
-    };
-    let (message, discarded) = if let Some(path) = &args.attach {
-        refuse_decided(tasks, file, args, &cited)?;
-        let limit = max_bytes(&tasks.harness.config_file("tasks.yml"))?;
-        attach(&target, args, path, limit)?
+    require_open(tasks, file)?;
+    let target = open(tasks, file, given)?;
+    let (message, saved) = if let Some(path) = &args.attach {
+        target
+            .require_undecided()
+            .map_err(|error| undo_hint(error, args, &target.cited.id))?;
+        attach(&target, args, path)?
     } else if let Some(marks) = &args.before {
         record_before(&target, marks)?
     } else {
         record_no_before(&target, args.no_before.as_deref().unwrap_or_default())?
     };
-    println!("{}: {message}", target.label);
-    if let Some(discarded) = discarded {
-        println!("Aviso: {}: {discarded}.", target.label);
+    println!("{}: {message}", target.cited.label);
+    if let Some(discarded) = saved.discarded {
+        println!("Aviso: {}: {discarded}.", target.cited.label);
     }
     Ok(())
 }
 
-/// O que foi gravado e o aviso do que o roteiro novo descartou.
-type Written = (String, Option<&'static str>);
+/// A frase do que foi gravado e o que a gravação levou junto.
+type Written = (String, Saved);
 
-/// O anexo mudaria a impressão do caso e derrubaria sem aviso a decisão do usuário.
-fn refuse_decided(tasks: &Tasks, file: &Path, args: &ManualArgs, cited: &Cited) -> Result<()> {
-    let dir = tasks.evidence_dir(file)?;
-    let found = tasks.evidence_content(&cited.content, &dir, &cited.entry)?;
-    let reviews = tasks.reviews(file, &cited.content)?;
-    if decision_of(&reviews, &cited.entry.name, &found.hashes).is_none() {
-        return Ok(());
-    }
-    bail!(
-        "{} já tem resultado; o anexo o derrubaria. Com a resposta do usuário, retire-o com vostok task evidence {} --undo {} --motivo \"<motivo>\" e anexe de novo{NOTHING}",
-        cited.label,
-        joined(&args.spec_id, &args.task_id, " "),
-        cited.id
+/// No terminal, o caso já decidido traz o comando que retira a decisão.
+fn undo_hint(error: WriteError, args: &ManualArgs, id: &str) -> Error {
+    let WriteError::Decided(label) = error else {
+        return error.into();
+    };
+    anyhow!(
+        "{label} já tem resultado; o anexo o derrubaria. Com a resposta do usuário, retire-o com vostok task evidence {} --undo {id} --motivo \"<motivo>\" e anexe de novo{NOTHING}",
+        joined(&args.spec_id, &args.task_id, " ")
     )
 }
 
-fn attach(target: &Target, args: &ManualArgs, path: &Path, limit: u64) -> Result<Written> {
+fn attach(target: &Target, args: &ManualArgs, path: &Path) -> Result<Written> {
+    let limit = max_bytes(&target.tasks.harness.config_file("tasks.yml"))?;
     let stage = args.stage.unwrap_or(Stage::After);
     if stage == Stage::Before {
-        target.requires_before()?;
+        target.require_before()?;
     }
     if !path.is_file() {
         bail!("anexo não encontrado: {}{NOTHING}", path.display());
@@ -240,31 +161,30 @@ fn attach(target: &Target, args: &ManualArgs, path: &Path, limit: u64) -> Result
     let name = path.file_name().unwrap_or_default().to_string_lossy();
     let mut content = File::open(path)
         .with_context(|| format!("não foi possível ler {}{NOTHING}", path.display()))?;
-    let incoming = receive(&target.case, &name, &mut content, limit)?;
-    manual_rounds::begin_new_test(target.tasks, target.file, target.case.name())?;
-    let (stored, discarded) = store(&target.case, incoming, stage, origin)?;
+    let incoming = target.receive(&name, &mut content, limit)?;
+    let (stored, saved) = target.attach(incoming, stage, origin)?;
     let message = format!(
         "anexo {}/{} gravado, com a origem {}.",
         stage.folder(),
         stored.file,
         origin.as_str()
     );
-    Ok((message, discarded))
+    Ok((message, saved))
 }
 
 fn record_before(target: &Target, text: &str) -> Result<Written> {
-    target.requires_before()?;
-    let marks = before_marks(text, &target.label, target.script.before.len())?;
+    target.require_before()?;
+    let marks = before_marks(text, &target.cited.label, target.items.before)?;
     let message = format!("resultado de antes gravado: {}.", marks.cell());
     let before = Before {
         marks,
         missing_reason: String::new(),
     };
-    Ok((message, target.update_before(before)?))
+    Ok((message, target.set_before(before)?))
 }
 
 fn record_no_before(target: &Target, given: &str) -> Result<Written> {
-    target.requires_before()?;
+    target.require_before()?;
     let missing_reason = normalized_reason(given);
     if missing_reason.is_empty() {
         bail!("--no-before exige o motivo do usuário{NOTHING}");
@@ -275,7 +195,7 @@ fn record_no_before(target: &Target, given: &str) -> Result<Written> {
         marks: Marks::default(),
         missing_reason,
     };
-    Ok((message, target.update_before(before)?))
+    Ok((message, target.set_before(before)?))
 }
 
 /// Marcas do `--before`: uma para cada item do `Antes:`, e só dele.

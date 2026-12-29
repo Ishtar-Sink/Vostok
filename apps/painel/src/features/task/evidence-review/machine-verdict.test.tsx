@@ -59,4 +59,11 @@ describe('isUnseen', () => {
     expect(isUnseen(review('recusada', 'painel'))).toBe(false);
     expect(isUnseen(undefined)).toBe(false);
   });
+
+  it('isUnseen aceita a recusada só em tarefa concluída', () => {
+    const refused: EvidenceReview = { name: 'tela.png', kind: 'print', status: 'recusada', reason: 'cor errada', origin: 'chat' };
+    expect(isUnseen(refused, 'done')).toBe(true);
+    expect(isUnseen(refused, 'in_progress')).toBe(false);
+    expect(isUnseen(refused)).toBe(false);
+  });
 });

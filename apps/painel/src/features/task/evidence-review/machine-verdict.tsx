@@ -7,8 +7,9 @@ import styles from './evidence-review.module.css';
 const TITLE = 'O que a máquina comparou';
 const MACHINE_ORIGIN = 'oraculo';
 
-/** A aprovada só pela máquina, ou a que voltou a conferir porque o arquivo mudou. */
-export function isUnseen(review?: EvidenceReview): boolean {
+/** A aprovada só pela máquina, a que voltou a conferir porque o arquivo mudou, ou a recusada que não reabriu a tarefa concluída. */
+export function isUnseen(review?: EvidenceReview, taskStatus?: string): boolean {
+  if (review?.status === 'recusada') return taskStatus === 'done';
   if (review?.status === 'a conferir') return true;
   return review?.status === 'conferida' && review.origin === MACHINE_ORIGIN;
 }

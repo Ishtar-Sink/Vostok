@@ -192,7 +192,7 @@ export function ReviewViewer({ spec, task, taskStatus, entries, current, onNavig
   const marks = held.name === markKey ? held.marks : NO_MARKS;
   const must = current.notes.must ?? [];
   const rich = isRich(current);
-  const unseen = later !== undefined && !archived && isUnseen(current.review);
+  const unseen = later !== undefined && !archived && isUnseen(current.review, taskStatus);
   const pending = unseen || current.review?.status === 'a conferir';
   const actionable = !archived && (unseen || taskStatus !== 'done');
   const editable = pending && actionable;
@@ -313,7 +313,7 @@ export function ReviewViewer({ spec, task, taskStatus, entries, current, onNavig
     setReload((value) => value + 1);
   }
 
-  const badge: { label: string; tone: BadgeTone } = unseen ? { label: 'Aprovada pela máquina', tone: 'info' } : statusBadge(current);
+  const badge: { label: string; tone: BadgeTone } = unseen && current.review?.status === 'conferida' ? { label: 'Aprovada pela máquina', tone: 'info' } : statusBadge(current);
   const evidenceViewer = <EvidenceViewer entry={current} text={text} hits={hits} marks={lineMarks} version={version} />;
 
   return (

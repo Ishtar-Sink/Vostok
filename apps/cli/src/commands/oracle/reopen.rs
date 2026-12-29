@@ -28,6 +28,9 @@ const SPEC_COPY_DIR: &str = "spec";
 /// Trecho do fim gravado quando a spec ou a tarefa chega ao `ate`.
 const REACHED_TEXT: &str = " chegou a ";
 const REOPEN_STEP: &str = "reabertura";
+const TEMP_ENDING: &str = ".tmp";
+/// Sufixo do temporário da troca de arquivos da própria gravação.
+const OLD_TEMP_ENDING: &str = ".aval.tmp";
 
 /// Cópia de trabalho da tarefa e da spec, apagada ao sair de escopo.
 struct Staging {
@@ -96,9 +99,15 @@ fn file_names(dir: &Path) -> Result<Vec<String>> {
         .filter_map(|entry| entry.ok())
         .filter(|entry| entry.path().is_file())
         .map(|entry| entry.file_name().to_string_lossy().into_owned())
+        // A sobra de uma queda pode estar cortada, e lê-la como texto travaria a repetição.
+        .filter(|name| !is_leftover(name))
         .collect();
     names.sort();
     Ok(names)
+}
+
+fn is_leftover(name: &str) -> bool {
+    name.ends_with(OLD_TEMP_ENDING) || (name.starts_with('.') && name.ends_with(TEMP_ENDING))
 }
 
 fn spec_of_task(harness: &Harness, spec: &str) -> Result<Option<PathBuf>> {
@@ -138,25 +147,36 @@ fn pending_of(original: &Path, copy: &Path) -> Result<Pending> {
     })
 }
 
-/// Lugar do arquivo da tarefa na gravação: numa queda entre duas trocas, a tarefa ainda está na
-/// lista e a recusa pode ser repetida, porque `conferencias.md` é o último.
-fn write_rank(name: &str) -> usize {
+/// Lugar do arquivo na gravação: a recusa primeiro, para uma queda não a perder, e o status por
+/// último, para a tarefa só deixar de estar concluída com o resto já gravado.
+fn write_rank(path: &Path, spec: Option<&Path>) -> usize {
+    if Some(path) == spec {
+        return 1;
+    }
     let layout = layout();
-    let last = [
-        layout.state.as_str(),
-        layout.readme.as_str(),
-        layout.record.as_str(),
-        REVIEWS_FILE,
-    ];
-    last.iter()
-        .position(|known| *known == name)
-        .map_or(0, |at| at + 1)
+    let name = path
+        .file_name()
+        .and_then(|name| name.to_str())
+        .unwrap_or("");
+    if name == REVIEWS_FILE {
+        0
+    } else if name == layout.readme {
+        3
+    } else if name == layout.record {
+        4
+    } else if name == layout.state {
+        5
+    } else {
+        2
+    }
+}
+
+fn order_pending(files: &mut [Pending], spec: Option<&Path>) {
+    files.sort_by_key(|item| write_rank(&item.path, spec));
 }
 
 fn task_pending(folder: &Path, copy: &Path) -> Result<Vec<Pending>> {
-    let mut names = file_names(copy)?;
-    names.sort_by_key(|name| write_rank(name));
-    names
+    file_names(copy)?
         .iter()
         .map(|name| pending_of(&folder.join(name), &copy.join(name)))
         .collect()
@@ -246,6 +266,11 @@ pub(crate) fn reopen(
         add_aval(harness, record, &mut files)?;
     }
     files.retain(|item| item.original != item.updated);
+    let spec = staging
+        .spec
+        .as_ref()
+        .map(|(original, _)| original.as_path());
+    order_pending(&mut files, spec);
     store::commit(&files)
 }
 
@@ -321,5 +346,47 @@ impl Before {
             }
         }
         Ok(found)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn pending(path: &str) -> Pending {
+        Pending {
+            path: PathBuf::from(path),
+            original: String::new(),
+            updated: String::new(),
+        }
+    }
+
+    #[test]
+    fn refusal_is_written_first_and_state_last() {
+        let layout = layout();
+        let task = |name: &str| format!("tarefa/{name}");
+        let spec = "specs/SPEC-001.md";
+        let mut files = [
+            pending(&task(&layout.state)),
+            pending(&task(&layout.record)),
+            pending(spec),
+            pending(&task(&layout.readme)),
+            pending(&task("verificacao.md")),
+            pending(&task(REVIEWS_FILE)),
+        ];
+        order_pending(&mut files, Some(Path::new(spec)));
+        let names: Vec<String> = files
+            .iter()
+            .map(|item| item.path.to_string_lossy().into_owned())
+            .collect();
+        let expected = [
+            task(REVIEWS_FILE),
+            spec.to_string(),
+            task("verificacao.md"),
+            task(&layout.readme),
+            task(&layout.record),
+            task(&layout.state),
+        ];
+        assert_eq!(names, expected);
     }
 }

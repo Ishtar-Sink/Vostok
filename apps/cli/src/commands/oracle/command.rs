@@ -25,7 +25,7 @@ pub enum OracleCommand {
         #[arg(long)]
         json: bool,
     },
-    /// Lista os prints aprovados só pela máquina que o usuário ainda não olhou.
+    /// Lista os prints aprovados só pela máquina que o usuário ainda não olhou e os recusados cuja tarefa concluída não reabriu.
     List {
         /// Spec ou tarefa avulsa; sem ID, todas.
         spec_id: Option<String>,

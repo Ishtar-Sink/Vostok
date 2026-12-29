@@ -39,6 +39,23 @@ describe('Conferir na lista para olhar depois', () => {
     expect(button('Retirar conferência')).toBeNull();
   });
 
+  it('o print recusado de tarefa concluída abre com selo Recusada, Recusar e Aceitar', async () => {
+    mockApi({ details: { [pathOf(FIRST)]: detail(FIRST, { review: { status: 'recusada', origin: 'chat', reason: 'cor errada' } }) } });
+    vi.mocked(rejectEvidence).mockResolvedValue({ ok: true });
+    await open();
+    expect(screen.getByText('Recusada')).toBeTruthy();
+    expect(screen.getByText(/Motivo: “cor errada”/)).toBeTruthy();
+    expect(screen.getByRole('heading', { name: COMPARED })).toBeTruthy();
+    expect([button('Recusar'), button('Aceitar')].every(Boolean)).toBe(true);
+    expect(button('Retirar recusa')).toBeNull();
+    expect(screen.queryByText('Aprovada pela máquina')).toBeNull();
+    expect(askReject()).toContain(REOPENS);
+    fireEvent.input(within(popover('Recusar a evidência')).getByRole('textbox'), { target: { value: 'falta o motivo' } });
+    confirm('Recusar a evidência', 'Recusar');
+    await screen.findByRole('heading', { name: 'Tela dois' });
+    expect(rejectEvidence).toHaveBeenCalledWith('SPEC-001', 'TASK-01', 'EV-01', 'h1', 'falta o motivo');
+  });
+
   it('o aceite com Deve só liga com os itens marcados e tira o print da fila', async () => {
     mockApi({ details: { [pathOf(FIRST)]: detail(FIRST, { must: ['A tela abre.', 'O título aparece.'] }) } });
     vi.mocked(acceptEvidence).mockResolvedValue({ ok: true });
@@ -76,6 +93,7 @@ describe('Conferir na lista para olhar depois', () => {
     mockApi({ later: [queueOf(changed)], details: { [pathOf(FIRST)]: detail(FIRST, { review: { status: 'a conferir', origin: '', reason: '' } }) } });
     await open();
     expect(screen.getByText(/A evidência mudou depois da conferência da máquina/)).toBeTruthy();
+    expect(screen.queryByText('Aprovada pela máquina')).toBeNull();
     expect(screen.queryByRole('list', { name: COMPARED })).toBeNull();
     expect([button('Recusar'), button('Aceitar')].every(Boolean)).toBe(true);
   });

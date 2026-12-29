@@ -13,8 +13,8 @@ use super::{approved, verdict_of, MARK_KEY, MARK_VALUE};
 use crate::commands::evidence_tests::awaits_user;
 use crate::commands::review_file::{latest, ReviewMark, ReviewRecord};
 use crate::commands::task::{
-    evidence_id, review_is_valid, utc_now, EvidenceEntry, EvidenceKinds, ReviewOrigin, TaskDoc,
-    Tasks,
+    evidence_id, review_is_valid, status_of, utc_now, EvidenceEntry, EvidenceKinds, ReviewOrigin,
+    TaskDoc, Tasks,
 };
 
 pub(crate) const APPROVED_TEXT: &str = "aprovada pela máquina";
@@ -41,6 +41,8 @@ pub(super) fn covered(tasks: &Tasks, file: &Path) -> Result<bool> {
 pub(crate) struct Demand {
     kinds: Vec<String>,
     covered: Option<Covered>,
+    /// Recusas do usuário que valem numa tarefa concluída: a reabertura não se completou.
+    refused: BTreeSet<String>,
 }
 
 struct Covered {
@@ -63,16 +65,37 @@ impl Demand {
         Ok(Demand {
             kinds: tasks.review_kinds(),
             covered,
+            refused: refused_in_done(tasks, file)?,
         })
     }
 
     pub(crate) fn asks(&self, entry: &EvidenceEntry) -> bool {
         awaits_user(entry, &self.kinds)
+            || self.refused.contains(&entry.name)
             || self
                 .covered
                 .as_ref()
                 .is_some_and(|covered| covered.asks(entry))
     }
+}
+
+/// Só as do arquivo recusado: depois de trocado, a recusa já não é sobre o que está na pasta.
+fn refused_in_done(tasks: &Tasks, file: &Path) -> Result<BTreeSet<String>> {
+    if status_of(file) != tasks.status.done {
+        return Ok(BTreeSet::new());
+    }
+    let dir = tasks.evidence_dir(file)?;
+    let reviews = tasks.reviews(file, &tasks.review_content(file)?)?;
+    let same_file = |record: &ReviewRecord| {
+        fs::read(dir.join(&record.name))
+            .is_ok_and(|bytes| tasks.review_hashes(&bytes).matches(&record.hash))
+    };
+    Ok(reviews
+        .iter()
+        .filter(|record| record.mark == ReviewMark::Rejected && is_from_user(record))
+        .filter(|record| same_file(record))
+        .map(|record| record.name.clone())
+        .collect())
 }
 
 impl Covered {
@@ -264,7 +287,7 @@ pub(crate) fn may_carry(
     Ok(cited.is_some_and(|cited| is_from_user(&cited) && source.hash.starts_with(&cited.hash)))
 }
 
-fn is_from_user(record: &ReviewRecord) -> bool {
+pub(super) fn is_from_user(record: &ReviewRecord) -> bool {
     [ReviewOrigin::Chat.as_str(), ReviewOrigin::Painel.as_str()].contains(&record.origin.as_str())
 }
 

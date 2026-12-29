@@ -1,5 +1,6 @@
-//! O que só a máquina aprovou e o usuário ainda não olhou: a regra única da lista, o comando, a
-//! decisão com a tarefa concluída e o aviso da finalização (SPEC-110, RF-21, RF-23, RF-30).
+//! O que só a máquina aprovou e o usuário ainda não olhou, e a recusa que não reabriu a tarefa: a
+//! regra única da lista, o comando, a decisão com a tarefa concluída e o aviso da finalização
+//! (SPEC-110, RF-21, RF-23, RF-30; SPEC-134, RF-08).
 
 use std::path::{Path, PathBuf};
 
@@ -8,6 +9,7 @@ use serde_json::{json, Value};
 
 use super::approved::ids_of;
 use super::definition::{class_of, Class};
+use super::standing::{is_from_user, Demand};
 use crate::commands::autonomy::scope::{aval_owners, tasks_of};
 use crate::commands::evidence_fields::{evidence_lines, must_items};
 use crate::commands::project;
@@ -27,7 +29,7 @@ const MARKS_OPTION: &str = " --marcas <1:ok,2:falhou,3:na>";
 /// Tamanho de `AAAA-MM-DD` no começo da data da conferência.
 const DAY_LENGTH: usize = 10;
 
-/// Um print que só a máquina aprovou.
+/// Um print que só a máquina aprovou, ou recusado sem a tarefa concluída reabrir.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Unseen {
     pub(crate) spec: String,
@@ -37,6 +39,8 @@ pub(crate) struct Unseen {
     pub(crate) file: String,
     pub(crate) date: String,
     pub(crate) task_status: String,
+    /// Motivo da recusa que não reabriu a tarefa.
+    pub(crate) refusal: Option<String>,
 }
 
 impl Unseen {
@@ -48,11 +52,17 @@ impl Unseen {
     fn line(&self) -> String {
         let day = self.date.get(..DAY_LENGTH).unwrap_or(&self.date);
         let ids = self.task_ids();
-        format!("{ids} {} {} ({day})", self.evidence, self.title)
+        let line = format!("{ids} {} {} ({day})", self.evidence, self.title);
+        match &self.refusal {
+            Some(reason) => {
+                format!("{line} [recusado, tarefa não reaberta: {reason}; repita a recusa]")
+            }
+            None => line,
+        }
     }
 
     fn json(&self) -> Value {
-        json!({
+        let mut item = json!({
             "spec": self.spec,
             "tarefa": self.task,
             "evidencia": self.evidence,
@@ -60,12 +70,20 @@ impl Unseen {
             "arquivo": self.file,
             "data": self.date,
             "status_tarefa": self.task_status,
-        })
+        });
+        if let Some(reason) = &self.refusal {
+            item["recusa"] = json!(reason);
+        }
+        item
     }
 }
 
 fn is_machine_only(record: &ReviewRecord) -> bool {
     record.mark == ReviewMark::Accepted && record.origin == ReviewOrigin::Oraculo.as_str()
+}
+
+fn is_user_refusal(record: &ReviewRecord) -> bool {
+    record.mark == ReviewMark::Rejected && is_from_user(record)
 }
 
 fn title_of(entry: &EvidenceEntry) -> String {
@@ -76,7 +94,7 @@ fn title_of(entry: &EvidenceEntry) -> String {
         .to_string()
 }
 
-/// Os prints de uma tarefa que só a máquina aprovou, na ordem de "Evidências".
+/// Os prints de uma tarefa que o usuário ainda precisa ver, na ordem de "Evidências".
 pub(crate) fn unseen(tasks: &Tasks, folder: &Path) -> Result<Vec<Unseen>> {
     let status = status_of(folder);
     let gone = [tasks.status.cancelled.as_str(), PROMOTED_STATUS];
@@ -84,19 +102,25 @@ pub(crate) fn unseen(tasks: &Tasks, folder: &Path) -> Result<Vec<Unseen>> {
         return Ok(Vec::new());
     }
     let content = tasks.review_content(folder)?;
-    let mut approved = tasks.reviews(folder, &content)?;
-    approved.retain(is_machine_only);
-    if approved.is_empty() {
+    let done = status == tasks.status.done;
+    let mut reviews = tasks.reviews(folder, &content)?;
+    reviews.retain(|record| is_machine_only(record) || (done && is_user_refusal(record)));
+    if reviews.is_empty() {
         return Ok(Vec::new());
     }
     let kinds = tasks.evidence_kinds();
+    let demand = Demand::of(tasks, folder)?;
     let (spec, task) = ids_of(folder);
     let mut found = Vec::new();
     for (index, entry) in tasks.evidence_entries(&content)?.iter().enumerate() {
-        let record = approved.iter().find(|record| record.name == entry.name);
+        let record = reviews.iter().find(|record| record.name == entry.name);
         let Some(record) = record.filter(|_| class_of(entry, &kinds) == Class::Image) else {
             continue;
         };
+        let refusal = is_user_refusal(record).then(|| record.text.clone());
+        if refusal.is_some() && !demand.asks(entry) {
+            continue;
+        }
         found.push(Unseen {
             spec: spec.clone(),
             task: task.clone(),
@@ -105,6 +129,7 @@ pub(crate) fn unseen(tasks: &Tasks, folder: &Path) -> Result<Vec<Unseen>> {
             file: entry.name.clone(),
             date: record.date.clone(),
             task_status: status.clone(),
+            refusal,
         });
     }
     Ok(found)
@@ -255,23 +280,47 @@ pub(crate) fn print(tasks: &Tasks, only: Option<&str>, json: bool) -> Result<()>
     Ok(())
 }
 
-/// Aviso da finalização de uma spec ou avulsa; `None` sem nada a olhar.
-pub(crate) fn warning(tasks: &Tasks, id: &str) -> Result<Option<String>> {
-    let items = all(tasks, Some(id))?;
-    let count = match items.len() {
-        0 => return Ok(None),
-        1 => "1 print aprovado só pela máquina ainda não foi olhado".to_string(),
-        many => format!("{many} prints aprovados só pela máquina ainda não foram olhados"),
-    };
-    let listed: Vec<String> = by_task(&items)
+fn grouped(items: &[&Unseen]) -> String {
+    let groups: Vec<String> = items
+        .chunk_by(|a, b| (&a.spec, &a.task) == (&b.spec, &b.task))
         .map(|group| {
             let ids: Vec<&str> = group.iter().map(|item| item.evidence.as_str()).collect();
             let task = group.first().map_or("", |item| item.task.as_str());
             format!("{task} ({})", ids.join(", "))
         })
         .collect();
-    Ok(Some(format!(
+    groups.join(", ")
+}
+
+fn unseen_warning(items: &[&Unseen], id: &str) -> Option<String> {
+    let count = match items.len() {
+        0 => return None,
+        1 => "1 print aprovado só pela máquina ainda não foi olhado".to_string(),
+        many => format!("{many} prints aprovados só pela máquina ainda não foram olhados"),
+    };
+    Some(format!(
         "Aviso: {count}: {}. Depois de arquivar, recusar um deles pede uma spec de correção. Veja com vostok task oracle list {id}.",
-        listed.join(", ")
-    )))
+        grouped(items)
+    ))
+}
+
+fn refusal_warning(items: &[&Unseen], id: &str) -> Option<String> {
+    (!items.is_empty()).then(|| {
+        format!(
+            "Aviso: recusa gravada sem reabrir a tarefa: {}. Repita a recusa antes de arquivar. Veja com vostok task oracle list {id}.",
+            grouped(items)
+        )
+    })
+}
+
+/// Aviso da finalização de uma spec ou avulsa; `None` sem nada a olhar.
+pub(crate) fn warning(tasks: &Tasks, id: &str) -> Result<Option<String>> {
+    let items = all(tasks, Some(id))?;
+    let (refused, approved): (Vec<&Unseen>, Vec<&Unseen>) =
+        items.iter().partition(|item| item.refusal.is_some());
+    let warnings: Vec<String> = [unseen_warning(&approved, id), refusal_warning(&refused, id)]
+        .into_iter()
+        .flatten()
+        .collect();
+    Ok((!warnings.is_empty()).then(|| warnings.join("\n")))
 }

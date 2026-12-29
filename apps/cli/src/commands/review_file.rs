@@ -10,6 +10,7 @@ use anyhow::Result;
 use super::evidence_marks::Marks;
 use super::oracle::standing::Demand;
 use super::quick::{aval::require_autonomy, task_ref};
+use super::review_hash::ContentState;
 use super::shown_version;
 use super::task::{
     escape_pipes, is_evidence_id, is_task_folder, is_valid_evidence_name, read, record_cells,
@@ -274,12 +275,16 @@ impl Tasks {
         let dir = self.evidence_dir(file)?;
         let mut shown = String::new();
         for entry in self.evidence_entries(&content)? {
-            let path = dir.join(&entry.name);
-            if !demand.asks(&entry) || !is_valid_evidence_name(&entry.name) || !path.is_file() {
+            if !demand.asks(&entry) {
                 continue;
             }
-            let hashes = self.review_hashes(&fs::read(&path)?);
-            shown.push_str(&format!("{} {}\n", entry.name, hashes.current));
+            let shown_hash = match self.evidence_content(&content, &dir, &entry) {
+                Ok(found) if found.state == ContentState::Absent => continue,
+                Ok(found) => found.hashes.current,
+                // a ilegível também aparece ao usuário; decidir sobre ela é recusado à parte
+                Err(_) => "ilegível".to_string(),
+            };
+            shown.push_str(&format!("{} {shown_hash}\n", entry.name));
         }
         Ok((!shown.is_empty()).then(|| shown_version::version_of(shown.as_bytes())))
     }

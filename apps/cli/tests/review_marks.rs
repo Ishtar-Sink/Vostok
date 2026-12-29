@@ -5,6 +5,8 @@ mod common;
 use common::closing::{add, project, start, PASSING};
 use common::detail_fixture::{run, task_file, write_file};
 use common::Project;
+use vostok::commands::manual_attachment::{receive, store};
+use vostok::commands::manual_progress::{Case, Origin, Stage};
 
 const TASK_DIR: &str = "vostok/work/tasks/SPEC-001/TASK-01";
 const HEADER: &str = "| ID | Arquivo | Estado | sha256 | Data | Origem | Texto | Marcas |";
@@ -143,7 +145,7 @@ fn invalid_marks_are_refused_without_recording() {
         ("9:ok", "não tem o item 9 no 'Deve:' (itens de 1 a 3)"),
         (
             "1:talvez",
-            "marca inválida no item 1: 'talvez' (use ok, falhou ou na)",
+            "marca inválida no item 1: 'talvez' (use ok, falhou, na ou bloqueado)",
         ),
         ("1:ok,1:na", "item 1 repetido nas marcas"),
         ("0:ok", "item inválido nas marcas: '0'"),
@@ -245,11 +247,10 @@ fn batch_with_an_unmarked_evidence_records_nothing() {
     );
 }
 
-#[test]
-fn autonomous_review_goes_without_marks() {
-    let p = reviewing();
+/// Dá o aval da spec, com a conferência das evidências pelo Coordenador.
+fn grant_to_coordinator(p: &Project) {
     write_file(
-        &p,
+        p,
         "vostok/work/specs/refined/SPEC-001-x.md",
         "---\nid: SPEC-001\ntitle: \"X\"\nstatus: planned\n---\n\n# X\n",
     );
@@ -259,7 +260,7 @@ fn autonomous_review_goes_without_marks() {
     assert_ne!(config, changed);
     std::fs::write(&path, changed).unwrap();
     let (ok, stdout, stderr) = run(
-        &p,
+        p,
         &[
             "spec",
             "autonomy",
@@ -272,8 +273,59 @@ fn autonomous_review_goes_without_marks() {
         ],
     );
     assert!(ok, "{stdout}{stderr}");
+}
+
+#[test]
+fn autonomous_review_goes_without_marks() {
+    let p = reviewing();
+    grant_to_coordinator(&p);
     accepted(&p, &["--reviewed", "EV-01", "--origem", "autonoma"]);
     let line = row(&p, "EV-01");
     assert!(line.contains("| autonoma |"), "{line}");
     assert!(line.ends_with("| autonoma |  |  |"), "{line}");
+}
+
+/// `reviewing` com uma EV-03 manual, sem `Deve:` e sem arquivo.
+fn reviewing_manual_without_file() -> Project {
+    let p = project("[print]");
+    add(&p, "TASK-01", PASSING);
+    let manual = "- `aparelho.png` (manual): foto do aparelho\n  - Prova: o aviso aparece.\n  - Trecho: o aviso.\n  - Falha: sem aviso.\n";
+    let text = format!("{VERIFICATION}{manual}");
+    write_file(&p, &format!("{TASK_DIR}/verificacao.md"), &text);
+    start(&p, "TASK-01");
+    accepted(&p, &[]);
+    p
+}
+
+#[test]
+fn ct06_only_the_user_accepts_without_attachment() {
+    let p = reviewing_manual_without_file();
+    accepted(&p, &["--reviewed", "EV-03"]);
+    let line = row(&p, "EV-03");
+    assert!(line.contains("| aparelho.png | conferida |"), "{line}");
+    assert!(line.ends_with("| chat | sem anexo |  |"), "{line}");
+    let p = reviewing_manual_without_file();
+    accepted(&p, &["--reviewed", "EV-02"]);
+    grant_to_coordinator(&p);
+    refused(
+        &p,
+        &["--reviewed", "EV-03", "--origem", "autonoma"],
+        "ainda não foi gerada; nada foi registrado",
+    );
+}
+
+#[test]
+fn ct06_agent_never_decides_a_case_with_attachment() {
+    let p = reviewing_manual_without_file();
+    let dir = p.root().join(TASK_DIR).join("evidencias");
+    let case = Case::new(&dir, "aparelho.png", &[], &p.root().join("travas"));
+    let incoming = receive(&case, "a.log", &mut &b"um"[..], 100).unwrap();
+    store(&case, incoming, Stage::After, Origin::Agent).unwrap();
+    accepted(&p, &["--reviewed", "EV-02"]);
+    grant_to_coordinator(&p);
+    refused(
+        &p,
+        &["--reviewed", "EV-03", "--origem", "autonoma"],
+        "só o usuário decide o caso de teste manual",
+    );
 }

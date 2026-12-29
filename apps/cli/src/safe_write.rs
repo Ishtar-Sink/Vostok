@@ -1,15 +1,17 @@
 //! Gravação segura: temporário na pasta do destino, disco sincronizado e só então a troca.
 
 use std::fs::{self, DirEntry, File, OpenOptions, Permissions};
-use std::io::{self, Write};
+use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
 use anyhow::{Context, Result};
+use sha2::{Digest, Sha256};
 
 const MAX_LINK_HOPS: usize = 40;
 const STALE_AFTER: Duration = Duration::from_secs(3600);
+const COPY_BUFFER: usize = 64 * 1024;
 const TEMP_SUFFIX: &str = ".tmp";
 const TOO_MANY_LINKS: &str = "links simbólicos demais; aponte o link para um arquivo";
 static SEQUENCE: AtomicU64 = AtomicU64::new(0);
@@ -18,6 +20,20 @@ static SEQUENCE: AtomicU64 = AtomicU64::new(0);
 pub(crate) struct Staged {
     pub(crate) temp: PathBuf,
     pub(crate) dest: PathBuf,
+}
+
+impl Staged {
+    /// Troca para um nome escolhido só no fim, na mesma pasta ou noutra do mesmo disco.
+    pub(crate) fn commit_as(self, dest: &Path) -> io::Result<()> {
+        fs::rename(&self.temp, dest)
+    }
+}
+
+/// Conteúdo recebido em partes, com o tamanho e a impressão dele.
+pub(crate) struct Received {
+    pub(crate) staged: Staged,
+    pub(crate) sha256: String,
+    pub(crate) size: u64,
 }
 
 impl Drop for Staged {
@@ -56,6 +72,57 @@ pub(crate) fn stage(path: &Path, content: &[u8]) -> io::Result<Staged> {
     let staged = Staged { temp, dest };
     fill(file, content, permissions)?;
     Ok(staged)
+}
+
+/// Recebe o conteúdo em partes, sem o guardar na memória; `None` quando ele passa de `limit` bytes.
+pub(crate) fn stage_from(
+    path: &Path,
+    reader: &mut dyn Read,
+    limit: u64,
+) -> io::Result<Option<Received>> {
+    let (dest, permissions) = writable_destination(path)?;
+    remove_stale_temps(&dest);
+    let (temp, mut file) = create_temp(&dest, &SEQUENCE)?;
+    let staged = Staged { temp, dest };
+    if let Some(permissions) = permissions {
+        file.set_permissions(permissions)?;
+    }
+    let (size, sha256) = copy_hashed(&mut reader.take(limit.saturating_add(1)), &mut file)?;
+    if size > limit {
+        return Ok(None);
+    }
+    file.sync_all()?;
+    Ok(Some(Received {
+        staged,
+        sha256,
+        size,
+    }))
+}
+
+/// Copia em partes e devolve o tamanho e o SHA-256 do que passou.
+pub(crate) fn copy_hashed(
+    reader: &mut dyn Read,
+    writer: &mut dyn Write,
+) -> io::Result<(u64, String)> {
+    let mut buffer = vec![0; COPY_BUFFER];
+    let mut hasher = Sha256::new();
+    let mut size = 0;
+    loop {
+        let count = match reader.read(&mut buffer) {
+            Ok(0) => break,
+            Ok(count) => count,
+            Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
+            Err(error) => return Err(error),
+        };
+        writer.write_all(&buffer[..count])?;
+        hasher.update(&buffer[..count]);
+        size += count as u64;
+    }
+    let digest = hasher.finalize();
+    Ok((
+        size,
+        digest.iter().map(|byte| format!("{byte:02x}")).collect(),
+    ))
 }
 
 /// Temporário de nome fixo, para quem grava sob trava e precisa reconhecer a sobra.

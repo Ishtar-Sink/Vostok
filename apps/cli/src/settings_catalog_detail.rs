@@ -1,4 +1,4 @@
-//! Chaves do detalhamento das tarefas no catálogo do painel (SPEC-123 e SPEC-130).
+//! Chaves do detalhamento e das evidências das tarefas no catálogo do painel, e os mínimos das chaves numéricas (SPEC-123, SPEC-130 e SPEC-135).
 
 use serde_json::{json, Value};
 
@@ -83,6 +83,24 @@ pub const REVIEW_CODE: CatalogEntry = boolean(
     "Revisão do código",
     "Revisa o código pronto de cada tarefa antes das evidências.",
 );
+
+pub const ATTACHMENT_MAX_MB: CatalogEntry = number(
+    "tasks.evidence_attachment_max_mb",
+    TASKS,
+    "Tamanho máximo do anexo",
+    "Máximo, em MB, de cada anexo de um caso de teste manual.",
+);
+
+/// Menor valor aceito por chave numérica, além do 0 geral.
+const MIN_NUMBERS: [(&str, i64); 2] = [
+    ("loops.brake_multiplier", 2),
+    ("tasks.evidence_attachment_max_mb", 1),
+];
+
+pub(crate) fn min_number(key: &str) -> Option<i64> {
+    let entry = MIN_NUMBERS.iter().find(|(name, _)| *name == key);
+    entry.map(|(_, min)| *min)
+}
 
 /// Só a lista de perfis em passada única é restrita aos perfis conhecidos; as demais listas passam.
 pub fn check_profiles(key: &str, items: Vec<String>) -> Result<Value, String> {

@@ -179,3 +179,26 @@ fn detail_write_single_pass_refuses_a_profile_outside_profile_levels() {
     );
     assert_eq!(tasks_config(&harness), before);
 }
+
+#[test]
+fn attachment_limit_is_a_number_from_one_up() {
+    const LIMIT: &str = "tasks.evidence_attachment_max_mb";
+    let kind = settings_catalog::find(LIMIT).map(|entry| entry.kind);
+    assert_eq!(kind, Some(EntryKind::Number));
+    let (_project, harness) = project();
+    let before = tasks_config(&harness);
+    let result = write(&harness, json!({LIMIT: 0}));
+    let Err(SettingsError::Invalid(errors)) = result else {
+        panic!("esperava Invalid, veio {result:?}");
+    };
+    assert_eq!(
+        errors.get(LIMIT).map(String::as_str),
+        Some("o valor deve ser um número inteiro maior ou igual a 1")
+    );
+    assert_eq!(tasks_config(&harness), before);
+    write(&harness, json!({LIMIT: 1})).expect("gravar o mínimo");
+    assert_eq!(
+        line_of(&tasks_config(&harness), "evidence_attachment_max_mb"),
+        "evidence_attachment_max_mb: 1"
+    );
+}

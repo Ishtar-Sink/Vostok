@@ -1,17 +1,22 @@
-//! Marcas por item do Deve: na conferência: leitura do --marcas, do corpo do painel e da célula do conferencias.md, e a regra do aceite e da recusa (SPEC-105, RF-37, RF-38, RF-39).
+//! Marcas por item do Deve:, do Antes: e das Bordas: na conferência: leitura do --marcas, do corpo do painel e da célula do conferencias.md, e a regra do aceite e da recusa (SPEC-105, RF-37, RF-38, RF-39; SPEC-135).
+
+use std::fmt;
 
 use anyhow::{bail, Result};
 
+use super::evidence_fields::{BEFORE_FIELD, EDGES_FIELD, MUST_FIELD};
 use super::oracle::standing::APPROVED_TEXT;
 use super::task::{ReviewAction, ReviewOrigin};
 
 const NOTHING: &str = "; nada foi registrado";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Mark {
+pub enum Mark {
     Ok,
     Failed,
     NotApplicable,
+    /// O item não pôde ser testado.
+    Blocked,
 }
 
 impl Mark {
@@ -20,19 +25,98 @@ impl Mark {
             Self::Ok => "ok",
             Self::Failed => "falhou",
             Self::NotApplicable => "na",
+            Self::Blocked => "bloqueado",
         }
     }
 
     fn parse(text: &str) -> Option<Self> {
-        [Self::Ok, Self::Failed, Self::NotApplicable]
+        [Self::Ok, Self::Failed, Self::NotApplicable, Self::Blocked]
             .into_iter()
             .find(|mark| mark.as_str() == text)
     }
 }
 
-/// Marca de cada item do `Deve:`, sempre em ordem de item e sem item repetido.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct Marks(Vec<(usize, Mark)>);
+/// Lista da evidência que recebe marca; a ordem é a da célula "Marcas".
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum MarkList {
+    Must,
+    Before,
+    Edges,
+}
+
+impl MarkList {
+    const ALL: [Self; 3] = [Self::Must, Self::Before, Self::Edges];
+
+    fn prefix(self) -> &'static str {
+        match self {
+            Self::Must => "",
+            Self::Before => "A",
+            Self::Edges => "B",
+        }
+    }
+
+    fn field(self) -> &'static str {
+        match self {
+            Self::Must => MUST_FIELD,
+            Self::Before => BEFORE_FIELD,
+            Self::Edges => EDGES_FIELD,
+        }
+    }
+}
+
+/// Item marcado, escrito `1` no `Deve:`, `A1` no `Antes:` e `B1` nas `Bordas:`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub struct MarkItem {
+    pub list: MarkList,
+    pub number: usize,
+}
+
+impl MarkItem {
+    fn parse(text: &str) -> Option<Self> {
+        let (list, digits) = match text.split_at_checked(1) {
+            Some(("A", rest)) => (MarkList::Before, rest),
+            Some(("B", rest)) => (MarkList::Edges, rest),
+            _ => (MarkList::Must, text),
+        };
+        item_number(digits).map(|number| Self { list, number })
+    }
+}
+
+impl fmt::Display for MarkItem {
+    fn fmt(&self, out: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(out, "{}{}", self.list.prefix(), self.number)
+    }
+}
+
+/// Quantidade de itens de cada lista da evidência.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct MarkItems {
+    pub before: usize,
+    pub must: usize,
+    pub edges: usize,
+}
+
+impl MarkItems {
+    fn of(self, list: MarkList) -> usize {
+        match list {
+            MarkList::Must => self.must,
+            MarkList::Before => self.before,
+            MarkList::Edges => self.edges,
+        }
+    }
+
+    /// Itens que o aceite exige marcados: o `Antes:` é opcional.
+    fn required(self) -> Vec<MarkItem> {
+        [MarkList::Must, MarkList::Edges]
+            .into_iter()
+            .flat_map(|list| (1..=self.of(list)).map(move |number| MarkItem { list, number }))
+            .collect()
+    }
+}
+
+/// Marca de cada item, sempre em ordem de item e sem item repetido.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Marks(Vec<(MarkItem, Mark)>);
 
 /// Número de item escrito de um jeito só: dígitos, sem sinal nem zero à esquerda.
 fn item_number(text: &str) -> Option<usize> {
@@ -41,35 +125,35 @@ fn item_number(text: &str) -> Option<usize> {
 }
 
 fn collect(pairs: &[(&str, &str)]) -> std::result::Result<Marks, String> {
-    let mut marks: Vec<(usize, Mark)> = Vec::new();
+    let mut marks: Vec<(MarkItem, Mark)> = Vec::new();
     for (item, mark) in pairs {
-        let Some(number) = item_number(item) else {
+        let Some(key) = MarkItem::parse(item) else {
             return Err(format!(
-                "item inválido nas marcas: '{item}' (use o número do item do 'Deve:', a partir de 1){NOTHING}"
+                "item inválido nas marcas: '{item}' (use o número do item do 'Deve:', a partir de 1, ou A1 para 'Antes:' e B1 para 'Bordas:'){NOTHING}"
             ));
         };
         let Some(mark) = Mark::parse(mark) else {
             return Err(format!(
-                "marca inválida no item {number}: '{mark}' (use ok, falhou ou na){NOTHING}"
+                "marca inválida no item {key}: '{mark}' (use ok, falhou, na ou bloqueado){NOTHING}"
             ));
         };
-        if marks.iter().any(|(seen, _)| *seen == number) {
-            return Err(format!("item {number} repetido nas marcas{NOTHING}"));
+        if marks.iter().any(|(seen, _)| *seen == key) {
+            return Err(format!("item {key} repetido nas marcas{NOTHING}"));
         }
-        marks.push((number, mark));
+        marks.push((key, mark));
     }
     marks.sort_by_key(|(item, _)| *item);
     Ok(Marks(marks))
 }
 
-fn listed(items: &[usize]) -> String {
-    let items: Vec<String> = items.iter().map(usize::to_string).collect();
+fn listed(items: &[MarkItem]) -> String {
+    let items: Vec<String> = items.iter().map(MarkItem::to_string).collect();
     items.join(", ")
 }
 
 impl Marks {
     /// Texto do `--marcas`: `1:ok,2:falhou,3:na`, com espaços livres em volta de `,` e `:`.
-    pub(crate) fn parse_option(text: &str) -> std::result::Result<Self, String> {
+    pub fn parse_option(text: &str) -> std::result::Result<Self, String> {
         let mut pairs = Vec::new();
         for pair in text.split(',').map(str::trim) {
             let Some((item, mark)) = pair.split_once(':') else {
@@ -83,7 +167,7 @@ impl Marks {
     }
 
     /// Célula "Marcas" do `conferencias.md`; `None` para a célula malformada.
-    pub(crate) fn parse_cell(text: &str) -> Option<Self> {
+    pub fn parse_cell(text: &str) -> Option<Self> {
         let pairs: Option<Vec<(&str, &str)>> = text
             .split_whitespace()
             .map(|pair| pair.split_once(':'))
@@ -118,7 +202,7 @@ impl Marks {
         collect(&pairs).map(Some)
     }
 
-    pub(crate) fn cell(&self) -> String {
+    pub fn cell(&self) -> String {
         let pairs: Vec<String> = self
             .0
             .iter()
@@ -127,12 +211,19 @@ impl Marks {
         pairs.join(" ")
     }
 
-    fn with(&self, mark: Mark) -> Vec<usize> {
+    fn with(&self, mark: Mark) -> Vec<MarkItem> {
         self.0
             .iter()
             .filter(|(_, given)| *given == mark)
             .map(|(item, _)| *item)
             .collect()
+    }
+
+    /// Itens com falha que contam: no `Antes:` a falha é o esperado.
+    fn failed(&self) -> Vec<MarkItem> {
+        let mut failed = self.with(Mark::Failed);
+        failed.retain(|item| item.list != MarkList::Before);
+        failed
     }
 }
 
@@ -163,52 +254,69 @@ pub(crate) struct MarkCheck<'a> {
     pub origin: ReviewOrigin,
     /// `<EV-NN> <arquivo>`, citado nas recusas.
     pub label: &'a str,
-    /// Quantidade de itens do `Deve:` da evidência.
-    pub must: usize,
+    pub items: MarkItems,
     pub text: String,
 }
 
-fn missing_marks(label: &str, items: &[usize]) -> String {
+fn missing_marks(label: &str, items: MarkItems, missing: &[MarkItem]) -> String {
+    let edges = if items.edges > 0 {
+        " e das 'Bordas:'"
+    } else {
+        ""
+    };
     format!(
-        "{label}: o aceite exige a marca de cada item do 'Deve:'; sem marca: {}; use --marcas \"1:ok,2:na\"{NOTHING}",
-        listed(items)
+        "{label}: o aceite exige a marca de cada item do 'Deve:'{edges}; sem marca: {}; use --marcas \"1:ok,2:na\"{NOTHING}",
+        listed(missing)
     )
 }
 
-/// Recusa marcas numa evidência sem `Deve:` ou de um item que ele não tem.
-fn known_items(marks: &Marks, label: &str, must: usize) -> std::result::Result<(), String> {
-    if must == 0 {
+/// Recusa marcas numa evidência sem lista marcável ou de um item que ela não tem.
+fn known_items(marks: &Marks, label: &str, items: MarkItems) -> std::result::Result<(), String> {
+    if MarkList::ALL.iter().all(|list| items.of(*list) == 0) {
         return Err(format!(
             "{label} não tem 'Deve:'; confira sem marcas{NOTHING}"
         ));
     }
-    match marks.0.iter().find(|(item, _)| *item > must) {
-        Some((item, _)) => Err(format!(
-            "{label} não tem o item {item} no 'Deve:' (itens de 1 a {must}){NOTHING}"
-        )),
-        None => Ok(()),
+    let unknown = |item: &&MarkItem| item.number > items.of(item.list);
+    let Some(item) = marks.0.iter().map(|(item, _)| item).find(unknown) else {
+        return Ok(());
+    };
+    let (field, prefix, total) = (item.list.field(), item.list.prefix(), items.of(item.list));
+    if total == 0 {
+        return Err(format!(
+            "{label} não tem '{field}:' em lista; tire a marca {item}{NOTHING}"
+        ));
     }
+    Err(format!(
+        "{label} não tem o item {item} no '{field}:' (itens de {prefix}1 a {prefix}{total}){NOTHING}"
+    ))
 }
 
-/// O aceite pede todos os itens marcados e nenhum com falha.
-fn acceptable(marks: &Marks, label: &str, must: usize) -> std::result::Result<(), String> {
-    let failed = marks.with(Mark::Failed);
+/// O aceite pede o `Deve:` e as `Bordas:` marcados sem falha, e nada bloqueado.
+fn acceptable(marks: &Marks, label: &str, items: MarkItems) -> std::result::Result<(), String> {
+    let failed = marks.failed();
     if !failed.is_empty() {
         return Err(format!(
             "{label}: aceite com falha nos itens: {}; recuse com --rejected e --motivo{NOTHING}",
             listed(&failed)
         ));
     }
-    let missing: Vec<usize> = (1..=must)
-        .filter(|item| marks.0.iter().all(|(marked, _)| marked != item))
-        .collect();
+    let blocked = marks.with(Mark::Blocked);
+    if !blocked.is_empty() {
+        return Err(format!(
+            "{label}: aceite com bloqueio nos itens: {}; refaça o teste deles antes de aceitar{NOTHING}",
+            listed(&blocked)
+        ));
+    }
+    let mut missing = items.required();
+    missing.retain(|item| marks.0.iter().all(|(marked, _)| marked != item));
     if missing.is_empty() {
         return Ok(());
     }
-    Err(missing_marks(label, &missing))
+    Err(missing_marks(label, items, &missing))
 }
 
-fn rejection_text(failed: &[usize], text: String) -> String {
+fn rejection_text(failed: &[MarkItem], text: String) -> String {
     match failed {
         [] => text,
         [item] => format!("Item {item} falhou: {text}"),
@@ -223,7 +331,7 @@ pub(crate) fn settle(check: MarkCheck) -> std::result::Result<(String, String), 
         action,
         origin,
         label,
-        must,
+        items,
         text,
     } = check;
     // a linha da máquina não leva palavra nem marca de quem pediu
@@ -237,111 +345,24 @@ pub(crate) fn settle(check: MarkCheck) -> std::result::Result<(String, String), 
     }
     let Some(marks) = marks else {
         let by_person = origin != ReviewOrigin::Autonoma;
-        let needs_marks = action == ReviewAction::Accept && must > 0 && by_person;
-        if needs_marks {
-            return Err(missing_marks(label, &(1..=must).collect::<Vec<_>>()));
+        let required = items.required();
+        if action == ReviewAction::Accept && by_person && !required.is_empty() {
+            return Err(missing_marks(label, items, &required));
         }
         return Ok((String::new(), text));
     };
     if action == ReviewAction::Withdraw {
         return Err(format!("a retirada não aceita marcas{NOTHING}"));
     }
-    known_items(marks, label, must)?;
+    known_items(marks, label, items)?;
     if action == ReviewAction::Accept {
-        acceptable(marks, label, must)?;
+        acceptable(marks, label, items)?;
         return Ok((marks.cell(), text));
     }
-    let text = rejection_text(&marks.with(Mark::Failed), text);
+    let text = rejection_text(&marks.failed(), text);
     Ok((marks.cell(), text))
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn check(marks: Option<&Marks>, action: ReviewAction, origin: ReviewOrigin) -> MarkCheck<'_> {
-        MarkCheck {
-            marks,
-            action,
-            origin,
-            label: "EV-01 saida.txt",
-            must: 3,
-            text: "motivo".to_string(),
-        }
-    }
-
-    #[test]
-    fn option_text_is_sorted_and_round_trips_through_the_cell() {
-        let marks = Marks::parse_option("3:na, 1 : ok,2:falhou").unwrap();
-        assert_eq!(marks.cell(), "1:ok 2:falhou 3:na");
-        assert_eq!(Marks::parse_cell(&marks.cell()), Some(marks));
-    }
-
-    #[test]
-    fn empty_cell_has_no_marks() {
-        assert_eq!(Marks::parse_cell(""), Some(Marks(Vec::new())));
-    }
-
-    #[test]
-    fn broken_cells_are_refused() {
-        for cell in ["1:talvez", "1", "01:ok", "1:ok 1:na"] {
-            assert_eq!(Marks::parse_cell(cell), None, "{cell}");
-        }
-    }
-
-    #[test]
-    fn withdraw_with_marks_is_refused() {
-        let marks = Marks::parse_option("1:ok").unwrap();
-        let settled = settle(check(
-            Some(&marks),
-            ReviewAction::Withdraw,
-            ReviewOrigin::Painel,
-        ));
-        assert_eq!(
-            settled,
-            Err("a retirada não aceita marcas; nada foi registrado".to_string())
-        );
-    }
-
-    #[test]
-    fn autonomous_accept_goes_without_marks() {
-        let settled = settle(check(None, ReviewAction::Accept, ReviewOrigin::Autonoma));
-        assert_eq!(settled, Ok((String::new(), "motivo".to_string())));
-        let from_chat = settle(check(None, ReviewAction::Accept, ReviewOrigin::Chat));
-        assert!(
-            from_chat
-                .as_ref()
-                .is_err_and(|error| error.contains("sem marca: 1, 2, 3")),
-            "{from_chat:?}"
-        );
-    }
-
-    #[test]
-    fn machine_accept_has_its_own_text_and_no_marks() {
-        let plain = settle(check(None, ReviewAction::Accept, ReviewOrigin::Oraculo));
-        assert_eq!(
-            plain,
-            Ok((String::new(), "aprovada pela máquina".to_string()))
-        );
-        let marks = Marks::parse_option("1:ok,2:ok,3:ok").unwrap();
-        let marked = settle(check(
-            Some(&marks),
-            ReviewAction::Accept,
-            ReviewOrigin::Oraculo,
-        ));
-        let expected =
-            "EV-01 saida.txt: a conferência é da máquina e não aceita marcas; nada foi registrado";
-        assert_eq!(marked, Err(expected.to_string()));
-    }
-
-    #[cfg(feature = "painel")]
-    #[test]
-    fn empty_json_object_means_no_marks() {
-        assert_eq!(Marks::from_json(&serde_json::json!({})), Ok(None));
-        let given = Marks::from_json(&serde_json::json!({"2": "na", "1": "ok"}));
-        assert_eq!(
-            given.map(|marks| marks.map(|m| m.cell())),
-            Ok(Some("1:ok 2:na".to_string()))
-        );
-    }
-}
+#[path = "evidence_marks_tests.rs"]
+mod tests;

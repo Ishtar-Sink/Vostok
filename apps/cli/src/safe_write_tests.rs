@@ -340,3 +340,52 @@ fn conteudo_igual_nao_troca_o_arquivo() {
     assert_eq!(text(&path), "novo");
     assert_ne!(fs::metadata(&path).unwrap().ino(), inode);
 }
+
+/// Entrega os bytes que tem e falha em seguida, como uma conexão que cai.
+struct Interrupted(io::Cursor<Vec<u8>>);
+
+impl Read for Interrupted {
+    fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
+        match self.0.read(buffer)? {
+            0 => Err(io::Error::other("conexão caiu")),
+            count => Ok(count),
+        }
+    }
+}
+
+#[test]
+fn preparo_em_partes_grava_no_nome_final_com_o_hash() {
+    let dir = tempfile::tempdir().unwrap();
+    let content: Vec<u8> = (0..150_000u32).map(|at| (at % 251) as u8).collect();
+    let path = dir.path().join("envio");
+    let received = stage_from(&path, &mut content.as_slice(), 200_000)
+        .unwrap()
+        .unwrap();
+    assert_eq!(received.size, 150_000);
+    assert_eq!(received.sha256, crate::support::sha256_hex(&content));
+    let dest = dir.path().join("01-foto.png");
+    received.staged.commit_as(&dest).unwrap();
+    assert_eq!(fs::read(&dest).unwrap(), content);
+    assert_eq!(names(dir.path()), ["01-foto.png"]);
+}
+
+#[test]
+fn preparo_no_limite_passa_e_um_byte_acima_nao() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("envio");
+    let exact = stage_from(&path, &mut [7u8; 100].as_slice(), 100).unwrap();
+    assert_eq!(exact.map(|received| received.size), Some(100));
+    let above = stage_from(&path, &mut [7u8; 101].as_slice(), 100).unwrap();
+    assert!(above.is_none());
+    assert!(names(dir.path()).is_empty());
+}
+
+#[test]
+fn leitura_interrompida_nao_deixa_temporario() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut reader = Interrupted(io::Cursor::new(vec![1; 70_000]));
+    let result = stage_from(&dir.path().join("envio"), &mut reader, 100_000);
+    let error = result.err().map(|error| error.to_string());
+    assert_eq!(error.as_deref(), Some("conexão caiu"));
+    assert!(names(dir.path()).is_empty());
+}

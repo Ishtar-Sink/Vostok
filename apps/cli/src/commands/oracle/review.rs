@@ -15,6 +15,7 @@ use crate::commands::autonomy::level::Standing;
 use crate::commands::autonomy::{record::Target, scope};
 use crate::commands::quick::task_ref;
 use crate::commands::review_file::ReviewRecord;
+use crate::commands::review_hash::ContentState;
 use crate::commands::spec::{evidence_review, TaskGate};
 use crate::commands::spec_ready::COORDINATOR;
 use crate::commands::task::{
@@ -187,13 +188,13 @@ fn waiting(tasks: &Tasks, file: &Path) -> Result<Vec<Waiting>> {
     let scene = Scene::read(tasks, file)?;
     let mut waiting = Vec::new();
     for (index, entry) in scene.entries.iter().enumerate() {
-        let Some(bytes) = scene.to_decide(tasks, entry)? else {
+        let Some(state) = scene.to_decide(tasks, entry)? else {
             continue;
         };
         let id = evidence_id(index);
         let verdict = verdict_of(tasks, &scene.dir, &id, entry)?;
         let (reason, by_user) = match verdict.resultado {
-            Status::Humano if bytes.is_empty() => (MANUAL_MISSING, true),
+            Status::Humano if state != ContentState::Ready => (MANUAL_MISSING, true),
             Status::Humano => (verdict.human_reason(entry), true),
             Status::Passou if rejected_before(&scene.history, &entry.name) => {
                 (REJECTED_BEFORE, true)

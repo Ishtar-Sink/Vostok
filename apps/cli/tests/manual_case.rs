@@ -6,7 +6,9 @@ use common::closing::{add, project, start, PASSING};
 use common::detail_fixture::{detailed_evidences, run, task_file, validators, write_file};
 use common::Project;
 use vostok::commands::evidence_fields::evidence_lines;
+use vostok::commands::manual_attachment::{receive, store};
 use vostok::commands::manual_case::{read, Edges, ManualCase};
+use vostok::commands::manual_progress::{Case, Origin, Stage};
 use vostok::support::sha256_hex;
 
 const TASK_DIR: &str = "vostok/work/tasks/SPEC-001/TASK-01";
@@ -220,8 +222,10 @@ fn ct03_old_manual_evidence_keeps_the_same_result() {
     assert_eq!(read(&evidence_lines(&text, "protecao.png")), expected);
 }
 
-#[test]
-fn ct03_old_manual_evidence_is_reviewed_by_the_file_hash() {
+const EVIDENCE: [&str; 4] = ["task", "evidence", "SPEC-001", "TASK-01"];
+
+/// TASK-01 em execução com a manual antiga e o arquivo dela, já pedida pelo `task evidence`.
+fn old_manual_with_file() -> Project {
     let evidence = manual(OLD_TAIL).replace("protecao.png", "foto.txt");
     let p = project("[manual]");
     add(&p, "TASK-01", PASSING);
@@ -232,12 +236,21 @@ fn ct03_old_manual_evidence_is_reviewed_by_the_file_hash() {
     );
     write_file(&p, &format!("{TASK_DIR}/evidencias/foto.txt"), "aviso\n");
     start(&p, "TASK-01");
-    let before = verification(&p);
-    let command = ["task", "evidence", "SPEC-001", "TASK-01"];
-    run(&p, &command);
+    run(&p, &EVIDENCE);
+    p
+}
+
+fn accept_old_manual(p: &Project) {
     let review = ["--reviewed", "EV-01", "--marcas", "1:ok"];
-    let (ok, stdout, stderr) = run(&p, &[command.as_slice(), &review].concat());
+    let (ok, stdout, stderr) = run(p, &[EVIDENCE.as_slice(), &review].concat());
     assert!(ok, "{stdout}{stderr}");
+}
+
+#[test]
+fn ct03_old_manual_evidence_is_reviewed_by_the_file_hash() {
+    let p = old_manual_with_file();
+    let before = verification(&p);
+    accept_old_manual(&p);
     let reviews = task_file(&p, "TASK-01", "conferencias.md");
     let row = reviews.lines().last().unwrap_or_default();
     assert!(row.contains("| foto.txt | conferida |"), "{reviews}");
@@ -249,4 +262,81 @@ fn ct03_old_manual_evidence_is_reviewed_by_the_file_hash() {
         read(&evidence_lines(&before, "foto.txt")).edges,
         Edges::Sentence("sem rede, o aviso é o mesmo.".to_string())
     );
+}
+
+fn with_saved_note(p: &Project) -> Case {
+    let dir = p.root().join(TASK_DIR).join("evidencias");
+    let text = verification(p);
+    let lines = evidence_lines(&text, "foto.txt");
+    let case = Case::new(&dir, "foto.txt", &lines, &p.root().join("travas"));
+    case.update(|progress| {
+        progress.notes.insert("1".to_string(), "nota".to_string());
+        Ok(())
+    })
+    .unwrap();
+    case
+}
+
+#[test]
+fn ct11_old_manual_keeps_the_result_with_saved_progress() {
+    let p = old_manual_with_file();
+    accept_old_manual(&p);
+    let case = with_saved_note(&p);
+    assert!(case.folder().join("andamento.yml").is_file());
+    let asks = |p: &Project| run(p, &EVIDENCE).1.contains("sem conferência humana");
+    assert!(!asks(&p));
+    write_file(&p, &format!("{TASK_DIR}/evidencias/foto.txt"), "outro\n");
+    assert!(asks(&p));
+}
+
+#[test]
+fn manual_is_a_reserved_evidence_name() {
+    let p = detailed_evidences(&manual(SCRIPT).replace("`protecao.png`", "`manual`"));
+    for (ok, stderr) in validators(&p) {
+        assert!(!ok);
+        assert!(
+            stderr.contains("diferente de 'baseline', 'validation' e 'manual'"),
+            "{stderr}"
+        );
+    }
+}
+
+#[test]
+fn ct11_adjusting_the_text_keeps_the_result_of_the_old_file() {
+    let p = old_manual_with_file();
+    accept_old_manual(&p);
+    with_saved_note(&p);
+    let text = verification(&p);
+    let changed = text.replace("  - Prova: ", "  - Prova: agora, ");
+    assert_ne!(changed, text);
+    write_file(&p, &format!("{TASK_DIR}/verificacao.md"), &changed);
+    let adjust = ["task", "adjust", "record", "SPEC-001", "TASK-01", "prova"];
+    let (ok, stdout, stderr) = run(&p, &adjust);
+    assert!(ok, "{stdout}{stderr}");
+    assert!(!stdout.contains("roteiro mudou"), "{stdout}");
+    let reviews = task_file(&p, "TASK-01", "conferencias.md");
+    assert!(!reviews.contains("| retirada |"), "{reviews}");
+}
+
+#[test]
+fn unreadable_progress_keeps_the_evidence_waiting() {
+    let p = old_manual_with_file();
+    let progress = with_saved_note(&p).folder().join("andamento.yml");
+    std::fs::write(progress, "marks: \"1:talvez\"\n").unwrap();
+    let (ok, stdout, stderr) = run(&p, &["task", "reviews", "SPEC-001", "TASK-01"]);
+    assert!(ok, "{stdout}{stderr}");
+    assert!(stdout.contains("| EV-01 | - | - | - |"), "{stdout}");
+}
+
+#[test]
+fn deleted_attachment_counts_as_missing() {
+    let p = old_manual_with_file();
+    std::fs::remove_file(p.root().join(TASK_DIR).join("evidencias/foto.txt")).unwrap();
+    let case = with_saved_note(&p);
+    let incoming = receive(&case, "a.log", &mut &b"um"[..], 100).unwrap();
+    let (stored, _) = store(&case, incoming, Stage::After, Origin::User).unwrap();
+    assert!(!run(&p, &EVIDENCE).1.contains("sem arquivo"));
+    std::fs::remove_file(case.folder().join("depois").join(stored.file)).unwrap();
+    let (_, stdout, _) = run(&p, &EVIDENCE);
+    assert!(stdout.contains("sem arquivo"), "{stdout}");
 }

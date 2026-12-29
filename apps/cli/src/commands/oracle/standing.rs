@@ -12,6 +12,7 @@ use super::verdict::Stored;
 use super::{approved, verdict_of, MARK_KEY, MARK_VALUE};
 use crate::commands::evidence_tests::awaits_user;
 use crate::commands::review_file::{latest, ReviewMark, ReviewRecord};
+use crate::commands::review_hash::ContentState;
 use crate::commands::task::{
     evidence_id, review_is_valid, status_of, utc_now, EvidenceEntry, EvidenceKinds, ReviewOrigin,
     TaskDoc, Tasks,
@@ -85,17 +86,22 @@ fn refused_in_done(tasks: &Tasks, file: &Path) -> Result<BTreeSet<String>> {
         return Ok(BTreeSet::new());
     }
     let dir = tasks.evidence_dir(file)?;
-    let reviews = tasks.reviews(file, &tasks.review_content(file)?)?;
-    let same_file = |record: &ReviewRecord| {
-        fs::read(dir.join(&record.name))
-            .is_ok_and(|bytes| tasks.review_hashes(&bytes).matches(&record.hash))
-    };
-    Ok(reviews
-        .iter()
-        .filter(|record| record.mark == ReviewMark::Rejected && is_from_user(record))
-        .filter(|record| same_file(record))
-        .map(|record| record.name.clone())
-        .collect())
+    let content = tasks.review_content(file)?;
+    let reviews = tasks.reviews(file, &content)?;
+    let mut refused = BTreeSet::new();
+    for entry in tasks.evidence_entries(&content)? {
+        let rejection = reviews.iter().find(|record| {
+            record.name == entry.name && record.mark == ReviewMark::Rejected && is_from_user(record)
+        });
+        let Some(record) = rejection else {
+            continue;
+        };
+        let found = tasks.evidence_content(&content, &dir, &entry)?;
+        if found.hashes.matches(&record.hash) {
+            refused.insert(entry.name);
+        }
+    }
+    Ok(refused)
 }
 
 impl Covered {
@@ -224,6 +230,7 @@ pub(super) fn rejected_before(history: &[ReviewRecord], name: &str) -> bool {
 /// O que a tarefa pede de conferência e o que já foi decidido.
 pub(super) struct Scene {
     pub(super) dir: PathBuf,
+    content: String,
     pub(super) entries: Vec<EvidenceEntry>,
     demand: Demand,
     pub(super) history: Vec<ReviewRecord>,
@@ -239,25 +246,22 @@ impl Scene {
             demand: Demand::of(tasks, file)?,
             history: tasks.history(file, &content)?,
             reviews: tasks.reviews(file, &content)?,
+            content,
         })
     }
 
-    /// Bytes do arquivo que ainda pede conferência: `None` sem nada a conferir e vazio sem arquivo.
+    /// Estado do que ainda pede conferência; `None` sem nada a conferir.
     pub(super) fn to_decide(
         &self,
         tasks: &Tasks,
         entry: &EvidenceEntry,
-    ) -> Result<Option<Vec<u8>>> {
+    ) -> Result<Option<ContentState>> {
         if !self.demand.asks(entry) {
             return Ok(None);
         }
-        let path = self.dir.join(&entry.name);
-        if !path.is_file() {
-            return Ok(Some(Vec::new()));
-        }
-        let bytes = fs::read(&path)?;
-        let valid = review_is_valid(&self.reviews, &entry.name, &tasks.review_hashes(&bytes));
-        Ok((!valid).then_some(bytes))
+        let found = tasks.evidence_content(&self.content, &self.dir, entry)?;
+        let valid = review_is_valid(&self.reviews, &entry.name, &found.hashes);
+        Ok((!valid).then_some(found.state))
     }
 }
 

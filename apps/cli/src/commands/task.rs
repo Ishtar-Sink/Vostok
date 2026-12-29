@@ -14,11 +14,13 @@ use clap::Subcommand;
 
 use super::short_output;
 use crate::commands::cycle::arguments::{filled, given, usage};
-use crate::commands::evidence_fields::{evidence_lines, must_items, title_of};
+use crate::commands::evidence_fields::{evidence_lines, title_of};
 use crate::commands::evidence_marks::{given_marks, settle, MarkCheck, Marks};
 use crate::commands::evidence_tests::{self, has_tests};
 use crate::commands::guide::impact::{Impact, Treatment};
 use crate::commands::loops::{self, Counters, Loop, Observation, Scope, Signal, Target};
+use crate::commands::manual_case::mark_items;
+use crate::commands::manual_progress::FOLDER as MANUAL_FOLDER;
 use crate::commands::oracle::definition::is_marked;
 use crate::commands::oracle::standing::{self, Demand};
 use crate::commands::oracle::structure;
@@ -31,6 +33,7 @@ use crate::commands::rehearsal::{self, Finding, Record, Recorded};
 use crate::commands::rehearsal_targets;
 use crate::commands::review_code;
 use crate::commands::review_file::{mark_removed, parse_reviews, withdraw, write_reviews};
+use crate::commands::review_hash::{ContentState, EvidenceContent, ReviewHashes};
 use crate::commands::task_cancel::{cancelled_status, spec_delivered, wave_status};
 use crate::commands::task_detail::lean;
 use crate::commands::task_documents;
@@ -205,7 +208,7 @@ pub enum TaskCommand {
         /// Motivo da rejeição ou da retirada (obrigatório) ou aval da conferência (opcional), nas palavras do usuário.
         #[arg(long, value_name = "MOTIVO", allow_hyphen_values = true)]
         motivo: Option<String>,
-        /// Marcas dos itens do Deve: de uma evidência: ok, falhou ou na; com --reviewed ou --rejected.
+        /// Marcas dos itens de uma evidência: 1 é do Deve:, A1 do Antes: e B1 das Bordas:; ok, falhou, na ou bloqueado; com --reviewed ou --rejected.
         #[arg(long, value_name = "1:ok,2:falhou,3:na", allow_hyphen_values = true, conflicts_with_all = ["undo", "origem", "antecipada"])]
         marcas: Option<String>,
         /// Origem da conferência: só autonoma, registrada pelo Coordenador sob o aval da própria spec com evidence_review: coordenador.
@@ -779,12 +782,7 @@ impl Tasks {
     }
 
     /// Trechos de `regression_ignore`; sem a chave (projetos antigos), lista vazia.
-    /// Hashes da conferência de uma evidência, com os tempos de `regression_ignore` fora do log.
-    pub(super) fn review_hashes(&self, bytes: &[u8]) -> ReviewHashes {
-        ReviewHashes::of(bytes, &self.regression_ignore())
-    }
-
-    fn regression_ignore(&self) -> Vec<String> {
+    pub(super) fn regression_ignore(&self) -> Vec<String> {
         self.cfg_list("regression_ignore")
             .unwrap_or_default()
             .into_iter()
@@ -1117,36 +1115,42 @@ impl Tasks {
         let reviews = self.reviews(file, &content)?;
         let demand = Demand::of(self, file)?;
         let evidence_dir = self.evidence_dir(file)?;
-        Ok(self
-            .evidence_entries(&content)?
-            .into_iter()
-            .map(|entry| {
-                let hashes = fs::read(evidence_dir.join(&entry.name))
-                    .ok()
-                    .filter(|_| is_valid_evidence_name(&entry.name))
-                    .map(|bytes| self.review_hashes(&bytes));
-                let sha256 = hashes
-                    .as_ref()
-                    .map(|hashes| hashes.short().to_string())
-                    .unwrap_or_default();
-                let (status, reason, reviewed_at, origin) = match &hashes {
-                    _ if !demand.asks(&entry) => {
-                        ("sem aval", String::new(), String::new(), String::new())
+        let mut states = Vec::new();
+        for entry in self.evidence_entries(&content)? {
+            let mut sha256 = String::new();
+            let mut review = match self.evidence_content(&content, &evidence_dir, &entry) {
+                Ok(found) => {
+                    let review = review_status(&reviews, &entry.name, &found.hashes);
+                    if found.state == ContentState::Absent && review.0 == TO_REVIEW {
+                        ("não gerada", review.1, review.2, review.3)
+                    } else {
+                        sha256 = found.hashes.short().to_string();
+                        review
                     }
-                    Some(hashes) => review_status(&reviews, &entry.name, hashes),
-                    None => ("não gerada", String::new(), String::new(), String::new()),
-                };
-                ReviewState {
-                    name: entry.name,
-                    kind: entry.kind,
-                    status,
-                    reason,
-                    reviewed_at,
-                    origin,
-                    sha256,
                 }
-            })
-            .collect())
+                // o erro de uma evidência não pode esconder as outras
+                Err(error) => (
+                    TO_REVIEW,
+                    format!("{error:#}"),
+                    String::new(),
+                    String::new(),
+                ),
+            };
+            if !demand.asks(&entry) {
+                review = ("sem aval", String::new(), String::new(), String::new());
+            }
+            let (status, reason, reviewed_at, origin) = review;
+            states.push(ReviewState {
+                name: entry.name,
+                kind: entry.kind,
+                status,
+                reason,
+                reviewed_at,
+                origin,
+                sha256,
+            });
+        }
+        Ok(states)
     }
 
     /// Texto com a verificação e o registro, as únicas partes que a conferência lê; na pasta, o
@@ -2159,13 +2163,14 @@ impl Tasks {
         let before_commands = self.evidence_commands(&before_text, &before)?;
         let after_commands = self.evidence_commands(&after_text, &after)?;
         let reviews = self.reviews(file, &TaskDoc::at(file).text()?)?;
+        let (dir, manual) = (self.evidence_dir(file)?, self.cfg("evidence_manual")?);
         let mut forecast = Vec::new();
         for (index, old) in before.iter().enumerate() {
-            let reviewed = current_review(&reviews, &old.name)
-                .is_some_and(|record| record.mark == ReviewMark::Accepted);
-            if !reviewed {
+            let accepted = current_review(&reviews, &old.name)
+                .filter(|record| record.mark == ReviewMark::Accepted);
+            let Some(accepted) = accepted else {
                 continue;
-            }
+            };
             let id = evidence_id(index);
             let name = old.name.clone();
             let Some((position, new)) = after
@@ -2191,6 +2196,14 @@ impl Tasks {
                     id,
                     name,
                     reason: "comando mudou",
+                });
+            } else if new.kind == manual
+                && self.script_changed(&dir, (&before_text, &after_text), (new, &accepted.hash))?
+            {
+                forecast.push(EvidenceFate::Dropped {
+                    id,
+                    name,
+                    reason: "roteiro mudou",
                 });
             } else {
                 forecast.push(EvidenceFate::Kept {
@@ -4363,7 +4376,7 @@ impl Tasks {
             .collect();
         for request in &requests {
             let (id, name) = self.resolve_evidence(&content, task, request.evidence)?;
-            self.reviewable(&content, &dir, &name)?;
+            self.reviewable(&content, &dir, &name, request.origin)?;
             self.marked(&content, (&id, &name), request)?;
         }
         if !requests.is_empty() {
@@ -4417,15 +4430,12 @@ impl Tasks {
         let demand = Demand::of(self, &file)?;
         let mut unreviewed: Vec<String> = Vec::new();
         for (index, entry) in entries.iter().enumerate() {
-            let path = dir.join(&entry.name);
-            if !demand.asks(entry) || !path.is_file() {
+            if !demand.asks(entry) {
                 continue;
             }
-            if !review_is_valid(
-                &reviews,
-                &entry.name,
-                &self.review_hashes(&fs::read(&path)?),
-            ) {
+            let path = dir.join(&entry.name);
+            let found = self.evidence_content(&record, &dir, entry)?;
+            if found.unreviewed(&reviews, &entry.name) {
                 unreviewed.push(evidence_line(index, &entry.name, &path, ""));
             }
         }
@@ -4500,24 +4510,17 @@ impl Tasks {
         let record = TaskDoc::at(file).text()?;
         let reviews = self.reviews(file, &record)?;
         let demand = Demand::of(self, file)?;
-        let manual = self.cfg("evidence_manual")?;
         let mut unreviewed: Vec<String> = Vec::new();
         let mut missing: Vec<String> = Vec::new();
         let mut total = 0;
         for (index, entry) in self.evidence_entries(&record)?.iter().enumerate() {
             total += 1;
             let path = dir.join(&entry.name);
-            if entry.kind == manual && !fs::metadata(&path).is_ok_and(|meta| meta.len() > 0) {
+            if self.missing_manual(&record, dir, entry, &reviews)? {
                 missing.push(evidence_line(index, &entry.name, &path, &entry.rest));
             }
-            if demand.asks(entry)
-                && path.is_file()
-                && !review_is_valid(
-                    &reviews,
-                    &entry.name,
-                    &self.review_hashes(&fs::read(&path)?),
-                )
-            {
+            let found = self.evidence_content(&record, dir, entry)?;
+            if demand.asks(entry) && found.unreviewed(&reviews, &entry.name) {
                 unreviewed.push(evidence_line(index, &entry.name, &path, ""));
             }
         }
@@ -4640,14 +4643,8 @@ impl Tasks {
         let mut pending_labels: Vec<String> = Vec::new();
         for (index, entry) in entries.iter().enumerate() {
             let path = dir.join(&entry.name);
-            if demand.asks(entry)
-                && path.is_file()
-                && !review_is_valid(
-                    &reviews,
-                    &entry.name,
-                    &self.review_hashes(&fs::read(&path)?),
-                )
-            {
+            let found = self.evidence_content(&content, &dir, entry)?;
+            if demand.asks(entry) && found.unreviewed(&reviews, &entry.name) {
                 pending.push(evidence_line(index, &entry.name, &path, ""));
                 pending_labels.push(format!("{} {}", evidence_id(index), entry.name));
             }
@@ -4684,19 +4681,11 @@ impl Tasks {
         let dir = self.evidence_dir(file)?;
         let reviews = self.reviews(file, &content)?;
         let demand = Demand::of(self, file)?;
-        let manual = self.cfg("evidence_manual")?;
         let mut pending = Vec::new();
         for (index, entry) in self.evidence_entries(&content)?.into_iter().enumerate() {
-            let path = dir.join(&entry.name);
-            let unreviewed = demand.asks(&entry)
-                && path.is_file()
-                && !review_is_valid(
-                    &reviews,
-                    &entry.name,
-                    &self.review_hashes(&fs::read(&path)?),
-                );
-            let missing_manual = entry.kind == manual && !path.is_file();
-            if unreviewed || missing_manual {
+            let found = self.evidence_content(&content, &dir, &entry)?;
+            let unreviewed = demand.asks(&entry) && found.unreviewed(&reviews, &entry.name);
+            if unreviewed || self.missing_manual(&content, &dir, &entry, &reviews)? {
                 pending.push(format!("{} {}", evidence_id(index), entry.name));
             }
         }
@@ -4776,7 +4765,6 @@ impl Tasks {
             .filter(|line| has_text(line) && !is_indented(line))
             .collect();
         let automatic = self.cfg("evidence_automatic")?;
-        let manual = self.cfg("evidence_manual")?;
         fs::create_dir_all(dir)?;
         let root = self.project_root()?;
         let ignore = self.regression_ignore();
@@ -5019,9 +5007,11 @@ impl Tasks {
                         fs::remove_file(&target)?;
                     }
                 }
-            } else if kind == manual && !fs::metadata(&target).is_ok_and(|meta| meta.len() > 0) {
-                missing.push_str(&evidence_line(index, name, &target, rest));
-                missing.push('\n');
+            } else if let Some(entry) = entries.iter().find(|entry| entry.name == name) {
+                if self.missing_manual(content, dir, entry, &reviews)? {
+                    missing.push_str(&evidence_line(index, name, &target, rest));
+                    missing.push('\n');
+                }
             }
         }
 
@@ -5076,18 +5066,15 @@ impl Tasks {
         let mut kept: Vec<String> = Vec::new();
         let mut changed: Vec<String> = Vec::new();
         for (index, entry) in self.evidence_entries(content)?.iter().enumerate() {
-            let path = dir.join(&entry.name);
-            if !path.is_file() {
-                continue;
-            }
             let Some(review) = current_review(reviews, &entry.name) else {
                 continue;
             };
             let label = format!("{} {}", evidence_id(index), entry.name);
-            let same = self.review_hashes(&fs::read(&path)?).matches(&review.hash);
+            let found = self.evidence_content(content, dir, entry)?;
+            let same = found.hashes.matches(&review.hash);
             if same && review.mark == ReviewMark::Accepted {
                 kept.push(label);
-            } else if !same {
+            } else if !same && found.state != ContentState::Absent {
                 changed.push(label);
             }
         }
@@ -5132,19 +5119,20 @@ impl Tasks {
     ) -> Result<()> {
         self.retire_orphans(file)?;
         let rejected = rejected_of(file);
+        let content = TaskDoc::at(file).text()?;
+        let entries = self.evidence_entries(&content)?;
         let mut pending: Vec<String> = Vec::new();
         for name in &rejected {
-            let path = dir.join(name);
-            let still = !path.is_file()
-                || current_review(reviews, name)
+            if let Some(entry) = entries.iter().find(|entry| entry.name == *name) {
+                let found = self.evidence_content(&content, dir, entry)?;
+                let same = current_review(reviews, name)
                     .filter(|record| record.mark == ReviewMark::Rejected)
-                    .is_some_and(|record| {
-                        self.review_hashes(&fs::read(&path).unwrap_or_default())
-                            .matches(&record.hash)
-                    });
-            if still {
-                pending.push(name.clone());
+                    .is_some_and(|record| found.hashes.matches(&record.hash));
+                if !same && found.state != ContentState::Absent {
+                    continue;
+                }
             }
+            pending.push(name.clone());
         }
         if pending.len() != rejected.len() {
             write_rejected(file, &pending)?;
@@ -5152,25 +5140,32 @@ impl Tasks {
         Ok(())
     }
 
-    /// Bytes da evidência `name` que o usuário confere ou rejeita; recusa o que não é evidência da
-    /// tarefa, não foi gerado ou está vazio.
-    fn reviewable(&self, content: &str, dir: &Path, name: &str) -> Result<Vec<u8>> {
-        if !self
-            .evidence_entries(content)?
-            .iter()
-            .any(|entry| entry.name == name)
-        {
+    /// Conteúdo da evidência `name` que o usuário confere ou rejeita; recusa o que não é evidência da
+    /// tarefa, não foi gerado ou está vazio. A manual sem arquivo só passa pela mão do usuário.
+    fn reviewable(
+        &self,
+        content: &str,
+        dir: &Path,
+        name: &str,
+        origin: ReviewOrigin,
+    ) -> Result<EvidenceContent> {
+        let entries = self.evidence_entries(content)?;
+        let Some(entry) = entries.iter().find(|entry| entry.name == name) else {
             bail!("'{name}' não é uma evidência desta tarefa; nada foi registrado");
+        };
+        let by_user = matches!(origin, ReviewOrigin::Chat | ReviewOrigin::Painel);
+        let by_hand = by_user && entry.kind == self.cfg("evidence_manual")?;
+        let found = self.evidence_content(content, dir, entry)?;
+        match found.state {
+            ContentState::Empty => bail!("'{name}' está vazia; nada foi registrado"),
+            ContentState::Absent if !by_hand => {
+                bail!("'{name}' ainda não foi gerada; nada foi registrado")
+            }
+            ContentState::Ready if found.by_case && origin == ReviewOrigin::Autonoma => {
+                bail!("só o usuário decide o caso de teste manual '{name}'; nada foi registrado")
+            }
+            ContentState::Ready | ContentState::Absent => Ok(found),
         }
-        let path = dir.join(name);
-        if !path.is_file() {
-            bail!("'{name}' ainda não foi gerada; nada foi registrado");
-        }
-        let bytes = fs::read(&path)?;
-        if bytes.is_empty() {
-            bail!("'{name}' está vazia; nada foi registrado");
-        }
-        Ok(bytes)
     }
 
     /// ID e arquivo da evidência que o usuário citou, pelo ID (`EV-NN`) ou pelo arquivo.
@@ -5292,7 +5287,7 @@ impl Tasks {
         Ok(())
     }
 
-    /// Célula "Marcas" e motivo final, pela regra das marcas sobre o Deve: da evidência (RF-37, RF-38).
+    /// Célula "Marcas" e motivo final, pela regra das marcas sobre as listas da evidência (RF-37, RF-38).
     fn marked(
         &self,
         content: &str,
@@ -5300,12 +5295,17 @@ impl Tasks {
         request: &ReviewRequest,
     ) -> Result<(String, String), ReviewError> {
         let section = self.subsection(content, "evidence_subsection")?;
+        let kind = self.cfg("evidence_manual")?;
+        let entries = self.evidence_entries(content)?;
+        let manual = entries
+            .iter()
+            .any(|entry| entry.name == name && entry.kind == kind);
         settle(MarkCheck {
             marks: request.marks,
             action: request.action,
             origin: request.origin,
             label: &format!("{id} {name}"),
-            must: must_items(&evidence_lines(&section, name)).len(),
+            items: mark_items(&evidence_lines(&section, name), manual),
             text: normalized_reason(request.text),
         })
         .map_err(ReviewError::InvalidMarks)
@@ -5333,22 +5333,27 @@ impl Tasks {
         let label = format!("{id} {name}");
         let reviews = self.reviews(&file, &content)?;
         let previous = current_review(&reviews, &name).cloned();
-        let bytes = match self.reviewable(&content, &dir, &name) {
-            Ok(bytes) => Some(bytes),
+        let found = match self.reviewable(&content, &dir, &name, request.origin) {
+            Ok(found) => Some(found),
             Err(_) if request.action == ReviewAction::Withdraw => None,
             Err(error) => return Err(ReviewError::NotReviewable(error.to_string())),
         };
-        let hashes = bytes.as_deref().map(|bytes| self.review_hashes(bytes));
-        if let (Some(expected), Some(hashes)) = (request.expected_hash, &hashes) {
-            if !hashes.matches(expected) {
+        if let (Some(expected), Some(found)) = (request.expected_hash, &found) {
+            if !found.hashes.matches(expected) {
                 return Err(ReviewError::Changed(label));
             }
         }
-        let (marks, text) = self.marked(&content, (&id, &name), request)?;
+        let (marks, mut text) = self.marked(&content, (&id, &name), request)?;
+        if let Some(found) = found
+            .as_ref()
+            .filter(|_| request.action != ReviewAction::Withdraw)
+        {
+            text = found.with_note(text);
+        }
         if request.action == ReviewAction::Withdraw && previous.is_none() {
             return Err(ReviewError::NothingToWithdraw(label));
         }
-        let hashes = hashes.unwrap_or_else(|| {
+        let hashes = found.map(|found| found.hashes).unwrap_or_else(|| {
             let hash = previous.as_ref().map(|record| record.hash.clone());
             ReviewHashes::recorded(hash.unwrap_or_default())
         });
@@ -7073,7 +7078,7 @@ impl Tasks {
                 count += 1;
                 finals.push((name, None));
                 if !is_valid_evidence_name(name) {
-                    errors.push(format!("'{sub}' com nome de evidência inválido: `{name}` (o nome é só o nome do arquivo, sem caminho, sem começar por '.' e diferente de 'baseline' e 'validation'): {item}"));
+                    errors.push(format!("'{sub}' com {}", evidence_name_error(name, item)));
                 }
             } else if is_automatic_evidence(item, &automatic) || is_manual_evidence(item, &manual) {
                 count += 1;
@@ -8984,15 +8989,19 @@ fn is_manual_evidence(line: &str, manual: &str) -> bool {
 /// Item de "Evidências" no formato "- `arquivo` (tipo): resto", como (arquivo, tipo, resto).
 /// Nome de evidência válido: só o nome do arquivo, fora das pastas da execução.
 pub(crate) fn is_valid_evidence_name(name: &str) -> bool {
-    !name.contains('/') && !name.starts_with('.') && name != "baseline" && name != "validation"
+    !name.contains('/')
+        && !name.starts_with('.')
+        && !["baseline", "validation", MANUAL_FOLDER].contains(&name)
+}
+
+fn evidence_name_error(name: &str, item: &str) -> String {
+    format!("nome de evidência inválido: `{name}` (o nome é só o nome do arquivo, sem caminho, sem começar por '.' e diferente de 'baseline', 'validation' e 'manual'): {item}")
 }
 
 /// Problema do nome de um item de "Evidências", pelo mesmo critério do `vostok task evidence`.
 pub(crate) fn evidence_name_problem(item: &str) -> Option<String> {
     let (name, _, _) = evidence_item(item)?;
-    (!is_valid_evidence_name(name)).then(|| {
-        format!("nome de evidência inválido: `{name}` (o nome é só o nome do arquivo, sem caminho, sem começar por '.' e diferente de 'baseline' e 'validation'): {item}")
-    })
+    (!is_valid_evidence_name(name)).then(|| evidence_name_error(name, item))
 }
 
 /// Nome normalizado de um item com caminho: o texto depois da última `/`, se for válido
@@ -9677,64 +9686,6 @@ impl From<anyhow::Error> for ReviewError {
     }
 }
 
-const SHORT_HASH: usize = 8;
-
-/// Hashes com que uma linha de conferência ou rejeição vale para a evidência atual.
-pub(super) struct ReviewHashes {
-    /// SHA-256 de `review_content`, gravado no `conferencias.md` (RF-08; SPEC-110, RF-12).
-    pub(super) current: String,
-    /// Do arquivo inteiro, gravado pelas versões anteriores e ainda aceito (RNF-03).
-    legacy: String,
-}
-
-impl ReviewHashes {
-    fn of(bytes: &[u8], ignore: &[String]) -> Self {
-        Self {
-            current: sha256_hex(&review_content(bytes, ignore)),
-            legacy: sha256_hex(bytes),
-        }
-    }
-
-    pub(crate) fn matches(&self, hash: &str) -> bool {
-        hash.len() >= SHORT_HASH
-            && (self.current.starts_with(hash) || self.legacy.starts_with(hash))
-    }
-
-    /// Forma do `registro.md` e da API do painel.
-    fn short(&self) -> &str {
-        self.current.get(..SHORT_HASH).unwrap_or(&self.current)
-    }
-
-    /// Hashes de uma conferência já gravada, quando o arquivo da evidência não existe mais.
-    fn recorded(hash: String) -> Self {
-        Self {
-            legacy: hash.clone(),
-            current: hash,
-        }
-    }
-}
-
-/// Bytes que a conferência compara: o log (`$ comando` e cabeçalho até a linha em branco) sem as
-/// linhas `# data: ` e `# commit: ` e sem as linhas da saída com um trecho de `regression_ignore`
-/// (tempos e durações), que mudam a cada geração sem mudar o resultado; prints, vídeos e manuais
-/// como estão.
-fn review_content(bytes: &[u8], ignore: &[String]) -> Vec<u8> {
-    let Some(end) = bytes
-        .starts_with(b"$ ")
-        .then(|| bytes.windows(2).position(|pair| pair == b"\n\n"))
-        .flatten()
-    else {
-        return bytes.to_vec();
-    };
-    let mut content: Vec<u8> = bytes[..end]
-        .split(|byte| *byte == b'\n')
-        .filter(|line| !line.starts_with(b"# data: ") && !line.starts_with(b"# commit: "))
-        .collect::<Vec<_>>()
-        .join(&b'\n');
-    content.extend_from_slice(&without_ignored(&bytes[end..], ignore));
-    content
-}
-
 /// Linha do "Registro de execução" com as colunas que a conferência lê.
 struct RecordRow {
     date: String,
@@ -9973,6 +9924,8 @@ pub(crate) struct ReviewState {
     pub sha256: String,
 }
 
+const TO_REVIEW: &str = "a conferir";
+
 /// Estado de `name` pelo registro vigente com o hash dos bytes atuais; sem registro válido fica
 /// `a conferir`.
 fn review_status(
@@ -9993,7 +9946,7 @@ fn review_status(
             record.date.clone(),
             record.origin.clone(),
         ),
-        _ => ("a conferir", String::new(), String::new(), String::new()),
+        _ => (TO_REVIEW, String::new(), String::new(), String::new()),
     }
 }
 

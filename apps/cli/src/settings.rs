@@ -1478,8 +1478,6 @@ const MAIN: &str = "main.yml";
 const SPECS: &str = "specs.yml";
 const MEMORY: &str = "memory.yml";
 const NUMBER_ERROR: &str = "o valor deve ser um número inteiro maior ou igual a 0";
-/// Menor valor aceito por chave numérica, além do 0 geral.
-const MIN_NUMBERS: [(&str, i64); 1] = [("loops.brake_multiplier", 2)];
 const COLOR_ERROR: &str = "a cor deve estar no formato #rrggbb";
 const COLOR_QUOTE_ERROR: &str = "a cor deve ficar entre aspas, como \"#rrggbb\"";
 const THEME_MAPS: [&str; 2] = ["documents.light", "documents.dark"];
@@ -1618,14 +1616,14 @@ fn check_theme_colors(text: &str) -> Result<(), String> {
     Ok(())
 }
 
-/// Inteiro maior ou igual a 0 (ou ao mínimo da chave, em `MIN_NUMBERS`); num contador de `sequences`, acima do maior ID existente (RF-08).
+/// Inteiro maior ou igual a 0 (ou ao mínimo da chave, em `min_number`); num contador de `sequences`, acima do maior ID existente (RF-08).
 fn check_number(key: &str, value: &Value, context: &CheckContext) -> Result<Value, String> {
     let number = value
         .as_i64()
         .filter(|number| *number >= 0)
         .ok_or_else(|| NUMBER_ERROR.to_string())?;
-    if let Some((_, min)) = MIN_NUMBERS.iter().find(|(name, _)| *name == key) {
-        if number < *min {
+    if let Some(min) = crate::settings_catalog_detail::min_number(key) {
+        if number < min {
             return Err(format!(
                 "o valor deve ser um número inteiro maior ou igual a {min}"
             ));

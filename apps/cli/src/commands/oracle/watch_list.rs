@@ -86,7 +86,7 @@ fn is_user_refusal(record: &ReviewRecord) -> bool {
     record.mark == ReviewMark::Rejected && is_from_user(record)
 }
 
-fn title_of(entry: &EvidenceEntry) -> String {
+pub(crate) fn title_of(entry: &EvidenceEntry) -> String {
     let title = entry.fields.get(TITLE_FIELD).map(|text| text.trim());
     title
         .filter(|text| !text.is_empty())

@@ -1,0 +1,368 @@
+//! Casos de teste manual de uma tarefa: o resultado de cada um, a contagem e o roteiro com o andamento
+//! (SPEC-135, RF-13, RF-17).
+
+use std::path::{Path, PathBuf};
+
+use anyhow::{bail, Result};
+
+use super::evidence_fields::{evidence_lines, opening_text, FAILS_IF_FIELD, OBJECTIVE_FIELD};
+use super::evidence_marks::{Mark, MarkItem, MarkList, Marks};
+use super::manual_case::{self, Edges, ManualCase};
+use super::manual_progress::{Before, Listed, Progress};
+use super::oracle::standing::Demand;
+use super::oracle::watch_list::title_of;
+use super::review_file::{ReviewMark, ReviewRecord};
+use super::review_hash::{ContentState, ReviewHashes};
+use super::task::{evidence_id, is_valid_evidence_name, EvidenceEntry, Tasks};
+
+const UNMARKED: &str = "sem marca";
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum CaseResult {
+    Passed,
+    Failed,
+    Missing,
+    /// Evidência manual sem roteiro, em que o arquivo basta.
+    NotAsked,
+}
+
+impl CaseResult {
+    fn text(self) -> &'static str {
+        match self {
+            Self::Passed => "passou",
+            Self::Failed => "falhou",
+            Self::Missing => "falta testar",
+            Self::NotAsked => "vale o arquivo anexado; a conferência não foi pedida",
+        }
+    }
+}
+
+/// Onde o caso está: a decisão que vale agora ou o andamento salvo.
+struct Standing {
+    result: CaseResult,
+    /// Texto da conferência que vale.
+    reason: String,
+    marks: Marks,
+    progress: Progress,
+    attachments: Vec<Listed>,
+    notice: Option<String>,
+}
+
+impl Standing {
+    fn unknown(notice: String) -> Self {
+        Self {
+            result: CaseResult::Missing,
+            reason: String::new(),
+            marks: Marks::default(),
+            progress: Progress::default(),
+            attachments: Vec::new(),
+            notice: Some(notice),
+        }
+    }
+
+    fn mark_of(&self, item: MarkItem) -> Option<Mark> {
+        let before = &self.progress.before.marks;
+        self.marks.mark_of(item).or_else(|| before.mark_of(item))
+    }
+}
+
+/// Caso como a impressão mostra.
+pub(crate) struct CaseView {
+    id: String,
+    name: String,
+    title: String,
+    request: String,
+    objective: String,
+    fails_if: String,
+    script: ManualCase,
+    standing: Standing,
+}
+
+/// Quantos casos da tarefa estão em cada resultado.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub(crate) struct Tally {
+    pub passed: usize,
+    pub failed: usize,
+    pub blocked: usize,
+    pub missing: usize,
+}
+
+impl Tally {
+    pub(crate) fn line(&self) -> String {
+        format!(
+            "Casos: {}, {}, {}, {}",
+            counted(self.passed, "passou", "passaram"),
+            counted(self.failed, "falhou", "falharam"),
+            counted(self.blocked, "bloqueado", "bloqueados"),
+            counted(self.missing, "falta", "faltam"),
+        )
+    }
+}
+
+fn counted(count: usize, one: &str, many: &str) -> String {
+    format!("{count} {}", if count == 1 { one } else { many })
+}
+
+/// Aceite ou recusa de `name` que vale para o conteúdo atual.
+pub(crate) fn decision_of<'r>(
+    reviews: &'r [ReviewRecord],
+    name: &str,
+    hashes: &ReviewHashes,
+) -> Option<&'r ReviewRecord> {
+    reviews.iter().find(|record| {
+        record.name == name
+            && matches!(record.mark, ReviewMark::Accepted | ReviewMark::Rejected)
+            && hashes.matches(&record.hash)
+    })
+}
+
+/// O que é lido uma vez só para todos os casos da tarefa.
+struct Scene<'t> {
+    tasks: &'t Tasks,
+    content: String,
+    /// Só a lista de "Evidências", de onde sai o roteiro.
+    section: String,
+    dir: PathBuf,
+    reviews: Vec<ReviewRecord>,
+    demand: Demand,
+}
+
+/// Casos de teste manual da tarefa, na ordem de "Evidências".
+pub(crate) fn cases(tasks: &Tasks, file: &Path) -> Result<Vec<CaseView>> {
+    let content = tasks.review_content(file)?;
+    let scene = Scene {
+        dir: tasks.evidence_dir(file)?,
+        reviews: tasks.reviews(file, &content)?,
+        demand: Demand::of(tasks, file)?,
+        section: tasks.subsection(&content, "evidence_subsection")?,
+        tasks,
+        content,
+    };
+    let manual = tasks.evidence_kinds().manual;
+    Ok(tasks
+        .evidence_entries(&scene.content)?
+        .iter()
+        .enumerate()
+        .filter(|(_, entry)| entry.kind == manual)
+        .map(|(index, entry)| view_of(&scene, evidence_id(index), entry))
+        .collect())
+}
+
+fn view_of(scene: &Scene, id: String, entry: &EvidenceEntry) -> CaseView {
+    let lines = evidence_lines(&scene.section, &entry.name);
+    let text_of = |field: &str| {
+        let text = lines.iter().find_map(|line| opening_text(line, field));
+        text.unwrap_or_default().to_string()
+    };
+    CaseView {
+        id,
+        name: entry.name.clone(),
+        title: title_of(entry),
+        request: entry.rest.clone(),
+        objective: text_of(OBJECTIVE_FIELD),
+        fails_if: text_of(FAILS_IF_FIELD),
+        script: manual_case::read(&lines),
+        // um caso ilegível não pode esconder os outros
+        standing: standing_of(scene, entry, manual_case::has_script(&lines))
+            .unwrap_or_else(|error| Standing::unknown(format!("{error:#}"))),
+    }
+}
+
+fn standing_of(scene: &Scene, entry: &EvidenceEntry, has_script: bool) -> Result<Standing> {
+    let name = &entry.name;
+    if !is_valid_evidence_name(name) {
+        bail!("nome de evidência inválido: '{name}'");
+    }
+    let (tasks, content, dir) = (scene.tasks, &scene.content, &scene.dir);
+    let found = tasks.evidence_content(content, dir, entry)?;
+    let case = tasks.manual_case(content, dir, name)?;
+    let loaded = case.load()?;
+    let decision = decision_of(&scene.reviews, name, &found.hashes);
+    let file_is_enough =
+        !has_script && found.state == ContentState::Ready && !scene.demand.asks(entry);
+    let result = match decision.map(|record| record.mark) {
+        Some(ReviewMark::Accepted) => CaseResult::Passed,
+        Some(_) => CaseResult::Failed,
+        None if file_is_enough => CaseResult::NotAsked,
+        None => CaseResult::Missing,
+    };
+    let marks = match decision {
+        Some(record) => Marks::parse_cell(&record.marks).unwrap_or_default(),
+        None => loaded.progress.marks.clone(),
+    };
+    Ok(Standing {
+        result,
+        reason: decision
+            .map(|record| record.text.clone())
+            .unwrap_or_default(),
+        marks,
+        attachments: case.attachments(&loaded.progress),
+        progress: loaded.progress,
+        notice: loaded.discarded.map(str::to_string),
+    })
+}
+
+pub(crate) fn tally(cases: &[CaseView]) -> Tally {
+    let mut tally = Tally::default();
+    for case in cases {
+        match case.standing.result {
+            CaseResult::Passed => tally.passed += 1,
+            CaseResult::Failed => tally.failed += 1,
+            CaseResult::Missing => tally.missing += 1,
+            CaseResult::NotAsked => {}
+        }
+    }
+    tally
+}
+
+/// Roteiro dos casos com o andamento; com `only`, só o do ID dado.
+pub(crate) fn text(cases: &[CaseView], only: Option<&str>) -> String {
+    let blocks: Vec<String> = cases
+        .iter()
+        .filter(|case| only.is_none_or(|id| case.id == id))
+        .map(case_text)
+        .collect();
+    blocks.join("\n\n")
+}
+
+fn case_text(case: &CaseView) -> String {
+    let script = &case.script;
+    let sections = [
+        vec![format!("#### {}: {}", case.id, case.title)],
+        header(case),
+        listed("Preparar:", numbered(&script.prepare)),
+        listed("Passos:", numbered(&script.steps)),
+        before_section(case),
+        listed(
+            "Deve acontecer:",
+            marked(case, MarkList::Must, &script.must),
+        ),
+        sentence("Falha se", &case.fails_if),
+        edges_section(case),
+        listed("Anexos:", attachment_lines(&case.standing)),
+    ];
+    let filled = sections.iter().filter(|lines| !lines.is_empty());
+    let texts: Vec<String> = filled.map(|lines| lines.join("\n")).collect();
+    texts.join("\n\n")
+}
+
+fn header(case: &CaseView) -> Vec<String> {
+    let standing = &case.standing;
+    let mut result = format!("Resultado: {}", standing.result.text());
+    if !standing.reason.is_empty() {
+        result.push_str(&format!(": {}", standing.reason));
+    }
+    let mut lines = vec![
+        format!("Evidência: {} (`{}`)", case.request, case.name),
+        result,
+    ];
+    lines.extend(sentence("Objetivo", &case.objective));
+    lines.extend(sentence(
+        "Aviso",
+        standing.notice.as_deref().unwrap_or_default(),
+    ));
+    lines
+}
+
+fn sentence(label: &str, text: &str) -> Vec<String> {
+    if text.is_empty() {
+        return Vec::new();
+    }
+    vec![format!("{label}: {text}")]
+}
+
+fn listed(title: &str, items: Vec<String>) -> Vec<String> {
+    if items.is_empty() {
+        return items;
+    }
+    std::iter::once(title.to_string()).chain(items).collect()
+}
+
+fn numbered(items: &[String]) -> Vec<String> {
+    let numbers = 1..;
+    numbers
+        .zip(items)
+        .map(|(number, text)| format!("{number}. {text}"))
+        .collect()
+}
+
+fn before_section(case: &CaseView) -> Vec<String> {
+    let (items, standing) = (&case.script.before, &case.standing);
+    let before: &Before = &standing.progress.before;
+    if items.is_empty() {
+        return Vec::new();
+    }
+    if !before.missing_reason.is_empty() {
+        let reason = format!("sem comparação possível: {}", before.missing_reason);
+        return sentence("Antes", &reason);
+    }
+    let pending = standing.result == CaseResult::Missing && before.is_pending(items.len());
+    let title = if pending {
+        "Antes (falta registrar):"
+    } else {
+        "Antes:"
+    };
+    listed(title, marked(case, MarkList::Before, items))
+}
+
+fn edges_section(case: &CaseView) -> Vec<String> {
+    match &case.script.edges {
+        Edges::Absent => Vec::new(),
+        Edges::Sentence(text) => sentence("Casos de borda", text),
+        Edges::Items(items) => listed("Casos de borda:", marked(case, MarkList::Edges, items)),
+    }
+}
+
+fn marked(case: &CaseView, list: MarkList, items: &[String]) -> Vec<String> {
+    let line = |(number, text): (usize, &String)| {
+        let item = MarkItem { list, number };
+        let mark = case.standing.mark_of(item).map_or(UNMARKED, Mark::as_str);
+        let note = case.standing.progress.notes.get(&item.to_string());
+        let note = note.map(|note| format!(" Nota: {note}"));
+        format!("{item}. {text} [{mark}]{}", note.unwrap_or_default())
+    };
+    (1..).zip(items).map(line).collect()
+}
+
+fn attachment_lines(standing: &Standing) -> Vec<String> {
+    let line = |listed: &Listed| {
+        let found = &listed.attachment;
+        let gone = if listed.path.is_file() {
+            ""
+        } else {
+            " (arquivo ausente)"
+        };
+        if listed.legacy {
+            return format!("- {}{gone}", found.file);
+        }
+        let (folder, origin) = (found.stage.folder(), found.origin.as_str());
+        format!("- {folder}/{} ({origin}){gone}", found.file)
+    };
+    standing.attachments.iter().map(line).collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn ct16_count_line_follows_the_contract() {
+        let line = |passed, failed, blocked, missing| {
+            let tally = Tally {
+                passed,
+                failed,
+                blocked,
+                missing,
+            };
+            tally.line()
+        };
+        assert_eq!(
+            line(12, 1, 1, 13),
+            "Casos: 12 passaram, 1 falhou, 1 bloqueado, 13 faltam"
+        );
+        assert_eq!(
+            line(1, 2, 0, 1),
+            "Casos: 1 passou, 2 falharam, 0 bloqueados, 1 falta"
+        );
+    }
+}

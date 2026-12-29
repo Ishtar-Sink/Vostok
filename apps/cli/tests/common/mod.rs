@@ -11,6 +11,7 @@ pub mod detail_fixture;
 pub mod finalize_light;
 pub mod github;
 pub mod golden;
+pub mod manual_fixture;
 pub mod metrics;
 pub mod next_steps;
 pub mod painel_http;

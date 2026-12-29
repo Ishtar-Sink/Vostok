@@ -9566,7 +9566,7 @@ fn evidence_rejection(id: &str, name: &str, hashes: &ReviewHashes, reason: &str)
 }
 
 /// Motivo da rejeição numa linha só, sem espaços sobrando.
-fn normalized_reason(reason: &str) -> String {
+pub(crate) fn normalized_reason(reason: &str) -> String {
     reason.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 

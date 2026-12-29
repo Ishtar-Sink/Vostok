@@ -20,7 +20,7 @@ pub enum Mark {
 }
 
 impl Mark {
-    fn as_str(self) -> &'static str {
+    pub(crate) fn as_str(self) -> &'static str {
         match self {
             Self::Ok => "ok",
             Self::Failed => "falhou",
@@ -211,6 +211,15 @@ impl Marks {
         pairs.join(" ")
     }
 
+    pub(crate) fn mark_of(&self, item: MarkItem) -> Option<Mark> {
+        let found = self.0.iter().find(|(key, _)| *key == item);
+        found.map(|(_, mark)| *mark)
+    }
+
+    pub(crate) fn items(&self) -> impl Iterator<Item = MarkItem> + '_ {
+        self.0.iter().map(|(item, _)| *item)
+    }
+
     fn with(&self, mark: Mark) -> Vec<MarkItem> {
         self.0
             .iter()
@@ -271,7 +280,11 @@ fn missing_marks(label: &str, items: MarkItems, missing: &[MarkItem]) -> String 
 }
 
 /// Recusa marcas numa evidência sem lista marcável ou de um item que ela não tem.
-fn known_items(marks: &Marks, label: &str, items: MarkItems) -> std::result::Result<(), String> {
+pub(crate) fn known_items(
+    marks: &Marks,
+    label: &str,
+    items: MarkItems,
+) -> std::result::Result<(), String> {
     if MarkList::ALL.iter().all(|list| items.of(*list) == 0) {
         return Err(format!(
             "{label} não tem 'Deve:'; confira sem marcas{NOTHING}"

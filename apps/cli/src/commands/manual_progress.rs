@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 use anyhow::{anyhow, bail, Context, Result};
 use serde_json::{Map, Value};
 
-use super::evidence_marks::Marks;
+use super::evidence_marks::{MarkItem, MarkList, Marks};
 use super::manual_case;
 use super::metrics::cursors::Lock;
 use super::question::yaml;
@@ -42,6 +42,20 @@ pub struct Progress {
 pub struct Before {
     pub marks: Marks,
     pub missing_reason: String,
+}
+
+impl Before {
+    /// Falta o resultado de algum dos `items` do `Antes:`, sem motivo para ele não existir.
+    pub(crate) fn is_pending(&self, items: usize) -> bool {
+        let unmarked = |number| {
+            let item = MarkItem {
+                list: MarkList::Before,
+                number,
+            };
+            self.marks.mark_of(item).is_none()
+        };
+        self.missing_reason.is_empty() && (1..=items).any(unmarked)
+    }
 }
 
 #[derive(Debug, Clone, PartialEq)]

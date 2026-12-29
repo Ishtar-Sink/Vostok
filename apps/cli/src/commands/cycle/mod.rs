@@ -56,6 +56,8 @@ pub enum CycleCommand {
         #[arg(long)]
         json: bool,
     },
+    /// Mostra o roteiro dos casos de teste manual com o andamento, ou registra anexo e resultado de antes.
+    Manual(crate::commands::manual_command::ManualArgs),
     /// Plano da execução de uma onda.
     #[command(subcommand)]
     Wave(WaveCommand),
@@ -139,6 +141,7 @@ pub fn run(command: CycleCommand) -> anyhow::Result<()> {
             motivo,
         } => scope_paths::accept(&spec, &task, &path, &motivo),
         CycleCommand::Advance { spec, task, json } => advance::run(&spec, &task, json),
+        CycleCommand::Manual(args) => crate::commands::manual_command::run(args),
         CycleCommand::Wave(WaveCommand::Advance {
             spec_id,
             wave,

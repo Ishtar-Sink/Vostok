@@ -10,6 +10,9 @@ pub const DETAIL_SPEC: &str = "\n# Exemplo\n\n## Requisitos funcionais\n\n| ID |
 
 pub const SHORT_SPEC: &str = "\n# Exemplo\n\n## Requisitos funcionais\n\n| ID | Requisito |\n|---|---|\n| RF-01 | Um. |\n| RF-02 | Dois. |\n\n## Casos de teste\n\n| ID | Cenário | Passos | Resultado esperado | Requisitos |\n|---|---|---|---|---|\n| CT-01 | Caso. | Rodar. | Ok. | RF-01 |\n";
 
+/// Bloco da "Verificação" das tarefas de `detailed_evidences`.
+const ECHO_VERIFY: &str = "```bash\necho passou\n```";
+
 pub fn write_file(project: &Project, relative: &str, content: &str) {
     let path = project.root().join(relative);
     std::fs::create_dir_all(path.parent().unwrap()).unwrap();
@@ -324,4 +327,31 @@ pub fn task_file(project: &Project, id: &str, name: &str) -> String {
             .join(format!("vostok/work/tasks/SPEC-001/{id}/{name}")),
     )
     .unwrap_or_default()
+}
+
+/// Plano de duas tarefas com a TASK-01 detalhada e `evidences` em "Evidências".
+pub fn detailed_evidences(evidences: &str) -> Project {
+    let p = two_roots_project();
+    fill_task(&p, "TASK-01", "RF-01, CT-01");
+    fill_task(&p, "TASK-02", "RF-02");
+    write_file(
+        &p,
+        "vostok/work/tasks/SPEC-001/TASK-01/verificacao.md",
+        &format!(
+            "### Baseline\n\n- `true`\n\n### Verificação\n\n{ECHO_VERIFY}\n\n### Evidências\n\n{evidences}\n"
+        ),
+    );
+    p
+}
+
+/// Sucesso e stderr do `plan approve validate` e do `task adjust validate`.
+pub fn validators(project: &Project) -> [(bool, String); 2] {
+    [
+        vec!["plan", "approve", "validate", "SPEC-001"],
+        vec!["task", "adjust", "validate", "SPEC-001", "TASK-01"],
+    ]
+    .map(|args| {
+        let (ok, _, stderr) = run(project, &args);
+        (ok, stderr)
+    })
 }

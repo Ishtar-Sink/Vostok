@@ -31,6 +31,7 @@ pub mod hook_stop;
 pub mod init;
 pub mod issue;
 pub mod loops;
+pub mod manual_case;
 pub mod memory;
 pub mod metrics;
 pub mod oracle;

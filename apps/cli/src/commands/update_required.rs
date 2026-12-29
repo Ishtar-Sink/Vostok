@@ -29,6 +29,9 @@ const REQUIRED_LIST_ITEMS: &[(&str, &str, &str)] = &[
     ("config/tasks.yml", "evidence_optional_fields", "Deve"),
     ("config/tasks.yml", "evidence_optional_fields", "Falha se"),
     ("config/tasks.yml", "evidence_optional_fields", "Bordas"),
+    ("config/tasks.yml", "evidence_optional_fields", "Preparar"),
+    ("config/tasks.yml", "evidence_optional_fields", "Passos"),
+    ("config/tasks.yml", "evidence_optional_fields", "Antes"),
 ];
 
 /// Itens que o pacote trocou dentro do mapa de uma skill (skill, item antigo, item novo), da SPEC-106 (RF-02).

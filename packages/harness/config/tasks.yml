@@ -260,6 +260,7 @@ evidence_title_field: Título
 evidence_title_max: 60
 # Como: frase opcional, de até 160 caracteres, sobre o que o script ou comando faz; o painel a mostra em "Como foi feita".
 # Mostra: o que a evidência mostra, em linguagem de usuário; substitui Prova (com as duas, vale Mostra). Cobre: IDs separados por vírgula. Onde olhar: texto livre, tempos de vídeo em m:ss ou mm:ss. Reproduzir: um comando entre crases. Depende: os caminhos de que a saída depende, entre crases e separados por vírgula, que formam a chave do reaproveitamento; sem ele, vale a árvore do projeto. Testes: os nomes dos testes entre crases, separados por vírgula, só em evidência automática de tarefa com flow: 2; a evidência é aprovada pelo resultado deles.
+# Preparar, Passos e Antes: o roteiro de um teste manual, em listas numeradas, só em evidência (manual). Bordas: uma frase ou uma lista numerada.
 evidence_optional_fields:
   - Artefato
   - Espera
@@ -274,6 +275,9 @@ evidence_optional_fields:
   - Deve
   - Falha se
   - Bordas
+  - Preparar
+  - Passos
+  - Antes
   - Testes
   - Oráculo
 

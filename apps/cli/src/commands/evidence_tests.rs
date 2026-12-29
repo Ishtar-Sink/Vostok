@@ -5,6 +5,7 @@ use std::path::Path;
 use anyhow::Result;
 
 use super::evidence_fields::{self, evidence_lines, fields_of};
+use super::manual_case;
 use super::oracle::definition::{self, Scope};
 use super::task::{parse_evidence_entries, EvidenceEntry, EvidenceKinds};
 use super::task_flow::content_is_lean;
@@ -149,20 +150,21 @@ pub(crate) fn subitem_errors(
     } else {
         Scope::Declared
     };
-    let oracle = definition::errors(&text, section, &kinds, scope);
+    let mut declared = definition::errors(&text, section, &kinds, scope);
+    declared.extend(manual_case::kind_errors(&text, section, &kinds.manual));
     if !content_is_lean(content)? {
         if let Some(fields) = &mut fields {
             fields.optional.retain(|field| field != TESTS_FIELD);
         }
         let mut errors = evidence_fields::subitem_errors(&text, section, fields.as_ref(), require);
-        errors.extend(oracle);
+        errors.extend(declared);
         return Ok(errors);
     }
     let check = Check { section, require };
     Ok(blocks_of(&text)
         .iter()
         .flat_map(|block| block_errors(block, &kinds, fields.as_ref(), &check))
-        .chain(oracle)
+        .chain(declared)
         .collect())
 }
 

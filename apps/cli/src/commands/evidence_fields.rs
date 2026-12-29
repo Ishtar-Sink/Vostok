@@ -1,4 +1,4 @@
-//! Subitens novos da evidência (`Objetivo:`, `Feito:`, `Deve:`, `Falha se:` e `Bordas:`): a leitura dos itens do `Deve:` e a validação única do plano e do ajuste da tarefa (SPEC-105, RF-32, RF-33, RF-42).
+//! Subitens da evidência: a leitura das listas (`Preparar:`, `Passos:`, `Antes:`, `Deve:` e `Bordas:`) e a validação única do plano e do ajuste da tarefa (SPEC-105, RF-32, RF-33, RF-42; SPEC-135, RF-01 a RF-03).
 
 use std::path::Path;
 
@@ -12,8 +12,28 @@ pub const DONE_FIELD: &str = "Feito";
 pub const MUST_FIELD: &str = "Deve";
 pub const FAILS_IF_FIELD: &str = "Falha se";
 pub const EDGES_FIELD: &str = "Bordas";
-pub const MUST_MAX_ITEMS: usize = 10;
+pub const PREPARE_FIELD: &str = "Preparar";
+pub const STEPS_FIELD: &str = "Passos";
+pub const BEFORE_FIELD: &str = "Antes";
+pub const LIST_MAX_ITEMS: usize = 10;
+pub const STEPS_MAX_ITEMS: usize = 20;
+/// Subitens em lista numerada e o máximo de itens de cada um.
+const LIST_FIELDS: [(&str, usize); 5] = [
+    (PREPARE_FIELD, LIST_MAX_ITEMS),
+    (STEPS_FIELD, STEPS_MAX_ITEMS),
+    (BEFORE_FIELD, LIST_MAX_ITEMS),
+    (MUST_FIELD, LIST_MAX_ITEMS),
+    (EDGES_FIELD, LIST_MAX_ITEMS),
+];
 const TEXT_FIELDS: [&str; 4] = [OBJECTIVE_FIELD, DONE_FIELD, FAILS_IF_FIELD, EDGES_FIELD];
+
+/// Subitem em lista de uma evidência: o texto na própria linha e os itens abaixo dela.
+struct ListBlock<'t> {
+    field: &'static str,
+    max: usize,
+    inline: &'t str,
+    items: Vec<(&'t str, &'t str)>,
+}
 
 /// Subitens das evidências; sem `evidence_fields` na configuração, só o formato é conferido.
 /// O subitem do texto esperado vale mesmo sem estar em `evidence_optional_fields`, que o
@@ -43,15 +63,15 @@ pub(crate) fn title_of(tasks_yml: &Path) -> Option<(String, usize)> {
     Some((field, max.trim().parse().ok()?))
 }
 
-/// Texto depois de `  - Deve:` na própria linha, aparado; `None` se a linha não abre um `Deve:`.
-fn must_text(line: &str) -> Option<&str> {
+/// Texto depois de `  - {field}:` na própria linha, aparado; `None` se a linha não abre o subitem.
+pub(crate) fn opening_text<'a>(line: &'a str, field: &str) -> Option<&'a str> {
     if !is_indented(line) {
         return None;
     }
     let rest = line
         .trim_start()
         .strip_prefix("- ")?
-        .strip_prefix(MUST_FIELD)?
+        .strip_prefix(field)?
         .strip_prefix(':')?;
     Some(rest.trim())
 }
@@ -67,23 +87,37 @@ fn numbered_item(line: &str) -> Option<(&str, &str)> {
     (numeric && separated).then_some((number, rest.trim()))
 }
 
-/// Textos dos itens do primeiro `Deve:` das linhas da evidência, na ordem; sem `Deve:`, lista vazia.
-pub fn must_items(lines: &[&str]) -> Vec<String> {
-    let Some(start) = lines.iter().position(|line| must_text(line).is_some()) else {
+/// Itens numerados do começo de `lines`, até a primeira linha que não é um item.
+fn numbered_items<'t>(lines: &[&'t str]) -> Vec<(&'t str, &'t str)> {
+    lines.iter().map_while(|line| numbered_item(line)).collect()
+}
+
+/// Textos dos itens do primeiro `{field}:` das linhas da evidência, na ordem; sem ele, lista vazia.
+pub fn list_items(lines: &[&str], field: &str) -> Vec<String> {
+    let Some(start) = lines
+        .iter()
+        .position(|line| opening_text(line, field).is_some())
+    else {
         return Vec::new();
     };
-    lines[start + 1..]
-        .iter()
-        .map_while(|line| numbered_item(line))
+    numbered_items(&lines[start + 1..])
+        .into_iter()
         .map(|(_, text)| text.to_string())
         .collect()
 }
 
-/// Linhas do item da evidência `name` em "Evidências": a linha sem recuo e as recuadas abaixo dela.
+/// Textos dos itens do primeiro `Deve:` das linhas da evidência, na ordem.
+pub fn must_items(lines: &[&str]) -> Vec<String> {
+    list_items(lines, MUST_FIELD)
+}
+
+/// Linhas do item da evidência `name` em "Evidências": a linha sem recuo e as recuadas abaixo dela,
+/// sem as em branco, que a validação também ignora.
 pub fn evidence_lines<'t>(verification: &'t str, name: &str) -> Vec<&'t str> {
     let start = format!("- `{name}`");
     let mut lines = verification
         .lines()
+        .filter(|line| !line.trim().is_empty())
         .skip_while(|line| !line.starts_with(&start));
     let Some(first) = lines.next() else {
         return Vec::new();
@@ -104,45 +138,115 @@ fn empty_field(line: &str) -> Option<&'static str> {
         .find(|field| rest == format!("{field}:"))
 }
 
-/// Problemas de um bloco `Deve:`: texto na própria linha, quantidade de itens e cada item.
-fn block_errors(
-    section: &str,
-    evidence: &str,
-    inline: &str,
-    items: &[(&str, &str)],
-) -> Vec<String> {
+/// Lista aberta na primeira linha de `lines`. O `Bordas:` também aceita uma frase, e só é lista
+/// sem texto na linha e com um item logo abaixo.
+fn list_block<'t>(lines: &[&'t str]) -> Option<ListBlock<'t>> {
+    let line = *lines.first()?;
+    let (field, max, inline) = LIST_FIELDS
+        .into_iter()
+        .find_map(|(field, max)| Some((field, max, opening_text(line, field)?)))?;
+    let items = numbered_items(&lines[1..]);
+    if field == EDGES_FIELD && (!inline.is_empty() || items.is_empty()) {
+        return None;
+    }
+    Some(ListBlock {
+        field,
+        max,
+        inline,
+        items,
+    })
+}
+
+/// Problemas de uma lista: texto na própria linha, quantidade de itens e cada item.
+fn block_errors(section: &str, evidence: &str, block: &ListBlock) -> Vec<String> {
+    let ListBlock {
+        field,
+        max,
+        inline,
+        items,
+    } = block;
     let mut errors = Vec::new();
     if !inline.is_empty() {
         errors.push(format!(
-            "'{section}' com 'Deve:' com texto na própria linha (use \"  - Deve:\" e os itens numerados abaixo dele): {evidence}"
+            "'{section}' com '{field}:' com texto na própria linha (use \"  - {field}:\" e os itens numerados abaixo dele): {evidence}"
         ));
     }
     if items.is_empty() {
         errors.push(format!(
-            "'{section}' com 'Deve:' sem itens (use de 1 a {MUST_MAX_ITEMS} itens \"    1. texto\" abaixo dele): {evidence}"
+            "'{section}' com '{field}:' sem itens (use de 1 a {max} itens \"    1. texto\" abaixo dele): {evidence}"
         ));
     }
-    if items.len() > MUST_MAX_ITEMS {
+    if items.len() > *max {
         errors.push(format!(
-            "'{section}' com 'Deve:' de mais de {MUST_MAX_ITEMS} itens ({}): {evidence}",
+            "'{section}' com '{field}:' de mais de {max} itens ({}): {evidence}",
             items.len()
         ));
     }
-    for (position, (number, text)) in (1..).zip(items) {
+    errors.extend(item_errors(section, evidence, block));
+    errors
+}
+
+/// Itens fora da sequência ou sem texto.
+fn item_errors(section: &str, evidence: &str, block: &ListBlock) -> Vec<String> {
+    let field = block.field;
+    let mut errors = Vec::new();
+    for (position, (number, text)) in (1..).zip(&block.items) {
         if *number != position.to_string() {
             errors.push(format!(
-                "'{section}' com item do 'Deve:' fora da sequência (esperado {position}.): {number}. {text}"
+                "'{section}' com item do '{field}:' fora da sequência (esperado {position}., veio {number}.): {evidence}"
             ));
         }
         if text.is_empty() {
-            errors.push(format!("'{section}' com item do 'Deve:' vazio: {number}."));
+            errors.push(format!(
+                "'{section}' com item do '{field}:' vazio ({number}.): {evidence}"
+            ));
         }
     }
     errors
 }
 
-/// Problemas dos subitens de "Evidências", com os subitens novos: o `Deve:` e os campos de texto
-/// vazios são conferidos aqui, e o resto, com o `Deve:` dobrado numa linha, segue a validação de
+/// Confere as listas e os campos de texto vazios; devolve os problemas e o texto com cada lista
+/// dobrada numa linha.
+fn fold_lists(text: &str, section: &str) -> (Vec<String>, String) {
+    let lines: Vec<&str> = text.lines().collect();
+    let mut errors = Vec::new();
+    let mut folded: Vec<String> = Vec::new();
+    let mut evidence = "";
+    let mut opened: Vec<&str> = Vec::new();
+    let mut index = 0;
+    while index < lines.len() {
+        let line = lines[index];
+        if !line.trim().is_empty() && !is_indented(line) {
+            evidence = line;
+            opened.clear();
+        }
+        if let Some(block) = list_block(&lines[index..]) {
+            index += 1 + block.items.len();
+            errors.extend(block_errors(section, evidence, &block));
+            if opened.contains(&block.field) {
+                errors.push(format!(
+                    "'{section}' com '{}:' repetido na mesma evidência: {evidence}",
+                    block.field
+                ));
+            }
+            opened.push(block.field);
+            let texts: Vec<&str> = block.items.iter().map(|(_, text)| *text).collect();
+            folded.push(format!("  - {}: {}", block.field, texts.join(" ")));
+            continue;
+        }
+        index += 1;
+        match empty_field(line) {
+            Some(field) => errors.push(format!(
+                "'{section}' com subitem '{field}' vazio (escreva o texto depois de \"{field}: \"): {evidence}"
+            )),
+            None => folded.push(line.to_string()),
+        }
+    }
+    (errors, folded.join("\n"))
+}
+
+/// Problemas dos subitens de "Evidências": as listas e os campos de texto vazios são conferidos
+/// aqui, e o resto, com cada lista dobrada numa linha, segue a validação de
 /// `evidence_subitem_errors`.
 pub fn subitem_errors(
     text: &str,
@@ -150,42 +254,8 @@ pub fn subitem_errors(
     fields: Option<&EvidenceFields>,
     require: bool,
 ) -> Vec<String> {
-    let lines: Vec<&str> = text.lines().collect();
-    let mut errors = Vec::new();
-    let mut folded: Vec<String> = Vec::new();
-    let mut evidence = "";
-    let mut index = 0;
-    while index < lines.len() {
-        let line = lines[index];
-        index += 1;
-        if !line.trim().is_empty() && !is_indented(line) {
-            evidence = line;
-        }
-        if let Some(field) = empty_field(line) {
-            errors.push(format!(
-                "'{section}' com subitem '{field}' vazio (escreva o texto depois de \"{field}: \"): {evidence}"
-            ));
-            continue;
-        }
-        let Some(inline) = must_text(line) else {
-            folded.push(line.to_string());
-            continue;
-        };
-        let items: Vec<(&str, &str)> = lines[index..]
-            .iter()
-            .map_while(|line| numbered_item(line))
-            .collect();
-        index += items.len();
-        errors.extend(block_errors(section, evidence, inline, &items));
-        let texts: Vec<&str> = items.iter().map(|(_, text)| *text).collect();
-        folded.push(format!("  - {MUST_FIELD}: {}", texts.join(" ")));
-    }
-    errors.extend(evidence_subitem_errors(
-        &folded.join("\n"),
-        section,
-        fields,
-        require,
-    ));
+    let (mut errors, folded) = fold_lists(text, section);
+    errors.extend(evidence_subitem_errors(&folded, section, fields, require));
     errors
 }
 

@@ -347,7 +347,7 @@ describe('EvidenceReview', () => {
     open(entry({ name: 'a.mp4', kind: 'print', kindLabel: 'Vídeo' }));
     expect(within(evidence()).getByRole('group', { name: 'Vídeo a.mp4' })).toBeTruthy();
     cleanup();
-    open(entry({ name: 'pacote.zip', kind: 'manual', kindLabel: 'Manual' }));
+    open(entry({ name: 'pacote.zip', kind: 'automática', kindLabel: 'Log' }));
     const link = within(evidence()).getByRole('link', { name: 'Baixar pacote.zip' });
     expect(link.hasAttribute('download')).toBe(true);
     expect(calls).toHaveLength(0);
@@ -373,14 +373,6 @@ describe('EvidenceReview', () => {
     mockFiles(() => new Response('erro', { status: 500 }));
     open(entry());
     expect(await screen.findByText('Não foi possível ler o arquivo.')).toBeTruthy();
-  });
-
-  it('mostra Falta anexar na manual sem anexo', () => {
-    const calls = mockFiles();
-    const manual = { name: 'foto.png', path: '', size: 0, description: 'Foto do aparelho.', extension: 'png', attached: false };
-    open(entry({ name: 'foto.png', kind: 'manual', kindLabel: 'Manual', file: undefined, manual }));
-    expect(within(evidence()).getByText('Falta anexar: Foto do aparelho.')).toBeTruthy();
-    expect(calls).toHaveLength(0);
   });
 
   it('copia o log inteiro com o cabeçalho', async () => {

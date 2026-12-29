@@ -16,9 +16,17 @@ export interface EvidenceNotes {
   must?: string[];
   failsIf?: string;
   edges?: string;
+  prepare?: string[];
+  steps?: string[];
+  before?: string[];
+  /** `Bordas:` em lista, no teste manual; em frase, fica em `edges`. */
+  edgeItems?: string[];
 }
 
-type TextNote = Exclude<keyof EvidenceNotes, 'must'>;
+type ListNote = 'must' | 'prepare' | 'steps' | 'before' | 'edgeItems';
+type TextNote = Exclude<keyof EvidenceNotes, ListNote>;
+
+const LIST_FIELDS: Record<string, ListNote> = { Deve: 'must', Preparar: 'prepare', Passos: 'steps', Antes: 'before', Bordas: 'edgeItems' };
 
 const NOTE_FIELDS: Record<string, TextNote> = { Título: 'title', Prova: 'proof', Espera: 'expect', Trecho: 'excerpt', Falha: 'failure',
   Mostra: 'shows',
@@ -31,41 +39,42 @@ const NOTE_FIELDS: Record<string, TextNote> = { Título: 'title', Prova: 'proof'
   Bordas: 'edges',
 };
 
-const MUST_OPEN = /^\s{2,}- Deve:\s*$/;
-const MUST_ITEM = /^\s{2,}\d+\.\s+(.*)$/;
+const LIST_OPEN = /^\s{2,}- (Deve|Preparar|Passos|Antes|Bordas):\s*$/;
+const LIST_ITEM = /^\s{2,}\d+\.\s+(.*)$/;
 
 /** Lê os subitens de cada evidência na seção `### Evidências` da verificação; o painel só mostra o que a tarefa escreveu. */
 export function evidenceNotes(verification: string): Map<string, EvidenceNotes> {
   const notes = new Map<string, EvidenceNotes>();
   let inSection = false;
   let current: EvidenceNotes | null = null;
-  let must: string[] | null = null;
+  let list: string[] | null = null;
   for (const line of verification.split('\n')) {
     if (line.startsWith('#')) {
       inSection = /^###\s+Evidências\s*$/.test(line);
       current = null;
-      must = null;
+      list = null;
       continue;
     }
     if (!inSection) continue;
     const opened = line.match(/^- `([^`]+)`/);
     if (opened) {
       current = {};
-      must = null;
+      list = null;
       notes.set(opened[1], current);
       continue;
     }
-    if (current && MUST_OPEN.test(line)) {
-      must = [];
-      current.must = must;
+    const listed = line.match(LIST_OPEN);
+    if (current && listed) {
+      list = [];
+      current[LIST_FIELDS[listed[1]]] = list;
       continue;
     }
-    const item = line.match(MUST_ITEM);
-    if (must && item) {
-      must.push(item[1]);
+    const item = line.match(LIST_ITEM);
+    if (list && item) {
+      list.push(item[1]);
       continue;
     }
-    must = null;
+    list = null;
     const field = line.match(/^\s{2,}- (Título|Prova|Espera|Trecho|Falha se|Falha|Mostra|Cobre|Onde olhar|Reproduzir|Objetivo|Feito|Bordas):\s*(.*)$/);
     if (field && current) current[NOTE_FIELDS[field[1]]] = field[2];
   }

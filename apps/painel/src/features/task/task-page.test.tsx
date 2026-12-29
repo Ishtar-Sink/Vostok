@@ -147,7 +147,7 @@ describe('anexo de evidência', () => {
     history.pushState(null, '', '/tarefas/SPEC-001/TASK-02#evidencias');
     const { rerender } = await open(attachDetail(manual()));
     expect(await isOpen('Evidências')).toBe(true);
-    expect(await screen.findByText(/falta anexar/)).toBeTruthy();
+    expect(await screen.findByText('tela.png')).toBeTruthy();
     const taskFetches = () => vi.mocked(fetch).mock.calls.filter(([url]) => String(url).startsWith('/api/tarefas')).length;
     const before = taskFetches();
     rerender(<TaskPage spec="SPEC-001" task="TASK-02" version={1} />);

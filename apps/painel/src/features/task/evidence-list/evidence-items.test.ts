@@ -97,6 +97,42 @@ describe('evidenceNotes', () => {
   });
 });
 
+describe('roteiro do teste manual', () => {
+  it('lê Preparar e Passos e Antes e Bordas em lista', () => {
+    const note = evidenceNotes(
+      verification([
+        '- `jogo.md` (manual): Jogar uma fase inteira.',
+        '  - Preparar:',
+        '    1. Instalar a versão nova.',
+        '  - Título: Fase inteira',
+        '  - Passos:',
+        '    1. Abrir o jogo.',
+        '    2. Jogar a fase 4.',
+        '  - Objetivo: o',
+        '  - Antes:',
+        '    1. O jogo abre sem proteção.',
+        '  - Deve:',
+        '    1. O jogo abre.',
+        '  - Bordas:',
+        '    1. Sem internet.',
+        '    2. Com pouca bateria.',
+        '  - Falha se: x',
+        '    3. solto',
+      ]),
+    ).get('jogo.md');
+    expect(note).toEqual({
+      prepare: ['Instalar a versão nova.'],
+      title: 'Fase inteira',
+      steps: ['Abrir o jogo.', 'Jogar a fase 4.'],
+      objective: 'o',
+      before: ['O jogo abre sem proteção.'],
+      must: ['O jogo abre.'],
+      edgeItems: ['Sem internet.', 'Com pouca bateria.'],
+      failsIf: 'x',
+    });
+  });
+});
+
 describe('kindLabel', () => {
   it('rotula Log, Diff, Print, Vídeo e Manual', () => {
     expect(kindLabel('automática', 'a.txt')).toBe('Log');

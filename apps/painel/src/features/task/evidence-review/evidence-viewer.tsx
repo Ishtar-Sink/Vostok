@@ -72,7 +72,6 @@ export function EvidenceViewer({ entry, text, hits, marks = new Map(), version =
   const reviewedAt = entry.review?.reviewed_at;
 
   function body() {
-    if (manual && !manual.attached) return <p className={styles.missing}>Falta anexar: {manual.description}</p>;
     if (!file) return <p className={styles.missing}>O arquivo da evidência não foi encontrado.</p>;
     const url = fileUrl(file.path);
     // depois de um 409 o arquivo mudou: a versão na URL faz a imagem e o vídeo serem buscados de novo

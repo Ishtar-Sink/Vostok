@@ -11,6 +11,8 @@ import { CATEGORIES, type EvidenceEntry } from '../evidence-list/evidence-items'
 import { EvidenceViewer, TEXT, type TextState } from './evidence-viewer';
 import { isUnseen } from './machine-verdict';
 import { nextToReview } from './next-to-review';
+import { ManualCase } from '../manual-case/manual-case';
+import { isManualCase, useManualCase } from '../manual-case/use-manual-case';
 import { DecisionPanel } from './decision-panel';
 import { RichSide } from './rich-side';
 import type { Marks } from './review-marks';
@@ -36,7 +38,8 @@ function statusBadge(entry: EvidenceEntry): { label: string; tone: BadgeTone } {
 }
 
 function isRich({ notes }: EvidenceEntry): boolean {
-  return Boolean(notes.objective || notes.done || notes.must?.length || notes.failsIf || notes.edges);
+  const lists = [notes.must, notes.prepare, notes.steps, notes.before, notes.edgeItems];
+  return Boolean(notes.objective || notes.done || notes.failsIf || notes.edges || lists.some((list) => list?.length));
 }
 
 function readsText(entry: EvidenceEntry): boolean {
@@ -184,6 +187,8 @@ export function ReviewViewer({ spec, task, taskStatus, entries, current, onNavig
   const swaps = useSwaps(current);
   const version = reload + swaps;
   const text = useEvidenceText(current, version);
+  const manual = isManualCase(current);
+  const manualCase = useManualCase(manual && !archived ? { spec, task, id: current.id } : null, version);
   const [active, setActive] = useState<{ field: CheckField; id: string } | null>(null);
   const [pane, setPane] = useState<ReviewFrameProps['pane']>('side');
   const { message, copy } = useCopyMessage();
@@ -196,6 +201,10 @@ export function ReviewViewer({ spec, task, taskStatus, entries, current, onNavig
   const pending = unseen || current.review?.status === 'a conferir';
   const actionable = !archived && (unseen || taskStatus !== 'done');
   const editable = pending && actionable;
+  const shown = manualCase.progress?.sha256;
+  const unread = manual && pending && !shown;
+  // o hash que decide é o dos anexos que estão na tela
+  const decided = shown && current.review?.status === 'a conferir' ? { ...current, review: { ...current.review, sha256: shown } } : current;
 
   function mark(item: number, value: ReviewValue | null) {
     const next = { ...marks };
@@ -224,7 +233,7 @@ export function ReviewViewer({ spec, task, taskStatus, entries, current, onNavig
   }, [current, text.value]);
 
   const logNote = !readsText(current)
-    ? 'Esta evidência não é texto: confira abrindo o arquivo.'
+    ? manual ? 'O caso manual segue o roteiro, sem verificação automática.' : 'Esta evidência não é texto: confira abrindo o arquivo.'
     : text.failed
       ? 'Não foi possível ler o log.'
       : text.value === null
@@ -284,7 +293,7 @@ export function ReviewViewer({ spec, task, taskStatus, entries, current, onNavig
       queue.onSkip?.();
       return;
     }
-    if (!pending || (key !== 'a' && key !== 'r')) return;
+    if (!pending || unread || (key !== 'a' && key !== 'r')) return;
     event.preventDefault();
     setShortcut((previous) => ({ action: key === 'a' ? 'aceitar' : 'recusar', n: (previous?.n ?? 0) + 1 }));
   }
@@ -335,7 +344,9 @@ export function ReviewViewer({ spec, task, taskStatus, entries, current, onNavig
         </>
       }
       main={
-        rich ? (
+        manual ? (
+          <ManualCase entry={current} marks={marks} editable={editable} onMark={mark} state={manualCase} taskStatus={taskStatus} archived={archived} oldFile={evidenceViewer} />
+        ) : rich ? (
           <DecisionPanel entry={current} marks={marks} editable={editable} onMark={mark}>
             {evidenceViewer}
           </DecisionPanel>
@@ -365,11 +376,11 @@ export function ReviewViewer({ spec, task, taskStatus, entries, current, onNavig
               Pular
             </Button>
           ) : null}
-          {actionable ? (
+          {actionable && !unread ? (
             <ReviewActions
               spec={spec}
               task={task}
-              entry={current}
+              entry={decided}
               onDone={done}
               onChanged={changed}
               shortcut={shortcut}

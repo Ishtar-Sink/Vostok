@@ -58,9 +58,7 @@ function reviewedAt(entry: EvidenceEntry): string {
 
 /** Nome do arquivo sob o título; some quando o título já é o nome. */
 function fileLine(entry: EvidenceEntry): string {
-  const missing = entry.manual && !entry.manual.attached ? 'falta anexar' : '';
-  const name = entry.title === entry.name ? '' : entry.name;
-  return [name, missing].filter(Boolean).join(' · ');
+  return entry.title === entry.name ? '' : entry.name;
 }
 
 interface ItemProps {

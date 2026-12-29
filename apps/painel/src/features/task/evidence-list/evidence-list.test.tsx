@@ -166,11 +166,12 @@ describe('EvidenceList', () => {
     expect(screen.getByText('Nenhuma evidência nos estados escolhidos.')).toBeTruthy();
   });
 
-  it('mostra a manual sem anexo como falta anexar', () => {
+  it('mostra a manual sem anexo sem cobrar o arquivo', () => {
     const manual: ManualEvidence = { name: 'foto.png', path: '', size: 0, description: 'Foto do aparelho.', extension: 'png', attached: false };
     render(<EvidenceList detail={detail([], [], '', [manual])} headingId="evidencias" />);
-    const row = screen.getByText(/falta anexar/).closest('button') as HTMLElement;
+    const row = screen.getByText('foto.png').closest('button') as HTMLElement;
     expect(within(row).getByText('Manual')).toBeTruthy();
+    expect(screen.queryByText(/falta anexar/i)).toBeNull();
   });
 
   it('põe na categoria Conferidas a evidência sem aval e a sem conferência', () => {

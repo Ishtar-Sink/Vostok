@@ -1,10 +1,10 @@
 import { sessionToken } from './session-token';
 
-export type ReviewAction = 'aceitar' | 'recusar' | 'retirar';
+export type ReviewAction = 'aceitar' | 'recusar' | 'bloquear' | 'retirar';
 
 export type ReviewResult = { ok: true } | { ok: false; status: number; message: string; served?: string };
 
-type ReviewMarksBody = Record<string, 'ok' | 'falhou' | 'na'>;
+type ReviewMarksBody = Record<string, 'ok' | 'falhou' | 'na' | 'bloqueado'>;
 
 const BAD_REQUEST = 400;
 const CONFLICT = 409;
@@ -62,6 +62,9 @@ export const acceptEvidence = (spec: string, task: string, id: string, sha256: s
 
 export const rejectEvidence = (spec: string, task: string, id: string, sha256: string, texto: string, marks?: ReviewMarksBody) =>
   postReview('recusar', spec, task, id, sha256, texto, marks);
+
+export const blockEvidence = (spec: string, task: string, id: string, sha256: string, texto: string, marks?: ReviewMarksBody) =>
+  postReview('bloquear', spec, task, id, sha256, texto, marks);
 
 export const withdrawReview = (spec: string, task: string, id: string, sha256: string, texto: string) =>
   postReview('retirar', spec, task, id, sha256, texto);

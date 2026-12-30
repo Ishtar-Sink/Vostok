@@ -3,39 +3,31 @@ import { readTextPreview } from '../../../shared/api';
 import type { MachineVerdict } from '../../../shared/review-queue-api';
 import { onLinkClick } from '../../../shared/router';
 import { taskLabel, taskPath } from '../../../shared/work-address';
-import { Badge, type BadgeTone } from '../../../ui/badge/badge';
+import { Badge } from '../../../ui/badge/badge';
 import { Button } from '../../../ui/button/button';
-import type { ReviewValue } from '../../../ui';
 import { IconButton } from '../../../ui/icon-button/icon-button';
-import { CATEGORIES, type EvidenceEntry } from '../evidence-list/evidence-items';
+import { awaitsDecision, type EvidenceEntry } from '../evidence-list/evidence-items';
 import { EvidenceViewer, TEXT, type TextState } from './evidence-viewer';
 import { isUnseen } from './machine-verdict';
 import { nextToReview } from './next-to-review';
 import { ManualCase } from '../manual-case/manual-case';
-import { isManualCase, useManualCase } from '../manual-case/use-manual-case';
+import { SaveStatus } from '../manual-case/save-status';
+import { isManualCase } from '../manual-case/use-manual-case';
 import { DecisionPanel } from './decision-panel';
 import { RichSide } from './rich-side';
-import type { Marks } from './review-marks';
+import type { DecisionAction, ReviewAction } from './review-ask';
+import { statusBadge } from './review-badge';
 import { ReviewFrame, type ReviewFrameProps } from './review-frame';
-import { ReviewActions, type ReviewAction } from './review-actions';
+import { ReviewActions } from './review-actions';
 import { ReviewExplanation, type CheckField } from './review-explanation';
 import { checksOf, exitCodeOf, failureChecksOf, isVisual, snippetsOf, type SnippetCheck } from './snippet-checks';
+import { useReviewMarks } from './use-review-marks';
 import styles from './evidence-review.module.css';
 
 const COPY_MESSAGE_MS = 1500;
 const MOBILE = '(max-width: 760px)';
-const NO_MARKS: Marks = {};
 const SWAPPED = 'A imagem mudou depois de aberta. Confira a nova antes de decidir.';
 const NO_TEXT: TextState = { value: null, total: null, failed: false };
-
-function statusBadge(entry: EvidenceEntry): { label: string; tone: BadgeTone } {
-  const status = entry.review?.status;
-  if (status === 'não gerada') return { label: 'Não gerada', tone: 'neutral' };
-  if (status !== 'a conferir' && status !== 'recusada' && status !== 'conferida') return { label: 'Sem aval', tone: 'neutral' };
-  const category = CATEGORIES.find((item) => item.id === entry.category);
-  const label = status === 'a conferir' ? 'A conferir' : status === 'recusada' ? 'Recusada' : 'Conferida';
-  return { label, tone: category?.tone ?? 'neutral' };
-}
 
 function isRich({ notes }: EvidenceEntry): boolean {
   const lists = [notes.must, notes.prepare, notes.steps, notes.before, notes.edgeItems];
@@ -139,7 +131,7 @@ export interface QueueNavigation {
   /** Sem a função, o botão Próxima fica desligado. */
   onNext?: () => void;
   /** Chamado depois de gravar a decisão: a fila segue para a próxima ou para o encerramento. */
-  onDecided: (action: 'aceitar' | 'recusar') => void;
+  onDecided(action: DecisionAction): void;
   /** Manda a evidência para o fim da fila, sem decidir. */
   onSkip?: () => void;
   /** Chamado depois de retirar uma decisão. */
@@ -188,30 +180,17 @@ export function ReviewViewer({ spec, task, taskStatus, entries, current, onNavig
   const version = reload + swaps;
   const text = useEvidenceText(current, version);
   const manual = isManualCase(current);
-  const manualCase = useManualCase(manual && !archived ? { spec, task, id: current.id } : null, version);
   const [active, setActive] = useState<{ field: CheckField; id: string } | null>(null);
   const [pane, setPane] = useState<ReviewFrameProps['pane']>('side');
   const { message, copy } = useCopyMessage();
-  const [held, setHeld] = useState<{ name: string; marks: Marks }>({ name: current.name, marks: {} });
-  const markKey = later ? `${current.name}#${swaps}` : current.name;
-  const marks = held.name === markKey ? held.marks : NO_MARKS;
-  const must = current.notes.must ?? [];
   const rich = isRich(current);
   const unseen = later !== undefined && !archived && isUnseen(current.review, taskStatus);
-  const pending = unseen || current.review?.status === 'a conferir';
+  const pending = unseen || awaitsDecision(current.review?.status);
   const actionable = !archived && (unseen || taskStatus !== 'done');
-  const editable = pending && actionable;
-  const shown = manualCase.progress?.sha256;
-  const unread = manual && pending && !shown;
-  // o hash que decide é o dos anexos que estão na tela
-  const decided = shown && current.review?.status === 'a conferir' ? { ...current, review: { ...current.review, sha256: shown } } : current;
-
-  function mark(item: number, value: ReviewValue | null) {
-    const next = { ...marks };
-    if (value === null) delete next[item];
-    else next[item] = value;
-    setHeld({ name: markKey, marks: next });
-  }
+  const markKey = later ? `${current.name}#${swaps}` : current.name;
+  const { marks, mark, required, editable, beforeEditable, waiting, shown, manualCase, answers } = useReviewMarks({
+    spec, task, taskStatus, archived, entry: current, version, open: pending && actionable, markKey,
+  });
 
   useEffect(() => {
     setActive(null);
@@ -293,7 +272,7 @@ export function ReviewViewer({ spec, task, taskStatus, entries, current, onNavig
       queue.onSkip?.();
       return;
     }
-    if (!pending || unread || (key !== 'a' && key !== 'r')) return;
+    if (!pending || waiting || (key !== 'a' && key !== 'r')) return;
     event.preventDefault();
     setShortcut((previous) => ({ action: key === 'a' ? 'aceitar' : 'recusar', n: (previous?.n ?? 0) + 1 }));
   }
@@ -301,7 +280,7 @@ export function ReviewViewer({ spec, task, taskStatus, entries, current, onNavig
   function done(action: ReviewAction) {
     if (action === 'retirar') {
       queue?.onWithdrawn?.();
-      setNotice({ text: 'Decisão retirada: a evidência volta para A conferir.', alert: false });
+      setNotice({ text: manual ? 'Decisão retirada: o teste volta a esperar resultado.' : 'Decisão retirada: a evidência volta para A conferir.', alert: false });
       return;
     }
     if (queue) {
@@ -322,7 +301,7 @@ export function ReviewViewer({ spec, task, taskStatus, entries, current, onNavig
     setReload((value) => value + 1);
   }
 
-  const badge: { label: string; tone: BadgeTone } = unseen && current.review?.status === 'conferida' ? { label: 'Aprovada pela máquina', tone: 'info' } : statusBadge(current);
+  const badge = unseen && current.review?.status === 'conferida' ? { label: 'Aprovada pela máquina', tone: 'info' as const } : statusBadge(current);
   const evidenceViewer = <EvidenceViewer entry={current} text={text} hits={hits} marks={lineMarks} version={version} />;
 
   return (
@@ -345,7 +324,7 @@ export function ReviewViewer({ spec, task, taskStatus, entries, current, onNavig
       }
       main={
         manual ? (
-          <ManualCase entry={current} marks={marks} editable={editable} onMark={mark} state={manualCase} taskStatus={taskStatus} archived={archived} oldFile={evidenceViewer} />
+          <ManualCase entry={current} marks={marks} editable={editable} onMark={mark} state={manualCase} answers={answers} beforeEditable={beforeEditable} taskStatus={taskStatus} archived={archived} oldFile={evidenceViewer} />
         ) : rich ? (
           <DecisionPanel entry={current} marks={marks} editable={editable} onMark={mark}>
             {evidenceViewer}
@@ -376,18 +355,21 @@ export function ReviewViewer({ spec, task, taskStatus, entries, current, onNavig
               Pular
             </Button>
           ) : null}
-          {actionable && !unread ? (
+          {beforeEditable ? <SaveStatus {...answers} /> : null}
+          {actionable && !waiting ? (
             <ReviewActions
               spec={spec}
               task={task}
-              entry={decided}
+              entry={shown}
               onDone={done}
               onChanged={changed}
               shortcut={shortcut}
               onSkip={queue?.onSkip}
               keys={Boolean(queue)}
-              must={editable ? must.length : undefined}
+              required={editable ? required : undefined}
               marks={editable ? marks : undefined}
+              notes={answers.notes}
+              prepare={manual ? answers.flush : undefined}
               unseen={unseen}
               listed={later !== undefined}
               reopens={unseen && taskStatus === 'done' ? reopenWarning(spec, task) : undefined}

@@ -174,7 +174,7 @@ fn rf09_block_is_recorded_from_the_panel() {
         "marcas": {"1": "bloqueado"},
     });
     let reply = panel.posted("bloquear", &body.to_string());
-    assert_eq!(reply["status"], "a conferir");
+    assert_eq!(reply["status"], "bloqueada");
     assert_eq!(reply["reason"], "Item 1 bloqueado: sem o aparelho");
     assert_eq!(state(&p, "EV-02"), "bloqueada");
     has(&row(&p, "EV-02"), "| painel |");

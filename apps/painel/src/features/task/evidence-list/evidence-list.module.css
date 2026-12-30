@@ -28,6 +28,12 @@
   gap: calc(var(--space) * 2);
 }
 
+.manualCases {
+  margin: 0 0 calc(var(--space) * 4);
+  font-size: var(--font-size-sm);
+  overflow-wrap: anywhere;
+}
+
 button.stateFilter {
   display: inline-flex;
   align-items: center;
@@ -54,6 +60,11 @@ button.stateFilter {
   color: var(--text-muted);
 }
 
+.stateFilter[data-category='bloqueadas'] {
+  background: var(--surface-muted);
+  color: var(--text);
+}
+
 .stateFilter[data-category='recusadas'] {
   background: var(--danger-soft);
   color: var(--danger);
@@ -73,6 +84,7 @@ button.stateFilter[data-category='a-conferir']:hover:not(:disabled) {
   background: var(--warning-soft);
 }
 
+button.stateFilter[data-category='bloqueadas']:hover:not(:disabled),
 button.stateFilter[data-category='nao-geradas']:hover:not(:disabled) {
   background: var(--surface-muted);
 }

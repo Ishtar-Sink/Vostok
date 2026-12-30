@@ -20,15 +20,25 @@ describe('ExpectedChecklist', () => {
     const onMark = vi.fn();
     const { rerender } = render(<ExpectedChecklist items={ITEMS} marks={{}} editable onMark={onMark} />);
     await userEvent.click(screen.getAllByRole('button', { name: 'Falhou' })[2]);
-    expect(onMark).toHaveBeenCalledWith(3, 'fail');
+    expect(onMark).toHaveBeenCalledWith('3', 'fail');
     rerender(<ExpectedChecklist items={ITEMS} marks={{ 3: 'fail' }} editable onMark={onMark} />);
     await userEvent.click(screen.getAllByRole('button', { name: 'Falhou' })[2]);
-    expect(onMark).toHaveBeenLastCalledWith(3, null);
+    expect(onMark).toHaveBeenLastCalledWith('3', null);
   });
 
   it('sem edição mostra lista numerada sem botões', () => {
     render(<ExpectedChecklist items={ITEMS} marks={{}} editable={false} onMark={() => undefined} />);
     expect(screen.queryByRole('button')).toBeNull();
     expect(screen.getByRole('list', { name: 'Deve acontecer' })).toHaveProperty('textContent', expect.stringContaining('2. O título aparece.'));
+  });
+
+  it('formata o código no texto do item', () => {
+    for (const editable of [true, false]) {
+      render(<ExpectedChecklist items={['Tocar em `Cadastro`.']} prefix="B" label="Casos de borda" marks={{}} editable={editable} onMark={() => undefined} />);
+      const list = screen.getByRole('list', { name: 'Casos de borda' });
+      expect(list.textContent).toContain('B1. Tocar em Cadastro.');
+      expect(list.querySelector('code')?.textContent).toBe('Cadastro');
+      cleanup();
+    }
   });
 });

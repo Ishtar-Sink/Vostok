@@ -179,4 +179,19 @@ describe('ação da tarefa', () => {
     expect([pendencyTone('blocked'), pendencyTone('review'), pendencyTone('approval')]).toEqual(['danger', 'primary', 'primary']);
     expect([pendencyTone('running'), pendencyTone('agent'), pendencyTone(null)]).toEqual(['muted', 'muted', 'muted']);
   });
+
+  it('antes do início nada espera a conferência', () => {
+    for (const status of ['pending', 'approved', 'queued']) expect(reviewsOf(pendTask('TASK-01', status, { evidence_counts: counts(1) }))).toBe(0);
+    expect(reviewsOf(pendTask('TASK-01', 'in_progress', { evidence_counts: counts(1) }))).toBe(1);
+  });
+
+  it('a tarefa parada por teste bloqueado espera o usuário', () => {
+    const stopped = pendTask('TASK-01', 'awaiting_review', { evidence_counts: { ...counts(0), bloqueadas: 2 } });
+    expect(taskPendency(stopped)).toEqual({ kind: 'blocked', count: 1, text: '1 bloqueada' });
+    expect(taskAction(stopped)).toEqual({ kind: 'unblock', count: 0, text: 'Destravar', cardText: 'Destravar', tone: 'danger' });
+    const both = pendTask('TASK-01', 'awaiting_review', { evidence_counts: { ...counts(1), bloqueadas: 2 } });
+    expect(taskPendency(both)?.kind).toBe('review');
+    expect(taskAction(both).kind).toBe('review');
+    expect(taskPendency(pendTask('TASK-01', 'done', { evidence_counts: { ...counts(0), bloqueadas: 2 } }))).toBeNull();
+  });
 });

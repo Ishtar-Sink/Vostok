@@ -2,7 +2,7 @@ import type { ConferenceQueue, ConferenceTask, MachineVerdict } from '../../shar
 import type { ConferenceEntry } from '../../shared/work-address';
 import type { ProgressSegment } from '../../ui/segmented-progress/segmented-progress.types';
 
-export type Decision = 'aceita' | 'recusada';
+export type Decision = 'aceita' | 'recusada' | 'bloqueada';
 
 export interface QueueItem {
   spec: string;
@@ -86,6 +86,7 @@ export function plural(count: number, one: string, many: string): string {
 export interface ResultCounts {
   accepted: number;
   rejected: number;
+  blocked: number;
   skipped: number;
 }
 
@@ -95,14 +96,16 @@ export function resultCounts(items: QueueItem[], decisions: ReadonlyMap<string, 
   return {
     accepted: results.filter((result) => result === 'aceita').length,
     rejected: results.filter((result) => result === 'recusada').length,
+    blocked: results.filter((result) => result === 'bloqueada').length,
     skipped: items.filter((item) => skipped.has(itemKey(item)) && !decisions.has(itemKey(item))).length,
   };
 }
 
-export function resultParts({ accepted, rejected, skipped }: ResultCounts): string[] {
+export function resultParts({ accepted, rejected, blocked, skipped }: ResultCounts): string[] {
   return [
     accepted > 0 ? plural(accepted, 'aceita', 'aceitas') : '',
     rejected > 0 ? plural(rejected, 'recusada', 'recusadas') : '',
+    blocked > 0 ? plural(blocked, 'bloqueada', 'bloqueadas') : '',
     skipped > 0 ? plural(skipped, 'pulada', 'puladas') : '',
   ].filter(Boolean);
 }

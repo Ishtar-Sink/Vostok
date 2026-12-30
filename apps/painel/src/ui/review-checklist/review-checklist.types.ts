@@ -1,6 +1,6 @@
 import type { ComponentPropsWithoutRef, ReactNode } from 'react';
 
-export type ReviewValue = 'ok' | 'fail' | 'na';
+export type ReviewValue = 'ok' | 'fail' | 'na' | 'blocked';
 
 export interface ReviewItem {
   /** Identificador estável do item. */
@@ -13,6 +13,8 @@ export interface ReviewItem {
   source?: ReactNode;
   /** Trava o item que o oráculo já decidiu. */
   locked?: boolean;
+  /** Conteúdo abaixo dos botões, como a nota do item. */
+  extra?: ReactNode;
 }
 
 export type ReviewLabels = Partial<Record<ReviewValue, string>>;
@@ -24,6 +26,8 @@ export interface ReviewChecklistProps extends Omit<ComponentPropsWithoutRef<'ul'
   items: readonly ReviewItem[];
   /** Chamada com o id e o valor; repetir o clique no valor atual envia `null`. */
   onChange: (id: string, value: ReviewValue | null) => void;
-  /** Textos dos três botões; o que faltar usa o padrão. */
+  /** Oferece a quarta opção, para o que não pôde ser testado. */
+  blockable?: boolean;
+  /** Textos dos botões; o que faltar usa o padrão. */
   labels?: ReviewLabels;
 }

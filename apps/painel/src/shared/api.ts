@@ -151,7 +151,7 @@ export interface ManualEvidence extends FileRef {
 }
 
 /** Estado da conferência de uma evidência, calculado pela CLI (campo `reviews`). */
-export type ReviewStatus = 'conferida' | 'recusada' | 'a conferir' | 'sem aval' | 'não gerada';
+export type ReviewStatus = 'conferida' | 'recusada' | 'a conferir' | 'falta testar' | 'bloqueada' | 'sem aval' | 'não gerada';
 
 export interface EvidenceReview {
   /** `EV-NN` pela ordem dos itens de "Evidências"; ausente numa CLI anterior à 0.6.0. */
@@ -186,7 +186,7 @@ export interface TaskDetail {
   reviews?: EvidenceReview[];
   diff_reviews?: DiffReviewData[];
   loops?: LoopItem[];
-  evidence_counts?: EvidenceCounts;
+  evidence_counts?: EvidenceCounts; manual_cases?: string | null;
   status_since?: string;
   archived?: boolean;
 }

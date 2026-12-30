@@ -1,5 +1,5 @@
 import type { OpenSpec, TaskSummary } from '../../shared/api';
-import { reviewsOf } from '../../shared/attention';
+import { blockedTests, blockedTestsText, reviewsOf } from '../../shared/attention';
 import type { ConferenceQueue } from '../../shared/review-queue-api';
 import { conferenceHref, taskLabel } from '../../shared/work-address';
 import { taskLevel, type LevelId } from '../../shared/work-item/level-chip';
@@ -44,6 +44,11 @@ function specItem(spec: OpenSpec, action: string, href: string, since?: string):
   return { key: `${id}:${action}`, verb: 'approve', action, level: 'spec', itemId: id, title: spec.meta.title, href, since };
 }
 
+function unblockNote(task: TaskSummary): string | undefined {
+  const blocked = blockedTests(task);
+  return blocked > 0 ? blockedTestsText(blocked) : task.waiting_reason || undefined;
+}
+
 function taskItem(spec: OpenSpec, task: TaskSummary, verb: Verb, action: string): WaitingItem {
   return {
     key: `${spec.meta.id}/${task.id}:${action}`,
@@ -55,7 +60,7 @@ function taskItem(spec: OpenSpec, task: TaskSummary, verb: Verb, action: string)
     href: verb === 'review' ? conferenceHref({ spec: spec.meta.id, task: task.id }) : `/tarefas/${spec.meta.id}/${task.id}`,
     evidences: verb === 'review' ? reviewsOf(task) : undefined,
     since: task.status_since || undefined,
-    note: verb === 'unblock' ? task.waiting_reason || undefined : undefined,
+    note: verb === 'unblock' ? unblockNote(task) : undefined,
   };
 }
 
@@ -63,6 +68,8 @@ function taskItem(spec: OpenSpec, task: TaskSummary, verb: Verb, action: string)
 function hasReviews(task: TaskSummary): boolean {
   return reviewsOf(task) > 0;
 }
+
+const hasBlockedTest = (task: TaskSummary) => blockedTests(task) > 0;
 
 const evidenceAction = (): string => 'Conferir';
 
@@ -97,6 +104,7 @@ export function waitingItems(specs: OpenSpec[]): WaitingItem[] {
     ...implemented.map((spec) => specItem(spec, 'Finalizar spec', `/specs/${spec.meta.id}`, spec.meta.updated_at)),
     ...tasksWhere(specs, 'awaiting_review', 'review', evidenceAction, hasReviews),
     ...tasksWhere(specs, 'blocked', 'unblock', unblockAction),
+    ...tasksWhere(specs, 'awaiting_review', 'unblock', unblockAction, hasBlockedTest),
   ];
 }
 
@@ -119,7 +127,7 @@ function groupedTasks(specs: OpenSpec[], status: string, action: string): Waitin
 export function runningItems(specs: OpenSpec[]): WaitingItem[] {
   return specs.flatMap((spec) => {
     const running = spec.tasks.filter((task) => RUNNING_STATUSES.includes(task.status));
-    const waiting = spec.tasks.filter((task) => task.status === 'awaiting_review' && !hasReviews(task));
+    const waiting = spec.tasks.filter((task) => task.status === 'awaiting_review' && !hasReviews(task) && !hasBlockedTest(task));
     if (running.length + waiting.length === 0) return [];
     const action = running.length > 0 ? 'Em execução' : 'Aguarda o agente';
     return [{ ...specRow(spec, action, running.length + waiting.length, 'run'), key: `${spec.meta.id}:running` }];

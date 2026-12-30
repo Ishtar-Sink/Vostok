@@ -4,6 +4,8 @@ export interface EvidenceCounts {
   nao_geradas: number;
   recusadas: number;
   conferidas: number;
+  /** Testes manuais que não puderam ser feitos; ausente numa CLI anterior à SPEC-135. */
+  bloqueadas?: number;
 }
 
 export interface TaskSummary {

@@ -4,6 +4,7 @@ import { useConferenceQueue } from '../../shared/review-queue-api';
 import { navigate } from '../../shared/router';
 import { conferenceHref, taskLabel, type ConferenceEntry } from '../../shared/work-address';
 import { ErrorState, LoadingState } from '../../ui';
+import type { DecisionAction } from '../task/evidence-review/review-ask';
 import type { LaterReview } from '../task/evidence-review/review-viewer';
 import frameStyles from '../task/evidence-review/review-frame.module.css';
 import { ConferenceEnd } from './conference-end';
@@ -13,6 +14,8 @@ import { rejectedSpecs } from './conference-results';
 import { handoffText, itemKey, nextUndecided, sameTask, sessionOf, settledKeys, skipToEnd, verdictOf, type Decision, type QueueItem, type Session } from './conference-queue';
 import { HandoffToast } from './handoff-toast';
 import styles from './conference-page.module.css';
+
+const DECISIONS: Record<DecisionAction, Decision> = { aceitar: 'aceita', recusar: 'recusada', bloquear: 'bloqueada' };
 
 export interface ConferencePageProps {
   entry: ConferenceEntry;
@@ -69,9 +72,9 @@ function ConferenceJourney({ session, version, onClose, later, visit, rejectedBe
     setIndex(target);
   }
 
-  function decided(action: 'aceitar' | 'recusar') {
+  function decided(action: DecisionAction) {
     setNotice(undefined);
-    const updated = new Map(decisions).set(itemKey(current), action === 'aceitar' ? 'aceita' : 'recusada');
+    const updated = new Map(decisions).set(itemKey(current), DECISIONS[action]);
     setDecisions(updated);
     const target = nextUndecided(items, index, settledKeys(updated, skipped));
     if (target === null) setEnded(true);

@@ -222,7 +222,7 @@ fn cb10_rejection_with_only_blocks_is_refused() {
 
 #[cfg(all(feature = "painel", painel_bundle))]
 #[test]
-fn ct09_painel_shows_the_new_states_as_today() {
+fn ct09_painel_shows_the_new_states() {
     use common::painel_http::{body_text, get_raw, start};
     let p = script();
     let painel = start(p.root());
@@ -239,10 +239,10 @@ fn ct09_painel_shows_the_new_states_as_today() {
         );
         has(&shown(), &wanted);
     };
-    expect("não gerada", "");
+    expect("falta testar", "");
     let path = file(&p, "foto.png", b"foto");
     manual(&p, &["EV-02", "--attach", path.to_str().unwrap()]);
-    expect("a conferir", "");
+    expect("falta testar", "");
     decide(&p, &BLOCK);
-    expect("a conferir", REASON);
+    expect("bloqueada", REASON);
 }

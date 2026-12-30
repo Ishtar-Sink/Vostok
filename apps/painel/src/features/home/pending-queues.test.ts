@@ -191,4 +191,12 @@ describe('homeGroups', () => {
       ['Em execução', '2 tarefas'],
     ]);
   });
+
+  it('a tarefa parada por teste bloqueado espera o usuário', () => {
+    const stopped = (bloqueadas: number) => task('TASK-01', 'awaiting_review', { evidence_counts: { a_conferir: 0, nao_geradas: 0, recusadas: 0, conferidas: 1, bloqueadas } });
+    const groups = homeGroups([spec('SPEC-003', 'planned', { tasks: [stopped(1)] })]);
+    expect(groups[0].items).toMatchObject([{ verb: 'unblock', action: 'Destravar', href: '/tarefas/SPEC-003/TASK-01', note: '1 teste manual bloqueado' }]);
+    expect(groups[2].items).toEqual([]);
+    expect(one([spec('SPEC-003', 'planned', { tasks: [stopped(2)] })]).note).toBe('2 testes manuais bloqueados');
+  });
 });

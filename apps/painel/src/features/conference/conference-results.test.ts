@@ -52,7 +52,7 @@ describe('resultado da conferência', () => {
   });
 
   it('a pulada que depois foi decidida conta só como decidida', () => {
-    expect(resultCounts(session.items, decided([first, 'aceita']), new Set([first, second]))).toEqual({ accepted: 1, rejected: 0, skipped: 1 });
+    expect(resultCounts(session.items, decided([first, 'aceita']), new Set([first, second]))).toEqual({ accepted: 1, rejected: 0, blocked: 0, skipped: 1 });
   });
 
   it('há uma frase para o chat por spec da fila', () => {
@@ -61,5 +61,12 @@ describe('resultado da conferência', () => {
 
   it('o botão de saída diz as pendências que restam', () => {
     expect([0, 1, 12].map(exitLabel)).toEqual(['Início', 'Início (1 pendência)', 'Início (12 pendências)']);
+  });
+
+  it('o bloqueio deixa a conferência incompleta', () => {
+    expect(outcomes(decided([first, 'aceita'], [second, 'bloqueada']))[0]).toEqual(['TASK-01', '1 aceita · 1 bloqueada', 'conferência incompleta']);
+    expect(outcomes(decided([first, 'recusada'], [second, 'bloqueada']))[0]).toEqual(['TASK-01', '1 recusada · 1 bloqueada', 'volta para correção']);
+    const before = [{ meta: { id: 'SPEC-001' }, tasks: [{ id: 'TASK-02', evidence_counts: { a_conferir: 0, nao_geradas: 0, recusadas: 0, conferidas: 1, bloqueadas: 1 } }] }] as unknown as OpenSpec[];
+    expect(outcomes(decided([third, 'aceita']), [], before)[1][2]).toBe('conferência incompleta');
   });
 });

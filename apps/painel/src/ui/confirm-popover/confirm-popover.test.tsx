@@ -146,4 +146,12 @@ describe('ConfirmPopover', () => {
     fireEvent.keyDown(field(), { key: 'Enter', ctrlKey: true });
     expect(onConfirm).not.toHaveBeenCalled();
   });
+
+  it('abre com o texto inicial', () => {
+    render(<Harness required initialText="sem o aparelho" />);
+    expect((field() as HTMLTextAreaElement).value).toBe('sem o aparelho');
+    fireEvent.keyDown(field(), { key: 'Enter' });
+    fireEvent.click(screen.getByRole('button', { name: 'Recusar' }));
+    expect(onConfirm).toHaveBeenCalledWith('sem o aparelho');
+  });
 });

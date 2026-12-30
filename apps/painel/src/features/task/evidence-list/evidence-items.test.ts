@@ -150,6 +150,8 @@ describe('kindLabel', () => {
 describe('categoryOf', () => {
   it('põe cada estado na sua categoria', () => {
     expect(categoryOf('a conferir')).toBe('a-conferir');
+    expect(categoryOf('falta testar')).toBe('a-conferir');
+    expect(categoryOf('bloqueada')).toBe('bloqueadas');
     expect(categoryOf('recusada')).toBe('recusadas');
     expect(categoryOf('conferida')).toBe('conferidas');
     expect(categoryOf('sem aval')).toBe('conferidas');
@@ -222,6 +224,7 @@ describe('CATEGORIES', () => {
   it('diz de quem depende cada grupo, sem se dirigir ao usuário', () => {
     expect(CATEGORIES.map(({ label, hint }) => [label, hint])).toEqual([
       ['A conferir', 'aguardam decisão'],
+      ['Bloqueadas', 'aguardam o teste'],
       ['Não geradas', 'aguardam o agente'],
       ['Recusadas', 'em correção'],
       ['Conferidas', ''],

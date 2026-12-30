@@ -1,60 +1,43 @@
-import { useEffect, useId, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { acceptEvidence, rejectEvidence, withdrawReview, type ReviewResult } from '../../../shared/api';
+import { blockEvidence } from '../../../shared/review-api';
 import { Button } from '../../../ui/button/button';
-import { Kbd } from '../../../ui/kbd/kbd';
-import { ConfirmPopover, type ConfirmPopoverTone } from '../../../ui/confirm-popover/confirm-popover';
-import type { EvidenceEntry } from '../evidence-list/evidence-items';
-import { acceptHint, marksBody, marksState, rejectHint, type Marks } from './review-marks';
+import { ConfirmPopover } from '../../../ui/confirm-popover/confirm-popover';
+import { awaitsDecision, type EvidenceEntry } from '../evidence-list/evidence-items';
+import type { ManualResult } from '../manual-case/manual-api';
+import { isManualCase } from '../manual-case/use-manual-case';
+import { DecisionButtons } from './decision-buttons';
+import { askTexts, blockHint, blockReason, type Notes, type ReviewAction } from './review-ask';
+import { acceptHint, marksBody, marksState, sameMarks, type Marks } from './review-marks';
 import marksStyles from './review-marks.module.css';
 import styles from './evidence-review.module.css';
-
-export type ReviewAction = 'aceitar' | 'recusar' | 'retirar';
-
-const ASK: Record<
-  ReviewAction,
-  { title: string; description: string; fieldLabel: string; placeholder: string; confirmLabel: string; tone: ConfirmPopoverTone; required: boolean }
-> = {
-  aceitar: {
-    title: 'Aceitar a evidência',
-    description: 'Observação opcional: fica registrada como aval.',
-    fieldLabel: 'Observação',
-    placeholder: 'Ex.: a tela bate com o layout aprovado',
-    confirmLabel: 'Aceitar',
-    tone: 'primary',
-    required: false,
-  },
-  recusar: {
-    title: 'Recusar a evidência',
-    description: 'Motivo obrigatório: é o que o agente corrige.',
-    fieldLabel: 'Motivo da recusa',
-    placeholder: 'O que está errado ou falta',
-    confirmLabel: 'Recusar',
-    tone: 'danger',
-    required: true,
-  },
-  retirar: {
-    title: 'Retirar a decisão',
-    description: 'Motivo obrigatório, fica no registro. A evidência volta para A conferir.',
-    fieldLabel: 'Motivo da retirada',
-    placeholder: 'Por que retirar',
-    confirmLabel: 'Retirar',
-    tone: 'neutral',
-    required: true,
-  },
-};
 
 type Sender = (spec: string, task: string, id: string, sha256: string, texto: string) => Promise<ReviewResult>;
 
 const SEND: Record<ReviewAction, Sender> = {
   aceitar: acceptEvidence,
   recusar: rejectEvidence,
+  bloquear: blockEvidence,
   retirar: withdrawReview,
 };
 
-const SEND_WITH_MARKS = { aceitar: acceptEvidence, recusar: rejectEvidence } as const;
+const SEND_WITH_MARKS = { aceitar: acceptEvidence, recusar: rejectEvidence, bloquear: blockEvidence } as const;
+
+/** Botão de retirar de cada decisão; o estado fora daqui não tem decisão a retirar. */
+const WITHDRAW_LABELS: Partial<Record<string, string>> = {
+  conferida: 'Retirar conferência',
+  recusada: 'Retirar recusa',
+  bloqueada: 'Retirar bloqueio',
+};
 
 /** HTTP 409: o arquivo mudou depois de aberto ou a tarefa saiu da conferência (CB-06). */
 const CONFLICT = 409;
+
+const MARKS_CHANGED = 'As marcas mudaram durante a gravação. Confira e confirme de novo.';
+
+const NO_ITEMS: readonly string[] = [];
+const NO_MARKS: Marks = {};
+const NO_NOTES: Notes = {};
 
 export interface ReviewActionsProps {
   spec: string;
@@ -70,10 +53,14 @@ export interface ReviewActionsProps {
   onSkip?: () => void;
   /** Mostra as dicas de tecla nos botões do rodapé (conferência em tela cheia). */
   keys?: boolean;
-  /** Quantidade de itens do "Deve acontecer"; com ela, o aceite só liga com todos marcados e nenhum que falhou. */
-  must?: number;
-  /** Marcas do usuário por número de item. */
+  /** Itens que o aceite exige marcados, sem nenhum que falhou. */
+  required?: readonly string[];
+  /** Marcas do usuário por código do item. */
   marks?: Marks;
+  /** Notas por item do teste manual. */
+  notes?: Notes;
+  /** Grava o que falta antes de decidir; sem sucesso, a decisão não segue. */
+  prepare?: () => Promise<ManualResult | null>;
   /** Item da lista para olhar depois: decide como se estivesse a conferir, sem importar o que já está registrado. */
   unseen?: boolean;
   /** Aviso de que a recusa reabre a tarefa; entra no começo da descrição da caixa. */
@@ -82,46 +69,47 @@ export interface ReviewActionsProps {
   listed?: boolean;
 }
 
-function Key({ children }: { children: string }) {
-  return (
-    <Kbd aria-hidden="true" className={styles.key}>
-      {children}
-    </Kbd>
-  );
-}
-
-/** Botões do rodapé do modal: Recusar e Aceitar na evidência a conferir, Retirar na já decidida. */
-export function ReviewActions({ spec, task, entry, onDone, onChanged, shortcut, onSkip, keys, must = 0, marks, unseen, reopens, listed }: ReviewActionsProps) {
+/** Botões do rodapé do modal: as decisões na evidência que espera uma e Retirar na já decidida. */
+export function ReviewActions({ spec, task, entry, onDone, onChanged, shortcut, onSkip, keys, required = NO_ITEMS, marks = NO_MARKS, notes = NO_NOTES, prepare, unseen, reopens, listed }: ReviewActionsProps) {
   const hintId = useId();
+  const latestMarks = useRef(marks);
+  latestMarks.current = marks;
   const [asking, setAsking] = useState<ReviewAction | null>(null);
   const [sending, setSending] = useState(false);
   const [error, setError] = useState('');
-  const status = unseen ? 'a conferir' : entry.review?.status;
-  const state = marksState(must, marks ?? {});
-  const acceptOff = must > 0 && !state.complete;
+  const manual = isManualCase(entry);
+  const open = unseen || awaitsDecision(entry.review?.status);
+  const withdrawLabel = WITHDRAW_LABELS[entry.review?.status ?? ''];
+  const state = marksState(required, marks);
+  const onlyBlocked = state.blocked.length > 0 && state.failed.length === 0;
+  const reasonHint = onlyBlocked ? blockHint(state, notes) : '';
+  const hint = reasonHint || acceptHint(state);
 
   useEffect(() => {
-    if (shortcut && status === 'a conferir' && !(shortcut.action === 'aceitar' && acceptOff)) ask(shortcut.action);
+    if (!shortcut || !open) return;
+    if (shortcut.action === 'aceitar' ? state.complete : !onlyBlocked) ask(shortcut.action);
   }, [shortcut]);
 
-  if (!entry.id || (status !== 'a conferir' && status !== 'conferida' && status !== 'recusada')) return null;
+  if (!entry.id || (!open && !withdrawLabel)) return null;
 
   function ask(action: ReviewAction) {
     setError('');
     setAsking(action);
   }
 
-  function sendOf(action: ReviewAction, texto: string): Promise<ReviewResult> {
-    const body = action === 'retirar' ? undefined : marksBody(marks ?? {});
-    const sha256 = entry.review?.sha256 ?? '';
-    if (action === 'retirar' || !body || must === 0) return SEND[action](spec, task, entry.id, sha256, texto);
+  function sendOf(action: ReviewAction, texto: string, sha256: string): Promise<ReviewResult> {
+    // sem item bloqueado, o bloqueio vale pelo motivo, e o servidor recusa as marcas
+    const unmarked = action === 'retirar' || (action === 'bloquear' && state.blocked.length === 0);
+    const body = unmarked ? undefined : marksBody(marks);
+    if (action === 'retirar' || !body) return SEND[action](spec, task, entry.id, sha256, texto);
     return SEND_WITH_MARKS[action](spec, task, entry.id, sha256, texto, body);
   }
 
-  function askDescription(action: ReviewAction): string {
-    if (action !== 'recusar') return ASK[action].description;
-    const description = must > 0 && state.failed.length > 0 ? rejectHint(state) : ASK.recusar.description;
-    return reopens ? `${reopens} ${description}` : description;
+  async function decide(action: ReviewAction, texto: string): Promise<ReviewResult> {
+    const prepared = prepare ? await prepare() : null;
+    if (prepared && !prepared.ok) return { ok: false, status: 0, message: prepared.message };
+    if (prepare && !sameMarks(marks, latestMarks.current)) return { ok: false, status: 0, message: MARKS_CHANGED };
+    return sendOf(action, texto, prepared?.progress.sha256 ?? entry.review?.sha256 ?? '');
   }
 
   async function send(texto: string) {
@@ -129,7 +117,7 @@ export function ReviewActions({ spec, task, entry, onDone, onChanged, shortcut, 
     const action = asking;
     setSending(true);
     setError('');
-    const result = await sendOf(action, texto);
+    const result = await decide(action, texto);
     setSending(false);
     if (result.ok) {
       setAsking(null);
@@ -144,36 +132,39 @@ export function ReviewActions({ spec, task, entry, onDone, onChanged, shortcut, 
 
   return (
     <>
-      {status === 'a conferir' && acceptOff ? (
+      {open && hint ? (
         <p role="status" id={hintId} className={marksStyles.acceptHint} data-failed={state.failed.length > 0}>
-          {acceptHint(state)}
+          {hint}
         </p>
       ) : null}
       <div className={styles.actions}>
-        {status === 'a conferir' ? (
-          <>
-            {onSkip ? (
-              <Button variant="ghost" title="Pular (S)" onClick={onSkip}>
-                Pular
-                {keys ? <Key>S</Key> : null}
-              </Button>
-            ) : null}
-            <Button variant="secondary" className={styles.reject} title={keys ? 'Recusar (R)' : undefined} onClick={() => ask('recusar')}>
-              Recusar
-              {keys ? <Key>R</Key> : null}
-            </Button>
-            <Button variant="primary" title={keys ? 'Aceitar (A)' : undefined} disabled={acceptOff} aria-describedby={acceptOff ? hintId : undefined} onClick={() => ask('aceitar')}>
-              Aceitar
-              {keys ? <Key>A</Key> : null}
-            </Button>
-          </>
+        {open ? (
+          <DecisionButtons
+            onAsk={ask}
+            canReject={!onlyBlocked}
+            canBlock={onlyBlocked || (manual && required.length === 0 && state.failed.length === 0)}
+            acceptOff={!state.complete}
+            blockOff={reasonHint !== ''}
+            hintId={hintId}
+            onSkip={onSkip}
+            keys={keys}
+          />
         ) : (
           <Button variant="ghost" onClick={() => ask('retirar')}>
-            {status === 'conferida' ? 'Retirar conferência' : 'Retirar recusa'}
+            {withdrawLabel}
           </Button>
         )}
         {asking ? (
-          <ConfirmPopover open {...ASK[asking]} description={askDescription(asking)} keyHints loading={sending} error={error} onCancel={() => setAsking(null)} onConfirm={send} />
+          <ConfirmPopover
+            open
+            {...askTexts(asking, { state, manual, reopens })}
+            initialText={asking === 'bloquear' ? blockReason(state, notes) : undefined}
+            keyHints
+            loading={sending}
+            error={error}
+            onCancel={() => setAsking(null)}
+            onConfirm={send}
+          />
         ) : null}
       </div>
     </>

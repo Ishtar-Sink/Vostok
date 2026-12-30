@@ -11,7 +11,7 @@ export interface ConfirmPopoverProps extends Omit<
   ComponentPropsWithoutRef<'div'>,
   'title' | 'onSubmit' | 'children'
 > {
-  /** Mostra a caixa; ao abrir, limpa o campo e leva o foco a ele. */
+  /** Mostra a caixa; ao abrir, volta o campo ao texto inicial e leva o foco a ele. */
   open: boolean;
   /** Título da caixa, lido como nome acessível. */
   title: string;
@@ -20,6 +20,8 @@ export interface ConfirmPopoverProps extends Omit<
   /** Nome acessível do campo de texto. */
   fieldLabel: string;
   placeholder?: string;
+  /** Texto do campo ao abrir. Padrão: vazio. */
+  initialText?: string;
   /** Exige texto para confirmar. Padrão: texto opcional. */
   required?: boolean;
   /** Ctrl+Enter (ou ⌘+Enter) confirma, o Enter sozinho quebra a linha, e os botões mostram as teclas. Padrão: desligado. */
@@ -48,6 +50,7 @@ export function ConfirmPopover({
   description,
   fieldLabel,
   placeholder,
+  initialText = '',
   required = false,
   keyHints = false,
   requiredMessage = 'Obrigatório',
@@ -68,7 +71,7 @@ export function ConfirmPopover({
 
   useEffect(() => {
     if (!open) return;
-    setText('');
+    setText(initialText);
     setMissing(false);
     const previous = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     fieldRef.current?.focus();

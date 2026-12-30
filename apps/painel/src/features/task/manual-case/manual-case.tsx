@@ -5,12 +5,14 @@ import type { Stage } from './manual-api';
 import { ManualAttachments } from './manual-attachments';
 import styles from './manual-case.module.css';
 import { ManualScript } from './manual-script';
-import { canChangeCase, type ManualCaseState } from './use-manual-case';
-
-const BEFORE_CHANGE = ['pending', 'approved'];
+import type { CaseAnswersState } from './use-case-answers';
+import { canChangeCase, isBeforeStart, type ManualCaseState } from './use-manual-case';
 
 export interface ManualCaseProps extends ExpectedBlocksProps {
   state: ManualCaseState;
+  answers: CaseAnswersState;
+  /** Os itens do Antes recebem marca. */
+  beforeEditable: boolean;
   taskStatus: string;
   archived: boolean;
   /** O arquivo do lugar antigo, que a tarefa arquivada ainda mostra. */
@@ -24,7 +26,7 @@ function Attachments({ entry, state, taskStatus, archived, oldFile }: ManualCase
   const failure = state.failure ? <ErrorState title="Não foi possível ler os anexos" description={state.failure} onRetry={state.retry} /> : null;
   if (!state.progress) return failure ?? <LoadingState label="Carregando os anexos" />;
   const hasBefore = Boolean(entry.notes.before?.length);
-  const firstStage: Stage = hasBefore && BEFORE_CHANGE.includes(taskStatus) ? 'antes' : 'depois';
+  const firstStage: Stage = hasBefore && isBeforeStart(taskStatus) ? 'antes' : 'depois';
   return (
     <>
       {failure}
@@ -42,10 +44,19 @@ function Attachments({ entry, state, taskStatus, archived, oldFile }: ManualCase
 
 /** Teste manual inteiro numa rolagem só: o roteiro em cima e os anexos embaixo. */
 export function ManualCase(props: ManualCaseProps) {
-  const { entry, marks, editable, onMark, state } = props;
+  const { entry, marks, editable, onMark, state, answers, beforeEditable } = props;
   return (
     <div className={styles.root}>
-      <ManualScript entry={entry} marks={marks} editable={editable} onMark={onMark} />
+      <ManualScript
+        key={entry.id}
+        entry={entry}
+        marks={marks}
+        editable={editable}
+        onMark={onMark}
+        answers={answers}
+        beforeEditable={beforeEditable}
+        missingBefore={state.progress?.motivo_sem_antes ?? ''}
+      />
       {state.notices.map((notice) => (
         <Callout key={notice} tone="info">
           {notice}

@@ -73,6 +73,24 @@
   overflow-wrap: anywhere;
 }
 
+.annotate {
+  justify-self: start;
+}
+
+.itemNote {
+  min-width: 0;
+}
+
+.itemNote .noteField {
+  field-sizing: content;
+}
+
+.saving {
+  display: grid;
+  gap: var(--s2);
+  min-width: 0;
+}
+
 .download {
   color: var(--primary);
   font-weight: 600;

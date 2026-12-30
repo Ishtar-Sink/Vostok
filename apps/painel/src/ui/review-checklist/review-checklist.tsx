@@ -8,13 +8,15 @@ const OPTIONS = [
   { value: 'ok', tone: 'toneSuccess' },
   { value: 'fail', tone: 'toneDanger' },
   { value: 'na', tone: 'toneNeutral' },
+  { value: 'blocked', tone: 'toneWarning' },
 ] as const;
 
-const DEFAULT_LABELS: Record<ReviewValue, string> = { ok: 'Ok', fail: 'Falhou', na: 'N/A' };
+const DEFAULT_LABELS: Record<ReviewValue, string> = { ok: 'Ok', fail: 'Falhou', na: 'N/A', blocked: 'Bloqueado' };
 
-export function ReviewChecklist({ label, items, onChange, labels, className, ...rest }: ReviewChecklistProps) {
+export function ReviewChecklist({ label, items, onChange, labels, blockable = false, className, ...rest }: ReviewChecklistProps) {
   const base = useId();
   const texts = { ...DEFAULT_LABELS, ...labels };
+  const options = OPTIONS.filter(({ value }) => blockable || value !== 'blocked');
   return (
     <ul {...rest} aria-label={label} className={[styles.root, className].filter(Boolean).join(' ')}>
       {items.map((item) => (
@@ -24,7 +26,7 @@ export function ReviewChecklist({ label, items, onChange, labels, className, ...
           </div>
           {item.source ? <span className={styles.source}>{item.source}</span> : null}
           <div role="group" aria-labelledby={`${base}-${item.id}`} className={styles.actions}>
-            {OPTIONS.map((option) => (
+            {options.map((option) => (
               <button
                 type="button"
                 key={option.value}
@@ -37,6 +39,7 @@ export function ReviewChecklist({ label, items, onChange, labels, className, ...
               </button>
             ))}
           </div>
+          {item.extra}
         </li>
       ))}
     </ul>

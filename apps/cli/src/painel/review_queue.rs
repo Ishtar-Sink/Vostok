@@ -12,6 +12,7 @@ use super::{json_string, query_value};
 use crate::commands::evidence_fields::{
     evidence_lines, must_items, DONE_FIELD, EDGES_FIELD, FAILS_IF_FIELD, OBJECTIVE_FIELD,
 };
+use crate::commands::manual_pending::TO_TEST;
 use crate::commands::oracle::{verdict, watch_list};
 use crate::commands::task::{
     evidence_id, evidence_review_states, EvidenceEntry, ReviewState, Tasks,
@@ -160,7 +161,7 @@ pub fn queue_json(harness: &Harness, specs: &[QueueSpec]) -> String {
                 continue;
             }
             let evidences = Scene::of(harness, &dir, &kinds)
-                .evidences(|_, review| review.status == REVIEW_PENDING);
+                .evidences(|_, review| [REVIEW_PENDING, TO_TEST].contains(&review.status));
             if evidences.is_empty() {
                 continue;
             }

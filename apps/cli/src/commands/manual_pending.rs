@@ -389,14 +389,3 @@ pub(crate) fn review_outcome(place: &Place) -> Result<Vec<String>> {
     lines.extend(case_lines(place, &waiting)?);
     Ok(lines)
 }
-
-/// Traduz os estados novos para os que a tela atual conhece.
-#[cfg(feature = "painel")]
-pub(crate) fn for_painel(mut state: ReviewState) -> ReviewState {
-    state.status = match state.status {
-        TO_TEST if state.sha256.is_empty() => MISSING,
-        TO_TEST | BLOCKED => TO_REVIEW,
-        status => status,
-    };
-    state
-}

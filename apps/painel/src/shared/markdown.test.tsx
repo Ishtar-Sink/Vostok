@@ -139,4 +139,11 @@ describe('Markdown em modo não confiável', () => {
     expect(container.querySelectorAll('img')).toHaveLength(2);
     expect(container.querySelector('a')!.getAttribute('href')).toBe('javascript:x');
   });
+
+  it('formata o texto em linha sem criar lista', () => {
+    const { container } = render(<Markdown source={'1. Tocar em `Cadastro`.'} inline />);
+    expect(container.querySelector('ol, p')).toBeNull();
+    expect(container.querySelector('code')?.textContent).toBe('Cadastro');
+    expect(container.textContent).toBe('1. Tocar em Cadastro.');
+  });
 });

@@ -43,6 +43,11 @@ describe('taskState', () => {
     expect(state.wait).toEqual({ label: 'Conferir 1 evidência', section: 'evidencias' });
   });
 
+  it('antes do início o teste manual que falta não oferece conferir', () => {
+    for (const status of ['pending', 'approved', 'queued']) expect(taskState(detail({ status }, [review('falta testar')]), null).wait).toBeNull();
+    expect(taskState(detail({}, [review('falta testar')]), null).wait).toEqual({ label: 'Conferir 1 evidência', section: 'evidencias' });
+  });
+
   it('aguardando conferência abre a conferência da tarefa', () => {
     const state = taskState(detail({ status: 'awaiting_review' }, [review('a conferir')]), null);
     expect(state.wait).toEqual({ label: 'Conferir 1 evidência', href: '/conferir?spec=SPEC-001&tarefa=TASK-02' });
@@ -120,5 +125,18 @@ describe('taskState', () => {
     const counts = { a_conferir: 3, nao_geradas: 0, recusadas: 1, conferidas: 2 };
     expect(evidenceCounts({ ...detail(), evidence_counts: counts })).toEqual(counts);
     expect(evidenceCounts(detail({}, [review('conferida'), review('recusada'), review('não gerada'), review('a conferir')]))).toEqual({ a_conferir: 1, nao_geradas: 1, recusadas: 1, conferidas: 1 });
+  });
+
+  it('com teste bloqueado diz como a tarefa volta a andar', () => {
+    const waiting = (...statuses: EvidenceReview['status'][]) => taskState(detail({ status: 'awaiting_review' }, statuses.map(review)), null);
+    expect(waiting('bloqueada', 'conferida')).toMatchObject({
+      next: 'Retirar o bloqueio do teste manual',
+      pendency: '1 bloqueada',
+      pendencyNotes: ['1 teste manual bloqueado. O teste volta depois de retirar o bloqueio.'],
+      wait: null,
+    });
+    expect(waiting('bloqueada', 'bloqueada').pendencyNotes).toEqual(['2 testes manuais bloqueados. O teste volta depois de retirar o bloqueio.']);
+    expect(waiting('bloqueada', 'recusada').pendencyNotes).toEqual(['1 evidência recusada. A correção começa com “conferi” no chat.']);
+    expect(waiting('bloqueada', 'falta testar')).toMatchObject({ next: 'Conferir as evidências', pendency: '1 a conferir' });
   });
 });

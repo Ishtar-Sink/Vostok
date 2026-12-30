@@ -54,6 +54,20 @@ describe('dados da página da spec', () => {
     expect(within(list).getByRole('link', { name: /TASK-02/ }).getAttribute('href')).toBe('/tarefas/SPEC-001/TASK-02?aba=evidencias');
   });
 
+  it('o resumo cita as bloqueadas quando há', async () => {
+    const summary = async (bloqueadas: number) => {
+      open({ tasks: [task('TASK-01', 'awaiting_review', { ...counts(1, 0, 0, 2), bloqueadas } as never)] });
+      await pick('Evidências (1)');
+      const list = await screen.findByRole('list', { name: 'Evidências por tarefa' });
+      const text = within(list).getByRole('link', { name: /TASK-01/ }).textContent;
+      cleanup();
+      return text;
+    };
+    expect(await summary(1)).toContain('1 a conferir · 1 bloqueada · 0 não geradas');
+    expect(await summary(2)).toContain('· 2 bloqueadas ·');
+    expect(await summary(0)).toContain('1 a conferir · 0 não geradas');
+  });
+
   it('a aba Evidências aparece mesmo sem nada a conferir', async () => {
     open({ tasks: [task('TASK-01', 'done', counts(0, 0, 0, 2))] });
     await pick('Evidências');

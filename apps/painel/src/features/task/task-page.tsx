@@ -23,6 +23,7 @@ import { CopyButton } from '../../ui/copy-button/copy-button';
 import { ErrorState } from '../../ui/error-state/error-state';
 import { LoadingState } from '../../ui/loading-state/loading-state';
 import page from '../../shared/page.module.css';
+import { awaitsDecision } from './evidence-list/evidence-items';
 import { EvidenceList } from './evidence-list/evidence-list';
 import { DiffReview } from './diff-review/diff-review';
 import { TaskDiff } from './task-diff/task-diff';
@@ -61,7 +62,7 @@ async function hasReviewToCheck(spec: string, id: string): Promise<boolean> {
     const response = await fetch(`/api/tarefas/${encodeURIComponent(spec)}/${encodeURIComponent(id)}`);
     if (!response.ok) return false;
     const detail = (await response.json()) as TaskDetail;
-    return (detail.reviews ?? []).some((review) => review.status === 'a conferir');
+    return (detail.reviews ?? []).some((review) => awaitsDecision(review.status));
   } catch {
     return false;
   }
@@ -155,7 +156,7 @@ export function TaskPage({ spec, task, version }: { spec: string | null; task: s
   );
   const reviewList = detail.data.reviews ?? [];
   const criteria = (files.criterios ?? '').match(/^\s*- \[[ xX]\]/gm)?.length ?? 0;
-  const awaitsReview = state.status === 'awaiting_review' && reviewList.some((review) => review.status === 'a conferir');
+  const awaitsReview = state.status === 'awaiting_review' && reviewList.some((review) => awaitsDecision(review.status));
   const conducted = specReady?.autonomy && !specReady.autonomy.revogado ? specReady.autonomy : null;
   const conduction = (
     <ItemCard>

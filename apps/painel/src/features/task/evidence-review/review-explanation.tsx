@@ -231,6 +231,11 @@ export function ReviewExplanation({ entry, checks, exitCode, logNote, active, on
           )}
         </Block>
       ) : null}
+      {review?.status === 'bloqueada' ? (
+        <Block title="Bloqueio">
+          <p className={styles.note}>{`Bloqueada em ${date} · Motivo: “${review.reason}”`}</p>
+        </Block>
+      ) : null}
       {review?.status === 'recusada' ? (
         <Block title="Recusa">
           <p className={styles.note}>{`Recusada em ${date} · Motivo: “${review.reason}”`}</p>

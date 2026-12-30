@@ -1,5 +1,5 @@
 import { listOf, type SpecDetail, type TaskDetail } from '../../shared/api';
-import { CHAT_ACTION_NOTE, taskPendency } from '../../shared/attention';
+import { blockedTests, blockedTestsText, CHAT_ACTION_NOTE, reviewsOf, taskPendency } from '../../shared/attention';
 import type { ItemNotice } from '../../shared/item-page/item-notices';
 import type { ItemState } from '../../shared/item-page/item-state-band';
 import type { EvidenceCounts } from '../../shared/task-summary';
@@ -8,6 +8,7 @@ import { conferenceHref } from '../../shared/work-address';
 import { autonomyState } from '../spec/autonomy-panel';
 
 const AGENT_NEXT = 'O agente continua a tarefa';
+const UNBLOCK_NEXT = 'Retirar o bloqueio do teste manual';
 const CONFERI_COPY = 'conferi';
 const REVIEW_NOTE = 'A finalização depende da conferência.';
 const NO_REVIEW_STATUS = 'Aguardando conferência, sem evidência a conferir';
@@ -22,18 +23,22 @@ const NEXT_BY_STATUS: Record<string, string> = {
   validating: 'Validar a tarefa',
 };
 
-function nextOf(state: Record<string, string>, toReview: number): Pick<ItemState, 'nextLabel' | 'next'> {
+function nextOf(state: Record<string, string>, counts: EvidenceCounts): Pick<ItemState, 'nextLabel' | 'next'> {
   const waitingOn = listOf(state.waiting_on ?? '');
   if (['done', 'cancelled', 'promoted'].includes(state.status)) return { nextLabel: 'Fim', next: `Tarefa ${statusLabel(state.status)}` };
   if (state.status === 'blocked' || waitingOn.length > 0) {
     return { nextLabel: 'Parado', next: state.waiting_reason || (waitingOn.length > 0 ? `espera ${waitingOn.join(', ')}` : 'bloqueada') };
   }
-  if (state.status === 'awaiting_review' && toReview === 0) return { nextLabel: 'Próximo passo', next: AGENT_NEXT };
+  if (state.status === 'awaiting_review' && counts.a_conferir === 0) {
+    return { nextLabel: 'Próximo passo', next: counts.bloqueadas ? UNBLOCK_NEXT : AGENT_NEXT };
+  }
   return { nextLabel: 'Próximo passo', next: NEXT_BY_STATUS[state.status] ?? statusLabel(state.status) };
 }
 
 const REVIEW_STATUS_KEY: Record<string, keyof EvidenceCounts> = {
   'a conferir': 'a_conferir',
+  'falta testar': 'a_conferir',
+  bloqueada: 'bloqueadas',
   'não gerada': 'nao_geradas',
   recusada: 'recusadas',
   conferida: 'conferidas',
@@ -45,7 +50,7 @@ export function evidenceCounts(detail: TaskDetail): EvidenceCounts {
   const counts: EvidenceCounts = { a_conferir: 0, nao_geradas: 0, recusadas: 0, conferidas: 0 };
   for (const review of detail.reviews ?? []) {
     const key = REVIEW_STATUS_KEY[review.status];
-    if (key) counts[key] += 1;
+    if (key) counts[key] = (counts[key] ?? 0) + 1;
   }
   return counts;
 }
@@ -65,6 +70,8 @@ function notesOf(status: string, counts: EvidenceCounts): { notes: string[]; cop
   if (status === 'pending' || status === 'executed') return { notes: [CHAT_ACTION_NOTE] };
   if (status !== 'awaiting_review') return { notes: [] };
   if (counts.a_conferir > 0) return { notes: [REVIEW_NOTE] };
+  const blocked = blockedTests({ status, evidence_counts: counts });
+  if (blocked > 0 && counts.recusadas === 0) return { notes: [`${blockedTestsText(blocked)}. O teste volta depois de retirar o bloqueio.`] };
   if (counts.nao_geradas > 0) return { notes: [`Sem evidência a conferir: ${noun(counts.nao_geradas, 'evidência não gerada', 'evidências não geradas')}.`] };
   if (counts.recusadas > 0) return { notes: [`${noun(counts.recusadas, 'evidência recusada', 'evidências recusadas')}. A correção começa com “conferi” no chat.`], copy: CONFERI_COPY };
   return { notes: ['Evidências conferidas. A finalização começa com “conferi” no chat.'], copy: CONFERI_COPY };
@@ -82,14 +89,14 @@ export function taskState(detail: TaskDetail, spec: SpecDetail | null): ItemStat
   const { state } = detail;
   const reviews = detail.reviews ?? [];
   const counts = evidenceCounts(detail);
-  const toReview = counts.a_conferir;
+  const toReview = reviewsOf({ status: state.status, evidence_counts: counts });
   const { notes, copy } = notesOf(state.status, counts);
   const active = Boolean(spec?.autonomy && autonomyState(spec.meta.status, spec.autonomy) === 'ativa');
   const label = state.status === 'awaiting_review' && toReview === 0 ? NO_REVIEW_STATUS : statusLabel(state.status);
   return {
     progress: reviews.length ? { done: reviews.filter((review) => review.status === 'conferida').length, total: reviews.length, unit: 'evidências conferidas' } : null,
     status: `${label.charAt(0).toUpperCase()}${label.slice(1)}${active ? ' · condução autônoma' : ''}`,
-    ...nextOf(state, toReview),
+    ...nextOf(state, counts),
     aval: active && spec?.autonomy ? `aval da spec até ${spec.autonomy.ate}` : NO_AVAL,
     avalOn: active,
     blocked: state.status === 'blocked',

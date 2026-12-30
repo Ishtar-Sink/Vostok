@@ -2,11 +2,12 @@ import { useMemo, useState } from 'react';
 import { fileUrl, formatDateTime, type TaskDetail } from '../../../shared/api';
 import { navigate } from '../../../shared/router';
 import { conferenceHref } from '../../../shared/work-address';
-import { Badge, type BadgeTone } from '../../../ui/badge/badge';
+import { Badge } from '../../../ui/badge/badge';
 import { Button } from '../../../ui/button/button';
 import { ListIcon } from '../../../ui/view-switcher/view-icons';
 import { ViewSwitcher } from '../../../ui/view-switcher/view-switcher';
-import { CATEGORIES, type EvidenceCategory, type EvidenceEntry, evidenceEntries } from './evidence-items';
+import { awaitsDecision, CATEGORIES, type EvidenceCategory, type EvidenceEntry, evidenceEntries } from './evidence-items';
+import { statusBadge } from '../evidence-review/review-badge';
 import { TaskReview } from '../evidence-review/task-review';
 import { GridIcon } from './grid-icon';
 import styles from './evidence-list.module.css';
@@ -35,16 +36,8 @@ function saveView(value: string) {
   }
 }
 
-const STATE_BADGE: Record<string, { label: string; tone: BadgeTone }> = {
-  'a conferir': { label: 'A conferir', tone: 'warning' },
-  recusada: { label: 'Recusada', tone: 'danger' },
-  conferida: { label: 'Conferida', tone: 'success' },
-  'não gerada': { label: 'Não gerada', tone: 'neutral' },
-};
-const NO_REVIEW = { label: 'Sem aval', tone: 'neutral' as BadgeTone };
-
 function StateBadge({ entry }: { entry: EvidenceEntry }) {
-  const state = (entry.review && STATE_BADGE[entry.review.status]) || NO_REVIEW;
+  const state = statusBadge(entry);
   return (
     <Badge tone={state.tone} className={styles.state}>
       {state.label}
@@ -134,6 +127,7 @@ export function EvidenceList({ detail, headingId }: EvidenceListProps) {
   }
 
   const byCategory = (id: EvidenceCategory) => entries.filter((entry) => entry.category === id);
+  const filterable = CATEGORIES.filter(({ id }) => id !== 'bloqueadas' || byCategory(id).length > 0 || filters.includes(id));
   const toggleIn = (list: EvidenceCategory[], id: EvidenceCategory) =>
     list.includes(id) ? list.filter((item) => item !== id) : [...list, id];
   const choose = (value: string) => {
@@ -147,7 +141,7 @@ export function EvidenceList({ detail, headingId }: EvidenceListProps) {
   const current = entries.find((entry) => entry.name === openName);
 
   const open = (entry: EvidenceEntry) => {
-    if (entry.review?.status === 'a conferir' && detail.state.status === REVIEWING_STATUS && !detail.archived && detail.spec) {
+    if (awaitsDecision(entry.review?.status) && detail.state.status === REVIEWING_STATUS && !detail.archived && detail.spec) {
       navigate(conferenceHref({ spec: detail.spec, task: detail.state.id, evidence: entry.id }));
       return;
     }
@@ -162,7 +156,7 @@ export function EvidenceList({ detail, headingId }: EvidenceListProps) {
             Evidências
           </h2>
           <div role="group" aria-label="Filtrar por estado" className={styles.summary}>
-            {CATEGORIES.map((category) => {
+            {filterable.map((category) => {
               const count = byCategory(category.id).length;
               return (
                 <Button
@@ -181,6 +175,11 @@ export function EvidenceList({ detail, headingId }: EvidenceListProps) {
         </div>
         <ViewSwitcher label="Visualização das evidências" options={VIEWS} value={view} onChange={choose} />
       </div>
+      {detail.manual_cases ? (
+        <p className={styles.manualCases}>
+          <strong>Teste manual</strong> {detail.manual_cases}
+        </p>
+      ) : null}
       {visible.length === 0 && <p className={styles.muted}>Nenhuma evidência nos estados escolhidos.</p>}
       {visible.map((category) => {
         const items = byCategory(category.id);

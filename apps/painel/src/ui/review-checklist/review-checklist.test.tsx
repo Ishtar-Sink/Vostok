@@ -110,4 +110,19 @@ describe('ReviewChecklist', () => {
     const results = await axe.run(container, { rules: { 'color-contrast': { enabled: false } } });
     expect(results.violations).toEqual([]);
   });
+
+  it('mostra Bloqueado só quando pedido e a nota abaixo dos botões', async () => {
+    const onChange = vi.fn();
+    const first = { ...(items[1] as ReviewItem), extra: <p>Nota do item</p> };
+    const { rerender } = render(<ReviewChecklist label="Deve acontecer" items={[first]} onChange={onChange} />);
+    expect(screen.queryByRole('button', { name: 'Bloqueado' })).toBeNull();
+    expect(group('Mostrou o erro').nextElementSibling?.textContent).toBe('Nota do item');
+    rerender(<ReviewChecklist label="Deve acontecer" items={[first]} onChange={onChange} blockable />);
+    await userEvent.click(within(group('Mostrou o erro')).getByRole('button', { name: 'Bloqueado' }));
+    expect(onChange).toHaveBeenLastCalledWith('c2', 'blocked');
+    rerender(<ReviewChecklist label="Deve acontecer" items={[{ ...first, value: 'blocked' }]} onChange={onChange} blockable />);
+    const pressed = within(group('Mostrou o erro')).getByRole('button', { name: 'Bloqueado' });
+    expect(pressed.getAttribute('aria-pressed')).toBe('true');
+    expect(pressed.className).toMatch(/toneWarning/);
+  });
 });

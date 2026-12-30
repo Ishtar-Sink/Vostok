@@ -6,6 +6,8 @@ use std::path::Path;
 
 use super::json_string;
 use super::read::yaml_group;
+use crate::commands::manual_pending::{BLOCKED, TO_TEST};
+use crate::commands::manual_report;
 use crate::commands::oracle::watch_list;
 use crate::commands::task::{evidence_review_states, ReviewState, Tasks};
 use crate::harness::Harness;
@@ -30,6 +32,8 @@ pub struct EvidenceCounts {
     pub conferidas: usize,
     /// Prints que só a máquina aprovou; a conferência deles já conta em `conferidas`.
     pub para_olhar: usize,
+    /// Casos de teste manual que o usuário não conseguiu testar.
+    pub bloqueadas: usize,
 }
 
 impl EvidenceCounts {
@@ -41,22 +45,24 @@ impl EvidenceCounts {
                 .count()
         };
         Self {
-            a_conferir: count(REVIEW_PENDING),
+            a_conferir: count(REVIEW_PENDING) + count(TO_TEST),
             nao_geradas: count(REVIEW_NOT_GENERATED),
             recusadas: count(REVIEW_REJECTED),
             conferidas: count(REVIEW_ACCEPTED),
             para_olhar,
+            bloqueadas: count(BLOCKED),
         }
     }
 
     fn json(&self) -> String {
         format!(
-            "{{\"a_conferir\":{},\"nao_geradas\":{},\"recusadas\":{},\"conferidas\":{},\"para_olhar\":{}}}",
+            "{{\"a_conferir\":{},\"nao_geradas\":{},\"recusadas\":{},\"conferidas\":{},\"para_olhar\":{},\"bloqueadas\":{}}}",
             self.a_conferir,
             self.nao_geradas,
             self.recusadas,
             self.conferidas,
-            self.para_olhar
+            self.para_olhar,
+            self.bloqueadas
         )
     }
 }
@@ -99,6 +105,24 @@ impl TaskFacts {
             json_string(&self.status_since)
         )
     }
+}
+
+/// Os campos do resumo e a linha de contagem dos casos manuais. Só o detalhe a traz, porque ela lê o
+/// andamento de cada caso.
+pub fn detail_fields(harness: &Harness, dir: &Path) -> String {
+    let line = manual_line(harness, dir);
+    format!(
+        "{},\"manual_cases\":{}",
+        TaskFacts::read(harness, dir).json_fields(),
+        line.map_or_else(|| "null".to_string(), |line| json_string(&line))
+    )
+}
+
+/// A mesma linha do `vostok task manual`; sem caso manual ou com a tarefa ilegível, nenhuma.
+fn manual_line(harness: &Harness, dir: &Path) -> Option<String> {
+    let tasks = Tasks::new(harness.clone()).ok()?;
+    let cases = manual_report::cases(&tasks, dir).ok()?;
+    (!cases.is_empty()).then(|| manual_report::tally(&cases).line())
 }
 
 /// Prints da tarefa para olhar depois; a arquivada não aceita mais decisão e conta 0.

@@ -244,14 +244,14 @@ describe('remoção de anexos', () => {
   });
 
   it('não oferece envio nem remoção depois da decisão', async () => {
-    const locked = [entry({ status: 'conferida' }), entry({ status: 'recusada' }), entry({ reason: 'bloqueado: sem aparelho' })];
+    const locked = [entry({ status: 'conferida' }), entry({ status: 'recusada' }), entry({ status: 'bloqueada', reason: 'sem aparelho' })];
     for (const current of locked) {
       render(viewer(current));
       expect(await screen.findByRole('heading', { name: '01-foto.png' })).toBeTruthy();
       expect(screen.queryByRole('button', { name: /^(Anexar|Remover)/ })).toBeNull();
       cleanup();
     }
-    render(viewer(entry({ status: 'não gerada' })));
+    render(viewer(entry({ status: 'falta testar' })));
     expect(await removeButton('01-foto.png')).toBeTruthy();
     expect(await area()).toBeTruthy();
   });

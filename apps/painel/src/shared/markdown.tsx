@@ -47,7 +47,16 @@ function allowedHref(raw: string): string | null {
   }
 }
 
-function render(source: string, prefix: string, untrusted: boolean): string {
+/** Em linha, o texto acompanha o tamanho de quem o recebe. */
+const INHERITED_SIZE = { fontSize: 'inherit' };
+
+interface RenderOptions {
+  prefix: string;
+  untrusted: boolean;
+  inline: boolean;
+}
+
+function render(source: string, { prefix, untrusted, inline }: RenderOptions): string {
   const renderer = new marked.Renderer();
   const table = renderer.table;
   const tablecell = renderer.tablecell;
@@ -77,15 +86,16 @@ function render(source: string, prefix: string, untrusted: boolean): string {
       return `<h${depth}>${this.parser.parseInline(tokens)}</h${depth}>`;
     };
   }
-  return marked.parse(source, { async: false, gfm: true, renderer });
+  const options = { async: false, gfm: true, renderer } as const;
+  return inline ? (marked.parseInline(source, options) as string) : marked.parse(source, options);
 }
 
 /** Markdown renderizado. O modo padrão confia no conteúdo e serve aos documentos do harness; texto digitado
  *  ou devolvido pelo agente, que pode repetir um anexo, usa `untrusted`: HTML e link perigoso viram texto, e
  *  imagem vira o texto alternativo. Com um índice de referências, os IDs conhecidos viram botões que o
- *  popover da página abre. */
-export function Markdown({ source, prefix = '', references, bind, untrusted = false }: { source: string; prefix?: string; references?: ReferenceIndex; bind?: (element: HTMLElement | null) => void; untrusted?: boolean }) {
-  const html = useMemo(() => render(source, prefix, untrusted), [source, prefix, untrusted]);
+ *  popover da página abre. Com `inline`, só a formatação dentro da linha vale: `1. texto` não vira lista. */
+export function Markdown({ source, prefix = '', references, bind, untrusted = false, inline = false }: { source: string; prefix?: string; references?: ReferenceIndex; bind?: (element: HTMLElement | null) => void; untrusted?: boolean; inline?: boolean }) {
+  const html = useMemo(() => render(source, { prefix, untrusted, inline }), [source, prefix, untrusted, inline]);
   const ref = useRef<HTMLDivElement>(null);
 
   useLayoutEffect(() => {
@@ -95,5 +105,5 @@ export function Markdown({ source, prefix = '', references, bind, untrusted = fa
     bind?.(ref.current);
   }, [html, references, bind]);
 
-  return <Prose ref={ref} className={styles.root} />;
+  return <Prose ref={ref} style={inline ? INHERITED_SIZE : undefined} className={styles.root} />;
 }

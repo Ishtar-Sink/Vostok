@@ -31,6 +31,12 @@ export interface ManualProgress {
   avisos: string[];
 }
 
+/** O andamento inteiro enviado ao servidor, que troca o anterior por ele. */
+export interface SavedAnswers {
+  marcas: Record<string, string>;
+  notas: Record<string, string>;
+}
+
 export type ManualResult = { ok: true; progress: ManualProgress } | { ok: false; status: number; message: string };
 
 const NO_CONNECTION = 'Sem conexão com o painel.';
@@ -56,6 +62,10 @@ function post(url: string, body: BodyInit, contentType: string): Promise<ManualR
 
 export function readProgress(ref: CaseRef): Promise<ManualResult> {
   return request(`${caseUrl(ref)}/andamento`);
+}
+
+export function saveAnswers(ref: CaseRef, answers: SavedAnswers): Promise<ManualResult> {
+  return post(`${caseUrl(ref)}/andamento`, JSON.stringify(answers), 'application/json');
 }
 
 export function sendAttachment(ref: CaseRef, file: File, stage: Stage): Promise<ManualResult> {

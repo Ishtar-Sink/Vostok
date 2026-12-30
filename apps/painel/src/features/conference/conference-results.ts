@@ -13,6 +13,7 @@ export interface TaskResult {
 
 interface OutsideCounts {
   rejected: number;
+  blocked: number;
   missing: number;
 }
 
@@ -23,15 +24,15 @@ const INCOMPLETE: TaskResult['outcome'] = { label: 'conferência incompleta', to
 const SKIPPED: TaskResult['outcome'] = { label: 'pulada', tone: 'warning' };
 const LEFT: TaskResult['outcome'] = { label: 'saiu da lista', tone: 'success' };
 
-/** O que a tarefa tem fora da fila: a recusada numa visita anterior e a não gerada. */
+/** O que a tarefa tem fora da fila: a recusada ou a bloqueada numa visita anterior e a não gerada. */
 function outsideCounts(specs: OpenSpec[], spec: string, task: string): OutsideCounts {
   const counts = specs.find((item) => item.meta.id === spec)?.tasks.find((item) => item.id === task)?.evidence_counts;
-  return { rejected: counts?.recusadas ?? 0, missing: counts?.nao_geradas ?? 0 };
+  return { rejected: counts?.recusadas ?? 0, blocked: counts?.bloqueadas ?? 0, missing: counts?.nao_geradas ?? 0 };
 }
 
 function outcomeOf(counts: ResultCounts, outside: OutsideCounts): TaskResult['outcome'] {
   if (counts.rejected + outside.rejected > 0) return REJECTED;
-  return counts.skipped + outside.missing > 0 ? INCOMPLETE : READY;
+  return counts.skipped + counts.blocked + outside.blocked + outside.missing > 0 ? INCOMPLETE : READY;
 }
 
 type OutcomeRule = (counts: ResultCounts, task: Session['tasks'][number]) => TaskResult['outcome'];

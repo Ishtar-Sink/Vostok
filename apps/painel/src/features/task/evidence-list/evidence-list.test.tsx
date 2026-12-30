@@ -226,6 +226,44 @@ describe('EvidenceList', () => {
     expect(screen.getByText('Sem evidências. Geradas na execução da tarefa.')).toBeTruthy();
     expect(screen.queryByRole('group', { name: 'Filtrar por estado' })).toBeNull();
   });
+
+  it('mostra a linha de contagem dos casos manuais', () => {
+    const line = 'Casos: 1 passou, 1 falhou, 1 bloqueado, 1 falta';
+    render(<EvidenceList detail={{ ...detail(MIXED), manual_cases: line }} headingId="evidencias" />);
+    expect(screen.getByText(line).textContent).toBe(`Teste manual ${line}`);
+    cleanup();
+    for (const manual_cases of [null, undefined]) {
+      render(<EvidenceList detail={{ ...detail(MIXED), manual_cases }} headingId="evidencias" />);
+      expect(screen.queryByText('Teste manual')).toBeNull();
+      cleanup();
+    }
+  });
+
+  it('separa as bloqueadas e mostra Falta testar', () => {
+    const manual = { kind: 'manual' };
+    const cases = [review('EV-01', 'a.md', 'falta testar', manual), review('EV-02', 'b.md', 'recusada', manual), review('EV-03', 'c.md', 'bloqueada', manual)];
+    render(<EvidenceList detail={detail(cases)} headingId="evidencias" />);
+    const region = (name: RegExp) => within(screen.getByRole('region', { name }));
+    expect(region(/A conferir/).getByText('Falta testar')).toBeTruthy();
+    expect(region(/Bloqueadas/).getByText('c.md')).toBeTruthy();
+    expect(region(/Bloqueadas/).getByText('Bloqueada')).toBeTruthy();
+    expect(region(/Recusadas/).queryByText('c.md')).toBeNull();
+    expect(pill('1 bloqueada').getAttribute('data-category')).toBe('bloqueadas');
+    cleanup();
+    render(<EvidenceList detail={detail(MIXED)} headingId="evidencias" />);
+    expect(within(summary()).queryByRole('button', { name: /bloqueada/ })).toBeNull();
+  });
+
+  it('o filtro de bloqueadas ligado continua à vista quando a última sai', () => {
+    const manual = { kind: 'manual' };
+    const view = render(<EvidenceList detail={detail([review('EV-01', 'a.md', 'bloqueada', manual)])} headingId="evidencias" />);
+    fireEvent.click(pill('1 bloqueada'));
+    view.rerender(<EvidenceList detail={detail([review('EV-01', 'a.md', 'falta testar', manual)])} headingId="evidencias" />);
+    expect(screen.getByText('Nenhuma evidência nos estados escolhidos.')).toBeTruthy();
+    fireEvent.click(pill('0 bloqueadas'));
+    expect(screen.getByRole('region', { name: /A conferir/ })).toBeTruthy();
+    expect(within(summary()).queryByRole('button', { name: /bloqueada/ })).toBeNull();
+  });
 });
 
 const OTHER_PILLS: [string, Record<string, string>][] = [

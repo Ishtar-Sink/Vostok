@@ -9826,8 +9826,7 @@ fn review_states(harness: &Path, task_dir: &Path) -> Result<Vec<ReviewState>> {
     let tasks = Tasks::new(Harness {
         root: harness.to_path_buf(),
     })?;
-    let states = tasks.evidence_review_list(task_dir)?;
-    Ok(states.into_iter().map(manual_pending::for_painel).collect())
+    tasks.evidence_review_list(task_dir)
 }
 
 /// Detalhe da linha `evidências` do registro, com as conferências mantidas e as que mudaram.

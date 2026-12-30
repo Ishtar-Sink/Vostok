@@ -72,7 +72,7 @@ describe('roteiro do teste manual na tela', () => {
     expect(headings().slice(0, ORDER.length)).toEqual(ORDER);
     const steps = within(main().getByRole('heading', { name: 'Passos' }).parentElement!).getAllByRole('listitem');
     expect(steps.map((item) => item.textContent?.trim())).toEqual(['Abrir o jogo.', 'Jogar a fase 4.']);
-    expect(main().getByText('Sem internet.')).toBeTruthy();
+    expect(main().getByText('B1. Sem internet.')).toBeTruthy();
     cleanup();
     open(entry({ steps: ['Abrir o jogo.'] }));
     expect(headings()[0]).toBe('Passos');
@@ -143,7 +143,9 @@ describe('roteiro do teste manual na tela', () => {
     await waitFor(() => expect(main().getAllByText('Nenhum anexo. Anexar é opcional.')).toHaveLength(2));
     expect(screen.queryByText(/falta anexar/i)).toBeNull();
     expect(screen.getByText('O caso manual segue o roteiro, sem verificação automática.')).toBeTruthy();
-    fireEvent.click(main().getByRole('button', { name: 'Ok' }));
+    for (const name of ['1. O jogo abre protegido.', 'B1. Sem internet.']) {
+      fireEvent.click(within(main().getByRole('group', { name })).getByRole('button', { name: 'Ok' }));
+    }
     expect((screen.getByRole('button', { name: 'Aceitar' }) as HTMLButtonElement).disabled).toBe(false);
   });
 

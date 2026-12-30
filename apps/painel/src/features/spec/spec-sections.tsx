@@ -28,7 +28,8 @@ const noun = (count: number, one: string, many: string) => `${String(count)} ${c
 
 export function evidenceSummary(task: TaskSummary): string {
   const counts = task.evidence_counts ?? { a_conferir: task.pending_reviews ?? 0, nao_geradas: 0, recusadas: 0, conferidas: 0 };
-  return [`${String(counts.a_conferir)} a conferir`, noun(counts.nao_geradas, 'não gerada', 'não geradas'), noun(counts.recusadas, 'recusada', 'recusadas'), noun(counts.conferidas, 'conferida', 'conferidas')].join(' · ');
+  const blocked = counts.bloqueadas ? [noun(counts.bloqueadas, 'bloqueada', 'bloqueadas')] : [];
+  return [`${String(counts.a_conferir)} a conferir`, ...blocked, noun(counts.nao_geradas, 'não gerada', 'não geradas'), noun(counts.recusadas, 'recusada', 'recusadas'), noun(counts.conferidas, 'conferida', 'conferidas')].join(' · ');
 }
 
 export function SpecReviews({ meta, tasks }: { meta: SpecMeta; tasks: TaskSummary[] }) {

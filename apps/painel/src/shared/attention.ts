@@ -29,6 +29,8 @@ export interface Pendency {
 /** Da mais urgente para a menos urgente: bloqueada, a conferir, a aprovar, em execução, aguarda o agente. */
 export const PENDENCY_ORDER: readonly PendencyKind[] = ['blocked', 'review', 'approval', 'running', 'agent'];
 
+/** Antes do início não há o que conferir: o teste manual só aceita o resultado de antes. */
+export const BEFORE_START_STATUSES = ['pending', 'approved', 'queued'];
 const RUNNING_STATUSES = ['queued', 'in_progress', 'validating'];
 const APPROVAL_STATUSES = ['pending', 'executed'];
 const SPEC_APPROVAL_STATUSES = ['refined', 'implemented'];
@@ -62,11 +64,22 @@ export type PendencySource = Pick<TaskSummary, 'status' | 'evidence_counts' | 'p
 
 /** Evidências a conferir da tarefa; a CLI anterior à SPEC-117 só mandava `pending_reviews`. */
 export function reviewsOf(task: PendencySource): number {
+  if (BEFORE_START_STATUSES.includes(task.status)) return 0;
   return task.evidence_counts?.a_conferir ?? task.pending_reviews ?? 0;
 }
 
+/** Testes manuais bloqueados que param a tarefa: só valem sem evidência a conferir. */
+export function blockedTests(task: PendencySource): number {
+  if (task.status !== 'awaiting_review' || reviewsOf(task) > 0) return 0;
+  return task.evidence_counts?.bloqueadas ?? 0;
+}
+
+export function blockedTestsText(count: number): string {
+  return `${count} ${plural(count, 'teste manual bloqueado', 'testes manuais bloqueados')}`;
+}
+
 function taskKind(task: PendencySource): PendencyKind | null {
-  if (task.status === 'blocked') return 'blocked';
+  if (task.status === 'blocked' || blockedTests(task) > 0) return 'blocked';
   if (task.status === 'awaiting_review') return reviewsOf(task) > 0 ? 'review' : 'agent';
   if (APPROVAL_STATUSES.includes(task.status)) return 'approval';
   if (RUNNING_STATUSES.includes(task.status)) return 'running';
@@ -133,7 +146,7 @@ const action = (kind: TaskActionKind, text: string, tone: ActionTone, count = 0)
 
 /** A ação da tarefa, pela tabela "Ação da tarefa" da SPEC-117; as palavras da pendência em `taskPendency` não mudam. */
 export function taskAction(task: PendencySource): TaskAction {
-  if (task.status === 'blocked') return action('unblock', 'Destravar', 'danger');
+  if (task.status === 'blocked' || blockedTests(task) > 0) return action('unblock', 'Destravar', 'danger');
   if (task.status === 'awaiting_review') {
     const reviews = reviewsOf(task);
     if (reviews === 0) return action('agent', WAITING_AGENT_TEXT, 'muted');

@@ -635,7 +635,7 @@ impl Layout<'_> {
                 )
             })
             .collect();
-        let facts = super::overview_data::TaskFacts::read(&self.harness(), &dir);
+        let facts = super::overview_data::detail_fields(&self.harness(), &dir);
         Ok(json(format!(
             "{{\"spec\":{},\"archived\":{archived},\"state\":{},\"files\":{{{}}},\"evidence\":[{}],\"reviews\":[{}],\"diff_reviews\":[{}],\"loops\":{},{}}}",
             super::quick_tasks::spec_json(spec),
@@ -650,7 +650,7 @@ impl Layout<'_> {
             reviews.join(","),
             diff_reviews(&dir).join(","),
             loops_json(&loops::list_for_task(&self.harness(), spec, task)),
-            facts.json_fields()
+            facts
         )))
     }
 

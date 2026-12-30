@@ -14,8 +14,8 @@ const TASK: &str = "vostok/work/tasks/SPEC-001/TASK-01";
 const TASKS_CONFIG: &str = "status:\n  pending: pending\n  approved: approved\n  in_progress: in_progress\n  validating: validating\n  blocked: blocked\n  done: done\n  executed: executed\n  queued: queued\n  awaiting_review: awaiting_review\n  cancelled: cancelled\nexecution_section: Execução\nevidence_subsection: Evidências\nrecord_section: Registro de execução\nevidence_from_verify: \"automática, da verificação\"\nevidence_review_kinds: [automática]\n";
 const REGISTRO_HEAD: &str = "## Registro de execução\n\n| # | Data | Etapa | Resultado | Detalhe |\n|---|---|---|---|---|\n";
 const VERIFICACAO: &str = "### Evidências\n\n- `conferida.txt` (automática): `cat conferida.txt`\n- `recusada.txt` (automática): `cat recusada.txt`\n- `pendente.txt` (automática): `cat pendente.txt`\n- `faltando.txt` (automática): `cat faltando.txt`\n- `tela.png` (print): tela\n";
-const FOUR_STATES: &str = r#""evidence_counts":{"a_conferir":1,"nao_geradas":1,"recusadas":1,"conferidas":1,"para_olhar":0}"#;
-const NO_EVIDENCE: &str = r#""evidence_counts":{"a_conferir":0,"nao_geradas":0,"recusadas":0,"conferidas":0,"para_olhar":0}"#;
+const FOUR_STATES: &str = r#""evidence_counts":{"a_conferir":1,"nao_geradas":1,"recusadas":1,"conferidas":1,"para_olhar":0,"bloqueadas":0}"#;
+const NO_EVIDENCE: &str = r#""evidence_counts":{"a_conferir":0,"nao_geradas":0,"recusadas":0,"conferidas":0,"para_olhar":0,"bloqueadas":0}"#;
 const SEVEN_ROWS: &str = "| 1 | 2026-12-01T10:00:00Z | detalhamento | pending | x |\n| 2 | 2026-12-01T11:00:00Z | início | queued | x |\n| 3 | 2026-12-01T12:00:00Z | começo | in_progress | x |\n| 4 | 2026-12-01T13:00:00Z | execução | awaiting_review | x |\n| 5 | 2026-12-01T14:00:00Z | ajuste | in_progress | x |\n| 6 | 2026-12-01T15:00:00Z | conferência | usuário | x |\n| 7 | 2026-12-01T16:00:00Z | testes | passed | x |\n";
 const SINCE_FIVE: &str = r#""status_since":"2026-12-01T14:00:00Z""#;
 

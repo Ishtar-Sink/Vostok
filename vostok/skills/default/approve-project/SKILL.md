@@ -5,7 +5,7 @@ allowed-tools: Read Bash(vostok *)
 metadata:
   version: "1.1.0"
   author: "Victor Batalha"
-  scripts: "vostok context load, vostok project list, vostok project status, vostok project validate, vostok project approve"
+  scripts: "vostok context load, vostok project candidates, vostok project status, vostok project validate, vostok project approve"
   templates: "templates/responses/question.md templates/responses/completion.md templates/responses/blocker.md"
 ---
 
@@ -52,13 +52,15 @@ vostok context load --skill approve-project
 
 ### 2. Identificar o projeto
 
-Use o projeto sem perguntar quando o usuário o cita por ID, título ou pasta, ou quando o pedido vem logo depois de o projeto ser decomposto ou ajustado nesta conversa. Senão, execute `vostok project list proposed`: com um único projeto, use-o; com nenhum, **PARE** e informe que não há projetos propostos; com mais de um, **PARE** e pergunte qual aprovar, com o template `question`.
+Execute `vostok project candidates approve-project`, com o ID no fim quando o usuário cita o projeto (ID, título ou pasta) ou o pedido vem logo depois de ele ser decomposto ou ajustado nesta conversa. A saída 4 não é erro.
 
-Projeto citado em `draft`: **PARE** e informe que ele precisa ser decomposto antes (skill decompose-project). Projeto `approved` ou depois: **PARE** e informe que ele já foi aprovado.
+- Saída 0: use o projeto, sem perguntar.
+- Nenhum ou recusado: **PARE** e informe o que a saída diz (`draft` pede a skill decompose-project antes).
+- Mais de um: **PARE** e pergunte, com o template `question`.
 
 ### 3. Conferir a decomposição
 
-Execute:
+Só sem a versão mostrada na conversa (passo 4), execute:
 
 ```bash
 vostok project validate <PRJ_ID>
@@ -70,7 +72,7 @@ Sem problemas, a última linha é `Versão: <hash>`. Com problemas, **PARE** e r
 
 Só aprove a pedido do usuário ([approve-project-01]). Escolha a versão ([approve-project-05]):
 
-- **Mostrada na conversa:** use a última versão mostrada ao usuário para este projeto, mesmo que o passo 3 tenha impresso outra.
+- **Mostrada na conversa:** use a última versão mostrada ao usuário para este projeto.
 - **Sem a versão mostrada na conversa** (conversa nova ou compactada): **PARE**, mostre o resumo da decomposição (cada `P-NN` com o título e os `RP` cobertos), termine com a linha `Versão: <hash>` do passo 3 e pergunte de novo, com o template `question`, se o usuário aprova. Só aprove depois da resposta.
 
 Execute:
@@ -79,7 +81,7 @@ Execute:
 vostok project approve <PRJ_ID> --version <hash>
 ```
 
-Com a recusa `a versão <hash> não é a atual`, a decomposição mudou depois de mostrada: não repita com a versão nova por conta própria. Volte ao passo 3, mostre o resumo de novo, terminando com a versão nova, e pergunte outra vez.
+Com a recusa `a versão <hash> não é a atual`, a decomposição mudou depois de mostrada: não repita com a versão nova por conta própria. Execute `vostok project validate <PRJ_ID>`, mostre o resumo de novo, terminando com a versão nova, e pergunte outra vez.
 
 O comando cria uma spec em rascunho por spec proposta, com `parent` igual ao projeto e o rascunho preenchido com o objetivo, a fronteira, os `RP` cobertos e as dependências, grava o ID de cada spec em `decomposicao.md` e muda o projeto para `approved`.
 

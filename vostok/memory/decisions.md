@@ -2,7 +2,7 @@
 type: decision
 title: "Decisões"
 description: "Decisões estruturantes do projeto e o motivo de cada uma. Consulte antes de decidir algo que afete arquitetura, stack, dados, contratos ou convenções, e quando houver ambiguidade."
-updated_at: 2026-12-26T22:23:39Z
+updated_at: 2026-12-29T12:33:30Z
 ---
 
 # Decisões
@@ -110,7 +110,7 @@ Entradas criadas por `add-memory.sh` e consultadas por `search-memory.sh`. Não 
 ## DEC-009: Painel grava também o aceite das histórias
 
 - **Data:** 2026-12-26
-- **Status:** ativa
+- **Status:** substituída
 - **Tags:** arquitetura, painel, histórias, aceite, escrita
 - **Origem:** Refinamento conjunto do PRJ-001 (SPEC-115, nível história); proposta confirmada pelo usuário com "Registrar" em 2026-12-26.
 - **Contexto:** A SPEC-115 cria a história, que só o usuário aceita ou recusa. A DEC-008 não inclui essa decisão entre o que o painel grava, e o usuário quer decidir também pelo painel.
@@ -118,3 +118,15 @@ Entradas criadas por `add-memory.sh` e consultadas por `search-memory.sh`. Não 
 - **Alternativas descartadas:** Aceite só no chat, com a frase pronta para copiar no painel: mantinha a DEC-008, mas obrigava a trocar de tela para decidir.
 - **Consequências:** Nova rota POST para o aceite e a recusa de história; a página da história ganha os dois botões; o chat continua aceitando e recusando.
 - **Substitui:** DEC-008
+
+## DEC-010: Painel grava também os anexos e o andamento do teste manual
+
+- **Data:** 2026-12-29
+- **Status:** ativa
+- **Tags:** arquitetura, painel, evidência manual, anexo, escrita
+- **Origem:** Refinamento da SPEC-135 (roteiro de teste manual), pergunta 6; proposta confirmada pelo usuário com "Sim, os dois (Recomendado)" em 2026-12-29.
+- **Contexto:** A SPEC-135 faz da evidência manual um roteiro de teste. A DEC-009 não inclui anexos nem marcas salvas antes da decisão entre o que o painel grava, e sem isso uma página à parte continua mais prática que o painel.
+- **Decisão:** O painel continua local, sem servidor externo, banco nem agente. Ele grava a conferência das evidências, as configurações liberadas, as respostas às perguntas, o aceite ou a recusa de uma história e, no teste manual, os anexos e o andamento do roteiro (marcas e notas), pelas mesmas rotas restritas e sempre pela validação da CLI. Cada registro guarda a origem. Todo o resto continua recusado.
+- **Alternativas descartadas:** Só o andamento, com o arquivo colocado à mão na pasta; nenhum dos dois, com o roteiro seguido só pelo chat e pela pasta.
+- **Consequências:** Novas rotas POST para anexar, remover anexo, salvar o andamento e registrar o bloqueio; o envio de anexo ganha limite próprio de tamanho e de tipo de arquivo.
+- **Substitui:** DEC-009

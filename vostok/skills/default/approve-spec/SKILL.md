@@ -5,7 +5,7 @@ allowed-tools: Read Bash(vostok *)
 metadata:
   version: "1.1.0"
   author: "Victor Batalha"
-  scripts: "vostok context load, vostok spec list, vostok spec approve validate, vostok spec approve approve"
+  scripts: "vostok context load, vostok spec candidates, vostok spec next, vostok spec impact, vostok spec approve validate, vostok spec approve approve"
 ---
 
 # Aprovar spec
@@ -58,30 +58,20 @@ vostok context load --skill approve-spec
 
 ### 2. Identificar a spec
 
-Para saber quais specs podem ser aprovadas, execute `vostok spec list refined` e considere só as linhas com arquivo em `refined/`. O rascunho de uma spec refinada também aparece na lista, com o mesmo ID.
+Execute `vostok spec candidates approve-spec`, com o ID no fim quando o usuário cita a spec (ID, título ou arquivo) ou o pedido vem logo depois de ela ser refinada ou ajustada nesta conversa. A saída 4 não é erro.
 
-Use a spec sem perguntar em qualquer um destes casos:
-
-- O usuário a cita por ID, título ou arquivo.
-- O pedido vem logo depois de a spec ser refinada ou ajustada nesta conversa.
-- Existe uma única spec refinada.
-
-Nos demais casos:
-
-1. Nenhuma spec refinada: **PARE** e informe que não há specs refinadas para aprovar.
-2. Mais de uma: **PARE** e pergunte qual aprovar, com o template `question`, com uma opção por spec (ID e título). Aceite também resposta livre. Não aprove nada antes da resposta.
-
-Spec citada com status `draft`: **PARE** e informe que ela precisa ser refinada antes. Spec citada com status `approved`: **PARE** e informe que ela já está aprovada.
+- Saída 0: use a spec indicada, sem perguntar.
+- Saída 4 ou recusa: **PARE**, informe o status e o que a saída diz (`draft` precisa ser refinada antes; `approved` já está aprovada). Com mais de um candidato, pergunte qual aprovar, com o template `question`, uma opção por spec (ID e título), aceitando resposta livre. Não aprove nada antes da resposta.
 
 ### 3. Conferir os impedimentos
 
 Execute:
 
 ```bash
-vostok spec approve validate <SPEC_ID>
+vostok spec next <SPEC_ID>
 ```
 
-O comando lista cada impedimento, sem alterar nada. Sem impedimentos, a última linha é `Versão: <hash>`. Com impedimentos, **PARE** e responda com o template `blocker`:
+As saídas 3 e 4 não são erro. Há impedimento quando a saída traz `Falta:` ou manda rodar `record-manual`: **PARE** e responda com o template `blocker`. Revisão sem registro não impede a aprovação: cite-a na resposta.
 
 | Impedimento | Como resolver |
 |---|---|
@@ -93,9 +83,9 @@ O comando lista cada impedimento, sem alterar nada. Sem impedimentos, a última 
 
 Escolha a versão ([approve-spec-06]):
 
-- **Mostrada na conversa:** use a última versão mostrada ao usuário para esta spec, mesmo que o passo 3 tenha impresso outra.
-- **Sem a versão mostrada na conversa** (conversa nova ou compactada): **PARE**, mostre o resumo da spec (ID, título, objetivo e critérios de aceite), termine com a linha `Versão: <hash>` do passo 3 e pergunte de novo, com o template `question`, se o usuário aprova. Só aprove depois da resposta.
-- **Sob o aval:** use a versão impressa pelo passo 3, no mesmo fluxo.
+- **Mostrada na conversa:** use a última versão mostrada ao usuário para esta spec.
+- **Sem a versão mostrada na conversa** (conversa nova ou compactada): execute `vostok spec approve validate <SPEC_ID>`, **PARE**, mostre o resumo da spec (ID, título, objetivo, critérios de aceite e, na reaprovação, a saída de `vostok spec impact <SPEC_ID>`), termine com a linha `Versão: <hash>` impressa e pergunte de novo, com o template `question`, se o usuário aprova. Só aprove depois da resposta.
+- **Sob o aval:** use a versão impressa por `vostok spec approve validate <SPEC_ID>`, no mesmo fluxo.
 
 Execute:
 
@@ -103,9 +93,9 @@ Execute:
 vostok spec approve approve <SPEC_ID> --version <hash>
 ```
 
-Com a recusa `a versão <hash> não é a atual`, o conteúdo mudou depois de mostrado: não repita com a versão nova por conta própria. Volte ao passo 3, mostre o resumo de novo, terminando com a versão nova, e pergunte outra vez.
+Com a recusa `a versão <hash> não é a atual`, o conteúdo mudou depois de mostrado: não repita com a versão nova por conta própria. Execute `vostok spec approve validate <SPEC_ID>`, mostre o resumo de novo, terminando com a versão nova, e pergunte outra vez.
 
-O comando confere os impedimentos de novo, muda o status para `approved`, grava `approved_at` e `approved_hash` e remove o rascunho. Numa spec com `changed_ids`, o comando a devolve a `planned`, sem plano novo, volta a `pending` as tarefas `pending` ou `approved` que cobrem os IDs, registra um ajuste (linha `ajuste`) nas `in_progress`, `executed`, `validating` ou `blocked` que os cobrem, lista as `done` que os cobrem sem mudá-las, grava em `extend_ids` os IDs cobertos só por tarefas `done` e indica `vostok plan extend` quando há IDs sem tarefa, mantém as demais e limpa `changed_ids`. Em outra falha, **PARE** e responda com o template `blocker`, com a mensagem do comando.
+O comando confere os impedimentos, muda o status para `approved`, grava `approved_at` e `approved_hash` e remove o rascunho. Numa spec com `changed_ids`, o comando a devolve a `planned`, sem plano novo, volta a `pending` as tarefas `pending` ou `approved` que cobrem os IDs, registra um ajuste (linha `ajuste`) nas `in_progress`, `executed`, `validating` ou `blocked` que os cobrem, lista as `done` que os cobrem sem mudá-las, grava em `extend_ids` os IDs cobertos só por tarefas `done` e indica `vostok plan extend` quando há IDs sem tarefa, mantém as demais e limpa `changed_ids`. Em outra falha, **PARE** e responda com o template `blocker`, com a mensagem do comando.
 
 ### 5. Responder ao usuário
 

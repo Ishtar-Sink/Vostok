@@ -5,7 +5,7 @@ allowed-tools: Read Edit Write Glob Grep Bash
 metadata:
   version: "1.2.0"
   author: "Victor Batalha"
-  scripts: "vostok context load, vostok task reviews, vostok task evidence, vostok task advance, vostok task wave advance, vostok task status"
+  scripts: "vostok context load, vostok task reviews, vostok task evidence, vostok task advance, vostok task wave advance, vostok task status, vostok task oracle list"
   templates: "templates/responses/question.md templates/responses/blocker.md templates/responses/completion.md"
 ---
 
@@ -27,7 +27,7 @@ Esta skill atua como QA, carregada no passo 1 pelo `vostok context load`. Na cor
 
 ## Regras
 
-[review-evidence-01]: A conferência é sempre do usuário. Registre `--reviewed` ou `--rejected` só com a decisão dele dada na pergunta do passo 4, e só para as tarefas e evidências que a resposta citar (RN-01).
+[review-evidence-01]: A conferência é sempre do usuário. Registre `--reviewed` ou `--rejected` só com a decisão dele, dada na pergunta do passo 4 ou sobre a [Lista para olhar depois](#lista-para-olhar-depois), e só para as tarefas e evidências que a resposta citar (RN-01). Na tarefa com `oracle: 1`, o que a máquina não aprovou é do usuário: nunca aceite pela sua leitura.
 [review-evidence-02]: O que o usuário já decidiu no painel vale sem nova pergunta. Nunca registre de novo pelo chat uma evidência que o painel já conferiu ou recusou (RN-02).
 [review-evidence-03]: O aviso "conferi" vale como pedido de finalizar as tarefas aceitas e de corrigir as recusadas do lote, sem nova pergunta (RN-03).
 [review-evidence-04]: Uma tarefa bloqueada (falha de teste, regressão ou critério sem comprovação) para só ela: as demais do lote seguem, e o bloqueio vai para a resposta (RN-04).
@@ -90,6 +90,7 @@ Faça uma única pergunta, com o template `question`, só pelas evidências da c
 
 Com a resposta:
 
+- Sob o aval, o `--reviewed` leva `--version <hash>`: a `Versão:` que o `vostok task reviews` imprime ou a recusa do comando mostra, sempre depois de mostrar as evidências.
 - Evidência aceita, sem `Deve:`: `vostok task evidence <SPEC_ID> <TASK_ID> --reviewed <EV-NN> --motivo "<palavras do usuário>"`.
 - Evidência recusada, sem `Deve:`: `vostok task evidence <SPEC_ID> <TASK_ID> --rejected <EV-NN> --motivo "<motivo do usuário>"`. A tarefa passa a ser recusada.
 - Evidência aceita, com `Deve:`: o usuário diz a marca de cada item, `ok`, `falhou` ou `na` (não se aplica), e o aceite pede todos os itens marcados e nenhuma com `falhou`. Grave com `vostok task evidence <SPEC_ID> <TASK_ID> --reviewed <EV-NN> --marcas "1:ok,2:na" --motivo "<palavras do usuário>"`, no formato `item:marca` separado por vírgula (por exemplo `--marcas "1:ok,2:falhou,3:na"`), num comando por evidência. Falta de marca no aceite: pergunte as marcas que faltam com o template `question`, sem registrar nada.
@@ -132,6 +133,12 @@ Execute `vostok commit check` e responda com o template `completion`:
 - **Status das tarefas:** a saída de `vostok task status <SPEC_ID>` de cada spec envolvida, sem alteração.
 
 Esta resposta encerra a persona da skill: o chat volta à persona Coordenador.
+
+## Lista para olhar depois
+
+Quando o usuário pede a lista para olhar depois, ou os prints que só a máquina aprovou, rode `vostok task oracle list [SPEC_ID]` e mostre cada item (spec, tarefa, ID, título e data), sem anexar arquivo: ele olha no painel ou responde no chat.
+
+Registre a decisão dele, mesmo com a tarefa `done`, com o comando que o `oracle list` imprime (`--reviewed` ou `--rejected`), e não pela `Versão:` do `task reviews`, que não mostra tarefa `done`; recusa por versão: mostre de novo e repita com a que ela traz. Só o usuário tira um item da lista, e a lista não bloqueia nada. Na tarefa `done`, a recusa a reabre e devolve a spec `implemented` a `planned`: corrija pelo passo 6. Na tarefa ainda aberta, a recusa a deixa em `in_progress` e a spec não muda; corrija também pelo passo 6. Com a spec arquivada, o comando recusa: sugira uma spec de correção.
 
 ## Formatos de resposta
 

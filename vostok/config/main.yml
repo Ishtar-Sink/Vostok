@@ -31,6 +31,7 @@ review:
   spec: false
   plan: false
   task: true
+  code: true    # revisão do código das tarefas com flow: 2; ausente vale ligada
 
 # Rodadas da revisão sem contexto de cada fluxo (vostok review brief --rodada), de 1 a 5. Ausente ou vazia: 1.
 review_rounds:

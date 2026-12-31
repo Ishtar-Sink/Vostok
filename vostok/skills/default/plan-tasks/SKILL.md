@@ -5,7 +5,7 @@ allowed-tools: Read Edit Glob Bash(vostok *)
 metadata:
   version: "1.3.0"
   author: "Victor Batalha"
-  scripts: "vostok context load, vostok spec list, vostok plan create, vostok plan score, vostok plan validate, vostok review brief, vostok project status"
+  scripts: "vostok context load, vostok spec candidates, vostok plan create, vostok plan score, vostok plan validate, vostok review brief, vostok review record, vostok project status"
   templates: "templates/plan/plan.md"
 ---
 
@@ -74,24 +74,17 @@ vostok context load --skill plan-tasks --persona planejador
 
 ### 2. Identificar a spec
 
-Liste as specs aprovadas com `vostok spec list approved` e os planos existentes em `vostok/work/plans/`. Uma spec aprovada é **candidata** se não tem plano ou se o plano dela está desatualizado.
-
-Use a spec sem perguntar em qualquer um destes casos:
-
-- O usuário a cita por ID, título ou arquivo.
-- O pedido vem logo depois de a spec ser aprovada nesta conversa.
-- Existe uma única candidata, mesmo que outras specs aprovadas já tenham plano.
+Execute `vostok spec candidates plan-tasks`, com o ID no fim quando o usuário cita a spec (ID, título ou arquivo) ou ela acabou de ser aprovada nesta conversa. Candidata é a spec `approved` sem plano ou com plano desatualizado, mesmo que outras já tenham plano. A saída 4 não é erro.
 
 Sob o aval, a spec é a que está em condução, pelo ID; outra candidata nunca é planejada por ser a única (seção [Sob o aval](#sob-o-aval)).
 
-Nos demais casos:
+- Saída 0: use a spec indicada.
+- Nenhum candidato: **PARE** e informe que não há specs aprovadas sem plano atualizado.
+- Mais de um: **PARE** e pergunte qual planejar, com o template `question`, com uma opção por candidata (ID e título). Aceite também resposta livre. Não crie nada antes da resposta.
 
-1. Nenhuma candidata: **PARE** e informe que não há specs aprovadas sem plano atualizado.
-2. Mais de uma: **PARE** e pergunte qual planejar, com o template `question`, com uma opção por candidata (ID e título). Aceite também resposta livre. Não crie nada antes da resposta.
+Spec citada recusada: **PARE** e informe o status atual; `draft` ou `refined` precisam ser refinadas e aprovadas antes. Com plano atualizado, informe que ele já existe, com o caminho, sem alterá-lo nem iniciar ajuste ([plan-tasks-02]).
 
-Spec citada com outro status: **PARE** e informe o status atual. `draft` ou `refined` precisam ser refinadas e aprovadas antes; `planned` já tem tarefas: crie o plano de extensão (passo 3) quando o pedido é acrescentar tarefas ou a reaprovação indicou `vostok plan extend`.
-
-Spec citada com plano atualizado: **PARE** e informe que o plano já existe, com o caminho, sem alterá-lo. Não inicie um ajuste ([plan-tasks-02]).
+Spec `planned` já tem tarefas: crie o plano de extensão (passo 3) quando o pedido é acrescentar tarefas ou a reaprovação indicou `vostok plan extend`.
 
 Spec com `parent` no front-matter: antes de criar o plano, execute `vostok project status <PRJ_ID>` e leia `vostok/work/projects/<PRJ_ID>/projeto.md` e `correlacao.md`. Os contratos que a spec produz para as specs irmãs entram nas tarefas, e nenhuma tarefa depende de tarefa de outra spec.
 
@@ -159,14 +152,14 @@ Com a saída `Revisão desligada para plan.`, siga para o passo 8 e diga na resp
 
 Senão, dispare o subagente `vostok-revisor` com a mensagem "Rode `vostok review brief plan <SPEC_ID>` e siga o que ele imprime.", sem a conversa. Sem subagentes na ferramenta, faça a revisão na própria sessão, pelo roteiro impresso, e avise na resposta que ela não foi feita sem contexto.
 
-Com a tabela de achados do revisor:
+Antes de aplicar qualquer correção, grave a resposta dele, inclusive `Nenhum achado.`, com `vostok review record plan <SPEC_ID>` na entrada padrão (`<<'EOF'`). Com a tabela de achados:
 
 1. Descarte o achado que não causaria retrabalho, como estilo ou preferência, sem registrar.
 2. Aplique no plano as correções com "Muda o escopo" igual a `não`, sem editar o front-matter, a seção "Perfis de execução" nem o "Histórico de ajustes" (regra plan-tasks-05).
-3. Valide com `vostok plan adjust validate <SPEC_ID>` e registre com `vostok plan adjust record <SPEC_ID> "<resumo>" --revisor`, que recalcula os perfis e as ondas. A correção que deixa o plano inválido e não se acerta pela mensagem da validação é desfeita e vai para o usuário.
+3. Registre com `vostok plan adjust record <SPEC_ID> "<resumo>" --revisor`, que valida antes de gravar e recalcula os perfis e as ondas. A correção recusada que não se acerta pela mensagem é desfeita e vai para o usuário.
 4. Num achado com uma parte que muda o escopo e outra que não, aplique só a segunda.
 5. As correções com `sim` não são aplicadas: vão para o usuário numa única pergunta, com o template `question`. Sob o aval, o achado que muda o escopo segue o item 6 da seção [Sob o aval](#sob-o-aval).
-6. Se aplicou alguma correção, rode `vostok review brief plan <SPEC_ID> --rodada <N+1>`, com N a rodada que terminou (o roteiro mostra `- Rodada: N de M`). Com o roteiro, dispare o revisor de novo, com a mesma mensagem e a opção `--rodada`, e repita os itens 1 a 6. Com `Limite de M rodada(s) de revisão para plan atingido.`, não há nova rodada: o que a última rodada apontou e não foi aplicado vai para o usuário na resposta. Com `Nenhum achado.`, a revisão termina.
+6. Se aplicou alguma correção, rode de novo `vostok review brief plan <SPEC_ID>`, que tira do registro o número da rodada. Com o roteiro, dispare o revisor de novo, com a mesma mensagem, grave a resposta e repita os itens 1 a 6. Com `Limite de M rodada(s) de revisão para plan atingido.`, o que a última rodada apontou e não foi aplicado vai para o usuário na resposta. Com `Nenhum achado.`, a revisão termina.
 
 ### 8. Responder ao usuário
 

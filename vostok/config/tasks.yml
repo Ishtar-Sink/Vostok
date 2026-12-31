@@ -325,3 +325,27 @@ detail_brief_window: 40          # linhas do intervalo de cada trecho
 quick_id:
   prefix: QT
   digits: 3
+
+# Fluxo enxuto da tarefa (SPEC-130), usado pelas tarefas com `flow: 2`.
+# Linhas de um bloco de código no roteiro (execucao.md) antes de a validação recusar; 0 desliga.
+detail_code_max_lines: 15
+
+# Caracteres do entrega.md, o texto escrito no fim da tarefa.
+delivery_max_chars: 2000
+
+# Textos que marcam, na saída de um comando, o teste que passou, o que falhou e o que foi pulado.
+test_pass_marks:
+  - "... ok"
+  - "✓"
+  - PASSED
+
+test_fail_marks:
+  - "... FAILED"
+  - "✗"
+  - "×"
+  - FAILED
+
+test_skip_marks:
+  - "... ignored"
+  - "↓"
+  - SKIPPED

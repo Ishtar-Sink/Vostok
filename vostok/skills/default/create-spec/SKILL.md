@@ -40,8 +40,7 @@ Copie e marque o progresso:
 - [ ] 4. Escolher o título
 - [ ] 5. Criar o rascunho
 - [ ] 6. Preencher o rascunho
-- [ ] 7. Conferir o rascunho
-- [ ] 8. Responder ao usuário
+- [ ] 7. Responder ao usuário
 ```
 
 ## Passos
@@ -99,17 +98,7 @@ Abra o arquivo e, em cada seção com informação reunida no passo 2, troque s�
 
 Seções sem informação ficam como estão ([create-spec-05]); o front-matter não muda ([create-spec-04]).
 
-### 7. Conferir o rascunho
-
-Execute:
-
-```bash
-vostok spec list draft
-```
-
-Confira que o ID aparece com o status `draft`.
-
-### 8. Responder ao usuário
+### 7. Responder ao usuário
 
 Use o template `completion`.
 

@@ -3,9 +3,9 @@ name: finalize-spec
 description: "Finaliza uma especificação (spec) implementada, com status implemented e todas as tarefas done, só a pedido do usuário: lê as fontes (spec, tarefas, evidências, memória, commits e código), sintetiza o conteúdo dos documentos executivo, técnico e de evidências, gera os três HTML, arquiva a spec com as tarefas e publica o executivo e o técnico em docs/specs/. Use quando o usuário pedir para finalizar, fechar, encerrar ou arquivar uma spec implementada, ou gerar os documentos finais de uma spec. Também finaliza a tarefa avulsa QT-NNN concluída."
 allowed-tools: Read Edit Glob Grep Bash(vostok *)
 metadata:
-  version: "1.2.0"
+  version: "1.3.0"
   author: "Victor Batalha"
-  scripts: "vostok context load, vostok finalize sources, vostok finalize create, vostok finalize validate, vostok finalize build, vostok finalize archive, vostok commit check"
+  scripts: "vostok context load, vostok spec candidates, vostok spec next, vostok spec list, vostok finalize sources, vostok finalize create, vostok finalize validate, vostok finalize build, vostok finalize archive, vostok commit check, vostok task oracle list"
   templates: "templates/finalize/content.md templates/responses/question.md templates/responses/blocker.md templates/responses/completion.md"
 ---
 
@@ -16,7 +16,7 @@ Fecha o ciclo de uma spec implementada: três documentos sintetizados em HTML, a
 ## Termos
 
 - **Spec finalizável:** spec com status `implemented` e todas as tarefas `done`. A tarefa avulsa `QT-NNN` é finalizável com status `done`.
-- **Fontes:** o que o `vostok finalize sources` imprime (spec, registro e histórico de cada tarefa, evidências, caminhos alterados, memória e commits do período, e, nas tarefas em pasta, o `executivo.md` e o `tecnico.md` de cada uma) mais o bloco "Métricas" (ciclo, retrabalho, critérios, evidências, volume e situação), calculado pela CLI, e o código dos caminhos alterados. O executivo e o técnico das tarefas são a base da síntese; o `tecnico.html` já inclui o técnico de cada tarefa.
+- **Fontes:** o que o `vostok finalize sources` imprime (spec, registro e histórico de cada tarefa, evidências, caminhos alterados, memória e commits do período, e, nas tarefas em pasta, o `executivo.md` e o `tecnico.md` de cada uma) mais o bloco "Métricas" (ciclo, retrabalho, critérios, evidências, volume e situação), calculado pela CLI, e o código dos caminhos alterados. A tarefa com `flow: 2` no `estado.yml` entra também pelo `entrega.md` e pelas `Decisões` do `execucao.md`. Esses textos das tarefas são a base da síntese.
 - **Conteúdo:** o arquivo `<paths.finalize>/<SPEC_ID>/content.md`, criado a partir de `templates/finalize/content.md` e escrito pelo agente. É a única entrada de texto dos documentos.
 - **Finalização leve:** o `vostok finalize create` monta o conteúdo sozinho e imprime a linha `Finalização leve: ...`; o `content.md` começa por `<!-- Finalização leve:`.
 - **Documentos:** `executivo.html`, `tecnico.html` e `evidencias.html`, gerados pelo `vostok finalize build` a partir do conteúdo, da spec e das tarefas.
@@ -30,9 +30,9 @@ Fecha o ciclo de uma spec implementada: três documentos sintetizados em HTML, a
 [finalize-spec-04]: O técnico é a transferência de conhecimento de quem vai manter: o quê, por quê e como, mais operação e diagnóstico, mapa do código e limites e dívidas, de 1.000 a 2.000 palavras, e "Referências" com o motivo de cada item.
 [finalize-spec-05]: Não edite a spec, as tarefas nem as evidências. Só o conteúdo é escrito à mão; os documentos e o arquivo são gerados pelos comandos.
 [finalize-spec-06]: Não invente números. Um número em "Em números" ou em "Valor e impacto" só entra se vier das fontes (contado ou medido); sem nenhum, escreva "Não se aplica." em "Em números". O "Indicador de valor" também só usa números das fontes ou das métricas.
-[finalize-spec-07]: No máximo 2 rodadas de correção do `vostok finalize validate` ([agent/anti-loop-02]). Na terceira falha, **PARE** com o template `blocker`.
+[finalize-spec-07]: O `vostok finalize validate` conta as falhas seguidas ([agent/anti-loop-02]): com a linha `Parar:` na recusa, **PARE** com o template `blocker`.
 [finalize-spec-08]: Não faça commit nem stage ([agent/boundaries-01], [agent/boundaries-02]).
-[finalize-spec-09]: A skill é executada no Coordenador, uma spec por vez, sem disparar subagente: ele já tem as fontes no contexto, e um subagente recomeçaria a leitura do zero.
+[finalize-spec-09]: A skill é executada no Coordenador, uma spec por vez, sem disparar subagente: ele já tem as fontes no contexto.
 [finalize-spec-10]: Escreva em prosa por padrão: cada seção abre pela conclusão, e cada parágrafo, de 2 a 5 frases, trata de uma ideia. Lista só para passos em ordem ou para itens curtos e paralelos (até 7, de no máximo duas linhas); tabela para comparar, para números e para os mapas. Nenhum número sem a frase que o explica; cada decisão com o contexto, a alternativa descartada e a consequência. Os tamanhos são faixas de referência, não limites.
 [finalize-spec-11]: Antes de arquivar, confira cada critério de aceite da spec (`CA-NN`) contra as evidências, as tarefas e o código, e registre o resultado de cada um no "Mapa de cobertura" do documento de evidências: "atendido", com a evidência que o sustenta, ou "não atendido", com o motivo. Não marque `[x]` na spec ([finalize-spec-05]).
 [finalize-spec-12]: Na finalização leve não há síntese: depois do `vostok finalize create`, não execute o `vostok finalize sources`, não leia as fontes nem edite o conteúdo, e vá direto para o `validate`, o `build` e o `archive`. As regras [finalize-spec-02] a [finalize-spec-04], [finalize-spec-06], [finalize-spec-10] e [finalize-spec-11] valem só para a síntese.
@@ -69,11 +69,13 @@ vostok context load --skill finalize-spec
 
 ### 2. Identificar a spec
 
-As specs ficam em `vostok/work/specs/refined/`. Use a spec citada pelo usuário. Sem citação, leia o front-matter das refinadas e liste as com status `implemented`:
+Execute `vostok spec candidates finalize-spec`, com o ID no fim quando o usuário cita a spec. A saída 4 não é erro.
 
-- Uma só: use essa.
-- Mais de uma: **PARE** e pergunte qual, com o template `question` (FA-02).
-- Nenhuma: informe as specs e o status de cada uma, e encerre.
+- Saída 0: use a spec indicada.
+- Mais de um candidato: **PARE** e pergunte qual, com o template `question` (FA-02).
+- Nenhum ou spec recusada: informe as specs e o status de cada uma (`vostok spec list`), e encerre.
+
+Numa finalização já começada, `vostok spec next <SPEC_ID>` diz de qual passo seguir; as saídas 3 e 4 não são erro.
 
 Tarefa avulsa citada (`QT-NNN`): confira `status: done` em `vostok/work/tasks/QT-NNN/estado.yml`; com outro status, informe e encerre.
 
@@ -99,6 +101,8 @@ Só sem a finalização leve. Execute:
 vostok finalize sources <SPEC_ID>
 ```
 
+Na tarefa com `flow: 2` no `estado.yml`, leia o `executivo.md`, o `tecnico.md`, o `entrega.md` e as `Decisões` do `execucao.md`; nas demais, o `executivo.md` e o `tecnico.md`.
+
 Leia a saída inteira, a spec, as evidências citadas, o código dos caminhos alterados e, quando existir, `work/decisoes/<SPEC_ID>.md`: o documento técnico leva as decisões com a fonte, montadas pelo `vostok finalize` a partir do arquivo de decisões. Anote, para a síntese: o problema e o resultado; as entregas e o valor de cada uma; o que mudou para quem usa; os números que as fontes comprovam; as decisões, os aprendizados (memória do período, ajustes, bloqueios e retomadas) e os riscos.
 
 Substitua cada variável `#{...}` seguindo os comentários do arquivo, que trazem o propósito, o formato e o tamanho de cada seção, e as regras [finalize-spec-02] a [finalize-spec-06] e [finalize-spec-10]:
@@ -117,7 +121,7 @@ Execute:
 vostok finalize validate <SPEC_ID>
 ```
 
-Corrija no conteúdo cada problema listado e valide de novo, respeitando [finalize-spec-07]. O comando confere no mapa só os RF e RNF; confira você que há uma linha por critério de aceite da spec antes de seguir. Um critério de aceite não atendido não se corrige no conteúdo: registre-o como "não atendido" e cite-o na resposta. Uma evidência ausente não se corrige no conteúdo: **PARE** e responda com o template `blocker`, citando a evidência e a tarefa.
+Corrija no conteúdo cada problema listado e valide de novo, respeitando [finalize-spec-07]. O comando confere no mapa os RF, os RNF e o resultado de cada critério de aceite. Um critério de aceite não atendido não se corrige no conteúdo: registre-o como "não atendido" e cite-o na resposta. Uma evidência ausente não se corrige no conteúdo: **PARE** e responda com o template `blocker`, citando a evidência e a tarefa.
 
 Na finalização leve, o conteúdo não é editado: problema apontado pelo validate vira `blocker`, com a mensagem do comando.
 
@@ -129,17 +133,11 @@ Execute:
 vostok finalize build <SPEC_ID>
 ```
 
-Confira os três documentos listados pelo comando:
-
-- `executivo.html`: o resumo e os números na faixa do topo; o objetivo antes das entregas; cada número explicado; nenhum caminho, comando ou nome de função ([finalize-spec-03]).
-- `tecnico.html`: contexto, como funciona e decisões antes da referência; operação e diagnóstico e mapa do código prontos para quem dá sustentação; requisitos, arquivos, diffs e commits.
-- `evidencias.html`: o mapa de cobertura primeiro, com uma linha por critério de aceite e o resultado da conferência, e uma peça por evidência, com "Prova", "Como chegar" e "Como ler".
-
-Se algo estiver errado, corrija o conteúdo e repita os passos 5 e 6.
-
-Na finalização leve, confira só que os três documentos foram listados.
+O comando confere os três documentos e descarta os incompletos, listando o que faltou: corrija o conteúdo e repita os passos 5 e 6; se o `build` recusar de novo, **PARE** com o template `blocker`. Não releia os documentos; na finalização leve, a recusa vira `blocker`.
 
 ### 7. Arquivar
+
+Antes, rode `vostok task oracle list <SPEC_ID>`: com itens, diga quantos prints o usuário não olhou.
 
 Execute:
 

@@ -121,7 +121,7 @@ Execute:
 vostok finalize validate <SPEC_ID>
 ```
 
-Corrija no conteúdo cada problema listado e valide de novo, respeitando [finalize-spec-07]. O comando confere no mapa os RF, os RNF e o resultado de cada critério de aceite. Um critério de aceite não atendido não se corrige no conteúdo: registre-o como "não atendido" e cite-o na resposta. Uma evidência ausente não se corrige no conteúdo: **PARE** e responda com o template `blocker`, citando a evidência e a tarefa.
+Corrija no conteúdo cada problema listado e valide de novo, respeitando [finalize-spec-07]. O comando confere no mapa os RF, os RNF e o resultado de cada critério de aceite. Um critério de aceite não atendido não se corrige no conteúdo: registre-o como "não atendido" e cite-o na resposta. Evidência ausente ou caso manual sem resultado não se corrige no conteúdo: **PARE** e use o template `blocker`, citando a evidência e a tarefa.
 
 Na finalização leve, o conteúdo não é editado: problema apontado pelo validate vira `blocker`, com a mensagem do comando.
 

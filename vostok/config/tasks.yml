@@ -162,6 +162,9 @@ evidence_optional_fields:
   - Deve
   - Falha se
   - Bordas
+  - Preparar
+  - Passos
+  - Antes
 
 # Persistência das evidências no projeto (`vostok task persist`). Com `persist_dir` vazio, ela fica
 # desligada e a conclusão funciona como antes. O caminho parte da raiz do projeto, com <SPEC> e <TASK>
@@ -349,3 +352,6 @@ test_skip_marks:
   - "... ignored"
   - "↓"
   - SKIPPED
+
+# Tamanho máximo, em MB, de cada anexo de um caso manual.
+evidence_attachment_max_mb: 50

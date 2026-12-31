@@ -1,9 +1,11 @@
 //! Histórias de uma spec: o nível entre a spec e as tarefas e os limites que decidem quando o plano as
 //! traz (SPEC-115).
 
+pub(crate) mod extension;
 pub mod level;
 pub(crate) mod plan_map;
 pub mod propose;
+pub(crate) mod store;
 pub(crate) mod validate;
 pub(crate) mod waves;
 

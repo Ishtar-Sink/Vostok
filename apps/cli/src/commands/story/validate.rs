@@ -11,7 +11,7 @@ use crate::commands::task::read;
 use crate::support::{frontmatter_lines, markdown_section};
 
 use super::plan_map::{Criterion, Story};
-use super::{limits, plan_map, waves};
+use super::{extension, limits, plan_map, waves};
 
 /// Avisos que não recusam o plano: limite inválido na configuração e história acima do tamanho sugerido.
 pub(crate) fn print_warnings(workspace: &Workspace, plan: &Path) -> Result<()> {
@@ -19,7 +19,12 @@ pub(crate) fn print_warnings(workspace: &Workspace, plan: &Path) -> Result<()> {
     for warning in &limits.warnings {
         println!("Aviso: {warning}");
     }
-    for story in plan_map::rows(&read(plan)?).unwrap_or_default() {
+    let plan = read(plan)?;
+    let mut stories = plan_map::rows(&plan).unwrap_or_default();
+    if workspace.extension_of(&plan)?.is_some() {
+        stories = extension::whole_stories(workspace, &plan, stories)?;
+    }
+    for story in stories {
         let count = story.tasks.len();
         if count > limits.max_tasks as usize {
             println!(
@@ -33,13 +38,16 @@ pub(crate) fn print_warnings(workspace: &Workspace, plan: &Path) -> Result<()> {
 
 const TASKS_HEADING: &str = "Tarefas";
 const PROFILE_COLUMN: &str = "Perfil";
-const SPEC_KEY: &str = "spec:";
+pub(super) const SPEC_KEY: &str = "spec";
 const EMPTY: &str = "-";
 /// Caso de teste, pergunta do estudo e conclusão da análise.
 const TEST_PREFIXES: [&str; 3] = ["CT-", "PQ-", "S-"];
 
 /// Problemas do mapa no `plan validate`.
 pub(crate) fn errors(workspace: &Workspace, plan: &str, spec: &Path) -> Result<Vec<String>> {
+    if workspace.extension_of(plan)?.is_some() {
+        return extension::errors(workspace, plan, spec);
+    }
     let Some(stories) = plan_map::rows(plan) else {
         return Ok(missing(workspace, plan)?.into_iter().collect());
     };
@@ -69,8 +77,8 @@ fn missing(workspace: &Workspace, plan: &str) -> Result<Option<String>> {
     if threshold == 0 || count <= threshold as usize || !has_profiles(plan) {
         return Ok(None);
     }
-    let spec_id = spec_id_of(plan);
-    if has_tasks(workspace, &spec_id)? || workspace.extension_of(plan)?.is_some() {
+    let spec_id = front_value(plan, SPEC_KEY);
+    if has_tasks(workspace, &spec_id)? {
         return Ok(None);
     }
     Ok(Some(format!(
@@ -91,13 +99,15 @@ fn has_profiles(plan: &str) -> bool {
     header.is_some_and(|line| line.split('|').any(|cell| cell.trim() == PROFILE_COLUMN))
 }
 
-fn spec_id_of(plan: &str) -> String {
+/// Valor de uma chave do cabeçalho do plano, vazio sem ela.
+pub(super) fn front_value(plan: &str, key: &str) -> String {
     let lines = frontmatter_lines(plan).unwrap_or_default();
-    let value = lines.iter().find_map(|line| line.strip_prefix(SPEC_KEY));
+    let start = format!("{key}:");
+    let value = lines.iter().find_map(|line| line.strip_prefix(&start));
     value.unwrap_or_default().trim().to_string()
 }
 
-fn stale_depends(plan: &str, stories: &[Story]) -> Vec<String> {
+pub(super) fn stale_depends(plan: &str, stories: &[Story]) -> Vec<String> {
     let column = plan_map::depends_column(stories, &waves::depends_of(plan));
     stories
         .iter()
@@ -112,7 +122,7 @@ fn stale_depends(plan: &str, stories: &[Story]) -> Vec<String> {
         .collect()
 }
 
-fn is_blank(text: &str) -> bool {
+pub(super) fn is_blank(text: &str) -> bool {
     text.is_empty() || text == EMPTY
 }
 
@@ -125,7 +135,7 @@ fn holding<'a>(stories: &'a [Story], task: &str) -> Vec<&'a str> {
 }
 
 /// Cada tarefa do plano em uma história, e só em uma.
-fn task_errors(stories: &[Story], tasks: &[PlanTask]) -> Vec<String> {
+pub(super) fn task_errors(stories: &[Story], tasks: &[PlanTask]) -> Vec<String> {
     let mut errors = Vec::new();
     for task in tasks {
         let found = holding(stories, &task.id);
@@ -148,21 +158,22 @@ fn task_errors(stories: &[Story], tasks: &[PlanTask]) -> Vec<String> {
     errors
 }
 
+pub(super) fn out_of_sequence(position: usize, id: &str, expected: &str) -> String {
+    format!(
+        "IDs das histórias fora de sequência: a linha {position} tem \"{id}\" (esperado {expected})"
+    )
+}
+
 fn sequence_errors(stories: &[Story]) -> Vec<String> {
     (1..)
         .zip(stories)
         .map(|(position, story)| (position, plan_map::story_id(position), story))
         .filter(|(_, expected, story)| story.id != *expected)
-        .map(|(position, expected, story)| {
-            format!(
-                "IDs das histórias fora de sequência: a linha {position} tem \"{}\" (esperado {expected})",
-                story.id
-            )
-        })
+        .map(|(position, expected, story)| out_of_sequence(position, &story.id, &expected))
         .collect()
 }
 
-fn blank_errors(stories: &[Story]) -> Vec<String> {
+pub(super) fn blank_errors(stories: &[Story]) -> Vec<String> {
     let mut errors = Vec::new();
     for story in stories {
         for (name, text) in [("título", &story.title), ("valor", &story.value)] {
@@ -174,12 +185,16 @@ fn blank_errors(stories: &[Story]) -> Vec<String> {
     errors
 }
 
-fn incomplete_stories(stories: &[Story], criteria: &[Criterion]) -> Vec<String> {
-    let is_complete = |criterion: &&Criterion| {
-        let texts = [&criterion.given, &criterion.when, &criterion.then];
-        !criterion.tests.is_empty() && texts.iter().all(|text| !is_blank(text))
-    };
-    let complete: Vec<&Criterion> = criteria.iter().filter(is_complete).collect();
+pub(super) fn is_complete(criterion: &Criterion) -> bool {
+    let texts = [&criterion.given, &criterion.when, &criterion.then];
+    !criterion.tests.is_empty() && texts.iter().all(|text| !is_blank(text))
+}
+
+pub(super) fn incomplete_stories(stories: &[Story], criteria: &[Criterion]) -> Vec<String> {
+    let complete: Vec<&Criterion> = criteria
+        .iter()
+        .filter(|criterion| is_complete(criterion))
+        .collect();
     stories
         .iter()
         .filter(|story| !complete.iter().any(|criterion| criterion.story == story.id))
@@ -194,7 +209,7 @@ fn incomplete_stories(stories: &[Story], criteria: &[Criterion]) -> Vec<String> 
 }
 
 /// O teste citado precisa existir na spec e ser coberto por uma tarefa da mesma história.
-fn test_errors(
+pub(super) fn test_errors(
     criterion: &Criterion,
     stories: &[Story],
     tasks: &[PlanTask],
@@ -230,7 +245,7 @@ fn test_errors(
 }
 
 /// Uma história nunca espera outra que vem depois dela no mapa.
-fn later_waits(stories: &[Story], tasks: &[PlanTask]) -> Vec<String> {
+pub(super) fn later_waits(stories: &[Story], tasks: &[PlanTask]) -> Vec<String> {
     let place = |task: &str| {
         let mut stories = stories.iter();
         stories.position(|story| story.tasks.iter().any(|id| id == task))

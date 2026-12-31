@@ -1,4 +1,4 @@
-//! Grafo do plano de tarefas: dependências, ondas, arquivos em comum, IDs sem tarefa e ciclos
+//! Grafo do plano de tarefas: histórias, dependências, ondas, arquivos em comum, IDs sem tarefa e ciclos
 //! (SPEC-113, RF-12). Só leitura.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
@@ -13,9 +13,11 @@ use crate::commands::guide::{joined_or_dash, QUERY_DONE};
 use crate::commands::plan::{
     id_list, plan_tasks, plan_waves, task_components, PlanTask, Workspace,
 };
+use crate::commands::story::plan_map::{self, Story};
 use crate::harness::Harness;
 
 struct Graph {
+    stories: Vec<Story>,
     tasks: Vec<PlanTask>,
     waves: BTreeMap<String, usize>,
     shared: Vec<(usize, String, Vec<String>)>,
@@ -28,8 +30,11 @@ pub(crate) fn report(harness: &Harness, spec_id: &str) -> Result<Report> {
     let missing = Workspace::missing_plan_for_planning(spec_id);
     let plan = fs::read_to_string(workspace.existing_plan(spec_id, missing)?)?;
     let graph = Graph::of(&workspace, &plan, &workspace.find_spec(spec_id)?)?;
-    let report = Report::new(QUERY_DONE)
-        .field("tarefas", graph.tasks_json())
+    let mut report = Report::new(QUERY_DONE).field("tarefas", graph.tasks_json());
+    if !graph.stories.is_empty() {
+        report = report.field("historias", graph.stories_json());
+    }
+    let report = report
         .field("arquivos_em_comum", graph.shared_json())
         .field("sem_cobertura", graph.uncovered.clone())
         .field("ciclos", graph.cycles.clone());
@@ -53,6 +58,7 @@ impl Graph {
             .map(|task| (task.id.clone(), id_list(&task.depends)))
             .collect();
         Ok(Self {
+            stories: plan_map::rows(plan).unwrap_or_default(),
             shared: shared_files(&waves, &task_components(plan)),
             uncovered: required
                 .into_iter()
@@ -68,16 +74,61 @@ impl Graph {
         self.tasks
             .iter()
             .map(|task| {
-                json!({
+                let mut entry = json!({
                     "id": task.id,
                     "titulo": task.title,
                     "depende_de": id_list(&task.depends),
                     "fecha_depois_de": id_list(&task.closes),
                     "onda": self.waves.get(&task.id),
                     "cobre": id_list(&task.covers),
+                });
+                if let Some(story) = self.story_of(&task.id) {
+                    entry["historia"] = json!(story);
+                }
+                entry
+            })
+            .collect()
+    }
+
+    fn story_of(&self, task: &str) -> Option<&str> {
+        let holds = |story: &&Story| story.tasks.iter().any(|id| id == task);
+        self.stories
+            .iter()
+            .find(holds)
+            .map(|story| story.id.as_str())
+    }
+
+    fn stories_json(&self) -> Vec<Value> {
+        self.stories
+            .iter()
+            .map(|story| {
+                json!({
+                    "id": story.id,
+                    "titulo": story.title,
+                    "tarefas": story.tasks,
+                    "depende_de": id_list(&story.depends),
                 })
             })
             .collect()
+    }
+
+    /// A lista das histórias; sem elas, nenhuma linha.
+    fn story_lines(&self) -> Vec<String> {
+        if self.stories.is_empty() {
+            return Vec::new();
+        }
+        let line = |story: &Story| {
+            format!(
+                "- {}: {}; tarefas {}; depende de {}",
+                story.id,
+                story.title,
+                joined_or_dash(&story.tasks),
+                story.depends
+            )
+        };
+        let mut lines = vec!["Histórias:".to_string()];
+        lines.extend(self.stories.iter().map(line));
+        lines
     }
 
     fn shared_json(&self) -> Vec<Value> {
@@ -90,6 +141,7 @@ impl Graph {
     fn lines(&self, spec_id: &str) -> Vec<String> {
         let mut lines = vec![format!("Grafo do plano de {spec_id}:")];
         lines.extend(self.tasks.iter().map(|task| self.task_line(task)));
+        lines.extend(self.story_lines());
         lines.push("Arquivos em comum por onda:".to_string());
         lines.extend(items_or_none(self.shared.iter().map(
             |(wave, path, tasks)| format!("- onda {wave}: `{path}` ({})", tasks.join(", ")),
@@ -106,8 +158,10 @@ impl Graph {
 
     fn task_line(&self, task: &PlanTask) -> String {
         let wave = self.waves.get(&task.id);
+        let story = self.story_of(&task.id);
+        let story = story.map_or(String::new(), |id| format!("; história {id}"));
         format!(
-            "- {} (onda {}): {}; depende de {}; fecha depois de {}; cobre {}",
+            "- {} (onda {}): {}; depende de {}; fecha depois de {}; cobre {}{story}",
             task.id,
             wave.map_or("-".to_string(), usize::to_string),
             task.title,

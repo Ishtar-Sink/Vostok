@@ -14,7 +14,7 @@ use super::evidence_fields::title_of;
 use super::evidence_tests;
 use super::guide::{self, plan_graph::shared_files, PlanGuideCommand};
 use super::loops::{self, counter_key, Counters, Observation, Scope, Signal, Target};
-use super::plan_shown::{print_plan_version, require_plan_version, ApproveCommand};
+use super::plan_shown::{print_plan_version, ApproveCommand};
 use super::story;
 use super::task::{
     before_section, created_of, dashdash_commands, dashdash_warning, delivery_errors,
@@ -27,14 +27,16 @@ use super::task::{
 use super::task::{depends_errors, work_dir_of};
 use super::task_detail::{is_placeholder_body, lean, placeholder_variables, waiting_detail};
 use super::task_documents;
-use super::task_flow::{self, Facts};
+use super::task_flow::Facts;
 use super::task_later::ExtendReason;
 use crate::harness::Harness;
 use crate::support::{
     config_get, config_list, frontmatter_get, frontmatter_lines, is_indented, markdown_cell,
     markdown_section, markdown_subsection, markdown_table_rows, render, sha256_hex,
-    template_leftovers, yaml_escape,
+    template_leftovers,
 };
+
+mod create;
 
 #[derive(Debug, Subcommand)]
 pub enum PlanCommand {
@@ -163,9 +165,15 @@ fn run_adjust(workspace: &Workspace, command: AdjustCommand) -> Result<()> {
 
 fn run_approve(workspace: &Workspace, command: ApproveCommand) -> Result<()> {
     match command {
-        ApproveCommand::CreateTasks { spec_id, version } => {
-            workspace.create_tasks(require(&spec_id, APPROVE_USAGE)?, version.as_deref())
-        }
+        ApproveCommand::CreateTasks {
+            spec_id,
+            version,
+            no_stories,
+        } => workspace.create_tasks(
+            require(&spec_id, APPROVE_USAGE)?,
+            version.as_deref(),
+            no_stories,
+        ),
         ApproveCommand::Validate { spec_id } => {
             workspace.approve_validate(require(&spec_id, APPROVE_USAGE)?)
         }
@@ -196,7 +204,7 @@ fn task_count(count: usize) -> String {
 
 /// Tarefa já criada da spec, lida para o plano de extensão.
 pub(crate) struct ExistingTask {
-    id: String,
+    pub(crate) id: String,
     pub(crate) covers: Vec<String>,
     wave: usize,
 }
@@ -923,6 +931,7 @@ impl Workspace {
             "cover_ids",
             &format!("[{}]", cover_ids.join(", ")),
         )?;
+        content = story::extension::stamp(self, spec_id, content)?;
         self.write_new_plan(&plan, &content)?;
         println!(
             "Plano de extensão de {spec_id} criado: cobre {}; próxima tarefa: {first_task}; primeira onda: {first_wave}.",
@@ -1162,103 +1171,6 @@ impl Workspace {
         }
         blockers.extend(self.plan_errors(&read(plan)?, spec)?);
         Ok(blockers)
-    }
-
-    fn create_tasks(&self, spec_id: &str, version: Option<&str>) -> Result<()> {
-        let plan = self.plan_to_approve(spec_id)?;
-        let spec = self.find_spec(spec_id)?;
-        let blockers = self.plan_blockers(spec_id, &plan, &spec)?;
-        if !blockers.is_empty() {
-            return Err(problems_message(
-                format!("o plano de {spec_id} não pode ser aprovado; nada foi alterado:"),
-                &blockers,
-            ));
-        }
-        let target = self.tasks_dir(spec_id)?;
-        let plan_content = read(&plan)?;
-        if self.extension_of(&plan_content)?.is_some() {
-            for task in plan_tasks(&plan_content, &self.profile_legacy()) {
-                let folder = target.join(&task.id);
-                let single = target.join(format!("{}.md", task.id));
-                if let Some(found) = [folder, single].into_iter().find(|path| path.exists()) {
-                    bail!(
-                        "a pasta da tarefa {} já existe: {}",
-                        task.id,
-                        found.display()
-                    );
-                }
-            }
-        } else if target.exists() {
-            bail!(
-                "a pasta de tarefas de {spec_id} já existe: {}",
-                target.display()
-            );
-        }
-        require_plan_version(spec_id, &plan_content, version)?;
-        let pending = self.task_setting("status.pending")?;
-        let file_templates = self.folder_templates()?;
-
-        // As tarefas são montadas em memória e gravadas juntas: ou todas existem, ou nenhuma.
-        let mut files = Vec::new();
-        let plan_waves = plan_waves(&plan_content);
-        for task in plan_tasks(&plan_content, &self.profile_legacy()) {
-            let depends = as_list(&task.depends);
-            let blocked_by = if depends.is_empty() {
-                "-".to_string()
-            } else {
-                depends.clone()
-            };
-            let values = HashMap::from([
-                ("TASK_ID", task.id.clone()),
-                ("SPEC_ID", spec_id.to_string()),
-                ("TASK_TITLE", task.title.clone()),
-                ("TASK_TITLE_YAML", yaml_escape(&task.title)),
-                ("TASK_DESCRIPTION_YAML", yaml_escape(&task.description)),
-                ("TASK_EFFORT", task.effort.clone()),
-                ("TASK_PROFILE", task.profile.clone()),
-                (
-                    "TASK_HIGH_RISK",
-                    task_flow::risk_value(&plan_content, &task.id),
-                ),
-                ("TASK_PERSONA", task.persona.clone()),
-                (
-                    "TASK_WAVE",
-                    plan_waves.get(&task.id).copied().unwrap_or(1).to_string(),
-                ),
-                ("TASK_DEPENDS", depends),
-                ("TASK_CLOSES_AFTER", as_list(&task.closes)),
-                ("TASK_COVERS", as_list(&task.covers)),
-                ("TASK_TYPE", task.kind.clone()),
-                ("TASK_STATUS", pending.clone()),
-                ("TASK_BLOCKED_BY", blocked_by),
-            ]);
-            for (name, file_template) in &file_templates {
-                files.push((
-                    format!("{}/{name}", task.id),
-                    render_lines(file_template, &values),
-                ));
-            }
-        }
-        for (name, content) in &files {
-            let path = target.join(name);
-            fs::create_dir_all(path.parent().unwrap_or(&target))
-                .with_context(|| format!("não foi possível criar {}", target.display()))?;
-            write(&path, content)?;
-        }
-        let field = self.spec_setting("content_hash_field")?;
-        let ids: BTreeSet<&str> = files
-            .iter()
-            .filter_map(|(name, _)| name.split('/').next())
-            .collect();
-        for id in &ids {
-            crate::commands::oracle::store_new_task(&target.join(id), &field)?;
-        }
-        println!("Tarefas de {spec_id} criadas em {}:", target.display());
-        for id in ids {
-            println!("- {id}/");
-        }
-        print!("{}", self.count_create_tasks(spec_id));
-        Ok(())
     }
 
     /// Variáveis que faltam numa tarefa cujos erros vêm todos de variáveis `#{TASK_*}`; `None`

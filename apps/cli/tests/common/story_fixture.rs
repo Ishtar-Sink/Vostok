@@ -1,9 +1,14 @@
 //! Spec e plano de N tarefas com o mapa de histórias (SPEC-115).
 
-use super::detail_fixture::{spec_and_plan, write_file, FACTS_HEADER};
+use super::approval::approve_shown;
+use super::detail_fixture::{
+    extension_components, extension_facts, extension_plan, extension_row, score, spec_and_plan,
+    spec_with_status, write_file, FACTS_HEADER,
+};
 use super::Project;
 
 pub const PLAN: &str = "vostok/work/plans/SPEC-001.md";
+pub const STORIES_DIR: &str = "vostok/work/tasks/SPEC-001/historias";
 const MAP_START: &str = "## Histórias\n";
 const FACTS_START: &str = "## Fatos de esforço\n";
 
@@ -32,6 +37,22 @@ pub fn chain(count: usize) -> Vec<Task> {
         covers,
     };
     COVERS[..count].iter().map(task).collect()
+}
+
+/// Três histórias para as tarefas de `six_tasks`.
+pub const STORIES: [&str; 3] = [
+    "Exportar | Baixa a planilha | TASK-01, TASK-02",
+    "Agendar | Chega sozinha | TASK-03, TASK-04",
+    "Enviar | Vai por e-mail | TASK-05, TASK-06",
+];
+
+/// Seis tarefas em que a terceira história depende das duas primeiras.
+pub fn six_tasks() -> Vec<Task> {
+    let mut tasks = chain(6);
+    tasks[1].depends = "TASK-01";
+    tasks[4].depends = "TASK-02";
+    tasks[5].depends = "TASK-04";
+    tasks
 }
 
 fn numbered(count: usize, row: impl Fn(usize) -> String) -> String {
@@ -78,9 +99,16 @@ pub fn plan_text(project: &Project) -> String {
 
 /// Grava o mapa, no lugar do que houver. Cada história é `Título | Valor | Tarefas`.
 pub fn set_map(project: &Project, stories: &[&str], criteria: &[String]) {
-    let rows = numbered(stories.len(), |n| {
-        format!("| STO-{n:02} | {} | - |\n", stories[n - 1])
-    });
+    let rows: Vec<String> = (1..)
+        .zip(stories)
+        .map(|(n, story)| format!("STO-{n:02} | {story}"))
+        .collect();
+    set_rows(project, &rows, criteria);
+}
+
+/// Como `set_map`, com o ID em cada linha: `STO-NN | Título | Valor | Tarefas`.
+pub fn set_rows(project: &Project, rows: &[String], criteria: &[String]) {
+    let rows: String = rows.iter().map(|row| format!("| {row} | - |\n")).collect();
     let criteria: String = criteria.iter().map(|row| format!("| {row} |\n")).collect();
     let map = format!("{MAP_START}\nA ordem das linhas é a ordem de valor.\n\n| ID | Título | Valor | Tarefas | Depende de |\n|---|---|---|---|---|\n{rows}\n### Critérios das histórias\n\n| História | Dado | Quando | Então | Testes |\n|---|---|---|---|---|\n{criteria}\n");
     let text = plan_text(project);
@@ -91,6 +119,12 @@ pub fn set_map(project: &Project, stories: &[&str], criteria: &[String]) {
         PLAN,
         &format!("{}{map}{}", &text[..start], &text[facts..]),
     );
+}
+
+/// Conteúdo do arquivo da história, vazio se não existir.
+pub fn story_file(project: &Project, id: &str) -> String {
+    std::fs::read_to_string(project.root().join(STORIES_DIR).join(format!("{id}.yml")))
+        .unwrap_or_default()
 }
 
 /// Um critério completo por história, na ordem, com o teste de `tests`.
@@ -116,4 +150,71 @@ pub fn edit_plan(project: &Project, from: &str, to: &str) {
     let text = plan_text(project);
     assert_eq!(text.matches(from).count(), 1, "{from}\n{text}");
     write_file(project, PLAN, &text.replace(from, to));
+}
+
+/// Quatro tarefas criadas com duas histórias, a `STO-01` e a `STO-02`.
+pub fn created_with_stories() -> Project {
+    created(&[])
+}
+
+/// As mesmas tarefas de `created_with_stories`, criadas com `--no-stories`.
+pub fn created_without_stories() -> Project {
+    created(&["--no-stories"])
+}
+
+/// Aprova o plano mostrado e devolve a saída do comando.
+pub fn create_tasks(project: &Project, options: &[&str]) -> String {
+    let create = [&["plan", "approve", "create-tasks", "SPEC-001"], options].concat();
+    let result = approve_shown(project, &["plan", "validate", "SPEC-001"], &create).success();
+    String::from_utf8(result.get_output().stdout.clone()).unwrap()
+}
+
+fn created(options: &[&str]) -> Project {
+    let project = project(&chain(4));
+    let stories = [
+        "Exportar | Baixa | TASK-01, TASK-02",
+        "Agendar | Chega | TASK-03, TASK-04",
+    ];
+    set_map(&project, &stories, &valid_criteria(&["CT-01", "CT-03"]));
+    score(&project);
+    create_tasks(&project, options);
+    project
+}
+
+/// A spec planejada com `count` requisitos e sem plano aberto.
+pub fn replan(project: &Project, count: usize) {
+    let plan = project.root().join(PLAN);
+    if plan.exists() {
+        std::fs::remove_file(plan).unwrap();
+    }
+    spec_with_status(project, "planned", &spec_body(count), &[]);
+}
+
+/// Plano de extensão com a TASK-05, que depende da TASK-01, e a TASK-06.
+pub fn extend(project: &Project) {
+    replan(project, 6);
+    let rows = [
+        extension_row("TASK-05", "TASK-01", "RF-05, CT-05"),
+        extension_row("TASK-06", "-", "RF-06, CT-06"),
+    ]
+    .join("\n");
+    let ids = ["TASK-05", "TASK-06"];
+    extension_plan(
+        project,
+        &rows,
+        &extension_facts(&ids),
+        &extension_components(&ids),
+    );
+}
+
+pub fn write_story(project: &Project, id: &str, content: &str) {
+    write_file(project, &format!("{STORIES_DIR}/{id}.yml"), content);
+}
+
+/// Grava no arquivo da história uma decisão com o resultado.
+pub fn decide(project: &Project, id: &str, result: &str) {
+    let decision = format!("decisions:\n  - result: {result}\n    at: 2027-01-10T12:00:00Z\n    version: 4be1c09a\n    origin: chat\n    words: \"ok\"\n    tasks: []");
+    let content = story_file(project, id);
+    assert!(content.contains("decisions: []"), "{content}");
+    write_story(project, id, &content.replace("decisions: []", &decision));
 }

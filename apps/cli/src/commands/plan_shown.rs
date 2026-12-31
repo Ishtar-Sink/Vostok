@@ -16,6 +16,9 @@ pub enum ApproveCommand {
         /// Versão do plano impressa por `vostok plan validate`.
         #[arg(long)]
         version: Option<String>,
+        /// Cria as tarefas sem histórias, com as ondas calculadas só pelas dependências.
+        #[arg(long)]
+        no_stories: bool,
     },
     /// Valida as tarefas criadas.
     Validate { spec_id: String },

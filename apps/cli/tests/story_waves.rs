@@ -4,27 +4,14 @@ mod common;
 
 use common::detail_fixture::{create_current_tasks, run, score, spec_and_plan, task_file};
 use common::story_fixture::{
-    chain, column, edit_plan, plan_body, plan_text, project, set_map, spec_body, valid_criteria,
-    Task,
+    column, edit_plan, plan_body, plan_text, project, set_map, six_tasks, spec_body,
+    valid_criteria, STORIES,
 };
 use common::Project;
 
 const WAVE: usize = 9;
 const DEPENDS: usize = 5;
-const STORIES: [&str; 3] = [
-    "Exportar | Baixa a planilha | TASK-01, TASK-02",
-    "Agendar | Chega sozinha | TASK-03, TASK-04",
-    "Enviar | Vai por e-mail | TASK-05, TASK-06",
-];
 const VALIDATE: [&str; 3] = ["plan", "validate", "SPEC-001"];
-
-fn six_tasks() -> Vec<Task> {
-    let mut tasks = chain(6);
-    tasks[1].depends = "TASK-01";
-    tasks[4].depends = "TASK-02";
-    tasks[5].depends = "TASK-04";
-    tasks
-}
 
 /// Põe as três histórias no plano e calcula as colunas.
 fn map_and_score(project: &Project) {

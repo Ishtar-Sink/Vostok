@@ -11,7 +11,7 @@ use super::waves::depends_of;
 pub(crate) const HEADING: &str = "Histórias";
 pub(crate) const CRITERIA_HEADING: &str = "Critérios das histórias";
 const TASKS_HEADING: &str = "Tarefas";
-const ID_PREFIX: &str = "STO";
+pub(crate) const ID_PREFIX: &str = "STO";
 const EMPTY: &str = "-";
 const DEPENDS_CELL: usize = 5;
 /// Colunas das duas tabelas da seção.
@@ -19,6 +19,7 @@ const COLUMNS: usize = 5;
 /// O cabeçalho da tabela e a linha separadora.
 const TABLE_HEAD_LINES: usize = 2;
 
+#[derive(Clone)]
 pub(crate) struct Story {
     pub(crate) id: String,
     pub(crate) title: String,
@@ -160,6 +161,15 @@ pub(crate) fn render(groups: &[Vec<String>]) -> String {
         .map(|position| format!("| {} | - | - | - | - |\n", story_id(position)))
         .collect();
     format!("## {HEADING}\n\nA ordem das linhas é a ordem de valor.\n\n| ID | Título | Valor | Tarefas | Depende de |\n|---|---|---|---|---|\n{map}\n### {CRITERIA_HEADING}\n\n| História | Dado | Quando | Então | Testes |\n|---|---|---|---|---|\n{criteria}")
+}
+
+/// O plano sem a seção "Histórias".
+pub(crate) fn without_section(plan: &str) -> String {
+    let mut lines: Vec<&str> = plan.split('\n').collect();
+    if let Some(section) = section_range(&lines, HEADING) {
+        lines.drain(section);
+    }
+    lines.join("\n")
 }
 
 /// O plano com `section` depois de "Tarefas", no lugar da que houver.

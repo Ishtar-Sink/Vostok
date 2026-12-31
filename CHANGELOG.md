@@ -2,6 +2,26 @@
 
 Mudanças de cada versão publicada do vostok. A versão mais recente fica no topo.
 
+## [0.21.0] - 2026-12-31
+
+Rode `vostok update` em cada projeto para receber as skills, as regras e as configurações do teste manual. O roteiro é opcional: as evidências manuais que já existem continuam valendo como estão.
+
+### Recursos
+
+- Teste manual com roteiro: a evidência manual pode trazer o que preparar, os passos, o que deve acontecer, o que conta como falha e os casos de borda. O roteiro aparece inteiro no painel e, pelo chat, em `vostok task manual`. (SPEC-135, issue #37)
+- Teste antes e depois da mudança: com `Antes:` no roteiro, a tarefa espera o resultado de antes para mudar o código. Quando não há como comparar, `--no-before` registra o motivo, e o teste segue só com o depois. (SPEC-135, issue #37)
+- Anexos no teste manual: imagens, vídeos e logs entram pelo painel, pelo botão, arrastando ou colando, ou pelo chat com `--attach`. Cada anexo mostra se veio do usuário ou do agente, e antes e depois ficam lado a lado. Anexar é opcional. (SPEC-135, issue #37)
+- Teste que continua de onde parou: no painel, cada marca e cada nota é salva na hora e volta ao reabrir a tela. (SPEC-135, issue #37)
+- Teste bloqueado: o que não pôde ser testado fica registrado com o motivo, separado do que foi recusado, e volta para teste quando o bloqueio é retirado. (SPEC-135, issue #37)
+
+### Melhorias
+
+- Cada tarefa mostra quantos testes manuais passaram, falharam, estão bloqueados e faltam, no painel e no chat. O que falta testar aparece na fila de conferência e impede a conclusão. (SPEC-135)
+- Depois de uma correção, só voltam para teste os casos que falharam, os bloqueados e os que ela afeta (`--retest`). O resultado e os anexos anteriores ficam guardados. (SPEC-135)
+- Mudar o roteiro ou um anexo depois da decisão faz o resultado deixar de valer. (SPEC-135)
+- O agente prepara o ambiente, coleta o que consegue e acompanha os logs, mas só o usuário marca e decide. (SPEC-135)
+- Os documentos finais trazem o resultado e os anexos de cada teste manual. (SPEC-135)
+
 ## [0.20.0] - 2026-12-29
 
 Rode `vostok update` em cada projeto para receber as skills, as regras e as configurações novas. O fluxo mais leve e a conferência pela máquina valem para as tarefas criadas a partir desta versão; as que já existem seguem como estavam.

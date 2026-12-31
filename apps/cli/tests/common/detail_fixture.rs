@@ -88,6 +88,7 @@ pub fn six_task_project() -> Project {
         DETAIL_SPEC,
         &profile_plan(&six_task_rows(), &facts(&SIX_IDS)),
     );
+    set_config(&project, "story_threshold", "0");
     score(&project);
     create_tasks(&project);
     project

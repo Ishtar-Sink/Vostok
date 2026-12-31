@@ -2,6 +2,10 @@
 //! traz (SPEC-115).
 
 pub mod level;
+pub(crate) mod plan_map;
+pub mod propose;
+pub(crate) mod validate;
+pub(crate) mod waves;
 
 use crate::harness::Harness;
 use crate::support::config_get;

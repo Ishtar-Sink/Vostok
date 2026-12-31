@@ -22,6 +22,7 @@ pub mod questions;
 pub mod reports;
 pub mod spec_fixture;
 pub mod spec_steps;
+pub mod story_fixture;
 pub mod task_format;
 
 use std::path::{Path, PathBuf};

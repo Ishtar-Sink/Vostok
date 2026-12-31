@@ -15,6 +15,7 @@ use super::evidence_tests;
 use super::guide::{self, plan_graph::shared_files, PlanGuideCommand};
 use super::loops::{self, counter_key, Counters, Observation, Scope, Signal, Target};
 use super::plan_shown::{print_plan_version, require_plan_version, ApproveCommand};
+use super::story;
 use super::task::{
     before_section, created_of, dashdash_commands, dashdash_warning, delivery_errors,
     evidence_item, evidence_name_problem, evidence_rule_errors, evidence_title_errors,
@@ -55,6 +56,9 @@ pub enum PlanCommand {
     /// Aprovação do plano e criação das tarefas.
     #[command(subcommand)]
     Approve(ApproveCommand),
+    /// Histórias do plano.
+    #[command(subcommand)]
+    Stories(story::propose::StoriesCommand),
     #[command(flatten)]
     Guide(PlanGuideCommand),
 }
@@ -131,6 +135,7 @@ pub fn run(command: PlanCommand) -> Result<()> {
         PlanCommand::Validate { spec_id } => workspace.validate(require(&spec_id, PLAN_USAGE)?),
         PlanCommand::Adjust(command) => run_adjust(&workspace, command),
         PlanCommand::Approve(command) => run_approve(&workspace, command),
+        PlanCommand::Stories(command) => story::propose::run(&workspace, command),
         PlanCommand::Guide(command) => guide::run_plan(&workspace.harness, command),
     }
 }
@@ -206,7 +211,7 @@ pub(crate) struct Extension {
 
 /// O harness do projeto e as leituras de configuração usadas pelos comandos `plan`.
 pub(crate) struct Workspace {
-    harness: Harness,
+    pub(crate) harness: Harness,
 }
 
 impl Workspace {
@@ -309,7 +314,7 @@ impl Workspace {
         Ok(sha256_hex(without_section(&body, &record).as_bytes()))
     }
 
-    fn with_stored_hash(&self, content: &str) -> Result<String> {
+    pub(crate) fn with_stored_hash(&self, content: &str) -> Result<String> {
         let field = self.spec_setting("content_hash_field")?;
         frontmatter_put(content, &field, &self.content_hash(content)?)
     }
@@ -497,6 +502,7 @@ impl Workspace {
         let findings = self.analyze(plan)?;
         let mut problems = component_problems;
         problems.extend(findings.iter().filter_map(Finding::problem));
+        problems.extend(story::plan_map::malformed(plan));
         if !problems.is_empty() {
             return Ok(Err(problems));
         }
@@ -516,6 +522,7 @@ impl Workspace {
         let columns = Columns::of(plan);
         let mut scored = rewrite_column(plan, &levels, columns.level_index(), &columns);
         scored = rewrite_column(&scored, &waves, columns.index(WAVE_COLUMN), &columns);
+        scored = story::plan_map::with_depends(&scored);
         if let Some(rows) = self.shared_rows_of(&scored) {
             scored = rewrite_shared(&scored, &rows);
         }
@@ -529,14 +536,11 @@ impl Workspace {
         {
             return None;
         }
-        let tasks: Vec<(String, Vec<String>)> = plan_tasks(plan, &HashMap::new())
-            .into_iter()
-            .map(|task| {
-                let depends = id_list(&task.depends);
-                (task.id, depends)
-            })
-            .collect();
-        Some(shared_files(&waves(&tasks), &task_components(plan)))
+        let tasks = story::waves::depends_of(plan);
+        Some(shared_files(
+            &story::waves::of(plan, &tasks),
+            &task_components(plan),
+        ))
     }
 
     fn shared_rows_of(&self, plan: &str) -> Option<String> {
@@ -743,6 +747,7 @@ impl Workspace {
             }
         }
         errors.extend(self.coverage_errors(plan, spec)?);
+        errors.extend(story::validate::errors(self, plan, spec)?);
         Ok(errors)
     }
 
@@ -1040,6 +1045,7 @@ impl Workspace {
     fn validate(&self, spec_id: &str) -> Result<()> {
         let plan = self.existing_plan(spec_id, Self::missing_plan_for_planning(spec_id))?;
         let spec = self.find_spec(spec_id)?;
+        story::validate::print_warnings(self, &plan)?;
         let errors = self.plan_errors(&read(&plan)?, &spec)?;
         if !errors.is_empty() {
             return Err(problems_message(
@@ -2363,6 +2369,7 @@ struct Analyzer {
     task_facts: HashMap<String, Facts>,
     invalid: HashSet<String>,
     extension: Option<Extension>,
+    stories: Vec<Vec<String>>,
 }
 
 impl Analyzer {
@@ -2382,6 +2389,7 @@ impl Analyzer {
             facts: Vec::new(),
             task_facts: HashMap::new(),
             invalid: HashSet::new(),
+            stories: Vec::new(),
         }
     }
 
@@ -2390,6 +2398,7 @@ impl Analyzer {
     }
 
     fn run(mut self, plan: &str) -> Vec<Finding> {
+        self.stories = story::plan_map::groups(plan);
         for row in table_rows(plan, TASKS_HEADING) {
             self.task_row(&row);
         }
@@ -2551,7 +2560,7 @@ impl Analyzer {
                 .iter()
                 .map(|id| (id.clone(), self.depends[id].clone()))
                 .collect();
-            let computed = waves(&tasks);
+            let computed = story::waves::by_story(&self.stories, &tasks);
             let offset = self
                 .extension
                 .as_ref()
@@ -3062,13 +3071,7 @@ fn wave_of<'a>(
 
 /// Ondas das tarefas do plano, pelas dependências da tabela de tarefas.
 pub(crate) fn plan_waves(plan: &str) -> BTreeMap<String, usize> {
-    let tasks: Vec<(String, Vec<String>)> = plan_tasks(plan, &HashMap::new())
-        .into_iter()
-        .map(|task| {
-            let depends = id_list(&task.depends);
-            (task.id, depends)
-        })
-        .collect();
+    let tasks = story::waves::depends_of(plan);
     // No plano de extensão, as ondas novas começam em `first_wave`.
     let offset = if plan_field(plan, "extends") == "true" {
         plan_field(plan, "first_wave")
@@ -3078,7 +3081,7 @@ pub(crate) fn plan_waves(plan: &str) -> BTreeMap<String, usize> {
     } else {
         0
     };
-    waves(&tasks)
+    story::waves::of(plan, &tasks)
         .into_iter()
         .map(|(id, wave)| (id, wave + offset))
         .collect()
@@ -3087,13 +3090,7 @@ pub(crate) fn plan_waves(plan: &str) -> BTreeMap<String, usize> {
 /// Caminhos listados pelas tarefas de que cada tarefa depende, direta ou indiretamente.
 /// A tarefa em ciclo, ou que depende de uma em ciclo, fica de fora e conta pela spec.
 fn previous_paths(plan: &str) -> HashMap<String, HashSet<String>> {
-    let tasks: Vec<(String, Vec<String>)> = plan_tasks(plan, &HashMap::new())
-        .into_iter()
-        .map(|task| {
-            let depends = id_list(&task.depends);
-            (task.id, depends)
-        })
-        .collect();
+    let tasks = story::waves::depends_of(plan);
     let mut graph = CreatedPaths::default();
     for (id, depends) in &tasks {
         for dependency in depends {
@@ -3416,7 +3413,7 @@ fn frontmatter_set(content: &str, key: &str, value: &str) -> Option<String> {
 }
 
 /// Como `frontmatter_set`, mas acrescenta a chave no fim do front-matter se ela não existir.
-fn frontmatter_put(content: &str, key: &str, value: &str) -> Result<String> {
+pub(crate) fn frontmatter_put(content: &str, key: &str, value: &str) -> Result<String> {
     if let Some(updated) = frontmatter_set(content, key, value) {
         return Ok(updated);
     }
@@ -3560,7 +3557,7 @@ fn sections_at(content: &str, changed: &HashSet<usize>, skip_heading: &str) -> V
 }
 
 /// Data e hora atuais em UTC, no formato `AAAA-MM-DDTHH:MM:SSZ`.
-fn utc_now() -> String {
+pub(crate) fn utc_now() -> String {
     let seconds = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map(|duration| duration.as_secs() as i64)

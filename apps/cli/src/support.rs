@@ -818,7 +818,7 @@ pub fn unsearchable(snippet: &str) -> &'static str {
     ""
 }
 
-fn strip_ansi(text: &str) -> String {
+pub(crate) fn strip_ansi(text: &str) -> String {
     let mut clean = String::with_capacity(text.len());
     let mut chars = text.chars().peekable();
     while let Some(c) = chars.next() {

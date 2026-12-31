@@ -2831,7 +2831,7 @@ impl Tasks {
 
     // --- start e baseline ---
 
-    fn has_baseline(&self, file: &Path) -> Result<bool> {
+    pub(crate) fn has_baseline(&self, file: &Path) -> Result<bool> {
         Ok(self.evidence_dir(file)?.join("baseline").is_dir())
     }
 
@@ -6620,7 +6620,7 @@ impl Tasks {
         self.content_hash(&doc.text()?)
     }
 
-    fn hash_is_current(&self, file: &Path) -> Result<bool> {
+    pub(crate) fn hash_is_current(&self, file: &Path) -> Result<bool> {
         let doc = TaskDoc::at(file);
         let stored = doc
             .get(&self.spec_cfg("content_hash_field")?)
@@ -10418,7 +10418,7 @@ fn regression_acceptances(
 
 /// Executa um comando com `bash -c` a partir de `dir` e devolve o código de saída e a saída, com
 /// stdout e stderr juntos na ordem em que foram escritos.
-fn shell_output(command: &str, dir: &Path) -> Result<(i32, Vec<u8>)> {
+pub(crate) fn shell_output(command: &str, dir: &Path) -> Result<(i32, Vec<u8>)> {
     shell_output_with(command, dir, &[])
 }
 
@@ -10574,7 +10574,7 @@ fn exit_code(status: ExitStatus) -> i32 {
 }
 
 /// Últimas `count` linhas da saída, recuadas em quatro espaços.
-fn indented_tail(output: &[u8], count: usize) -> String {
+pub(crate) fn indented_tail(output: &[u8], count: usize) -> String {
     let text = String::from_utf8_lossy(output);
     let lines: Vec<&str> = text.split_inclusive('\n').collect();
     lines[lines.len().saturating_sub(count)..]

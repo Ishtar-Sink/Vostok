@@ -17,6 +17,8 @@ pub const DEFAULT_PREFIX: &str = "QT";
 /// Nomes do segundo posicional dos comandos que recebem a spec e a tarefa.
 const TASK_POSITIONALS: [&str; 4] = ["task_id", "task", "task_ids", "tasks"];
 
+const SUBTASK_POSITIONAL: &str = "subtask_id";
+
 /// Prefixo de `quick_id` em `config/tasks.yml`, lido uma vez; o harness instalado antes da chave usa
 /// o padrão.
 pub fn quick_prefix() -> &'static str {
@@ -51,6 +53,15 @@ fn is_id_shaped(id: &str) -> bool {
 /// ID de evidência, que vem depois do ID da avulsa e não é outra tarefa.
 fn is_evidence_id(id: &str) -> bool {
     id.strip_prefix("EV-").is_some_and(is_number)
+}
+
+/// ID de subtarefa, aceito depois do da avulsa só no comando que a recebe.
+fn is_subtask_id(id: &str, command: &clap::Command) -> bool {
+    let takes_subtask = || {
+        let mut positionals = command.get_positionals();
+        positionals.any(|arg| arg.get_id() == SUBTASK_POSITIONAL)
+    };
+    id.strip_prefix("SUB-").is_some_and(is_number) && takes_subtask()
 }
 
 pub(crate) fn is_spec_id(id: &str) -> bool {
@@ -229,11 +240,10 @@ fn expand_task(
     let Some(quick) = first_raw(matches, owner).filter(|id| is_quick_id(id)) else {
         return Ok(args);
     };
+    let own = |id: &str| is_evidence_id(id) || is_subtask_id(id, command);
     match first_raw(matches, task) {
         Some(next) if next == quick => return Ok(args),
-        Some(next) if is_id_shaped(&next) && !is_evidence_id(&next) => {
-            return Err(mixed(&quick, &next))
-        }
+        Some(next) if is_id_shaped(&next) && !own(&next) => return Err(mixed(&quick, &next)),
         _ => {}
     }
     if let Some(position) = args.iter().position(|arg| arg == quick.as_str()) {

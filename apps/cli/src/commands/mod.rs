@@ -91,6 +91,8 @@ pub mod spec_issue;
 pub(crate) mod spec_manual;
 pub(crate) mod spec_ready;
 pub(crate) mod spec_shown;
+pub(crate) mod state_block;
+pub mod subtask;
 pub mod suggest;
 pub mod task;
 pub mod task_cancel;

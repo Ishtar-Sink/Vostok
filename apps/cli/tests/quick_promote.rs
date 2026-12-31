@@ -158,6 +158,20 @@ fn promote_creates_the_draft_and_marks_the_quick_task() {
 }
 
 #[test]
+fn promote_carries_the_subtasks() {
+    let project = detailed();
+    let list = "- SUB-01: Um\n  - Teste: `test um`\n  - Arquivos do teste: `a.rs`\n  - Passos: 1\n- SUB-02: Dois\n  - Prova: `true`\n  - Motivo: texto\n  - Passos: 2";
+    let execution = format!("{EXECUTION}\n### Subtarefas\n\n{list}\n");
+    write_file(&project, &format!("{QUICK}/execucao.md"), &execution);
+    passes(&project, &PROMOTE);
+    let section = format!("\n\n### Subtarefas\n\n{list}\n\n## Recursos");
+    assert_has(
+        &draft(&project),
+        &CONTEXT.replace("\n\n## Recursos", &section),
+    );
+}
+
+#[test]
 fn promote_numbers_like_spec_new() {
     let project = detailed();
     assert_has(

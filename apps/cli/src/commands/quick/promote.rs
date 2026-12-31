@@ -7,6 +7,7 @@ use anyhow::{anyhow, bail, Context, Result};
 
 use crate::commands::quick::{document, task_ref, PROMOTED_STATUS};
 use crate::commands::spec::{self, Specs};
+use crate::commands::subtask::definition::SUBTASKS;
 use crate::commands::task::{layout, status_of, TaskDoc, Tasks};
 use crate::commands::task_detail::is_placeholder_body;
 use crate::harness::Harness;
@@ -91,12 +92,16 @@ fn context_of(tasks: &Tasks, folder: &Path, id: &str, reason: &str) -> Result<St
     let text = TaskDoc::at(folder).text()?;
     let changes = markdown_subsection(&text, &execution, &change);
     let steps = markdown_subsection(&text, &execution, STEPS);
-    let parts = [
+    let subtasks = markdown_subsection(&text, &execution, SUBTASKS);
+    let mut parts = vec![
         ("Pedido", Some(request)),
         ("Pronto quando", Some(done_when)),
         ("Mudar", changes.as_deref()),
         (STEPS, steps.as_deref()),
     ];
+    if subtasks.is_some() {
+        parts.push((SUBTASKS, subtasks.as_deref()));
+    }
     let mut context = format!("Promovida da tarefa avulsa {id}. Motivo: {reason}");
     for (title, body) in parts {
         context.push_str(&format!("\n\n### {title}\n\n{}", filled(body)));

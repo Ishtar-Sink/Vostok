@@ -208,6 +208,7 @@ coverage_optional:
 # --- Arquivo de tarefa ---
 # Seção carregada pelo vostok task load e suas subseções obrigatórias.
 execution_section: Execução
+# "Subtarefas", depois de "Passos", é opcional e fica fora desta lista.
 execution_subsections:
   - Ler
   - Mudar

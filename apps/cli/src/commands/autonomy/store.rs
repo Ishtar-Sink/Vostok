@@ -8,6 +8,9 @@ use anyhow::{anyhow, bail, Context, Result};
 
 use super::record::{parse_block, Record, Target, BLOCK_KEY};
 use crate::commands::metrics::cursors::Lock;
+use crate::commands::state_block::{
+    indented_end, is_key_line, joined, replace_block, with_task_block,
+};
 use crate::commands::{project, task};
 use crate::harness::Harness;
 use crate::safe_write::{stage_suffixed, Staged};
@@ -115,31 +118,13 @@ pub(crate) fn render(path: &Path, content: &str, write: &Write) -> Result<String
     if is_markdown(path) {
         return render_markdown(path, content, write);
     }
+    if matches!(write.record().target, Target::Task { .. }) {
+        let block = write.record().block_lines();
+        return Ok(with_task_block(content, BLOCK_KEY, &block));
+    }
     let mut lines: Vec<String> = content.lines().map(String::from).collect();
-    if !matches!(write.record().target, Target::Task { .. }) {
-        apply(&mut lines, write, None);
-        return Ok(joined(&lines));
-    }
-    let hash_prefix = format!("{}:", task::STATE_HASH_KEY);
-    let stored = |lines: &[String]| {
-        lines
-            .iter()
-            .find_map(|line| line.strip_prefix(&hash_prefix))
-            .map(|value| value.trim().to_string())
-    };
-    let in_sync = stored(&lines).is_some_and(|hash| hash == task::state_digest(&lines));
-    apply(&mut lines, write, Some(task::STATE_HASH_KEY));
-    if in_sync {
-        let digest = task::state_digest(&lines);
-        if let Some(line) = lines.iter_mut().find(|line| line.starts_with(&hash_prefix)) {
-            *line = format!("{hash_prefix} {digest}");
-        }
-    }
+    apply(&mut lines, write);
     Ok(joined(&lines))
-}
-
-fn joined(lines: &[String]) -> String {
-    format!("{}\n", lines.join("\n"))
 }
 
 /// Troca só as linhas do front-matter, mantendo os delimitadores e o corpo byte a byte.
@@ -161,7 +146,7 @@ fn render_markdown(path: &Path, content: &str, write: &Write) -> Result<String> 
         .iter()
         .map(|line| line.trim_end_matches(['\n', '\r']).to_string())
         .collect();
-    apply(&mut lines, write, None);
+    apply(&mut lines, write);
     let mut out = String::from(raw[0]);
     out.push_str(&joined(&lines));
     raw[closing..].iter().for_each(|line| out.push_str(line));
@@ -169,7 +154,7 @@ fn render_markdown(path: &Path, content: &str, write: &Write) -> Result<String> 
 }
 
 /// Grava o bloco; no aval novo de uma spec, o anterior legível vai antes para o histórico.
-fn apply(lines: &mut Vec<String>, write: &Write, before: Option<&str>) {
+fn apply(lines: &mut Vec<String>, write: &Write) {
     let record = write.record();
     if let (Write::Grant(_), Target::Spec(_)) = (write, &record.target) {
         let refs: Vec<&str> = lines.iter().map(String::as_str).collect();
@@ -177,37 +162,7 @@ fn apply(lines: &mut Vec<String>, write: &Write, before: Option<&str>) {
             append_history(lines, &previous);
         }
     }
-    replace_block(lines, &record.block_lines(), before);
-}
-
-fn is_key_line(line: &str, key: &str) -> bool {
-    line.strip_prefix(key)
-        .is_some_and(|rest| rest == ":" || rest.starts_with(": "))
-}
-
-/// Índice logo depois das linhas recuadas que seguem a chave em `start`.
-fn indented_end(lines: &[String], start: usize) -> usize {
-    start
-        + 1
-        + lines[start + 1..]
-            .iter()
-            .take_while(|line| line.starts_with(' '))
-            .count()
-}
-
-/// Troca o bloco `autonomy` (inclusive `autonomy: null`); sem ele, insere antes da chave
-/// `before` ou no fim.
-fn replace_block(lines: &mut Vec<String>, block: &[String], before: Option<&str>) {
-    let range = match lines.iter().position(|line| is_key_line(line, BLOCK_KEY)) {
-        Some(start) => start..indented_end(lines, start),
-        None => {
-            let at = before
-                .and_then(|key| lines.iter().position(|line| is_key_line(line, key)))
-                .unwrap_or(lines.len());
-            at..at
-        }
-    };
-    lines.splice(range, block.iter().cloned());
+    replace_block(lines, BLOCK_KEY, &record.block_lines(), None);
 }
 
 /// Acrescenta o aval anterior a `autonomy_history`, criada antes do bloco `autonomy`.

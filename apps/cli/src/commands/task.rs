@@ -7556,7 +7556,7 @@ pub(crate) fn split_task_text(content: &str) -> Vec<(String, String)> {
     let layout = layout();
     let file_of = |heading: &str| -> Option<&str> {
         match heading {
-            "Ler" | "Mudar" | task_documents::DECISIONS | "Passos" => Some(&layout.execution),
+            _ if task_documents::is_execution_heading(heading) => Some(&layout.execution),
             "Baseline" | "Verificação" | "Evidências" => Some(&layout.verification),
             "Concluída quando" => Some(&layout.criteria),
             _ if heading == layout.executive_heading => Some(&layout.executive),

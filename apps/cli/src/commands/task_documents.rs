@@ -7,6 +7,7 @@ use std::path::Path;
 use anyhow::{Context, Result};
 
 use super::finalize::TaskFiles;
+use super::subtask::definition::SUBTASKS;
 use super::task::{is_task_folder, layout, task_id_of, TaskDoc};
 use super::task_delivery::{self, DELIVERY_FILE};
 use super::task_flow::{is_lean, state_is_lean};
@@ -18,6 +19,11 @@ pub(crate) const DECISIONS: &str = "Decisões";
 /// Título que envolve o texto para a busca da subseção; a finalização não fixa o layout da tarefa.
 const EXECUTION: &str = "Execução";
 const DELIVERY_HEADING: &str = "Entrega";
+
+/// Subseções do `execucao.md`. Um título fora desta lista some quando a CLI regrava a tarefa.
+pub(crate) fn is_execution_heading(heading: &str) -> bool {
+    matches!(heading, "Ler" | "Mudar" | DECISIONS | "Passos" | SUBTASKS)
+}
 
 /// Instrução do `vostok task describe` no formato antigo.
 const DESCRIBE_GUIDE: &str = "Escreva <EXECUTIVE> para quem não é técnico: o que a tarefa entregou e por que importa, sem código. Escreva <TECHNICAL> para quem mantém o código: o que mudou em cada arquivo, as decisões e como foi verificado. Descreva o que foi feito, a partir do material abaixo, sem copiar os passos.";

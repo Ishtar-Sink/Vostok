@@ -6,6 +6,7 @@ use std::path::Path;
 use anyhow::{bail, Result};
 
 use crate::commands::cycle::proof;
+use crate::commands::subtask::definition;
 use crate::commands::task::{layout, TaskDoc};
 use crate::commands::task_documents::{self, DECISIONS};
 use crate::commands::task_flow::is_lean;
@@ -23,7 +24,7 @@ struct CodeBlock {
     size: usize,
 }
 
-/// Erros dos critérios e, na tarefa do fluxo novo, das decisões e do tamanho dos blocos de código.
+/// Erros dos critérios e das subtarefas e, na tarefa do fluxo novo, das decisões e do tamanho dos blocos de código.
 pub(crate) fn detail_errors(
     harness: &Harness,
     file: &Path,
@@ -31,6 +32,7 @@ pub(crate) fn detail_errors(
     label_end: &str,
 ) -> Result<Vec<String>> {
     let mut errors = proof::done_errors(harness, content, label_end)?;
+    errors.extend(definition::errors(file, content)?);
     if is_lean(file)? {
         errors.extend(decision_error(content));
         errors.extend(code_errors(harness, file)?);

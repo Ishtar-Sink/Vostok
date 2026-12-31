@@ -188,3 +188,24 @@ fn compare_uses_the_last_version_of_each_task() {
     assert!(output.contains("  0.17.0: tarefas 1 ·"), "{output}");
     assert!(output.contains("  0.16.0: tarefas 1 ·"), "{output}");
 }
+
+#[test]
+fn compare_beta_comes_before_the_stable_version() {
+    let project = Project::new();
+    write_task(&project, "SPEC-900", "TASK-01", "1.0.0", (1000, 10));
+    write_task(&project, "SPEC-901", "TASK-01", "1.0.0-beta.1", (2000, 20));
+    let output = report(&project, &["--desde", "1.0.0"]);
+    let rows: Vec<&str> = comparison_section(&output)
+        .lines()
+        .skip(1)
+        .take(3)
+        .collect();
+    assert_eq!(
+        rows,
+        [
+            "  1.0.0-beta.1: tarefas 1 · tokens equivalentes por tarefa 2000 · chamadas por tarefa 20",
+            "  1.0.0: tarefas 1 · tokens equivalentes por tarefa 1000 · chamadas por tarefa 10",
+            "  efeito: tokens equivalentes por tarefa -50% · chamadas por tarefa -50%",
+        ]
+    );
+}

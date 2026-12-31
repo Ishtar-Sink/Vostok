@@ -151,4 +151,10 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GH_REPO: ${{ github.repository }}
           TAG: ${{ github.ref_name }}
-        run: gh release create "$TAG" dist/* --title "$TAG" --generate-notes --verify-tag
+        run: |
+          # Versão de teste, como v1.0.0-beta.1: sem a marca, o GitHub a ofereceria como a última versão.
+          if [[ "$TAG" == *-* ]]; then
+            gh release create "$TAG" dist/* --title "$TAG" --generate-notes --verify-tag --prerelease
+          else
+            gh release create "$TAG" dist/* --title "$TAG" --generate-notes --verify-tag
+          fi

@@ -8,12 +8,14 @@ use serde_json::json;
 
 use super::github::{GitHub, Issue};
 use crate::commands::cycle::outcome::{Outcome, StopKind};
+use crate::commands::release_version::ReleaseVersion;
 use crate::harness::Harness;
 use crate::support::{config_get, frontmatter_get};
 
 const NO_ANSWER_NEXT: &str = "responder ao usuário";
 const RELEASE_NEXT: &str = "responder ao usuário que a validação fica para depois da release";
 const SPEC_FILE: &str = "spec.md";
+const TEST_SUFFIXES: [&str; 3] = ["-alpha", "-beta", "-rc"];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum IssueKind {
@@ -65,27 +67,39 @@ pub fn answer(kind: IssueKind, comments: &[String]) -> Option<&str> {
         .map(String::as_str)
 }
 
+/// Primeiro `X.Y.Z` do texto, com o sufixo da versão de teste quando houver.
 pub fn cited_version(text: &str) -> Option<String> {
     text.split(|c: char| !(c.is_ascii_digit() || c == '.' || c == 'v'))
         .map(|piece| piece.trim_matches('.'))
         .map(|piece| piece.strip_prefix('v').unwrap_or(piece))
-        .find(|piece| parts(piece).is_some())
-        .map(str::to_string)
+        .find(|piece| ReleaseVersion::parse(piece).is_some())
+        .map(|version| format!("{version}{}", test_suffix(after(text, version))))
 }
 
-fn parts(version: &str) -> Option<(u64, u64, u64)> {
-    let mut numbers = version.split('.').map(|part| {
-        if part.is_empty() || !part.chars().all(|c| c.is_ascii_digit()) {
-            return None;
-        }
-        part.parse::<u64>().ok()
+/// O que vem depois da primeira ocorrência de `version` em `text`.
+fn after<'a>(text: &'a str, version: &str) -> &'a str {
+    text.split_once(version).map_or("", |(_, rest)| rest)
+}
+
+/// Sufixo de versão de teste no começo de `rest`, como `-beta.1`; vazio sem ele. Outro texto depois do
+/// hífen, como a plataforma no nome de um pacote, não faz parte da versão.
+fn test_suffix(rest: &str) -> &str {
+    let Some(name) = TEST_SUFFIXES.iter().find(|name| rest.starts_with(**name)) else {
+        return "";
+    };
+    let tail = &rest[name.len()..];
+    if tail.starts_with(|c: char| c.is_alphanumeric()) {
+        return "";
+    }
+    let digits = tail.strip_prefix('.').map_or(0, |number| {
+        number.chars().take_while(char::is_ascii_digit).count()
     });
-    let triple = (numbers.next()??, numbers.next()??, numbers.next()??);
-    numbers.next().is_none().then_some(triple)
+    let dot = usize::from(digits > 0);
+    &rest[..name.len() + dot + digits]
 }
 
 pub fn is_older(installed: &str, cited: &str) -> Option<bool> {
-    Some(parts(installed)? < parts(cited)?)
+    Some(ReleaseVersion::parse(installed)? < ReleaseVersion::parse(cited)?)
 }
 
 pub fn linked_specs(harness: &Harness, number: u64) -> Result<Vec<String>> {
@@ -297,5 +311,25 @@ mod tests {
         assert_eq!(is_older("1.2.3", "1.2.3"), Some(false));
         assert_eq!(is_older("1.2", "1.2.3"), None);
         assert_eq!(is_older("1.2.3", "a.b.c"), None);
+    }
+
+    #[test]
+    fn cited_beta_keeps_the_suffix() {
+        let cited = |text: &str| cited_version(text).unwrap_or_default();
+        assert_eq!(
+            cited("Incluído na versão 1.0.0-beta.1 (SPEC-116)."),
+            "1.0.0-beta.1"
+        );
+        assert_eq!(cited("Saiu na v1.0.0-rc."), "1.0.0-rc");
+        assert_eq!(cited("Saiu na v1.0.0-beta.12."), "1.0.0-beta.12");
+        assert_eq!(cited("vostok-0.19.0-x86_64-apple-darwin"), "0.19.0");
+        assert_eq!(cited("a 1.0.0-betania"), "1.0.0");
+    }
+
+    #[test]
+    fn older_beta_is_before_the_stable_version() {
+        assert_eq!(is_older("1.0.0-beta.1", "1.0.0"), Some(true));
+        assert_eq!(is_older("1.0.0", "1.0.0-beta.1"), Some(false));
+        assert_eq!(is_older("0.21.0", "1.0.0-beta.1"), Some(true));
     }
 }

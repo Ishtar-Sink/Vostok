@@ -19,6 +19,7 @@ Leva a `main` local a uma release publicada do vostok, com as notas certas e a C
 - **Seção da versão:** o bloco `## [X.Y.Z] - AAAA-MM-DD` no topo do `CHANGELOG.md`.
 - **Arquivos da versão:** `CHANGELOG.md`, `apps/cli/Cargo.toml`, `apps/cli/Cargo.lock` e `apps/cli/tests/base.rs`. São os únicos do commit da versão.
 - **Workflow:** `.github/workflows/release.yml`, disparado pela tag. Compila e testa em quatro plataformas e cria a release só se todas passarem.
+- **Versão de teste:** versão com sufixo, como `1.0.0-beta.1`. Sai da branch dela, como pré-lançamento, e não vira a última versão. Segue a seção [Versão de teste](#versão-de-teste).
 
 ## Regras
 
@@ -28,6 +29,7 @@ Leva a `main` local a uma release publicada do vostok, com as notas certas e a C
 [publish-version-04]: Tag já enviada não é movida nem apagada, e release publicada não é removida, sem a decisão do usuário.
 [publish-version-05]: Mudanças pendentes fora dos arquivos da versão não entram no commit, e o push não as leva. Cite as de `apps/` e `packages/`, que ficariam fora da versão.
 [publish-version-06]: Atualizar os projetos e responder issues não fazem parte desta skill: ofereça na resposta.
+[publish-version-07]: Versão de teste nunca passa pela `main` e só sai com o número dito pelo usuário. O pedido para publicá-la autoriza o push da branch dela, no lugar do push da `main`. Os outros projetos só a recebem a pedido.
 
 ## Checklist
 
@@ -68,7 +70,7 @@ git status --short apps packages
 vostok commit check
 ```
 
-**PARE** e responda com o template `blocker` se a branch não for a `main`, se ela estiver atrás do `origin/main`, se o `vostok commit check` recusar ou se não houver commit desde a tag anterior.
+**PARE** e responda com o template `blocker` se a branch não for a `main` (salvo na [versão de teste](#versão-de-teste)), se ela estiver atrás do `origin/main`, se o `vostok commit check` recusar ou se não houver commit desde a tag anterior.
 
 **PARE** e pergunte com o template `question` se houver mudança pendente em `apps/` ou `packages/`: publicar sem ela ou esperar.
 
@@ -170,3 +172,28 @@ Execute `vostok commit check` e responda com o template `completion`:
 - **Verificação:** o resultado da suíte, do workflow por plataforma e a versão instalada.
 - **Pendências:** falhas aceitas com a causa, mudanças que ficaram fora e o aviso de reiniciar os painéis abertos.
 - **Próximos passos:** atualizar os projetos (skill `update-vostok-projects`) e, com issue corrigida na versão, responder a issue (skill `triage-harness-issue`).
+
+## Versão de teste
+
+Siga os mesmos passos, com estas diferenças:
+
+| Passo | O que muda |
+|---|---|
+| 2 | A branch é a da versão de teste, como `beta/1.0.0`, e não a `main`. Ela não pode estar atrás da própria branch no `origin`, quando já foi enviada. |
+| 3 | O número leva o sufixo nos quatro arquivos, como `1.0.0-beta.1`. A seguinte é a `1.0.0-beta.2`. |
+| 5 | No lugar do `git push origin main`, `git push -u origin <branch>`. A tag leva o sufixo: `v1.0.0-beta.1`. |
+| 7 | Confira também que a release está marcada como pré-lançamento e que a última versão continua sendo a oficial, com os comandos abaixo. |
+| 9 | Diga como instalar a versão de teste, com `sh install.sh --version 1.0.0-beta.1`, e como voltar à oficial, com `sh install.sh`. |
+
+```bash
+gh release view v1.0.0-beta.1 --json isPrerelease
+gh api repos/{owner}/{repo}/releases/latest --jq .tag_name
+```
+
+O primeiro imprime `{"isPrerelease":true}`, e o segundo, a tag da última versão oficial. Se a versão de teste aparecer no segundo, corrija na hora com `gh release edit v1.0.0-beta.1 --prerelease --latest=false` e avise o usuário.
+
+**Oficial depois das versões de teste:** a tag anterior dela é a última sem sufixo, e não a última versão de teste. No passo 2, obtenha-a com o comando abaixo e use-a em todo o levantamento. A seção da oficial no `CHANGELOG.md` reúne também o que saiu nas versões de teste.
+
+```bash
+git describe --tags --abbrev=0 --exclude '*-*'
+```

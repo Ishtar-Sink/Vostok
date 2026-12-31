@@ -69,6 +69,7 @@ pub mod record_time;
 pub(crate) mod regression_worse;
 pub mod rehearsal;
 pub mod rehearsal_targets;
+pub(crate) mod release_version;
 pub mod report_new;
 pub mod report_publish;
 pub mod review;

@@ -9,6 +9,7 @@ use serde_json::{json, Value};
 
 use super::store::{self, MetricsFile};
 use super::MetricsConfig;
+use crate::commands::release_version::ReleaseVersion;
 use crate::harness::Harness;
 
 const CHANGELOG: &str = "CHANGELOG.md";
@@ -66,17 +67,11 @@ pub fn changelog_version(root: &Path, spec_id: &str) -> Result<String> {
     bail!("a {spec_id} não aparece no CHANGELOG.md; informe a versão com --desde <VERSÃO>")
 }
 
-fn version_key(text: &str) -> Vec<u64> {
-    text.split('.')
-        .map(|part| part.parse().unwrap_or(0))
-        .collect()
-}
-
 pub fn compare(harness: &Harness, config: &MetricsConfig, since: &str) -> Result<Comparison> {
-    let mut groups: BTreeMap<Vec<u64>, (String, Vec<MetricsFile>)> = BTreeMap::new();
+    let mut groups: BTreeMap<ReleaseVersion, (String, Vec<MetricsFile>)> = BTreeMap::new();
     for file in task_files(harness)? {
         let entry = groups
-            .entry(version_key(&file.version))
+            .entry(ReleaseVersion::lenient(&file.version))
             .or_insert_with(|| (file.version.clone(), Vec::new()));
         entry.1.push(file);
     }
@@ -84,8 +79,11 @@ pub fn compare(harness: &Harness, config: &MetricsConfig, since: &str) -> Result
         .into_values()
         .map(|(version, files)| row_of(version, &files))
         .collect();
-    let since_key = version_key(since);
-    if !rows.iter().any(|row| version_key(&row.version) < since_key) {
+    let since_key = ReleaseVersion::lenient(since);
+    if !rows
+        .iter()
+        .any(|row| ReleaseVersion::lenient(&row.version) < since_key)
+    {
         let base = &config.baseline;
         rows.insert(
             0,
@@ -134,10 +132,10 @@ fn row_of(version: String, files: &[MetricsFile]) -> CompareRow {
 }
 
 /// Médias do antes e do depois ponderadas pelas tarefas; a linha de base pesa 1.
-fn effect(rows: &[CompareRow], since_key: &[u64]) -> (i64, i64) {
+fn effect(rows: &[CompareRow], since_key: &ReleaseVersion) -> (i64, i64) {
     let (before, after): (Vec<&CompareRow>, Vec<&CompareRow>) = rows
         .iter()
-        .partition(|row| version_key(&row.version).as_slice() < since_key);
+        .partition(|row| ReleaseVersion::lenient(&row.version) < *since_key);
     let weighted = |rows: &[&CompareRow], value: fn(&CompareRow) -> u64| {
         let weight = |row: &CompareRow| if row.baseline { 1 } else { row.tasks };
         let total: u64 = rows.iter().map(|row| weight(row)).sum();

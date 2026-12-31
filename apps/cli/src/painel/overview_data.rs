@@ -9,6 +9,7 @@ use super::read::yaml_group;
 use crate::commands::manual_pending::{BLOCKED, TO_TEST};
 use crate::commands::manual_report;
 use crate::commands::oracle::watch_list;
+use crate::commands::subtask::store::{self, Progress};
 use crate::commands::task::{evidence_review_states, ReviewState, Tasks};
 use crate::harness::Harness;
 use crate::support::{markdown_cell, markdown_table_rows};
@@ -71,6 +72,8 @@ impl EvidenceCounts {
 pub struct TaskFacts {
     pub counts: EvidenceCounts,
     pub status_since: String,
+    /// Subtarefas na ordem da lista; vazia sem a lista ou quando ela ou o estado não podem ser lidos.
+    pub subtasks: Vec<Progress>,
 }
 
 impl TaskFacts {
@@ -85,15 +88,17 @@ impl TaskFacts {
         Self {
             counts,
             status_since,
+            subtasks: store::load(dir).unwrap_or_default(),
         }
     }
 
-    /// `"pending_reviews":N` seguido de `json_fields`: o fim do resumo de cada tarefa.
+    /// `"pending_reviews":N`, `json_fields` e o progresso das subtarefas: o fim do resumo de cada tarefa.
     pub fn summary_fields(&self) -> String {
         format!(
-            "\"pending_reviews\":{},{}",
+            "\"pending_reviews\":{},{}{}",
             self.counts.a_conferir,
-            self.json_fields()
+            self.json_fields(),
+            super::subtasks::summary_field(&self.subtasks)
         )
     }
 
@@ -107,14 +112,16 @@ impl TaskFacts {
     }
 }
 
-/// Os campos do resumo e a linha de contagem dos casos manuais. Só o detalhe a traz, porque ela lê o
-/// andamento de cada caso.
+/// Os campos do resumo, a linha de contagem dos casos manuais e a lista de subtarefas. Só o detalhe traz
+/// a linha, porque ela lê o andamento de cada caso.
 pub fn detail_fields(harness: &Harness, dir: &Path) -> String {
     let line = manual_line(harness, dir);
+    let facts = TaskFacts::read(harness, dir);
     format!(
-        "{},\"manual_cases\":{}",
-        TaskFacts::read(harness, dir).json_fields(),
-        line.map_or_else(|| "null".to_string(), |line| json_string(&line))
+        "{},\"manual_cases\":{}{}",
+        facts.json_fields(),
+        line.map_or_else(|| "null".to_string(), |line| json_string(&line)),
+        super::subtasks::detail_field(&facts.subtasks)
     )
 }
 

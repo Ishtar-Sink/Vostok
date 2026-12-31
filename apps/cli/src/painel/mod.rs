@@ -15,6 +15,7 @@ mod review_body;
 mod review_post;
 pub mod review_queue;
 pub mod server;
+mod subtasks;
 
 use std::fs;
 use std::path::{Path, PathBuf};

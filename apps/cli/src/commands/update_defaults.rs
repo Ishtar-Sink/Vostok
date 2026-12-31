@@ -1,15 +1,19 @@
 //! Troca dos valores desligados de fábrica no config/tasks.yml instalado pelos ligados do pacote (SPEC-123, RF-03 a RF-05, RN-01)
-//! e nível da subtarefa no config/hierarchy.yml, que a mescla das configurações não alcança por ser lista (SPEC-116, RF-15).
+//! e níveis da história e da subtarefa no config/hierarchy.yml, que a mescla das configurações não alcança por ser lista
+//! (SPEC-115, RF-02; SPEC-116, RF-15).
 
 use std::fs;
 
 use anyhow::{Context, Result};
 
+use crate::commands::story::level;
 use crate::harness::Harness;
 
 const TASKS_FILE: &str = "config/tasks.yml";
 const HIERARCHY_FILE: &str = "config/hierarchy.yml";
 const LEVELS_KEY: &str = "levels:";
+const STORY_KIND: &str = "kind: story";
+const TASK_KIND: &str = "kind: task";
 const SUBTASK_KIND: &str = "kind: subtask";
 const SUBTASK_LEVEL: &str =
     "  - kind: subtask\n    prefix: SUB\n    dir: tasks\n    scope: parent\n";
@@ -35,33 +39,61 @@ const FACTORY_SWAPS: &[FactorySwap] = &[
 
 pub(crate) fn swap_factory_values(harness: &Harness) -> Result<Vec<String>> {
     let mut lines = swap_task_values(harness)?;
-    if add_subtask_level(harness)? {
+    if add_level(harness, with_story_level)? {
+        lines.push("Configuração: hierarchy.yml: nível story acrescentado".to_string());
+    }
+    if add_level(harness, with_subtask_level)? {
         lines.push("Configuração: hierarchy.yml: nível subtask acrescentado".to_string());
     }
     Ok(lines)
 }
 
-fn add_subtask_level(harness: &Harness) -> Result<bool> {
+fn add_level(harness: &Harness, insert: fn(&str) -> Option<String>) -> Result<bool> {
     let path = harness.root.join(HIERARCHY_FILE);
     if !path.exists() {
         return Ok(false);
     }
     let content = fs::read_to_string(&path)
         .with_context(|| format!("não foi possível ler {}", path.display()))?;
-    let Some(updated) = with_subtask_level(&content) else {
+    let Some(updated) = insert(&content) else {
         return Ok(false);
     };
     crate::safe_write::write(&path, updated)?;
     Ok(true)
 }
 
+fn is_kind(line: &str, kind: &str) -> bool {
+    line.trim_start_matches([' ', '-']).starts_with(kind)
+}
+
+fn joined(lines: &[&str]) -> String {
+    lines.iter().map(|line| format!("{line}\n")).collect()
+}
+
+/// O arquivo com a história antes da tarefa e dos comentários colados nela; `None` quando a história já
+/// está lá ou não há tarefa na lista.
+fn with_story_level(content: &str) -> Option<String> {
+    let lines: Vec<&str> = content.lines().collect();
+    if lines.iter().any(|line| is_kind(line, STORY_KIND)) {
+        return None;
+    }
+    let kind = lines.iter().position(|line| is_kind(line, TASK_KIND))?;
+    let starts_item = |line: &&str| line.trim_start().starts_with("- ");
+    let item = lines[..=kind].iter().rposition(starts_item)?;
+    let is_comment = |line: &&&str| line.trim_start().starts_with('#');
+    let comments = lines[..item].iter().rev().take_while(is_comment).count();
+    let (before, after) = lines.split_at(item - comments);
+    Some(format!(
+        "{}{}{}",
+        joined(before),
+        level::block(),
+        joined(after)
+    ))
+}
+
 /// O arquivo com o nível no fim da lista; `None` quando ele já está lá ou não há lista.
 fn with_subtask_level(content: &str) -> Option<String> {
-    let is_subtask = |line: &str| {
-        line.trim_start_matches([' ', '-'])
-            .starts_with(SUBTASK_KIND)
-    };
-    if content.lines().any(is_subtask) {
+    if content.lines().any(|line| is_kind(line, SUBTASK_KIND)) {
         return None;
     }
     let lines: Vec<&str> = content.lines().collect();
@@ -73,12 +105,6 @@ fn with_subtask_level(content: &str) -> Option<String> {
         .iter()
         .rposition(|line| line.starts_with(' '))?;
     let (before, after) = lines.split_at(start + last + 1);
-    let joined = |lines: &[&str]| {
-        lines
-            .iter()
-            .map(|line| format!("{line}\n"))
-            .collect::<String>()
-    };
     Some(format!(
         "{}{SUBTASK_LEVEL}{}",
         joined(before),

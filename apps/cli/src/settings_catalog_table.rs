@@ -229,6 +229,8 @@ pub(crate) const CLASSES: &[Class] = &[
     advanced("tasks.evidence_print", FORMATS, TASKS),
     essential("tasks.evidence_review_kinds", EVIDENCE),
     essential("tasks.evidence_attachment_max_mb", EVIDENCE),
+    essential("tasks.story_threshold", CONDUCT),
+    essential("tasks.story_max_tasks", CONDUCT),
     advanced("tasks.evidence_none", FORMATS, TASKS),
     advanced("tasks.evidence_fields", FORMATS, TASKS),
     advanced("tasks.evidence_title_field", FORMATS, TASKS),

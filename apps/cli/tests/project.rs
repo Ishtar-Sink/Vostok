@@ -282,7 +282,7 @@ fn core_hierarchy_reads_the_levels_and_falls_back() {
     let harness = vostok::harness::Harness::locate(p.root()).unwrap();
     let check = |hierarchy: project::Hierarchy| {
         let kinds: Vec<&str> = hierarchy.levels.iter().map(|l| l.kind.as_str()).collect();
-        assert_eq!(kinds, ["project", "spec", "task", "subtask"]);
+        assert_eq!(kinds, ["project", "spec", "story", "task", "subtask"]);
         assert_eq!(hierarchy.max_depth, 5);
         assert_eq!(hierarchy.level_of_id("PRJ-001").unwrap().kind, "project");
         assert_eq!(hierarchy.level_of_id("SPEC-010").unwrap().kind, "spec");

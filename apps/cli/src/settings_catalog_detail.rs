@@ -1,4 +1,4 @@
-//! Chaves do detalhamento e das evidências das tarefas no catálogo do painel, e os mínimos das chaves numéricas (SPEC-123, SPEC-130 e SPEC-135).
+//! Chaves do detalhamento e das evidências das tarefas no catálogo do painel, e os mínimos das chaves numéricas (SPEC-115, SPEC-123, SPEC-130 e SPEC-135).
 
 use serde_json::{json, Value};
 
@@ -91,10 +91,25 @@ pub const ATTACHMENT_MAX_MB: CatalogEntry = number(
     "Máximo, em MB, de cada anexo de um caso de teste manual.",
 );
 
+pub const STORY_THRESHOLD: CatalogEntry = number(
+    "tasks.story_threshold",
+    TASKS,
+    "Plano sem histórias até",
+    "Até este número de tarefas, o plano dispensa histórias. 0 desliga. Sem a chave ou com valor inválido, vale 3.",
+);
+
+pub const STORY_MAX_TASKS: CatalogEntry = number(
+    "tasks.story_max_tasks",
+    TASKS,
+    "Tarefas por história",
+    "Tamanho sugerido da história; acima dele, só aviso. Sem a chave ou com valor inválido, vale 3.",
+);
+
 /// Menor valor aceito por chave numérica, além do 0 geral.
-const MIN_NUMBERS: [(&str, i64); 2] = [
+const MIN_NUMBERS: [(&str, i64); 3] = [
     ("loops.brake_multiplier", 2),
     ("tasks.evidence_attachment_max_mb", 1),
+    ("tasks.story_max_tasks", 1),
 ];
 
 pub(crate) fn min_number(key: &str) -> Option<i64> {

@@ -400,7 +400,7 @@ const CATALOG: &[CatalogEntry] = &[
     status("tasks.status.blocked", TASKS, "Status de bloqueada", "Valor do status da tarefa bloqueada à espera do usuário."),
     status("tasks.status.done", TASKS, "Status de concluída", "Valor do status da tarefa concluída."),
     status("tasks.status.cancelled", TASKS, "Status de cancelada", "Valor do status da tarefa cancelada com motivo (vostok task cancel)."),
-    detail::BY_DEPENDENCY, detail::SINGLE_PASS, detail::MODEL_BY_PROFILE, detail::TASKS_PER_SUBAGENT, detail::BRIEF_WINDOW, detail::CODE_MAX_LINES, detail::DELIVERY_MAX_CHARS, detail::PASS_MARKS, detail::FAIL_MARKS, detail::SKIP_MARKS, detail::ATTACHMENT_MAX_MB,
+    detail::BY_DEPENDENCY, detail::SINGLE_PASS, detail::MODEL_BY_PROFILE, detail::TASKS_PER_SUBAGENT, detail::BRIEF_WINDOW, detail::CODE_MAX_LINES, detail::DELIVERY_MAX_CHARS, detail::PASS_MARKS, detail::FAIL_MARKS, detail::SKIP_MARKS, detail::ATTACHMENT_MAX_MB, detail::STORY_THRESHOLD, detail::STORY_MAX_TASKS,
     number("tasks.max_attempts", TASKS, "Máximo de falhas", "Falhas nos testes antes de a tarefa ficar bloqueada."),
     number("tasks.max_subagents", TASKS, "Subagentes por onda", "Subagentes ao mesmo tempo numa onda da execute-task, de 1 a 6."),
     options("tasks.verification_reuse", TASKS, "Reaproveitamento da verificação", "O que a impressão da Verificação compara: arquivos de Mudar, a árvore do projeto ou nunca reaproveita.", &["mudar", "arvore", "nunca"]),

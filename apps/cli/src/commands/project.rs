@@ -12,11 +12,10 @@ use clap::Subcommand;
 use crate::commands::autonomy;
 use crate::commands::guide::{self, after};
 use crate::commands::loops::{self, Counters, Observation, Scope, Signal, Target};
-use crate::commands::project_pause;
-use crate::commands::project_questions;
 use crate::commands::project_shown;
 use crate::commands::project_wave;
 use crate::commands::spec::{self, frontmatter_put, markdown_files};
+use crate::commands::{project_pause, project_questions, story};
 use crate::harness::Harness;
 use crate::support::{
     clean_title, config_get, config_list, config_set, frontmatter_get, frontmatter_lines,
@@ -546,6 +545,7 @@ pub fn hierarchy(harness: &Harness) -> Hierarchy {
     fs::read_to_string(harness.config_file(HIERARCHY_FILE))
         .ok()
         .and_then(|content| parse_hierarchy(&content))
+        .map(story::level::complete)
         .unwrap_or_else(default_hierarchy)
 }
 

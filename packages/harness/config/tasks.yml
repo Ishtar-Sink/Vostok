@@ -332,6 +332,11 @@ detail_brief_window: 40          # linhas do intervalo de cada trecho
 detail_code_max_lines: 15
 # Caracteres do entrega.md, o texto escrito no fim da tarefa.
 delivery_max_chars: 2000
+
+# Histórias (SPEC-115): nível entre a spec e a tarefa.
+story_threshold: 3   # até este número de tarefas, o plano dispensa histórias; 0 desliga
+story_max_tasks: 3   # tamanho sugerido da história; acima dele, só aviso
+
 # Textos que marcam, na saída de um comando, o teste que passou, o que falhou e o que foi pulado.
 test_pass_marks:
   - "... ok"

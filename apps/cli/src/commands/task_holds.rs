@@ -8,6 +8,7 @@ use super::oracle::review;
 use super::quick::task_ref::is_quick_id;
 use super::review::change_paths_of;
 use super::spec::{spec_tasks, TaskGate};
+use super::story::turn::Turn;
 use super::task::Tasks;
 use super::task_detail::{is_to_detail, open_dependencies};
 use super::task_flow::is_lean;
@@ -80,9 +81,10 @@ pub(crate) fn file_hold(harness: &Harness, spec_id: &str, task_id: &str) -> Resu
         return Ok(None);
     };
     let own = change_paths_of(harness, spec_id, task_id)?;
+    let turn = Turn::load(harness, spec_id)?;
     let mut awaiting = None;
     for other in all.iter().filter(|other| other.id != task_id) {
-        if !holds(&tasks, spec_id, &all, other, wave) {
+        if !turn.takes(&other.id) || !holds(&tasks, spec_id, &all, other, wave) {
             continue;
         }
         let Some(path) = shared_path(&own, &change_paths_of(harness, spec_id, &other.id)?) else {

@@ -2,6 +2,7 @@
 
 use anyhow::{bail, Result};
 
+use super::accept_stop;
 use super::conduct::{self, Gate};
 use super::grant::{self, GrantRequest};
 use super::record::Target;
@@ -212,8 +213,7 @@ pub fn spec_next(harness: &Harness, spec_id: &str, detalhe: bool) -> Result<()> 
             Ok(())
         }
         spec::Step::Stop(reason) => {
-            println!("Parar: {reason}");
-            support::exit_failure()
+            accept_stop::emit(harness, &Target::Spec(spec_id.to_string()), &reason)
         }
     }
 }

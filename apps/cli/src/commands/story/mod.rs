@@ -1,7 +1,12 @@
 //! Histórias de uma spec: o nível entre a spec e as tarefas e os limites que decidem quando o plano as
 //! traz (SPEC-115).
 
+pub(crate) mod brief;
+pub(crate) mod closing;
 mod content;
+pub(crate) mod decide;
+mod decide_scene;
+mod decide_text;
 pub(crate) mod extension;
 pub mod level;
 pub(crate) mod plan_map;
@@ -10,12 +15,15 @@ pub mod propose;
 mod show;
 pub(crate) mod state;
 pub(crate) mod store;
+pub(crate) mod turn;
 pub(crate) mod validate;
 pub(crate) mod waves;
 
 use anyhow::{bail, Result};
 use clap::Subcommand;
 
+use self::content::Origin;
+use self::decide::{Acceptance, Refusal};
 use self::proofs::Sheet;
 use self::state::Board;
 use super::guide::report::Report;
@@ -45,9 +53,28 @@ pub enum StoryCommand {
         #[arg(long)]
         json: bool,
     },
+    /// Grava o aceite que o usuário deu a uma história, com as palavras dele em `--pedido`.
+    Accept {
+        spec_id: String,
+        sto_id: String,
+        /// Versão mostrada ao usuário pelo `vostok story show`.
+        #[arg(long)]
+        version: String,
+    },
+    /// Grava a recusa de uma história, com as palavras do usuário, e reabre as tarefas indicadas.
+    Reject {
+        spec_id: String,
+        sto_id: String,
+        /// Motivo dado pelo usuário.
+        #[arg(long, visible_alias = "motivo", allow_hyphen_values = true)]
+        reason: String,
+        /// Tarefas concluídas da história a reabrir, separadas por vírgula.
+        #[arg(long, value_delimiter = ',', required = true)]
+        tasks: Vec<String>,
+    },
 }
 
-pub fn run(command: StoryCommand) -> Result<()> {
+pub fn run(command: StoryCommand, pedido: Option<&str>) -> Result<()> {
     let tasks = Tasks::new(Harness::from_current_dir()?)?;
     match command {
         StoryCommand::List { spec_id, json } => {
@@ -58,6 +85,38 @@ pub fn run(command: StoryCommand) -> Result<()> {
             sto_id,
             json,
         } => show_one(&tasks, &spec_id, &sto_id)?.finish(json),
+        StoryCommand::Accept {
+            spec_id,
+            sto_id,
+            version,
+        } => {
+            let request = Acceptance {
+                spec_id: &spec_id,
+                sto_id: &sto_id,
+                version: &version,
+                words: pedido.unwrap_or_default(),
+                origin: Origin::Chat,
+            };
+            let done = decide::accept(&tasks, &request)?;
+            decide_text::accepted(&spec_id, &sto_id, &done).finish(false)
+        }
+        StoryCommand::Reject {
+            spec_id,
+            sto_id,
+            reason,
+            tasks: ids,
+        } => {
+            let request = Refusal {
+                spec_id: &spec_id,
+                sto_id: &sto_id,
+                reason: &reason,
+                version: None,
+                tasks: &ids,
+                origin: Origin::Chat,
+            };
+            let done = decide::reject(&tasks, &request)?;
+            decide_text::rejected(&spec_id, &sto_id, &done).finish(false)
+        }
     }
 }
 

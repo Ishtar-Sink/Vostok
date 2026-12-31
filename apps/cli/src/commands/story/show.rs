@@ -7,6 +7,7 @@ use crate::commands::guide::{joined_or_dash, QUERY_DONE};
 use crate::commands::shown_version::version_line;
 
 use super::content::Decision;
+use super::plan_map::Criterion;
 use super::proofs::{Proof, Sheet};
 use super::state::{Board, Member, Standing, State};
 
@@ -115,14 +116,18 @@ fn header(spec_id: &str, standing: &Standing) -> Vec<String> {
 fn criteria_lines(standing: &Standing, sheet: &Sheet) -> Vec<String> {
     let mut lines = Vec::new();
     for (position, criterion) in (1..).zip(&standing.record.criteria) {
-        lines.push(format!(
-            "Critério {position}: Dado {}, quando {}, então {}",
-            criterion.given, criterion.when, criterion.then
-        ));
+        lines.push(criterion_line(position, criterion));
         let tests = criterion.tests.iter();
         lines.extend(tests.map(|test| format!("  {test}: {}", proofs_text(standing, sheet, test))));
     }
     lines
+}
+
+pub(super) fn criterion_line(position: usize, criterion: &Criterion) -> String {
+    format!(
+        "Critério {position}: Dado {}, quando {}, então {}",
+        criterion.given, criterion.when, criterion.then
+    )
 }
 
 fn proofs_text(standing: &Standing, sheet: &Sheet, test: &String) -> String {
@@ -178,17 +183,23 @@ fn task_lines(standing: &Standing) -> Vec<String> {
 /// A contagem de tudo e, abaixo, só o que nenhum critério mostrou.
 fn unseen_lines(standing: &Standing, sheet: &Sheet) -> Vec<String> {
     let unseen = sheet.unseen();
-    let count = match unseen.len() {
-        0 => return Vec::new(),
-        1 => "1 print".to_string(),
-        many => format!("{many} prints"),
-    };
+    if unseen.is_empty() {
+        return Vec::new();
+    }
+    let count = prints(unseen.len());
     let criteria = &standing.record.criteria;
     let is_shown = |proof: &Proof| criteria.iter().any(|row| proof.covers_any(&row.tests));
     let rest = unseen.into_iter().filter(|proof| !is_shown(proof));
     let mut lines = vec![format!("Para olhar depois: {count}")];
     lines.extend(rest.map(|proof| format!("  {} {} {}", proof.task, proof.id, proof.title)));
     lines
+}
+
+pub(super) fn prints(count: usize) -> String {
+    match count {
+        1 => "1 print".to_string(),
+        many => format!("{many} prints"),
+    }
 }
 
 fn show_next(board: &Board, standing: &Standing) -> String {

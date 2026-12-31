@@ -7,8 +7,9 @@ use std::path::{Path, PathBuf};
 
 use anyhow::{anyhow, bail, Context, Result};
 
+use crate::commands::autonomy::store::Pending;
 use crate::commands::plan::id_list;
-use crate::commands::task::{read, task_entries, task_id_of, TaskDoc};
+use crate::commands::task::{read, task_entries, task_id_of, utc_now, TaskDoc};
 use crate::support::{yaml_escape, yaml_unescape};
 
 use super::content::{self, Decision, DecisionResult};
@@ -41,6 +42,38 @@ pub(crate) struct Record {
 impl Record {
     pub(crate) fn last_result(&self) -> Option<DecisionResult> {
         self.decisions.last().map(|decision| decision.result)
+    }
+
+    /// O arquivo como foi lido, para entrar numa gravação que não o muda.
+    pub(crate) fn unchanged(&self) -> Pending {
+        Pending {
+            path: self.path.clone(),
+            original: self.content.clone(),
+            updated: self.content.clone(),
+        }
+    }
+
+    /// O arquivo com a decisão a mais, sem gravar.
+    pub(crate) fn decided(&self, decision: &Decision) -> Pending {
+        Pending {
+            updated: content::appended(&self.content, decision),
+            ..self.unchanged()
+        }
+    }
+
+    /// O arquivo com o aceite anulado; sem um aceite valendo, fica como está.
+    pub(crate) fn voided(&self, tasks: &[String], reason: &str) -> Pending {
+        match self.decisions.last() {
+            Some(last) if last.result == DecisionResult::Accepted => self.decided(&Decision {
+                result: DecisionResult::Voided,
+                at: utc_now(),
+                version: last.version.clone(),
+                origin: String::new(),
+                words: content::plain_words(reason),
+                tasks: tasks.to_vec(),
+            }),
+            _ => self.unchanged(),
+        }
     }
 }
 

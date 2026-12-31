@@ -52,6 +52,14 @@ impl Situation {
         }
     }
 
+    /// Espera uma correção ou uma decisão. A não gerada não conta: a tarefa concluída não a gera mais.
+    fn is_owed(self) -> bool {
+        matches!(
+            self,
+            Self::Blocked | Self::ToTest | Self::Rejected | Self::Failed | Self::ToReview
+        )
+    }
+
     fn label(self, is_print: bool) -> &'static str {
         match (self, is_print) {
             (Self::Blocked, false) => "bloqueada",
@@ -123,6 +131,21 @@ impl Sheet {
     pub(crate) fn unseen(&self) -> Vec<&Proof> {
         let is_unseen = |proof: &&Proof| proof.situation == Situation::Unseen;
         self.proofs.iter().filter(is_unseen).collect()
+    }
+
+    /// O que impede o aceite: as tarefas abertas e as evidências que faltam resolver.
+    pub(crate) fn blockers(&self, standing: &Standing) -> Vec<String> {
+        if standing.members.is_empty() {
+            return vec!["a história não tem tarefas".to_string()];
+        }
+        let open = standing.members.iter().filter(|member| !member.closed);
+        let open = open.map(|member| format!("{} ({}): tarefa aberta", member.id, member.status));
+        let owed = self.proofs.iter().filter(|proof| proof.situation.is_owed());
+        let owed = owed.map(|proof| {
+            let (task, id, file) = (&proof.task, &proof.id, &proof.file);
+            format!("{task} {id} {file} ({}, {})", proof.kind, proof.label())
+        });
+        open.chain(owed).collect()
     }
 }
 

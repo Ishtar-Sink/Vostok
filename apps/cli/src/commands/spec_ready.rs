@@ -9,6 +9,7 @@ use super::cycle::advance::finalizing;
 use super::cycle::commit_plan::{self, Selection};
 use super::oracle::review;
 use super::spec::{evidence_review, spec_tasks, Specs, Step, TaskGate};
+use super::story::turn::Turn;
 use super::task::Tasks;
 use super::task_detail::autonomy::wave_gate;
 use super::task_detail::{dependencies_of, is_to_detail, open_dependencies};
@@ -43,13 +44,18 @@ struct Scene<'a> {
     on_user: BTreeSet<String>,
 }
 
-/// O próximo passo da spec; na falta de um, a correção de uma evidência recusada pelo usuário.
+/// O próximo passo da spec; na falta de um, a correção de uma evidência recusada pelo usuário ou a
+/// parada do aceite de história.
 pub(crate) fn next_or(specs: &Specs, spec_id: &str, fallback: Fallback) -> Result<Step> {
     let step = planned_step(specs, spec_id, fallback)?;
     if matches!(step, Step::Gate { .. }) {
         return Ok(step);
     }
-    Ok(first_correction(&specs.harness, spec_id)?.unwrap_or(step))
+    if let Some(correction) = first_correction(&specs.harness, spec_id)? {
+        return Ok(correction);
+    }
+    let accept = Turn::load(&specs.harness, spec_id)?.acceptance();
+    Ok(accept.map_or(step, |accept| Step::Stop(accept.reason)))
 }
 
 fn first_correction(harness: &Harness, spec_id: &str) -> Result<Option<Step>> {
@@ -136,8 +142,10 @@ impl<'a> Scene<'a> {
             })
             .collect();
         let on_user = review::on_user(harness, spec_id, &gates)?;
+        let turn = Turn::load(harness, spec_id)?;
         let mut members = Vec::new();
-        for (gate, closing) in gates.into_iter().zip(closing) {
+        let gates = gates.into_iter().zip(closing);
+        for (gate, closing) in gates.filter(|(gate, _)| turn.takes(&gate.id)) {
             let file = dir.join(&gate.id);
             let approved = gate.status == known.approved;
             members.push(Member {

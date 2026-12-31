@@ -12,6 +12,7 @@ use crate::commands::cycle::advance::finalizing;
 use crate::commands::oracle::review::waits_for_user;
 use crate::commands::quick::task_ref::{folder_of, is_quick_id, joined};
 use crate::commands::quick::PROMOTED_STATUS;
+use crate::commands::story::turn::Turn;
 use crate::commands::{review, spec, spec_ready, task, task_cancel, task_detail, task_holds};
 use crate::harness::Harness;
 use crate::support::config_get;
@@ -222,6 +223,16 @@ fn refused(harness: &Harness, spec: &str, task: &str) -> Result<bool> {
     Ok(finalizing(&tasks, &task_path(harness, spec, task)?))
 }
 
+/// A tarefa parada fora da vez espera a história dela, mesmo com aval próprio.
+fn turn_stop(harness: &Harness, spec: &str, task: &str) -> Result<Option<Step>> {
+    let turn = Turn::load(harness, spec)?;
+    if turn.takes(task) {
+        return Ok(None);
+    }
+    let stop = |reason| Step::Stop(format!("a {task} não começa agora: {reason}"));
+    Ok(turn.outside(task).map(stop))
+}
+
 pub fn next(harness: &Harness, spec_id: &str, task: &str) -> Result<Step> {
     let state = standing(harness, spec_id, task)?;
     if state != Standing::Active {
@@ -233,6 +244,9 @@ pub fn next(harness: &Harness, spec_id: &str, task: &str) -> Result<Step> {
     let tasks = task::Tasks::new(harness.clone())?;
     if waits_for_user(&tasks, &task_path(harness, spec_id, task)?)? {
         return review_stop(harness, spec_id, task);
+    }
+    if let Some(stop) = turn_stop(harness, spec_id, task)? {
+        return Ok(stop);
     }
     let step = match key_of(harness, &status)? {
         Some("blocked") => Step::Stop(format!("a {task} está bloqueada; a decisão é do usuário")),

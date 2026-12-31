@@ -5,7 +5,8 @@ mod common;
 use common::cancel_fixture::set_state;
 use common::detail_fixture::run;
 use common::story_fixture::{
-    created_with_stories, created_without_stories, decide, story_file, write_story,
+    created_with_stories, created_without_stories, decide, planned_stories, set_statuses,
+    story_file, write_story,
 };
 use common::Project;
 use serde_json::Value;
@@ -41,12 +42,6 @@ fn assert_board(project: &Project, states: [&str; 2], current: Option<&str>) {
     for story in stories {
         let is_current = story["id"].as_str() == current;
         assert_eq!(story["da_vez"], is_current, "{story}");
-    }
-}
-
-fn set_statuses(project: &Project, tasks: &[&str], status: &str) {
-    for task in tasks {
-        set_state(project, task, "status", status);
     }
 }
 
@@ -140,6 +135,42 @@ fn rf13_dependent_story_is_held_until_the_acceptance() {
     assert!(text.contains("STO-02 Agendar: à espera de aceite; 0 de 2 tarefas fechadas (TASK-03, TASK-04); depende de STO-01\n"), "{text}");
     decide(&project, "STO-01", "accepted");
     assert_board(&project, ["accepted", "planned"], Some("STO-02"));
+}
+
+#[test]
+fn rf13_story_waiting_to_close_does_not_hold_the_turn() {
+    let project = created_with_stories();
+    set_statuses(&project, &["TASK-01"], "executed");
+    set_statuses(&project, &["TASK-02"], "done");
+    set_state(&project, "TASK-01", "closes_after", "[TASK-03]");
+    assert_board(&project, ["in_progress", "planned"], Some("STO-02"));
+    set_state(&project, "TASK-01", "closes_after", "[]");
+    assert_board(&project, ["in_progress", "planned"], Some("STO-01"));
+}
+
+#[test]
+fn rf13_story_held_by_another_does_not_hold_the_turn() {
+    let project = planned_stories(&[1, 2, 3, 4, 5, 6]);
+    set_statuses(&project, &["TASK-01", "TASK-02", "TASK-06"], "done");
+    set_state(&project, "TASK-05", "depends_on", "[TASK-03]");
+    assert_eq!(json(&project)["da_vez"], Value::Null);
+    decide(&project, "STO-01", "accepted");
+    assert_eq!(json(&project)["da_vez"], "STO-02");
+    set_state(&project, "TASK-06", "status", "approved");
+    set_state(&project, "TASK-06", "depends_on", "[TASK-05]");
+    assert_eq!(json(&project)["da_vez"], "STO-02");
+}
+
+#[test]
+fn rf13_story_held_by_another_behind_a_closing_task() {
+    let project = planned_stories(&[1, 2, 3, 4, 5, 6]);
+    set_statuses(&project, &["TASK-01", "TASK-02"], "done");
+    set_statuses(&project, &["TASK-05"], "executed");
+    set_state(&project, "TASK-05", "closes_after", "[TASK-03]");
+    set_state(&project, "TASK-06", "depends_on", "[TASK-05]");
+    assert_eq!(json(&project)["da_vez"], Value::Null);
+    decide(&project, "STO-01", "accepted");
+    assert_eq!(json(&project)["da_vez"], "STO-02");
 }
 
 #[test]

@@ -119,7 +119,7 @@ pub fn run(cli: Cli) -> Result<()> {
     }
     let next = crate::commands::cycle::next::after(&cli.command);
     let guided = after::target(&cli.command);
-    dispatch(cli.command)?;
+    dispatch(cli.command, cli.pedido.as_deref())?;
     if let Some(next) = next {
         crate::commands::cycle::announce(&next);
     }
@@ -129,7 +129,7 @@ pub fn run(cli: Cli) -> Result<()> {
     Ok(())
 }
 
-fn dispatch(command: Command) -> Result<()> {
+fn dispatch(command: Command, pedido: Option<&str>) -> Result<()> {
     match command {
         Command::Context(command) => context::run(command),
         Command::Hook(command) => hook::run(command),
@@ -144,7 +144,7 @@ fn dispatch(command: Command) -> Result<()> {
         Command::Loops(command) => loops::run(command),
         Command::Metrics(command) => metrics::run(command),
         Command::Plan(command) => plan::run(command),
-        Command::Story(command) => story::run(command),
+        Command::Story(command) => story::run(command, pedido),
         Command::Task(command) => task::run(command),
         Command::Build(command) => build::run(command),
         Command::Commit(command) => commit::run(command),

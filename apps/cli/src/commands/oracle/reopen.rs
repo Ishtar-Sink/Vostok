@@ -1,5 +1,6 @@
-//! Reabre uma tarefa concluída e devolve a spec entregue a `planned` numa gravação só: tudo é
-//! montado numa cópia, e os originais só mudam no fim (SPEC-110, RF-24, RF-25, RN-11).
+//! Reabre tarefas concluídas, devolve a spec entregue a `planned` e anula o aceite da história numa
+//! gravação só: tudo é montado em cópias, e os originais só mudam no fim (SPEC-110, RF-24, RF-25,
+//! RN-11; SPEC-115, RF-21, RF-22).
 
 use std::fs;
 use std::io;
@@ -11,15 +12,14 @@ use crate::commands::autonomy::conduct::recorded_end;
 use crate::commands::autonomy::record::{Record, Target};
 use crate::commands::autonomy::store::{self, Pending, Write};
 use crate::commands::autonomy::{level_spec, level_task};
-use crate::commands::finalize::CONTENT_FILE;
+use crate::commands::metrics::cursors::Lock;
 use crate::commands::quick::task_ref::{folder_of, is_quick_id, joined};
 use crate::commands::spec::{frontmatter_put, record_status};
+use crate::commands::story::store as story_store;
 use crate::commands::task::{
-    layout, reset_results, status_of, task_entries, task_id_of, utc_now, TaskDoc, Tasks,
-    REVIEWS_FILE,
+    layout, reset_results, status_of, utc_now, TaskDoc, Tasks, REVIEWS_FILE,
 };
 use crate::commands::task_cancel::refined_spec;
-use crate::commands::task_detail::dependencies_of;
 use crate::harness::Harness;
 use crate::support::{config_get, frontmatter_get, frontmatter_set};
 
@@ -32,45 +32,62 @@ const TEMP_ENDING: &str = ".tmp";
 /// Sufixo do temporário da troca de arquivos da própria gravação.
 const OLD_TEMP_ENDING: &str = ".aval.tmp";
 
-/// Cópia de trabalho da tarefa e da spec, apagada ao sair de escopo.
-struct Staging {
-    task: PathBuf,
-    /// A spec original e a cópia dela.
-    spec: Option<(PathBuf, PathBuf)>,
+/// Uma tarefa e a cópia de trabalho dela, apagada ao sair de escopo.
+struct TaskCopy {
+    id: String,
+    original: PathBuf,
+    copy: PathBuf,
 }
 
-impl Staging {
-    fn create(tasks: &Tasks, ids: (&str, &str), original: &Path) -> Result<Self> {
-        let harness = &tasks.harness;
-        let task = store::state_dir(harness)
+impl TaskCopy {
+    fn create(tasks: &Tasks, spec: &str, id: &str) -> Result<Self> {
+        let original = folder_of(&tasks.tasks_root, spec, id);
+        let copy = store::state_dir(&tasks.harness)
             .join(STAGING_DIR)
-            .join(joined(ids.0, ids.1, "/"));
-        remove_leftover(&task)?;
-        let mut staging = Staging { task, spec: None };
-        fs::create_dir_all(staging.task.join(SPEC_COPY_DIR)).with_context(|| {
-            format!(
-                "não foi possível criar {}; nada foi gravado",
-                staging.task.display()
-            )
-        })?;
-        for name in file_names(original)? {
-            copy(&original.join(&name), &staging.task.join(&name))?;
+            .join(joined(spec, id, "/"));
+        remove_leftover(&copy)?;
+        let task = TaskCopy {
+            id: id.to_string(),
+            original,
+            copy,
+        };
+        create_dir(&task.copy)?;
+        for name in file_names(&task.original)? {
+            self::copy(&task.original.join(&name), &task.copy.join(&name))?;
         }
-        if let Some(spec) = spec_of_task(harness, ids.0)? {
-            let name = spec.file_name().unwrap_or_default();
-            let target = staging.task.join(SPEC_COPY_DIR).join(name);
-            copy(&spec, &target)?;
-            staging.spec = Some((spec, target));
-        }
-        Ok(staging)
+        Ok(task)
     }
 }
 
-impl Drop for Staging {
+impl Drop for TaskCopy {
     fn drop(&mut self) {
         // A sobra não atrapalha: a próxima reabertura apaga a pasta antes de copiar.
-        let _ = fs::remove_dir_all(&self.task);
+        let _ = fs::remove_dir_all(&self.copy);
     }
+}
+
+/// A spec e a cópia dela, guardada na pasta da primeira tarefa, que a apaga.
+struct SpecCopy {
+    original: PathBuf,
+    copy: PathBuf,
+}
+
+impl SpecCopy {
+    fn create(harness: &Harness, spec: &str, first: &TaskCopy) -> Result<Option<Self>> {
+        let Some(original) = spec_of_task(harness, spec)? else {
+            return Ok(None);
+        };
+        let dir = first.copy.join(SPEC_COPY_DIR);
+        create_dir(&dir)?;
+        let copy = dir.join(original.file_name().unwrap_or_default());
+        self::copy(&original, &copy)?;
+        Ok(Some(SpecCopy { original, copy }))
+    }
+}
+
+fn create_dir(dir: &Path) -> Result<()> {
+    fs::create_dir_all(dir)
+        .with_context(|| format!("não foi possível criar {}; nada foi gravado", dir.display()))
 }
 
 fn remove_leftover(dir: &Path) -> Result<()> {
@@ -110,7 +127,7 @@ fn is_leftover(name: &str) -> bool {
     name.ends_with(OLD_TEMP_ENDING) || (name.starts_with('.') && name.ends_with(TEMP_ENDING))
 }
 
-fn spec_of_task(harness: &Harness, spec: &str) -> Result<Option<PathBuf>> {
+pub(super) fn spec_of_task(harness: &Harness, spec: &str) -> Result<Option<PathBuf>> {
     if is_quick_id(spec) {
         return Ok(None);
     }
@@ -147,11 +164,21 @@ fn pending_of(original: &Path, copy: &Path) -> Result<Pending> {
     })
 }
 
-/// Lugar do arquivo na gravação: a recusa primeiro, para uma queda não a perder, e o status por
-/// último, para a tarefa só deixar de estar concluída com o resto já gravado.
-fn write_rank(path: &Path, spec: Option<&Path>) -> usize {
-    if Some(path) == spec {
+/// Os arquivos de fora das tarefas que a reabertura grava.
+struct Outside {
+    spec: Option<PathBuf>,
+    story: Option<PathBuf>,
+}
+
+/// Lugar do arquivo na gravação: a recusa primeiro, para uma queda não a perder; depois a história,
+/// para um aceite velho não voltar a valer; e o status por último, para a tarefa só deixar de estar
+/// concluída com o resto já gravado.
+fn write_rank(path: &Path, outside: &Outside) -> usize {
+    if outside.story.as_deref() == Some(path) {
         return 1;
+    }
+    if outside.spec.as_deref() == Some(path) {
+        return 2;
     }
     let layout = layout();
     let name = path
@@ -161,24 +188,24 @@ fn write_rank(path: &Path, spec: Option<&Path>) -> usize {
     if name == REVIEWS_FILE {
         0
     } else if name == layout.readme {
-        3
-    } else if name == layout.record {
         4
-    } else if name == layout.state {
+    } else if name == layout.record {
         5
+    } else if name == layout.state {
+        6
     } else {
-        2
+        3
     }
 }
 
-fn order_pending(files: &mut [Pending], spec: Option<&Path>) {
-    files.sort_by_key(|item| write_rank(&item.path, spec));
+fn order_pending(files: &mut [Pending], outside: &Outside) {
+    files.sort_by_key(|item| write_rank(&item.path, outside));
 }
 
-fn task_pending(folder: &Path, copy: &Path) -> Result<Vec<Pending>> {
-    file_names(copy)?
+fn task_pending(task: &TaskCopy) -> Result<Vec<Pending>> {
+    file_names(&task.copy)?
         .iter()
-        .map(|name| pending_of(&folder.join(name), &copy.join(name)))
+        .map(|name| pending_of(&task.original.join(name), &task.copy.join(name)))
         .collect()
 }
 
@@ -188,9 +215,14 @@ fn ended_at_destination(record: &Record) -> bool {
     recorded_end(Some(record)).is_some_and(|reason| reason.contains(REACHED_TEXT))
 }
 
-/// Os avais da spec e da tarefa que terminaram e voltam a ter destino à frente. O do projeto não
+/// Os avais da spec e das tarefas que terminaram e voltam a ter destino à frente. O do projeto não
 /// grava o fim ao chegar ao destino, e segue ativo.
-fn ended_avals(tasks: &Tasks, ids: (&str, &str), staging: &Staging) -> Result<Vec<Record>> {
+fn ended_avals(
+    tasks: &Tasks,
+    spec: &str,
+    task_copies: &[TaskCopy],
+    spec_copy: Option<&SpecCopy>,
+) -> Result<Vec<Record>> {
     let harness = &tasks.harness;
     let mut found = Vec::new();
     let mut revive = |target: Target, reached: &dyn Fn(&str) -> Result<bool>| -> Result<()> {
@@ -203,22 +235,24 @@ fn ended_avals(tasks: &Tasks, ids: (&str, &str), staging: &Staging) -> Result<Ve
         }
         Ok(())
     };
-    if let Some((_, copy)) = &staging.spec {
+    if let Some(SpecCopy { copy, .. }) = spec_copy {
         let cycle = level_spec::cycle(harness)?;
         let status = frontmatter_get(copy, "status")?;
         // Spec fora do ciclo (cancelada) não tem destino à frente.
         if cycle.contains(&status) {
-            revive(Target::Spec(ids.0.into()), &|ate| {
+            revive(Target::Spec(spec.into()), &|ate| {
                 level_spec::reached(&cycle, &status, ate)
             })?;
         }
     }
-    let target = Target::Task {
-        spec: ids.0.into(),
-        task: ids.1.into(),
-    };
-    let status = status_of(&staging.task);
-    revive(target, &|ate| level_task::reached(harness, &status, ate))?;
+    for task in task_copies {
+        let target = Target::Task {
+            spec: spec.into(),
+            task: task.id.clone(),
+        };
+        let status = status_of(&task.copy);
+        revive(target, &|ate| level_task::reached(harness, &status, ate))?;
+    }
     Ok(found)
 }
 
@@ -239,114 +273,101 @@ fn add_aval(harness: &Harness, record: Record, files: &mut [Pending]) -> Result<
     Ok(())
 }
 
+/// O que reabrir numa gravação só.
+pub(crate) struct Reopening<'a> {
+    pub(crate) spec: &'a str,
+    pub(crate) tasks: &'a [String],
+    pub(crate) reason: &'a str,
+    /// O arquivo da história já decidido; sem ele, o aceite que valia é anulado.
+    pub(crate) story: Option<Pending>,
+}
+
+/// O arquivo da história da tarefa, com o aceite anulado; `None` na tarefa sem história.
+fn voided_story(
+    tasks: &Tasks,
+    spec: &str,
+    ids: &[String],
+    reason: &str,
+) -> Result<Option<Pending>> {
+    let Some(first) = ids.first() else {
+        return Ok(None);
+    };
+    let folder = folder_of(&tasks.tasks_root, spec, first);
+    let story = TaskDoc::at(&folder).get("story").unwrap_or_default();
+    if story.trim().is_empty() {
+        return Ok(None);
+    }
+    let records = story_store::load(&tasks.tasks_root.join(spec))?;
+    let record = records.iter().find(|record| record.id == story.trim());
+    Ok(record.map(|record| record.voided(ids, reason)))
+}
+
 /// Reabre a tarefa concluída por `reason`; `edit` acrescenta, na cópia, o que motivou a reabertura.
 /// Numa falha, nenhum arquivo muda.
 pub(crate) fn reopen(
     tasks: &Tasks,
     ids: (&str, &str),
     reason: &str,
-    edit: impl FnOnce(&Path) -> Result<()>,
+    edit: impl Fn(&Path) -> Result<()>,
+) -> Result<()> {
+    let lock = store::lock(&tasks.harness)?;
+    let request = Reopening {
+        spec: ids.0,
+        tasks: &[ids.1.to_string()],
+        reason,
+        story: None,
+    };
+    reopen_locked(tasks, &lock, request, edit)
+}
+
+/// A reabertura de quem já tem a trava do aval, que não pode ser pega duas vezes.
+pub(crate) fn reopen_locked(
+    tasks: &Tasks,
+    _lock: &Lock,
+    request: Reopening,
+    edit: impl Fn(&Path) -> Result<()>,
 ) -> Result<()> {
     let harness = &tasks.harness;
-    let _lock = store::lock(harness)?;
-    let folder = folder_of(&tasks.tasks_root, ids.0, ids.1);
-    let staging = Staging::create(tasks, ids, &folder)?;
-    let in_progress = &tasks.status.in_progress;
-    reset_results(&staging.task)?;
-    TaskDoc::at(&staging.task).set("status", in_progress)?;
-    tasks.record_step(&staging.task, REOPEN_STEP, in_progress, reason)?;
-    edit(&staging.task)?;
-    let mut files = Vec::new();
-    if let Some((original, copy)) = &staging.spec {
-        send_spec_back(harness, copy)?;
-        files.push(pending_of(original, copy)?);
+    let story = match request.story {
+        Some(decided) => Some(decided),
+        None => voided_story(tasks, request.spec, request.tasks, request.reason)?,
+    };
+    let mut copies = Vec::new();
+    for id in request.tasks {
+        copies.push(TaskCopy::create(tasks, request.spec, id)?);
     }
-    files.extend(task_pending(&folder, &staging.task)?);
-    for record in ended_avals(tasks, ids, &staging)? {
+    let first = copies.first();
+    let first = first.ok_or_else(|| anyhow!("nenhuma tarefa a reabrir; nada foi gravado"))?;
+    let spec = SpecCopy::create(harness, request.spec, first)?;
+    let mut files = Vec::new();
+    for task in &copies {
+        restart(tasks, &task.copy, request.reason)?;
+        edit(&task.copy)?;
+        files.extend(task_pending(task)?);
+    }
+    let outside = Outside {
+        spec: spec.as_ref().map(|spec| spec.original.clone()),
+        story: story.as_ref().map(|story| story.path.clone()),
+    };
+    files.extend(story);
+    if let Some(spec) = &spec {
+        send_spec_back(harness, &spec.copy)?;
+        files.push(pending_of(&spec.original, &spec.copy)?);
+    }
+    for record in ended_avals(tasks, request.spec, &copies, spec.as_ref())? {
         add_aval(harness, record, &mut files)?;
     }
     files.retain(|item| item.original != item.updated);
-    let spec = staging
-        .spec
-        .as_ref()
-        .map(|(original, _)| original.as_path());
-    order_pending(&mut files, spec);
+    order_pending(&mut files, &outside);
     store::commit(&files)
 }
 
-/// Status da tarefa e da spec antes de uma decisão, para dizer o que ela mudou.
-pub(crate) struct Before {
-    spec: String,
-    task: String,
-    task_status: String,
-    spec_status: Option<String>,
-}
-
-fn current_spec_status(tasks: &Tasks, spec: &str) -> Result<Option<String>> {
-    let file = spec_of_task(&tasks.harness, spec)?;
-    file.map(|file| frontmatter_get(&file, "status"))
-        .transpose()
-}
-
-impl Before {
-    pub(crate) fn of(tasks: &Tasks, spec: &str, task: &str) -> Result<Self> {
-        Ok(Before {
-            spec: spec.to_string(),
-            task: task.to_string(),
-            task_status: status_of(&folder_of(&tasks.tasks_root, spec, task)),
-            spec_status: current_spec_status(tasks, spec)?,
-        })
-    }
-
-    /// O que a reabertura mudou e o que ela deixou como estava; vazio sem reabertura.
-    pub(crate) fn changes(&self, tasks: &Tasks) -> Result<Vec<String>> {
-        let folder = folder_of(&tasks.tasks_root, &self.spec, &self.task);
-        let now = status_of(&folder);
-        if self.task_status != tasks.status.done || now == self.task_status {
-            return Ok(Vec::new());
-        }
-        let mut lines = vec![format!(
-            "{} reaberta: '{}' passou a '{now}'.",
-            self.task, self.task_status
-        )];
-        let started = self.started_dependents(tasks)?;
-        let spec_now = current_spec_status(tasks, &self.spec)?;
-        let returned = self.spec_status != spec_now;
-        if let (true, Some(before), Some(after)) = (returned, &self.spec_status, &spec_now) {
-            lines.push(format!("{} voltou de '{before}' a '{after}'.", self.spec));
-        }
-        if !started.is_empty() {
-            lines.push(format!(
-                "Dependentes já começadas, sem mudança: {}.",
-                started.join(", ")
-            ));
-        }
-        let content = tasks.harness.path("finalize")?;
-        let content = content.join(&self.spec).join(CONTENT_FILE);
-        if content.is_file() {
-            lines.push(format!(
-                "O conteúdo da finalização ficou em {}; reveja-o antes de finalizar de novo.",
-                content.display()
-            ));
-        }
-        Ok(lines)
-    }
-
-    fn started_dependents(&self, tasks: &Tasks) -> Result<Vec<String>> {
-        if is_quick_id(&self.spec) {
-            return Ok(Vec::new());
-        }
-        let known = &tasks.status;
-        let not_started = [&known.pending, &known.approved, &known.cancelled];
-        let mut found = Vec::new();
-        for file in task_entries(&tasks.tasks_root.join(&self.spec))? {
-            let status = status_of(&file);
-            if dependencies_of(&file).contains(&self.task) && !not_started.contains(&&status) {
-                found.push(format!("{} ({status})", task_id_of(&file)));
-            }
-        }
-        Ok(found)
-    }
+/// Põe a cópia da tarefa de volta em execução, sem os resultados.
+fn restart(tasks: &Tasks, copy: &Path, reason: &str) -> Result<()> {
+    let in_progress = &tasks.status.in_progress;
+    reset_results(copy)?;
+    TaskDoc::at(copy).set("status", in_progress)?;
+    tasks.record_step(copy, REOPEN_STEP, in_progress, reason)
 }
 
 #[cfg(test)]
@@ -366,21 +387,28 @@ mod tests {
         let layout = layout();
         let task = |name: &str| format!("tarefa/{name}");
         let spec = "specs/SPEC-001.md";
+        let story = "historias/STO-01.yml";
         let mut files = [
             pending(&task(&layout.state)),
             pending(&task(&layout.record)),
             pending(spec),
+            pending(story),
             pending(&task(&layout.readme)),
             pending(&task("verificacao.md")),
             pending(&task(REVIEWS_FILE)),
         ];
-        order_pending(&mut files, Some(Path::new(spec)));
+        let outside = Outside {
+            spec: Some(spec.into()),
+            story: Some(story.into()),
+        };
+        order_pending(&mut files, &outside);
         let names: Vec<String> = files
             .iter()
             .map(|item| item.path.to_string_lossy().into_owned())
             .collect();
         let expected = [
             task(REVIEWS_FILE),
+            story.to_string(),
             spec.to_string(),
             task("verificacao.md"),
             task(&layout.readme),

@@ -5,6 +5,8 @@ use std::path::{Path, PathBuf};
 use anyhow::{anyhow, bail, Result};
 
 use crate::commands::quick::{cancellation, task_ref};
+use crate::commands::story::closing::{self, Closing};
+use crate::commands::story::state::Board;
 use crate::commands::task::{
     escape_pipes, id_list, markdown_files, status_of, task_entries, task_id_of, utc_now,
     waiting_of, write_waiting, Statuses, TaskDoc, Tasks,
@@ -123,6 +125,7 @@ fn cancel(tasks: &Tasks, spec_id: &str, ids: &[String], reason: Option<&str>) ->
     refuse_dependents(tasks, ids, &entries)?;
     refuse_all_cancelled(tasks, spec_id, ids, &entries)?;
     task_cancel_rollback::refuse_dirty(tasks, spec_id, &files)?;
+    Board::read(tasks, spec_id)?;
     for file in &files {
         write_cancelled(tasks, file, &reason)?;
     }
@@ -223,20 +226,17 @@ fn print_result(tasks: &Tasks, spec_id: &str, ids: &[String], entries: &[PathBuf
         "IDs sem entrega por cancelamento: {}.",
         list_or(&undelivered, "nenhum")
     );
-    let statuses: Vec<String> = entries.iter().map(|file| status_of(file)).collect();
-    let open: Vec<String> = entries
-        .iter()
-        .filter(|file| !status.closed(&status_of(file)))
-        .map(|file| task_id_of(file))
-        .collect();
-    let mut last = format!(
-        "Tarefas não canceladas e não concluídas: {}.",
-        list_or(&open, "nenhuma")
-    );
-    if open.is_empty() && spec_delivered(&statuses, &status.done, &status.cancelled) {
-        let implemented = mark_implemented(&tasks.harness, spec_id)?;
-        last.push_str(&format!(" Spec marcada como '{implemented}'."));
-    }
+    let none_left = "Tarefas não canceladas e não concluídas: nenhuma.";
+    let last = match closing::settle(tasks, spec_id)? {
+        Closing::OpenTasks(open) => format!(
+            "Tarefas não canceladas e não concluídas: {}.",
+            list_or(&open, "nenhuma")
+        ),
+        Closing::Waiting(stories) => {
+            format!("{none_left} Faltam aceites: {}.", stories.join(", "))
+        }
+        Closing::Implemented(status) => format!("{none_left} Spec marcada como '{status}'."),
+    };
     println!("{last}");
     Ok(())
 }

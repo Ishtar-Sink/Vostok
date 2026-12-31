@@ -4,7 +4,8 @@ use std::path::{Path, PathBuf};
 use anyhow::{anyhow, bail, Result};
 
 use crate::changes::change_paths;
-use crate::commands::plan::waves;
+use crate::commands::story::turn::{Acceptance, Turn};
+use crate::commands::story::waves::of_tasks;
 use crate::commands::task::{
     is_spec_id, status_of, task_entries, task_id_of, waiting_of, TaskDoc, Tasks,
 };
@@ -29,6 +30,8 @@ const MIN_SUBAGENTS: usize = 2;
 pub(super) enum OutKind {
     ToDetail,
     ToApprove,
+    /// Parada, de uma história que não é a da vez.
+    Story,
     Waiting,
     Started,
     Closed,
@@ -62,6 +65,15 @@ pub(super) struct WavePlan {
     pub groups: Vec<Group>,
     pub subagents: Vec<String>,
     pub max_subagents: u32,
+    pub accept: Option<Acceptance>,
+}
+
+/// Uma tarefa na escolha da onda.
+struct Place {
+    wave: usize,
+    closed: bool,
+    /// Aberta e livre para andar agora.
+    moves: bool,
 }
 
 impl WavePlan {
@@ -85,7 +97,8 @@ fn out(kind: OutKind, reason: impl Into<String>) -> Option<Out> {
     })
 }
 
-fn classify(tasks: &Tasks, dir: &Path, file: &Path) -> Option<Out> {
+fn classify(tasks: &Tasks, turn: &Turn, file: &Path) -> Option<Out> {
+    let id = task_id_of(file);
     let status = status_of(file);
     let known = &tasks.status;
     if known.closed(&status) {
@@ -95,6 +108,9 @@ fn classify(tasks: &Tasks, dir: &Path, file: &Path) -> Option<Out> {
             REASON_CANCELLED
         };
         return out(OutKind::Closed, reason);
+    }
+    if let Some(reason) = turn.outside(&id).filter(|_| !turn.takes(&id)) {
+        return out(OutKind::Story, reason);
     }
     if is_to_detail(file, &known.pending) {
         return out(OutKind::ToDetail, REASON_TO_DETAIL);
@@ -113,7 +129,7 @@ fn classify(tasks: &Tasks, dir: &Path, file: &Path) -> Option<Out> {
         );
     }
     if status == known.approved {
-        let open = open_dependencies(dir, file, &tasks.harness);
+        let open = open_dependencies(file.parent()?, file, &tasks.harness);
         if open.is_empty() {
             return None;
         }
@@ -123,7 +139,11 @@ fn classify(tasks: &Tasks, dir: &Path, file: &Path) -> Option<Out> {
             .collect();
         return out(OutKind::Waiting, format!("espera {}", listed.join(", ")));
     }
-    out(OutKind::Started, REASON_STARTED)
+    let started = match turn.outside(&id) {
+        Some(reason) => format!("{REASON_STARTED}; {reason}"),
+        None => REASON_STARTED.to_string(),
+    };
+    out(OutKind::Started, started)
 }
 
 fn wave_of(file: &Path, computed: &BTreeMap<String, usize>) -> Option<usize> {
@@ -134,12 +154,12 @@ fn wave_of(file: &Path, computed: &BTreeMap<String, usize>) -> Option<usize> {
     declared.or_else(|| computed.get(&task_id_of(file)).copied())
 }
 
-fn computed_waves(files: &[PathBuf]) -> BTreeMap<String, usize> {
+fn computed_waves(dir: &Path, files: &[PathBuf]) -> Result<BTreeMap<String, usize>> {
     let graph: Vec<(String, Vec<String>)> = files
         .iter()
         .map(|file| (task_id_of(file), dependencies_of(file)))
         .collect();
-    waves(&graph)
+    of_tasks(dir, &graph)
 }
 
 /// Onda de uma tarefa da spec: a gravada no estado ou a calculada pelas dependências.
@@ -148,7 +168,8 @@ pub(super) fn wave_of_task(tasks: &Tasks, spec: &str, task: &str) -> Result<usiz
     let Some(file) = files.iter().find(|file| task_id_of(file) == task) else {
         bail!("a tarefa {task} não existe na {spec}");
     };
-    wave_of(file, &computed_waves(&files))
+    let computed = computed_waves(&tasks.tasks_root.join(spec), &files)?;
+    wave_of(file, &computed)
         .ok_or_else(|| anyhow!("não foi possível calcular a onda da {task} da {spec}; confira o depends_on das tarefas"))
 }
 
@@ -229,8 +250,8 @@ fn task_files(tasks: &Tasks, spec: &str) -> Result<Vec<PathBuf>> {
     Ok(files)
 }
 
-fn chosen_wave(spec: &str, requested: Option<u32>, found: &[(usize, bool)]) -> Result<usize> {
-    let all: BTreeSet<usize> = found.iter().map(|(wave, _)| *wave).collect();
+fn chosen_wave(spec: &str, requested: Option<u32>, found: &[Place]) -> Result<usize> {
+    let all: BTreeSet<usize> = found.iter().map(|place| place.wave).collect();
     if let Some(number) = requested {
         let number = number as usize;
         if !all.contains(&number) {
@@ -242,15 +263,26 @@ fn chosen_wave(spec: &str, requested: Option<u32>, found: &[(usize, bool)]) -> R
         }
         return Ok(number);
     }
-    let open = found
-        .iter()
-        .filter(|(_, closed)| !closed)
-        .map(|(wave, _)| *wave)
-        .min();
-    Ok(open.unwrap_or_else(|| all.iter().next_back().copied().unwrap_or(1)))
+    let last = || all.iter().next_back().copied().unwrap_or(1);
+    let moving = lowest(found, |place| place.moves);
+    let open = moving.or_else(|| lowest(found, |place| !place.closed));
+    Ok(open.unwrap_or_else(last))
 }
 
-fn row_of(tasks: &Tasks, dir: &Path, file: &Path) -> Row {
+fn lowest(found: &[Place], accepts: impl Fn(&Place) -> bool) -> Option<usize> {
+    let accepted = found.iter().filter(|place| accepts(place));
+    accepted.map(|place| place.wave).min()
+}
+
+/// Com histórias, a próxima onda é a de quem pode andar, mesmo que o número dela seja menor.
+fn next_wave(turn: &Turn, found: &[Place], shown: usize) -> Option<usize> {
+    if turn.has_stories() {
+        return lowest(found, |place| place.moves && place.wave != shown);
+    }
+    lowest(found, |place| place.wave > shown)
+}
+
+fn row_of(tasks: &Tasks, turn: &Turn, file: &Path) -> Row {
     let doc = TaskDoc::at(file);
     let profile = models::task_profile(&tasks.harness, file);
     let model = models::for_profile(&tasks.harness, &profile)
@@ -266,7 +298,7 @@ fn row_of(tasks: &Tasks, dir: &Path, file: &Path) -> Row {
             .text()
             .map(|text| change_paths(&text))
             .unwrap_or_default(),
-        out: classify(tasks, dir, file),
+        out: classify(tasks, turn, file),
     }
 }
 
@@ -286,24 +318,22 @@ pub(super) fn build(tasks: &Tasks, spec: &str, wave: Option<u32>) -> Result<Wave
     }
     let dir = tasks.tasks_root.join(spec);
     let files = task_files(tasks, spec)?;
-    let computed = computed_waves(&files);
-    let found: Vec<(usize, bool)> = files
-        .iter()
-        .filter_map(|file| {
-            let number = wave_of(file, &computed)?;
-            Some((number, tasks.status.closed(&status_of(file))))
+    let computed = computed_waves(&dir, &files)?;
+    let turn = Turn::load(&tasks.harness, spec)?;
+    let place_of = |file: &PathBuf| {
+        let closed = tasks.status.closed(&status_of(file));
+        Some(Place {
+            wave: wave_of(file, &computed)?,
+            closed,
+            moves: !closed && turn.takes(&task_id_of(file)),
         })
-        .collect();
+    };
+    let found: Vec<Place> = files.iter().filter_map(place_of).collect();
     let number = chosen_wave(spec, wave, &found)?;
-    let next_wave = found
-        .iter()
-        .map(|(wave, _)| *wave)
-        .filter(|wave| *wave > number)
-        .min();
     let mut rows: Vec<Row> = files
         .iter()
         .filter(|file| wave_of(file, &computed) == Some(number))
-        .map(|file| row_of(tasks, &dir, file))
+        .map(|file| row_of(tasks, &turn, file))
         .collect();
     hold_rows(&tasks.harness, spec, &mut rows)?;
     let ready: Vec<(String, Vec<String>)> = rows
@@ -325,11 +355,12 @@ pub(super) fn build(tasks: &Tasks, spec: &str, wave: Option<u32>) -> Result<Wave
     Ok(WavePlan {
         spec: spec.to_string(),
         wave: number,
-        next_wave,
+        next_wave: next_wave(&turn, &found, number),
         rows,
         groups,
         subagents,
         max_subagents: tasks.max_subagents(),
+        accept: turn.acceptance(),
     })
 }
 

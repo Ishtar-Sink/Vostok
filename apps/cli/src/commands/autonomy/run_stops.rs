@@ -7,7 +7,7 @@ use super::level::{self, Standing};
 use super::record::Target;
 use super::run_gates::Context;
 use super::run_out::{End, Finish};
-use super::{level_project, level_spec, scope, store};
+use super::{accept_stop, level_project, level_spec, scope, store};
 use crate::commands::cycle::advance;
 use crate::commands::cycle::outcome::StopKind;
 use crate::commands::manual_pending::{only_user, stop_text};
@@ -85,9 +85,12 @@ pub(super) fn running_stop(context: &Context, spec: &str, task: &TaskGate) -> Fi
 }
 
 /// Primeira spec filha abaixo do destino do projeto; `None` com todas no destino.
-fn open_child(context: &Context, project_id: &str) -> Result<Option<String>> {
-    let harness = context.harness;
-    let Some(record) = store::load(harness, context.target)? else {
+pub(super) fn open_child(
+    harness: &Harness,
+    target: &Target,
+    project_id: &str,
+) -> Result<Option<String>> {
+    let Some(record) = store::load(harness, target)? else {
         return Ok(None);
     };
     let proposed = project::project_proposed(harness, project_id)?;
@@ -100,7 +103,7 @@ pub(super) fn stopped(context: &Context, reason: String, started: bool) -> Resul
     let spec = match context.target {
         Target::Spec(id) | Target::Task { spec: id, .. } => id.clone(),
         Target::Project(id) => {
-            let Some(child) = open_child(context, id)? else {
+            let Some(child) = open_child(context.harness, context.target, id)? else {
                 return Ok(reached(reason));
             };
             let target = Target::Spec(child.clone());
@@ -147,6 +150,9 @@ fn waiting_stop(
     }
     if let Some(stop) = review_stop(context, spec, members)? {
         return Ok(stop);
+    }
+    if let Some(accept) = accept_stop::of(context) {
+        return Ok(halt(context, StopKind::User, accept.reason, &accept.next));
     }
     let step = "mostrar o motivo ao usuário";
     Ok(halt(context, StopKind::User, reason, step))
@@ -288,6 +294,6 @@ fn at_destination(context: &Context, target: &Target, ate: &str) -> Result<bool>
             let status = level::current_status(harness, target)?;
             level_spec::reached(&cycle, &status, ate)
         }
-        Target::Project(id) => Ok(open_child(context, id)?.is_none()),
+        Target::Project(id) => Ok(open_child(harness, context.target, id)?.is_none()),
     }
 }

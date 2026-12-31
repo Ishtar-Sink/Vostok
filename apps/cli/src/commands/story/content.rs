@@ -4,10 +4,29 @@ use std::collections::HashMap;
 
 use anyhow::{anyhow, bail, Result};
 
+use crate::commands::state_block::{indented_end, is_key_line, joined};
+use crate::support::yaml_escape;
+
 use super::plan_map::Criterion;
 use super::store::{listed, unquoted};
 
-const DEFAULT_ORIGIN: &str = "chat";
+/// De onde veio a decisão do usuário.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Origin {
+    Chat,
+    // Construída só pelo servidor do painel (TASK-09).
+    #[allow(dead_code)]
+    Painel,
+}
+
+impl Origin {
+    pub(crate) fn as_str(self) -> &'static str {
+        match self {
+            Self::Chat => "chat",
+            Self::Painel => "painel",
+        }
+    }
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum DecisionResult {
@@ -100,7 +119,7 @@ fn decision(item: &Item) -> Result<Decision> {
     let result = DecisionResult::parse(result)?;
     let origin = match (unquoted(field("origin")), result) {
         (origin, DecisionResult::Accepted | DecisionResult::Rejected) if origin.is_empty() => {
-            DEFAULT_ORIGIN.to_string()
+            Origin::Chat.as_str().to_string()
         }
         (origin, _) => origin,
     };
@@ -112,4 +131,40 @@ fn decision(item: &Item) -> Result<Decision> {
         words: unquoted(field("words")),
         tasks: listed(field("tasks")),
     })
+}
+
+/// O texto do usuário numa linha só, sem caracteres de controle: uma quebra dentro dele viraria outra
+/// chave do arquivo.
+pub(crate) fn plain_words(text: &str) -> String {
+    let line = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    let kept: String = line.chars().filter(|letter| !letter.is_control()).collect();
+    kept.trim().to_string()
+}
+
+/// O arquivo com a decisão no fim de `decisions`; o resto fica como está.
+pub(super) fn appended(content: &str, decision: &Decision) -> String {
+    let mut lines: Vec<String> = content.lines().map(str::to_string).collect();
+    let is_block = |line: &String| is_key_line(line, "decisions");
+    let start = lines.iter().position(is_block).unwrap_or_else(|| {
+        lines.push(String::new());
+        lines.len() - 1
+    });
+    lines[start] = "decisions:".to_string();
+    let end = indented_end(&lines, start);
+    lines.splice(end..end, decision_lines(decision));
+    joined(&lines)
+}
+
+fn decision_lines(decision: &Decision) -> Vec<String> {
+    let mut lines = vec![
+        format!("  - result: {}", decision.result.as_str()),
+        format!("    at: {}", decision.at),
+        format!("    version: {}", decision.version),
+    ];
+    if !decision.origin.is_empty() {
+        lines.push(format!("    origin: {}", decision.origin));
+    }
+    lines.push(format!("    words: \"{}\"", yaml_escape(&decision.words)));
+    lines.push(format!("    tasks: [{}]", decision.tasks.join(", ")));
+    lines
 }

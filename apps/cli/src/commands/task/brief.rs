@@ -7,6 +7,7 @@ use anyhow::{bail, Result};
 
 use super::{markdown_section, status_of, trim_newlines, TaskDoc, Tasks};
 use crate::commands::quick::task_ref;
+use crate::commands::story::brief as story_brief;
 use crate::commands::subtask::{out, store};
 use crate::output_budget::{print_parts, Parts};
 
@@ -85,6 +86,9 @@ impl Tasks {
             .replace("<SPEC_ID> <TASK_ID>", &ids);
         sections.push(text);
         sections.push(format!("\n# Roteiro\n\n{route}\n"));
+        if let Some(story) = story_brief::block(&self.harness, spec, task)? {
+            sections.push(format!("# História\n\n{story}\n\n"));
+        }
         sections.push(format!("# Tarefa\n\n{}", self.load_text(spec, task)?));
         let record = self.cfg("record_section")?;
         if let Some(section) = markdown_section(&TaskDoc::at(&file).text()?, &record) {

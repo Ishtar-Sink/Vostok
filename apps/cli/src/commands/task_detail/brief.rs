@@ -8,6 +8,7 @@ use anyhow::{bail, Result};
 use super::{
     dependencies_with_status, id_list, joined, lean, personas_and_model, task_path, CONTEXT_COMMAND,
 };
+use crate::commands::story::brief as story_brief;
 use crate::commands::task::{layout, Tasks};
 use crate::harness::Harness;
 use crate::output_budget::{print_parts, Parts};
@@ -44,6 +45,9 @@ pub(super) fn run(tasks: &Tasks, spec: &str, task: &str, parte: Option<u32>) -> 
     let citations = citations_of(&rows, &components);
     let title = format!("# Briefing do detalhamento da {task} da {spec}");
     let mut blocks = vec![header(tasks, spec, task, &file, &title)?];
+    if let Some(story) = story_brief::block(&tasks.harness, spec, task)? {
+        blocks.push(format!("## História\n\n{story}\n\n"));
+    }
     blocks.push(ids_block(&rows));
     blocks.push(contracts_block(&spec_text));
     blocks.extend(dependency_blocks(tasks, spec, &file)?);

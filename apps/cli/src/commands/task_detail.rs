@@ -19,6 +19,7 @@ use super::task::{is_task_folder, status_of, task_entries, task_id_of, TaskDoc, 
 use super::task_cancel::{cancelled_status, is_closed};
 use super::task_documents;
 use crate::commands::quick::{detailing, task_ref};
+use crate::commands::story::turn::Turn;
 use crate::harness::Harness;
 use crate::models::PROFILES;
 use crate::support::{config_get, config_list, template_leftovers};
@@ -130,22 +131,20 @@ fn ready_report(tasks: &Tasks, spec: &str) -> Result<String> {
     }
     let harness = &tasks.harness;
     let by_dependency = detail_by_dependency(harness);
-    let (mut ready, mut waiting) = (Vec::new(), Vec::new());
+    let turn = Turn::load(harness, spec)?;
+    let (mut ready, mut waiting, mut outside) = (Vec::new(), Vec::new(), Vec::new());
     for file in task_entries(&dir)? {
         if !is_to_detail(&file, &tasks.status.pending) {
             continue;
         }
         let id = task_id_of(&file);
+        if let Some(reason) = turn.outside(&id) {
+            outside.push(format!("- {id}: {reason}"));
+            continue;
+        }
         let open = open_dependencies(&dir, &file, harness);
         if !by_dependency || open.is_empty() {
-            let profile = crate::models::task_profile(harness, &file);
-            let depends = dependencies_with_status(&dir, &file);
-            let reason = if depends.is_empty() {
-                "sem dependências".to_string()
-            } else {
-                format!("depende de {}", joined(&depends))
-            };
-            ready.push(format!("- {id} ({profile}): {reason}"));
+            ready.push(ready_line(harness, &dir, &file));
         } else {
             waiting.push(format!("- {id}: {}", joined(&open)));
         }
@@ -159,7 +158,22 @@ fn ready_report(tasks: &Tasks, spec: &str) -> Result<String> {
         lines.push("A detalhar, esperando dependências:".to_string());
         lines.extend(waiting);
     }
+    if !outside.is_empty() {
+        lines.push("A detalhar, fora da história da vez:".to_string());
+        lines.extend(outside);
+    }
     Ok(lines.join("\n") + "\n")
+}
+
+fn ready_line(harness: &Harness, dir: &Path, file: &Path) -> String {
+    let profile = crate::models::task_profile(harness, file);
+    let depends = dependencies_with_status(dir, file);
+    let reason = if depends.is_empty() {
+        "sem dependências".to_string()
+    } else {
+        format!("depende de {}", joined(&depends))
+    };
+    format!("- {} ({profile}): {reason}", task_id_of(file))
 }
 
 /// Pasta da tarefa, ou o arquivo único `{id}.md` quando não há pasta.
@@ -304,16 +318,20 @@ pub(crate) fn open_dependencies(
         .collect()
 }
 
-/// Tarefas a detalhar que esperam dependências abertas: ficam fora da aprovação do plano.
+/// Tarefas a detalhar que esperam dependências abertas ou a vez da história: ficam fora da aprovação
+/// do plano.
 pub(crate) fn waiting_detail(harness: &Harness, dir: &Path) -> Result<HashSet<String>> {
-    if !detail_by_dependency(harness) || !dir.is_dir() {
+    if !dir.is_dir() {
         return Ok(HashSet::new());
     }
+    let by_dependency = detail_by_dependency(harness);
+    let turn = Turn::load(harness, &task_id_of(dir))?;
     let pending = config_get(&harness.config_file("tasks.yml"), "status.pending")?;
     Ok(task_entries(dir)?
         .into_iter()
         .filter(|file| {
-            is_to_detail(file, &pending) && !open_dependencies(dir, file, harness).is_empty()
+            let waits = || by_dependency && !open_dependencies(dir, file, harness).is_empty();
+            is_to_detail(file, &pending) && (!turn.takes(&task_id_of(file)) || waits())
         })
         .map(|file| task_id_of(&file))
         .collect())

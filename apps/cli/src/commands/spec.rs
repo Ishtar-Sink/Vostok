@@ -27,7 +27,8 @@ use crate::commands::task::{apply_impact, task_entries, TaskDoc};
 use crate::commands::task_cancel::is_closed;
 use crate::commands::task_detail::autonomy::wave_gate;
 use crate::commands::{
-    child_autonomy, guide, plan, project, review, short_output, spec_issue, task_cancel_rollback,
+    child_autonomy, guide, project, review, short_output, spec_issue, story, task,
+    task_cancel_rollback,
 };
 use crate::harness::Harness;
 use crate::support::{
@@ -2112,19 +2113,6 @@ fn task_status(harness: &Harness, name: &str) -> Result<String> {
     config_get(&harness.config_file("tasks.yml"), &format!("status.{name}"))
 }
 
-/// IDs de um campo de lista do estado da tarefa (`chave: [TASK-01, TASK-02]`).
-fn task_ids(file: &Path, key: &str) -> Vec<String> {
-    TaskDoc::at(file)
-        .get(key)
-        .unwrap_or_default()
-        .replace(['[', ']'], "")
-        .split(',')
-        .map(str::trim)
-        .filter(|id| !id.is_empty())
-        .map(str::to_string)
-        .collect()
-}
-
 /// Tarefas da spec em ordem de ID, com a onda do estado ou, sem ela, a calculada pelas dependências.
 pub(crate) fn spec_tasks(harness: &Harness, spec_id: &str) -> Result<Vec<TaskGate>> {
     let dir = harness.path("tasks")?.join(spec_id);
@@ -2143,12 +2131,13 @@ pub(crate) fn spec_tasks(harness: &Harness, spec_id: &str) -> Result<Vec<TaskGat
             name.unwrap_or_default().to_string_lossy().to_string()
         })
         .collect();
-    let computed = plan::waves(
+    let computed = story::waves::of_tasks(
+        &dir,
         &ids.iter()
             .zip(&entries)
-            .map(|(id, file)| (id.clone(), task_ids(file, "depends_on")))
+            .map(|(id, file)| (id.clone(), task::id_list(file, "depends_on")))
             .collect::<Vec<_>>(),
-    );
+    )?;
     Ok(ids
         .into_iter()
         .zip(&entries)
@@ -2162,7 +2151,7 @@ pub(crate) fn spec_tasks(harness: &Harness, spec_id: &str) -> Result<Vec<TaskGat
                 .unwrap_or(1);
             TaskGate {
                 status: doc.get("status").unwrap_or_default(),
-                closes_after: task_ids(file, "closes_after"),
+                closes_after: task::id_list(file, "closes_after"),
                 wave,
                 id,
             }
@@ -2226,7 +2215,8 @@ fn task_gate(specs: &Specs, spec_id: &str) -> Result<Step> {
     };
     let is_waiting = |task: &TaskGate| finishing(task) && !closers_left(task).is_empty();
     let mut waves: BTreeMap<usize, Vec<&TaskGate>> = BTreeMap::new();
-    for task in &tasks {
+    let turn = story::turn::Turn::load(harness, spec_id)?;
+    for task in tasks.iter().filter(|task| turn.takes(&task.id)) {
         waves.entry(task.wave).or_default().push(task);
     }
     let owners = file_owners(harness, spec_id, &waves, &[&pending, &approved])?;

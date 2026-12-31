@@ -8,7 +8,7 @@ use super::level::{self, Standing, Step};
 use super::record::{Record, Target};
 use super::run_gates::Context;
 use super::store::{self, Write};
-use super::{propose, run, run_stops, scope};
+use super::{accept_stop, propose, run, run_stops, scope};
 use crate::commands::loops::{self, Scope};
 use crate::commands::spec::{self, Specs};
 use crate::commands::{child_autonomy, short_output, task};
@@ -316,7 +316,7 @@ fn next_command(harness: &Harness, id: &str, detalhe: bool) -> Result<()> {
             print_gate(&specs, &gate, detalhe);
             Ok(())
         }
-        Ok(Step::Stop(reason)) => stop(&reason),
+        Ok(Step::Stop(reason)) => accept_stop::emit(harness, &target, &reason),
         Err(error) => stop(&unreadable(id, &error)),
     }
 }

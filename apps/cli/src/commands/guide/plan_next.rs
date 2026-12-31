@@ -11,6 +11,7 @@ use crate::commands::guide::candidates::spec_state;
 use crate::commands::guide::report::{Report, Step};
 use crate::commands::plan::{plan_tasks, task_path, PlanTask, Workspace};
 use crate::commands::review_rounds;
+use crate::commands::story::turn::Turn;
 use crate::commands::task_detail::{is_to_detail, waiting_detail};
 use crate::harness::Harness;
 use crate::support::{config_get, template_leftovers};
@@ -92,7 +93,7 @@ impl<'a> Planning<'a> {
         let existing = self.workspace.existing_tasks(id)?;
         let needed = self.workspace.ids_to_cover(&self.spec, &existing)?;
         if open.is_none() && needed.is_empty() {
-            return Ok(Step::run(format!("vostok task wave show {id}")));
+            return self.running_step();
         }
         if !self.workspace.hash_unchanged(&self.spec)? {
             return Ok(self.edited_after_planning());
@@ -107,6 +108,18 @@ impl<'a> Planning<'a> {
             Step::run(format!("vostok plan extend {id}"))
         };
         Ok(step.missing(missing.collect()))
+    }
+
+    /// O plano está todo em tarefas: resta executar ou, com histórias, esperar o aceite do usuário.
+    fn running_step(&self) -> Result<Step> {
+        let Some(accept) = Turn::load(self.harness, self.id)?.acceptance() else {
+            return Ok(Step::run(format!("vostok task wave show {}", self.id)));
+        };
+        let next = format!(
+            "mostrar ao usuário a saída de `{}` e perguntar se ele aceita ou recusa a história",
+            accept.next
+        );
+        Ok(Step::stop(StopKind::User, accept.reason, next))
     }
 
     fn create_step(&self, reason: &str, action: &str) -> Step {

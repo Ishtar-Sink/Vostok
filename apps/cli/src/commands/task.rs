@@ -26,7 +26,7 @@ use crate::commands::manual_progress::FOLDER as MANUAL_FOLDER;
 use crate::commands::oracle::definition::is_marked;
 use crate::commands::oracle::standing;
 use crate::commands::oracle::structure;
-use crate::commands::oracle::{self, approved, reopen, watch_list};
+use crate::commands::oracle::{self, approved, reopen, reopen_notice, watch_list};
 use crate::commands::persist_copy::{
     persist_decisions, persist_reviews, Copies, PersistCopy, PersistDecision, PersistOptions,
     PersistSettings,
@@ -41,14 +41,19 @@ use crate::commands::rehearsal_targets;
 use crate::commands::review_code;
 use crate::commands::review_file::{mark_removed, parse_reviews, withdraw, write_reviews};
 use crate::commands::review_hash::{ContentState, EvidenceContent, ReviewHashes};
+use crate::commands::story::closing::{self, Closing};
+use crate::commands::story::state::Board;
+use crate::commands::story::turn::Turn;
+use crate::commands::story::waves as story_waves;
 use crate::commands::subtask::gate;
-use crate::commands::task_cancel::{cancelled_status, spec_delivered, wave_status};
+use crate::commands::task_cancel::{cancelled_status, wave_status};
 use crate::commands::task_detail::lean;
 use crate::commands::task_documents;
 use crate::evidence_reuse::{self, Entry, InputStamp, ReuseIndex};
 use crate::harness::Harness;
 use crate::models;
 mod brief;
+mod waves;
 pub(crate) use crate::commands::review_file::{ReviewMark, ReviewRecord};
 pub(crate) use crate::commands::task_detail::{dependencies_of, id_list};
 use crate::commands::task_flow::dispensed_line;
@@ -1351,7 +1356,7 @@ impl Tasks {
             .iter()
             .map(|file| (task_id_of(file), dependencies_of(file)))
             .collect();
-        let computed = crate::commands::plan::waves(&graph);
+        let computed = story_waves::of_tasks(&dir, &graph)?;
         let mut text = format!(
             "### Tarefas da {spec}\n\n| ID | Título | Persona | Perfil | Modelo | Onda | Status |\n|---|---|---|---|---|---|---|\n"
         );
@@ -2946,7 +2951,7 @@ impl Tasks {
                 "a tarefa {task} está com status '{status}'; só tarefas com status '{approved}' são executadas. Peça a aprovação ao usuário (skill approve-task)"
             )]);
         }
-        let mut blockers = Vec::new();
+        let mut blockers = Vec::from_iter(self.outside_turn(spec, task)?);
         let approved_hash = TaskDoc::at(file)
             .get(&self.spec_cfg("approved_hash_field")?)
             .unwrap_or_default();
@@ -2986,6 +2991,17 @@ impl Tasks {
             }
         }
         Ok(blockers)
+    }
+
+    /// Por que a história da tarefa a impede de começar agora.
+    fn outside_turn(&self, spec: &str, task: &str) -> Result<Option<String>> {
+        let turn = Turn::load(&self.harness, spec)?;
+        let (Some(reason), Some(story)) = (turn.outside(task), turn.points_to(task)) else {
+            return Ok(None);
+        };
+        Ok(Some(format!(
+            "a tarefa {task} não começa agora: {reason}; veja: vostok story show {spec} {story}"
+        )))
     }
 
     fn baseline(&self, spec: &str, task: &str, skip_reuse: bool) -> Result<()> {
@@ -5254,7 +5270,7 @@ impl Tasks {
     /// `record_review` mais as linhas que o comando mostra ao usuário.
     fn review(&self, request: &ReviewRequest) -> Result<ReviewOutcome, ReviewError> {
         let (spec, task) = (request.spec, request.task);
-        let before = reopen::Before::of(self, spec, task)?;
+        let before = reopen_notice::Before::of(self, spec, &[task.to_string()])?;
         let (file, record, previous) = self.record_review(request)?;
         let mut messages = match record.mark {
             ReviewMark::Accepted => {
@@ -5797,37 +5813,6 @@ impl Tasks {
         bail!("a tarefa {task} está com status '{status}'; a dependência não muda em tarefa concluída");
     }
 
-    /// Recalcula a onda das tarefas pendentes e aprovadas da spec; só o campo `wave` muda, sem tocar
-    /// nos hashes (o front-matter fica fora do hash de conteúdo, e regravá-lo esconderia uma edição
-    /// manual sem registro).
-    fn recompute_waves(&self, spec: &str) -> Result<()> {
-        let dir = self.tasks_root.join(spec);
-        let prefix = format!("{}-", self.cfg("id.prefix")?);
-        let files: Vec<PathBuf> = task_entries(&dir)?
-            .into_iter()
-            .filter(|file| task_id_of(file).starts_with(&prefix))
-            .collect();
-        let graph: Vec<(String, Vec<String>)> = files
-            .iter()
-            .map(|file| (task_id_of(file), dependencies_of(file)))
-            .collect();
-        let computed = crate::commands::plan::waves(&graph);
-        for file in &files {
-            let status = status_of(file);
-            if status != self.status.pending && status != self.status.approved {
-                continue;
-            }
-            let Some(wave) = computed.get(&task_id_of(file)) else {
-                continue;
-            };
-            let wave = wave.to_string();
-            if TaskDoc::at(file).get("wave").unwrap_or_default() != wave {
-                TaskDoc::at(file).put("wave", &wave)?;
-            }
-        }
-        Ok(())
-    }
-
     fn check_new_dependency(
         &self,
         spec: &str,
@@ -5973,6 +5958,7 @@ impl Tasks {
     pub(crate) fn finish(&self, spec: &str, task: &str) -> Result<()> {
         let file = self.find_task(spec, task)?;
         self.require_running(&file, task)?;
+        Board::read(self, spec)?;
         let problems = self.finish_problems(spec, task, &file)?;
         if !problems.is_empty() {
             bail!("{}", refusal_message(task, &problems));
@@ -5997,24 +5983,22 @@ impl Tasks {
             }
         }
 
-        let Some(entries) = task_ref::spec_siblings(&file)? else {
-            return Ok(());
-        };
-        let statuses: Vec<String> = entries.iter().map(|other| status_of(other)).collect();
-        let unfinished: Vec<String> = entries
-            .iter()
-            .filter(|other| !self.status.closed(&status_of(other)))
-            .map(|other| task_id_of(other))
-            .collect();
-        if !spec_delivered(&statuses, done, &self.status.cancelled) {
-            println!(
-                "Tarefas de {spec} ainda não concluídas: {}",
-                unfinished.join(" ")
-            );
+        if task_ref::spec_siblings(&file)?.is_none() {
             return Ok(());
         }
-        let implemented = crate::commands::task_cancel::mark_implemented(&self.harness, spec)?;
-        println!("Todas as tarefas de {spec} concluídas: spec marcada como '{implemented}'.");
+        let text = match closing::settle(self, spec)? {
+            Closing::OpenTasks(open) => {
+                format!("Tarefas de {spec} ainda não concluídas: {}", open.join(" "))
+            }
+            Closing::Waiting(stories) => format!(
+                "Todas as tarefas de {spec} concluídas; faltam aceites: {}.",
+                stories.join(", ")
+            ),
+            Closing::Implemented(status) => {
+                format!("Todas as tarefas de {spec} concluídas: spec marcada como '{status}'.")
+            }
+        };
+        println!("{text}");
         Ok(())
     }
 

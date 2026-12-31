@@ -20,6 +20,8 @@ const NEXT_TO_APPROVE: &str =
 const STOP_WAITING: &str = "nenhuma tarefa executável na onda {wave}: esperam dependências";
 const NEXT_WAITING: &str =
     "concluir as dependências abertas e rodar vostok task wave show {spec} {wave}";
+const STOP_STORY: &str = "nenhuma tarefa executável na onda {wave}: a história não é a da vez";
+const NEXT_STORY: &str = "vostok task wave show {spec}";
 const NEXT_STARTED: &str =
     "seguir a execução das tarefas já iniciadas (vostok task brief {spec} {first}) e, com todas terminadas, vostok task wave close {spec} {wave}";
 const NEXT_CLOSED_WAVE: &str = "onda {wave} concluída; vostok task wave show {spec} {next}";
@@ -80,6 +82,10 @@ fn task_results(plan: &WavePlan) -> Vec<TaskResult> {
 }
 
 fn stopped_outcome(plan: &WavePlan) -> Option<Outcome> {
+    if let Some(accept) = &plan.accept {
+        return Some(Outcome::new(&accept.next).stopped(StopKind::User, &accept.reason));
+    }
+    let has_started = !ids_of(plan, OutKind::Started).is_empty();
     let stops = [
         (
             OutKind::ToDetail,
@@ -99,8 +105,12 @@ fn stopped_outcome(plan: &WavePlan) -> Option<Outcome> {
             STOP_WAITING,
             NEXT_WAITING,
         ),
+        (OutKind::Story, StopKind::Agent, STOP_STORY, NEXT_STORY),
     ];
-    stops.into_iter().find_map(|(kind, who, reason, next)| {
+    let shown = stops
+        .into_iter()
+        .filter(|(kind, ..)| *kind != OutKind::Story || !has_started);
+    shown.into_iter().find_map(|(kind, who, reason, next)| {
         let ids = ids_of(plan, kind);
         (!ids.is_empty())
             .then(|| Outcome::new(fill(next, plan, &ids)).stopped(who, fill(reason, plan, &ids)))

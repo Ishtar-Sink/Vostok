@@ -9,6 +9,7 @@ use crate::commands::autonomy::record::{Record, Target};
 use crate::commands::autonomy::{context_block, scope, store};
 use crate::commands::loops::{self, Scope};
 use crate::commands::quick::task_ref::is_quick_id;
+use crate::commands::subtask::{out, store as subtask_store};
 use crate::commands::{decision, task};
 use crate::harness::Harness;
 use crate::support::{config_get, markdown_table_rows};
@@ -24,6 +25,9 @@ const STATUSES: [&str; 5] = [
     "approved",
 ];
 
+/// Posição de `in_progress` em `STATUSES`.
+const IN_PROGRESS: usize = 0;
+
 /// Quantos dos primeiros `STATUSES` bastam para um item sem aval aparecer.
 const WORKING_COUNT: usize = 4;
 
@@ -36,6 +40,8 @@ const DECISION_CHARS: usize = 160;
 struct Task {
     id: String,
     status: usize,
+    /// Resumo das subtarefas, só na tarefa em execução que as tem.
+    subtasks: Option<String>,
 }
 
 type TasksByFolder = BTreeMap<String, Vec<Task>>;
@@ -109,9 +115,21 @@ fn tasks_in(folder: &Path, name: &str, names: &[String]) -> Vec<Task> {
             let status = task::TaskDoc::at(entry).get("status").ok()?;
             let index = names.iter().position(|known| *known == status)?;
             let id = file_name(entry).trim_end_matches(".md").to_string();
-            Some(Task { id, status: index })
+            let subtasks = (index == IN_PROGRESS)
+                .then(|| subtasks_text(entry, &id))
+                .flatten();
+            Some(Task {
+                id,
+                status: index,
+                subtasks,
+            })
         })
         .collect()
+}
+
+/// Lista ou estado ilegível fica sem resumo: o início da sessão não falha por causa de um arquivo.
+fn subtasks_text(entry: &Path, id: &str) -> Option<String> {
+    out::session_text(&subtask_store::load(entry).ok()?, id)
 }
 
 fn file_name(path: &Path) -> String {
@@ -233,6 +251,9 @@ fn task_lines(harness: &Harness, tasks: &[&Task]) -> String {
         if !ids.is_empty() {
             text.push_str(&format!("- Tarefas {name}: {}\n", ids.join(", ")));
         }
+    }
+    for line in tasks.iter().filter_map(|task| task.subtasks.as_ref()) {
+        text.push_str(&format!("- Subtarefas: {line}\n"));
     }
     text
 }

@@ -41,6 +41,7 @@ use crate::commands::rehearsal_targets;
 use crate::commands::review_code;
 use crate::commands::review_file::{mark_removed, parse_reviews, withdraw, write_reviews};
 use crate::commands::review_hash::{ContentState, EvidenceContent, ReviewHashes};
+use crate::commands::subtask::gate;
 use crate::commands::task_cancel::{cancelled_status, spec_delivered, wave_status};
 use crate::commands::task_detail::lean;
 use crate::commands::task_documents;
@@ -3993,8 +3994,7 @@ impl Tasks {
     }
 
     fn tests(&self, spec: &str, task: &str, force: bool) -> Result<()> {
-        let file = self.find_task(spec, task)?;
-        self.require_running(&file, task)?;
+        let file = gate::ready(self, spec, task)?;
         if !self.evidence_dir(&file)?.join("baseline").is_dir() {
             bail!("o baseline de {task} não foi coletado; execute: vostok task baseline {spec} {task}");
         }
@@ -5464,7 +5464,7 @@ impl Tasks {
         task: &str,
         file: &Path,
     ) -> Result<Vec<(&'static str, String, String)>> {
-        let mut problems: Vec<(&'static str, String, String)> = Vec::new();
+        let mut problems: Vec<_> = gate::problem(file, (spec, task))?.into_iter().collect();
         let mut refused = crate::commands::oracle::gate::finish_problems(self, spec, task)?;
         let results = [
             ("testes", "tests_result", "tests"),

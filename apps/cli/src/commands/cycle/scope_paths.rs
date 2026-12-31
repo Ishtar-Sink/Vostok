@@ -8,6 +8,7 @@ use anyhow::{bail, Result};
 use crate::commands::autonomy::{gate_command, scope};
 use crate::commands::manual_rounds;
 use crate::commands::review::change_paths_of;
+use crate::commands::subtask::gate;
 use crate::commands::task::{is_task_folder, TaskDoc, Tasks};
 use crate::commands::task_detail::id_list;
 use crate::commands::task_later;
@@ -107,8 +108,7 @@ fn skipped_reason(checked: Result<Checked>) -> Option<String> {
 /// Roda a verificação e só depois avisa: ela pode criar arquivos, e o aviso precisa vê-los. Aprovada,
 /// ela devolve para teste os casos manuais recusados ou bloqueados que a mudança corrigiu.
 pub(crate) fn check(tasks: &Tasks, spec: &str, task: &str) -> Result<()> {
-    let file = tasks.find_task(spec, task)?;
-    tasks.require_running(&file, task)?;
+    let file = gate::ready(tasks, spec, task)?;
     let verified = tasks.check(spec, task);
     let checked = paths_of(tasks, spec, task, &file);
     if let Ok(Checked::Paths(paths)) = &checked {

@@ -15,6 +15,8 @@ use crate::harness::Harness;
 use crate::support::config_get;
 
 const FORMS: &str = "PRJ-NNN, SPEC-NNN, SPEC-NNN/TASK-NN ou TASK-NN";
+const TASK_FORMS: &str = "o ID da tarefa, como SPEC-NNN/TASK-NN ou QT-NNN";
+const SUBTASK_PREFIX: &str = "SUB-";
 
 fn level_of(harness: &Harness, id: &str) -> Result<Level> {
     let hierarchy = project::hierarchy(harness);
@@ -25,6 +27,7 @@ fn level_of(harness: &Harness, id: &str) -> Result<Level> {
         let prefixes: Vec<&str> = hierarchy
             .levels
             .iter()
+            .filter(|level| Level::from_kind(&level.kind).is_some())
             .map(|level| level.prefix.as_str())
             .collect();
         anyhow!(
@@ -119,9 +122,22 @@ fn compose(harness: &Harness, spec_id: &str, task_id: &str) -> Result<Target> {
     })
 }
 
+/// Recusa antes de ler o mapa de níveis: o arquivo antigo não tem o da subtarefa (RN-16).
+fn refuse_subtask(text: &str) -> Result<()> {
+    let (task, last) = match text.rsplit_once('/') {
+        Some((task, last)) => (task, last),
+        None => (TASK_FORMS, text),
+    };
+    if last.starts_with(SUBTASK_PREFIX) {
+        bail!("o aval é da tarefa, não da subtarefa; use {task}");
+    }
+    Ok(())
+}
+
 /// Interpreta o ID pelo prefixo de `config/hierarchy.yml` e confere que o item existe.
 pub fn resolve(harness: &Harness, text: &str) -> Result<Target> {
     let text = text.trim();
+    refuse_subtask(text)?;
     let target = match text.split_once('/') {
         Some((spec_id, task_id)) => compose(harness, spec_id, task_id)?,
         None if task_ref::is_quick_id(text) => Target::Task {

@@ -2069,7 +2069,7 @@ fn loops_catalog_has_one_field_per_signal_and_the_brake() {
         .iter()
         .filter(|entry| entry.file == "loops.yml")
         .count();
-    assert_eq!(total, 9);
+    assert_eq!(total, 10);
 }
 
 #[test]

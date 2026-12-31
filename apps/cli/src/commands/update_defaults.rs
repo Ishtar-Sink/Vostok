@@ -1,4 +1,5 @@
-//! Troca dos valores desligados de fábrica no config/tasks.yml instalado pelos ligados do pacote (SPEC-123, RF-03 a RF-05, RN-01).
+//! Troca dos valores desligados de fábrica no config/tasks.yml instalado pelos ligados do pacote (SPEC-123, RF-03 a RF-05, RN-01)
+//! e nível da subtarefa no config/hierarchy.yml, que a mescla das configurações não alcança por ser lista (SPEC-116, RF-15).
 
 use std::fs;
 
@@ -7,6 +8,11 @@ use anyhow::{Context, Result};
 use crate::harness::Harness;
 
 const TASKS_FILE: &str = "config/tasks.yml";
+const HIERARCHY_FILE: &str = "config/hierarchy.yml";
+const LEVELS_KEY: &str = "levels:";
+const SUBTASK_KIND: &str = "kind: subtask";
+const SUBTASK_LEVEL: &str =
+    "  - kind: subtask\n    prefix: SUB\n    dir: tasks\n    scope: parent\n";
 
 struct FactorySwap {
     key: &'static str,
@@ -28,6 +34,59 @@ const FACTORY_SWAPS: &[FactorySwap] = &[
 ];
 
 pub(crate) fn swap_factory_values(harness: &Harness) -> Result<Vec<String>> {
+    let mut lines = swap_task_values(harness)?;
+    if add_subtask_level(harness)? {
+        lines.push("Configuração: hierarchy.yml: nível subtask acrescentado".to_string());
+    }
+    Ok(lines)
+}
+
+fn add_subtask_level(harness: &Harness) -> Result<bool> {
+    let path = harness.root.join(HIERARCHY_FILE);
+    if !path.exists() {
+        return Ok(false);
+    }
+    let content = fs::read_to_string(&path)
+        .with_context(|| format!("não foi possível ler {}", path.display()))?;
+    let Some(updated) = with_subtask_level(&content) else {
+        return Ok(false);
+    };
+    crate::safe_write::write(&path, updated)?;
+    Ok(true)
+}
+
+/// O arquivo com o nível no fim da lista; `None` quando ele já está lá ou não há lista.
+fn with_subtask_level(content: &str) -> Option<String> {
+    let is_subtask = |line: &str| {
+        line.trim_start_matches([' ', '-'])
+            .starts_with(SUBTASK_KIND)
+    };
+    if content.lines().any(is_subtask) {
+        return None;
+    }
+    let lines: Vec<&str> = content.lines().collect();
+    let start = lines.iter().position(|line| line.starts_with(LEVELS_KEY))? + 1;
+    let is_outside = |line: &&str| !line.is_empty() && !line.starts_with([' ', '#']);
+    let length = lines[start..].iter().position(is_outside);
+    let end = length.map_or(lines.len(), |length| start + length);
+    let last = lines[start..end]
+        .iter()
+        .rposition(|line| line.starts_with(' '))?;
+    let (before, after) = lines.split_at(start + last + 1);
+    let joined = |lines: &[&str]| {
+        lines
+            .iter()
+            .map(|line| format!("{line}\n"))
+            .collect::<String>()
+    };
+    Some(format!(
+        "{}{SUBTASK_LEVEL}{}",
+        joined(before),
+        joined(after)
+    ))
+}
+
+fn swap_task_values(harness: &Harness) -> Result<Vec<String>> {
     let path = harness.root.join(TASKS_FILE);
     if !path.exists() {
         return Ok(Vec::new());

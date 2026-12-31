@@ -279,6 +279,7 @@ pub(crate) const CLASSES: &[Class] = &[
     advanced("loops.limits.ciclo-reaberto", CONDUCT, LOOPS),
     advanced("loops.limits.recusa-hook", CONDUCT, LOOPS),
     advanced("loops.limits.pergunta-repetida", CONDUCT, LOOPS),
+    advanced("loops.limits.subtarefa-repetida", CONDUCT, LOOPS),
     advanced("loops.brake_multiplier", CONDUCT, LOOPS),
     advanced("models.profiles", AGENTS, MODELS),
     essential("models.overrides", AGENTS),

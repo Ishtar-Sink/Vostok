@@ -185,8 +185,6 @@ fn ct06_compile_error_counts_only_when_it_cites_the_test() {
 
 #[test]
 fn ct07_invalid_failures_keep_the_state() {
-    let project = three();
-    write_file(&project, "sem-permissao", "echo oi\n");
     for (script, summary, stop) in [
         (
             "echo tests/um.rs; comando-que-nao-existe",
@@ -209,11 +207,14 @@ fn ct07_invalid_failures_keep_the_state() {
             "Parar: a falha antes do código não foi confirmada",
         ),
     ] {
+        let project = three();
+        write_file(&project, "sem-permissao", "echo oi\n");
         let text = refused(&project, "red", script, 3);
         assert_line(&text, &format!("SPEC-001/TASK-01, SUB-01: {summary}"));
         assert_line(&text, stop);
         assert!(text.trim_end().ends_with(RED), "{text}");
     }
+    let project = three();
     std::fs::remove_file(project.root().join("tests/um.rs")).unwrap();
     let text = refused(&project, "red", FAILS, 1);
     assert_has(

@@ -10,6 +10,7 @@ limits:
   ciclo-reaberto: 2         # criação de tarefas ou aprovação repetida na mesma spec
   recusa-hook: 2            # recusas do hook pela mesma regra
   pergunta-repetida: 1      # a mesma pergunta respondida de novo
+  subtarefa-repetida: 3     # recusas seguidas da mesma subtarefa
 
 # Freio de emergência: com a contagem em teto vezes este número, a condução para e pergunta. Inteiro maior ou igual a 2.
 brake_multiplier: 3

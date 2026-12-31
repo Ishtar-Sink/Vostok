@@ -16,6 +16,7 @@ use super::next;
 use super::outcome::{Exit, Outcome, StopKind, TaskResult};
 use super::proof::{mark_proven, Marking, PendingCriterion};
 use crate::commands::review_code;
+use crate::commands::subtask::gate;
 use crate::commands::task::{rejected_of, status_of, TaskDoc, Tasks};
 use crate::commands::task_detail::is_to_detail;
 use crate::harness::Harness;
@@ -117,15 +118,32 @@ fn idle_texts(
     Ok(Some(texts))
 }
 
+/// A próxima subtarefa da tarefa em execução; com todas feitas ou sem lista, vale o texto comum.
+fn subtask_stop(call: &Call, current: &str) -> Result<Option<Stop>> {
+    if current != call.tasks.status.in_progress {
+        return Ok(None);
+    }
+    let found = gate::problem(call.file, (call.spec, call.task))?;
+    Ok(found.map(|(name, detail, next)| Stop {
+        kind: StopKind::Agent,
+        reason: idle_reason(call, current, &format!("{name}: {detail}")),
+        next,
+    }))
+}
+
+fn idle_reason(call: &Call, current: &str, why: &str) -> String {
+    let text = IDLE_REASON.replace("{status}", current);
+    call.fill(&text.replace("{why}", why))
+}
+
 /// Parada de uma tarefa fora da finalização; `None` na tarefa fechada.
 fn idle_stop(call: &Call, current: &str) -> Result<Option<Stop>> {
+    if let Some(stop) = subtask_stop(call, current)? {
+        return Ok(Some(stop));
+    }
     Ok(idle_texts(call, current)?.map(|(kind, (why, next))| Stop {
         kind,
-        reason: call.fill(
-            &IDLE_REASON
-                .replace("{status}", current)
-                .replace("{why}", why),
-        ),
+        reason: idle_reason(call, current, why),
         next: call.fill(next),
     }))
 }

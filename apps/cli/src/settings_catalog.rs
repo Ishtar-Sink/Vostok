@@ -513,7 +513,7 @@ const CATALOG: &[CatalogEntry] = &[
     number("loops.limits.validacao-recusada", LOOPS, "Validações recusadas", "Validações recusadas seguidas na mesma spec antes de avisar. 0 desliga o sinal."),
     number("loops.limits.ciclo-reaberto", LOOPS, "Ciclos reabertos", "Vezes que a criação das tarefas ou a aprovação da spec se repete na mesma spec antes de avisar. 0 desliga o sinal."),
     number("loops.limits.recusa-hook", LOOPS, "Recusas do hook", "Recusas do hook pela mesma regra antes de avisar. 0 desliga o sinal."),
-    number("loops.limits.pergunta-repetida", LOOPS, "Perguntas repetidas", "Vezes que a mesma pergunta, já respondida, volta antes de avisar. 0 desliga o sinal."),
+    number("loops.limits.pergunta-repetida", LOOPS, "Perguntas repetidas", "Vezes que a mesma pergunta, já respondida, volta antes de avisar. 0 desliga o sinal."), number("loops.limits.subtarefa-repetida", LOOPS, "Recusas da mesma subtarefa", "Recusas seguidas da prova da mesma subtarefa antes de parar e chamar o usuário. 0 desliga o sinal."),
     number("loops.brake_multiplier", LOOPS, "Multiplicador do freio", "Com a contagem em teto vezes este número, a condução para e pergunta antes de seguir. Mínimo 2."),
     // --- models.yml ---
     yaml("models.profiles", MODELS, "Apelidos de reserva", "Apelido de reserva de cada perfil por ferramenta; atualizado a cada versão do harness."),

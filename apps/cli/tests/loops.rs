@@ -221,7 +221,7 @@ fn loops_missing_config_uses_defaults() {
         .iter()
         .map(|signal| limits.limit(*signal))
         .collect();
-    assert_eq!(values, [2, 2, 4, 1, 3, 2, 2, 1]);
+    assert_eq!(values, [2, 2, 4, 1, 3, 2, 2, 1, 3]);
     assert_eq!(limits.brake_multiplier, 3);
     let volta = loops::observe(
         &harness,

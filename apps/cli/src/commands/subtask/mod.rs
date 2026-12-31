@@ -3,7 +3,8 @@
 
 mod checks;
 pub mod definition;
-mod out;
+pub(crate) mod gate;
+pub(crate) mod out;
 mod run;
 pub mod store;
 mod verdict;
@@ -13,6 +14,8 @@ use std::path::PathBuf;
 use anyhow::{anyhow, bail, Result};
 use clap::{Args, Subcommand};
 
+use crate::commands::cycle::outcome::StopKind;
+use crate::commands::loops::subtask as loops;
 use crate::commands::short_output::relative;
 use crate::commands::task::{status_of, utc_now, Tasks};
 use crate::harness::Harness;
@@ -207,7 +210,7 @@ impl<'a> Scene<'a> {
     }
 
     fn obstacle(&self) -> Result<Option<Obstacle>> {
-        let Ids { shown, args } = &self.ids;
+        let Ids { shown, args, .. } = &self.ids;
         let status = status_of(&self.file);
         let found = |problem: String, fix: String| Ok(Some(Obstacle { problem, fix }));
         if status != self.tasks.status.in_progress {
@@ -283,6 +286,7 @@ impl<'a> Scene<'a> {
         };
         store::save(&self.file, &current.items)?;
         let item = current.item();
+        loops::settled(&self.tasks.harness, self.ids.of(&item.subtask.id));
         if moment == Moment::After {
             let detail = format!("{}: {}", item.subtask.id, item.subtask.title);
             self.tasks
@@ -322,15 +326,31 @@ impl<'a> Scene<'a> {
             let root = self.tasks.project_root()?;
             println!("Saída completa: {}", relative(&path, &root));
         }
-        let next = format!("{} {}", refusal.fix, self.ids.command(moment.verb()));
-        self.finish(current, Some(refusal.reason), next)
+        let command = self.ids.command(moment.verb());
+        let id = &item.subtask.id;
+        let harness = &self.tasks.harness;
+        let repeated = loops::refused(harness, self.ids.of(id), &item.record.definition);
+        let Some(repeated) = repeated else {
+            let next = format!("{} {command}", refusal.fix);
+            return self.finish(current, Some((StopKind::Agent, refusal.reason)), next);
+        };
+        if !self.args.json {
+            print!("{}", repeated.block);
+        }
+        let (reason, next) = out::repeated_texts(id, &repeated, &command);
+        self.finish(current, Some((StopKind::User, &reason)), next)
     }
 
     fn headline(&self, item: &Progress, text: &str) -> String {
         format!("{}, {}: {text}", self.ids.shown, item.subtask.id)
     }
 
-    fn finish(&self, current: &Current, stop: Option<&str>, next: String) -> Result<()> {
+    fn finish(
+        &self,
+        current: &Current,
+        stop: Option<(StopKind, &str)>,
+        next: String,
+    ) -> Result<()> {
         let report = Report {
             ids: &self.ids,
             items: &current.items,

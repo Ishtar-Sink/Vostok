@@ -6,6 +6,7 @@ use serde_json::{json, Value};
 use super::definition::Proof;
 use super::store::{done_count, next, Progress, Status};
 use crate::commands::cycle::outcome::{Exit, Outcome, StopKind};
+use crate::commands::loops::subtask::Repeated;
 use crate::commands::quick::task_ref;
 use crate::commands::task::{escape_pipes, indented_tail};
 use crate::support::strip_ansi;
@@ -14,24 +15,85 @@ const TAIL_LINES: usize = 30;
 const LINE_MAX: usize = 200;
 const HEADER: &str =
     "| ID | Título | Estado | Antes | Depois | Observação |\n|---|---|---|---|---|---|";
+const BRIEF_ORDER: &str = "Uma por vez, na ordem: escreva o teste, rode o `red`, escreva o código e rode o `green`. Vale no lugar do item 3 do Roteiro.";
 
 /// Os IDs da tarefa como aparecem no texto e como vão no comando.
-pub(super) struct Ids {
+pub(crate) struct Ids {
     pub(super) shown: String,
     pub(super) args: String,
+    spec: String,
+    task: String,
 }
 
 impl Ids {
-    pub(super) fn new(spec: &str, task: &str) -> Self {
+    pub(crate) fn new(spec: &str, task: &str) -> Self {
         Self {
             shown: task_ref::joined(spec, task, "/"),
             args: task_ref::joined(spec, task, " "),
+            spec: spec.to_string(),
+            task: task.to_string(),
         }
+    }
+
+    pub(super) fn of<'a>(&'a self, subtask: &'a str) -> (&'a str, &'a str, &'a str) {
+        (&self.spec, &self.task, subtask)
     }
 
     pub(super) fn command(&self, verb: &str) -> String {
         format!("vostok task subtask {verb} {}", self.args)
     }
+}
+
+fn status_label(status: Status) -> &'static str {
+    match status {
+        Status::Pending => "a fazer",
+        Status::Red => "código a escrever",
+        Status::Done => "feita",
+    }
+}
+
+/// `SUB-03 (código a escrever)`: a próxima e o que falta nela.
+fn next_label(items: &[Progress]) -> Option<String> {
+    let item = next(items)?;
+    let label = status_label(item.record.status);
+    Some(format!("{} ({label})", item.subtask.id))
+}
+
+/// O que falta para a tarefa seguir; `None` sem subtarefas ou com todas feitas.
+pub(super) fn open_detail(items: &[Progress]) -> Option<String> {
+    let label = next_label(items)?;
+    let (done, total) = (done_count(items), items.len());
+    Some(format!("{done} de {total} prontas, falta {label}"))
+}
+
+/// O comando que move a próxima subtarefa; `None` sem subtarefas ou com todas feitas.
+pub(super) fn next_command(items: &[Progress], ids: &Ids) -> Option<String> {
+    next(items).map(|item| match item.record.status {
+        Status::Red => ids.command("green"),
+        _ => ids.command("red"),
+    })
+}
+
+/// Resumo da tarefa no início da sessão; `None` sem subtarefas.
+pub(crate) fn session_text(items: &[Progress], task: &str) -> Option<String> {
+    if items.is_empty() {
+        return None;
+    }
+    let count = format!("{task} {} de {}", done_count(items), items.len());
+    Some(match next_label(items) {
+        Some(label) => format!("{count}, próxima {label}"),
+        None => format!("{count} prontas"),
+    })
+}
+
+/// Bloco do briefing; `None` sem subtarefas.
+pub(crate) fn brief_block(items: &[Progress], ids: &Ids) -> Option<String> {
+    (!items.is_empty()).then(|| {
+        let rows = table(items.iter());
+        let count = count_line(items);
+        let next = next_step(items, ids);
+        format!("# Subtarefas\n\n{rows}\n{count}\nPróximo: {next}\n\n{BRIEF_ORDER}\n")
+    })
 }
 
 /// O que falta na tarefa em execução: a próxima subtarefa ou, com todas feitas, a conferência.
@@ -69,12 +131,21 @@ pub(super) fn tail(output: &str) -> String {
     indented_tail(text.as_bytes(), TAIL_LINES)
 }
 
+/// O motivo e o próximo passo da subtarefa recusada acima do limite.
+pub(super) fn repeated_texts(id: &str, repeated: &Repeated, command: &str) -> (String, String) {
+    let Repeated { count, limit, .. } = repeated;
+    (
+        format!("a {id} foi recusada {count} vezes seguidas (limite {limit})"),
+        format!("mostrar a saída ao usuário e, com a decisão dele, ajustar a prova (skill adjust-task) ou rodar de novo {command}"),
+    )
+}
+
 /// Resposta de um dos comandos. `only` é a posição da única subtarefa pedida no `show`.
 pub(super) struct Report<'a> {
     pub(super) ids: &'a Ids,
     pub(super) items: &'a [Progress],
     pub(super) only: Option<usize>,
-    pub(super) stop: Option<&'a str>,
+    pub(super) stop: Option<(StopKind, &'a str)>,
     pub(super) next: String,
 }
 
@@ -83,7 +154,7 @@ impl Report<'_> {
     pub(super) fn finish(&self, json: bool) -> Result<()> {
         let outcome = Outcome::new(self.next.clone());
         let outcome = match self.stop {
-            Some(reason) => outcome.stopped(StopKind::Agent, reason),
+            Some((kind, reason)) => outcome.stopped(kind, reason),
             None => outcome,
         };
         if !json {
@@ -107,18 +178,15 @@ impl Report<'_> {
             "total": self.items.len(),
             "atual": next(self.items).map(|item| &item.subtask.id),
             "subtarefas": items,
-            "parar": self.stop,
+            "parar": self.stop.map(|(_, reason)| reason),
             "proximo": self.next,
             "codigo": code,
         })
     }
 
     pub(super) fn print_table(&self) {
-        println!("### Subtarefas: {}\n\n{HEADER}", self.ids.shown);
-        for item in self.listed() {
-            println!("{}", row(item));
-        }
-        println!("\n{}", count_line(self.items));
+        println!("### Subtarefas: {}\n", self.ids.shown);
+        println!("{}\n{}", table(self.listed()), count_line(self.items));
     }
 
     fn listed(&self) -> impl Iterator<Item = &Progress> {
@@ -146,13 +214,15 @@ fn item_json(item: &Progress) -> Value {
     })
 }
 
+/// Cabeçalho e uma linha por subtarefa.
+fn table<'a>(items: impl Iterator<Item = &'a Progress>) -> String {
+    let rows: String = items.map(|item| format!("{}\n", row(item))).collect();
+    format!("{HEADER}\n{rows}")
+}
+
 fn row(item: &Progress) -> String {
     let record = &item.record;
-    let status = match record.status {
-        Status::Pending => "a fazer",
-        Status::Red => "código a escrever",
-        Status::Done => "feita",
-    };
+    let status = status_label(record.status);
     let result = |code: Option<i32>| match code {
         None => "-".to_string(),
         Some(0) => "passou (0)".to_string(),

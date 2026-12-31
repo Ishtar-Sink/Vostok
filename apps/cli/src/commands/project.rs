@@ -532,14 +532,13 @@ fn level(kind: &str, prefix: &str, dir: &str, scope: &str) -> Level {
 }
 
 fn default_hierarchy() -> Hierarchy {
-    Hierarchy {
-        levels: vec![
-            level("project", "PRJ", "projects", "global"),
-            level("spec", "SPEC", "specs", "global"),
-            level("task", "TASK", "tasks", "parent"),
-        ],
-        max_depth: DEFAULT_MAX_DEPTH,
-    }
+    crate::embedded::file("config/hierarchy.yml")
+        .and_then(|bytes| std::str::from_utf8(bytes).ok())
+        .and_then(parse_hierarchy)
+        .unwrap_or(Hierarchy {
+            levels: Vec::new(),
+            max_depth: DEFAULT_MAX_DEPTH,
+        })
 }
 
 /// Mapa de níveis de `config/hierarchy.yml`; ausente ou ilegível, o mapa embutido (RF-06).

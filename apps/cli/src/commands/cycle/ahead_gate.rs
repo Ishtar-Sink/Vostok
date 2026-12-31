@@ -4,6 +4,7 @@ use std::path::Path;
 
 use anyhow::{bail, Result};
 
+use crate::commands::subtask::gate;
 use crate::commands::task::{status_of, TaskDoc, Tasks};
 use crate::support::config_get;
 
@@ -31,7 +32,7 @@ fn reuse_is_never(tasks: &Tasks) -> bool {
 }
 
 pub(crate) fn evidence(tasks: &Tasks, spec: &str, task: &str, skip_reuse: bool) -> Result<()> {
-    let file = tasks.find_task(spec, task)?;
+    let file = gate::find_closed(tasks, spec, task)?;
     let needs_check = is_running(tasks, &file)
         && has_verification_block(&file)?
         && !reuse_is_never(tasks)

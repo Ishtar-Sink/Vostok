@@ -4,7 +4,9 @@
 //! Nada aqui devolve erro a quem registra uma volta: leitura que falha vale o padrão e escrita que
 //! falha vira aviso no stderr, para que a volta nunca mude o código de saída do comando (RN-01).
 
-use std::collections::BTreeMap;
+pub(crate) mod subtask;
+mod suggest;
+
 use std::fmt;
 use std::fs::{self, OpenOptions};
 use std::io::Write;
@@ -15,12 +17,13 @@ use clap::Subcommand;
 use serde_json::{Map, Value};
 
 use crate::commands::project::{self, ProjectAutonomyState};
+use crate::commands::quick::task_ref::is_quick_id;
 use crate::commands::spec::{self, AutonomyState};
 use crate::harness::Harness;
 use crate::support::{config_get, markdown_cell, markdown_table_rows, sha256_hex, utc_datetime};
 
 /// Tetos da RN-05, na ordem de `Signal::ALL`.
-const DEFAULT_LIMITS: [u32; 8] = [2, 2, 4, 1, 3, 2, 2, 1];
+const DEFAULT_LIMITS: [u32; 9] = [2, 2, 4, 1, 3, 2, 2, 1, 3];
 const DEFAULT_BRAKE_MULTIPLIER: u32 = 3;
 const MIN_BRAKE_MULTIPLIER: u32 = 2;
 const LOOPS_CONFIG: &str = "loops.yml";
@@ -31,6 +34,7 @@ const BRAKE_LINE: &str = "Freio: pergunte ao usuário antes de seguir.";
 const SIGNATURE_LEN: usize = 12;
 const GATE_PREFIX: &str = "portão ";
 const RULE_PREFIX: &str = "regra ";
+const SUBTASK_PART: &str = "/SUB-";
 
 /// Texto do último portão devolvido pela condução, gravado com `Counters::set_text`.
 pub const LAST_GATE_KEY: &str = "last-gate";
@@ -45,10 +49,11 @@ pub enum Signal {
     ReopenedCycle,
     HookRefusal,
     RepeatedQuestion,
+    RepeatedSubtask,
 }
 
 impl Signal {
-    pub const ALL: [Signal; 8] = [
+    pub const ALL: [Signal; 9] = [
         Signal::RepeatedGate,
         Signal::Alternation,
         Signal::TaskAdjustments,
@@ -57,6 +62,7 @@ impl Signal {
         Signal::ReopenedCycle,
         Signal::HookRefusal,
         Signal::RepeatedQuestion,
+        Signal::RepeatedSubtask,
     ];
 
     /// Chave do sinal em `limits:` e na coluna Sinal.
@@ -70,6 +76,7 @@ impl Signal {
             Signal::ReopenedCycle => "ciclo-reaberto",
             Signal::HookRefusal => "recusa-hook",
             Signal::RepeatedQuestion => "pergunta-repetida",
+            Signal::RepeatedSubtask => "subtarefa-repetida",
         }
     }
 
@@ -91,6 +98,8 @@ impl Signal {
 pub enum Target {
     Spec(String),
     Task(String),
+    /// `TASK-03/SUB-02` ou `QT-001/SUB-02`.
+    Subtask(String),
     Project(String),
     Gate(String),
     Rule(String),
@@ -100,13 +109,16 @@ impl Target {
     pub fn task(&self) -> Option<&str> {
         match self {
             Target::Task(id) => Some(id),
+            Target::Subtask(id) => id.split_once('/').map(|(task, _)| task),
             _ => None,
         }
     }
 
     /// O alvo escrito na coluna Alvo.
     fn parse(text: &str) -> Target {
-        if let Some(name) = text.strip_prefix(GATE_PREFIX) {
+        if text.contains(SUBTASK_PART) {
+            Target::Subtask(text.to_string())
+        } else if let Some(name) = text.strip_prefix(GATE_PREFIX) {
             Target::Gate(name.to_string())
         } else if let Some(name) = text.strip_prefix(RULE_PREFIX) {
             Target::Rule(name.to_string())
@@ -123,7 +135,9 @@ impl Target {
 impl fmt::Display for Target {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Target::Spec(id) | Target::Task(id) | Target::Project(id) => write!(formatter, "{id}"),
+            Target::Spec(id) | Target::Task(id) | Target::Subtask(id) | Target::Project(id) => {
+                write!(formatter, "{id}")
+            }
             Target::Gate(name) => write!(formatter, "{GATE_PREFIX}{name}"),
             Target::Rule(name) => write!(formatter, "{RULE_PREFIX}{name}"),
         }
@@ -145,7 +159,7 @@ impl Scope {
         }
     }
 
-    /// `SPEC-NNN`, `PRJ-NNN` ou `harness`; o resto é recusado, porque o nome vira caminho de arquivo.
+    /// `SPEC-NNN`, `QT-NNN`, `PRJ-NNN` ou `harness`; o resto é recusado, porque o nome vira caminho de arquivo.
     pub(crate) fn parse(text: &str) -> Result<Scope> {
         if text == HARNESS_SCOPE {
             return Ok(Scope::Harness);
@@ -156,8 +170,8 @@ impl Scope {
         let valid = text
             .strip_prefix("SPEC-")
             .is_some_and(|number| !number.is_empty() && number.chars().all(|c| c.is_ascii_digit()));
-        if !valid {
-            bail!("escopo inválido: {text}; use o ID de uma spec, como SPEC-001, de um projeto, como PRJ-001, ou harness");
+        if !valid && !is_quick_id(text) {
+            bail!("escopo inválido: {text}; use o ID de uma spec, como SPEC-001, de uma tarefa avulsa, como QT-001, de um projeto, como PRJ-001, ou harness");
         }
         Ok(Scope::Spec(text.to_string()))
     }
@@ -166,7 +180,7 @@ impl Scope {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Limits {
     pub brake_multiplier: u32,
-    limits: [u32; 8],
+    limits: [u32; 9],
 }
 
 impl Limits {
@@ -599,9 +613,9 @@ impl Counters {
 
 #[derive(Debug, Subcommand)]
 pub enum LoopsCommand {
-    /// Lista as voltas de uma spec, de um projeto ou do harness, agrupadas por sinal e alvo.
+    /// Lista as voltas de uma spec, de uma tarefa avulsa, de um projeto ou do harness, agrupadas por sinal e alvo.
     Status {
-        /// ID da spec, como SPEC-001, do projeto, como PRJ-001, ou harness.
+        /// ID da spec, como SPEC-001, da tarefa avulsa, como QT-001, do projeto, como PRJ-001, ou harness.
         scope: String,
     },
     /// Sugere tetos pelo percentil 75 das specs arquivadas, sem gravar nada.
@@ -616,7 +630,7 @@ pub fn run(command: LoopsCommand) -> Result<()> {
             Ok(())
         }
         LoopsCommand::Suggest => {
-            print!("{}", suggest(&harness));
+            print!("{}", suggest::suggest(&harness));
             Ok(())
         }
     }
@@ -657,130 +671,4 @@ fn status(harness: &Harness, scope: &Scope) -> String {
         ));
     }
     out
-}
-
-fn suggest(harness: &Harness) -> String {
-    let limits = limits(harness);
-    let samples = archived_samples(harness);
-    let mut out = String::new();
-    if samples.is_empty() {
-        out.push_str("Sem histórico: nenhuma spec arquivada em work/.archive.\n\n");
-    }
-    out.push_str("| Sinal | Teto | P75 | Amostras |\n|---|---|---|---|\n");
-    for signal in Signal::ALL {
-        let mut values: Vec<u32> = samples
-            .iter()
-            .filter_map(|spec| spec.get(&signal).copied())
-            .collect();
-        values.sort_unstable();
-        let p75 = percentile_75(&values).map_or_else(|| "-".to_string(), |v| v.to_string());
-        out.push_str(&format!(
-            "| {} | {} | {p75} | {} |\n",
-            signal.key(),
-            limits.limit(signal),
-            values.len()
-        ));
-    }
-    out.push_str(&format!(
-        "\nbrake_multiplier: {}\n",
-        limits.brake_multiplier
-    ));
-    out
-}
-
-/// P75 pelo posto mais próximo: posição `ceil(0,75 × n)`, base 1, nas amostras ordenadas.
-fn percentile_75(sorted: &[u32]) -> Option<u32> {
-    if sorted.is_empty() {
-        return None;
-    }
-    let rank = (3 * sorted.len()).div_ceil(4);
-    Some(sorted[rank - 1])
-}
-
-/// Uma amostra por spec arquivada: a maior contagem de cada sinal da tabela de voltas, quando há
-/// tabela, e, em toda spec, o maior `adjustments` das tarefas no sinal `ajustes-tarefa`.
-fn archived_samples(harness: &Harness) -> Vec<BTreeMap<Signal, u32>> {
-    let archive = harness
-        .path("archive")
-        .unwrap_or_else(|_| harness.root.join("work/.archive"));
-    let Ok(entries) = fs::read_dir(&archive) else {
-        return Vec::new();
-    };
-    let mut dirs: Vec<PathBuf> = entries
-        .flatten()
-        .map(|entry| entry.path())
-        .filter(|path| path.is_dir())
-        .collect();
-    dirs.sort();
-    dirs.iter()
-        .filter_map(|dir| {
-            let id = dir.file_name()?.to_str()?.to_string();
-            if project::is_project_id(&id) || crate::commands::quick::task_ref::is_quick_id(&id) {
-                return None;
-            }
-            Some(spec_sample(harness, &id, dir))
-        })
-        .collect()
-}
-
-fn spec_sample(harness: &Harness, id: &str, dir: &Path) -> BTreeMap<Signal, u32> {
-    let scope = Scope::Spec(id.to_string());
-    let mut sample = BTreeMap::new();
-    if voltas_file(harness, &scope).is_file() {
-        let loops = list(harness, &scope);
-        for signal in Signal::ALL {
-            let highest = loops
-                .iter()
-                .filter(|volta| volta.signal == signal)
-                .map(|volta| volta.count)
-                .max()
-                .unwrap_or(0);
-            sample.insert(signal, highest);
-        }
-    }
-    let adjustments = max_adjustments(&dir.join("tasks"));
-    let entry = sample.entry(Signal::TaskAdjustments).or_insert(0);
-    *entry = (*entry).max(adjustments);
-    sample
-}
-
-/// Maior `adjustments` de `tasks/*/estado.yml` e do front-matter de `tasks/*.md`.
-fn max_adjustments(tasks: &Path) -> u32 {
-    let Ok(entries) = fs::read_dir(tasks) else {
-        return 0;
-    };
-    entries
-        .flatten()
-        .map(|entry| entry.path())
-        .filter_map(|path| {
-            let file = if path.is_dir() {
-                path.join("estado.yml")
-            } else if path.extension().is_some_and(|ext| ext == "md") {
-                path
-            } else {
-                return None;
-            };
-            fs::read_to_string(file).ok()
-        })
-        .filter_map(|content| adjustments_of(&content))
-        .max()
-        .unwrap_or(0)
-}
-
-/// Valor de `adjustments:` no YAML ou no front-matter (até o segundo `---`).
-fn adjustments_of(content: &str) -> Option<u32> {
-    let mut fences = 0;
-    for line in content.lines() {
-        if line.trim_end() == "---" {
-            fences += 1;
-            if fences == 2 {
-                break;
-            }
-            continue;
-        }
-        if let Some(value) = line.strip_prefix("adjustments:") {
-            return value.trim().parse().ok();
-        }
-    }
-    None
 }

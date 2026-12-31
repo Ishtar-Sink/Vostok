@@ -11,6 +11,7 @@ use crate::commands::plan::id_list;
 use crate::commands::task::{read, task_entries, task_id_of, TaskDoc};
 use crate::support::{yaml_escape, yaml_unescape};
 
+use super::content::{self, Decision, DecisionResult};
 use super::plan_map::{self, Criterion, Story};
 use super::validate::{front_value, is_blank};
 use super::waves::depends_of;
@@ -19,8 +20,6 @@ use super::waves::depends_of;
 pub(super) const FIRST_STORY: &str = "first_story";
 const DIR: &str = "historias";
 const EXTENSION: &str = "yml";
-const ACCEPTED: &str = "accepted";
-const RESULTS: [&str; 3] = [ACCEPTED, "rejected", "voided"];
 const RESTORE: &str = "restaure-o antes de continuar";
 
 /// Uma história já criada, com as tarefas que a citam.
@@ -33,8 +32,16 @@ pub(crate) struct Record {
     /// Se a última decisão é um aceite.
     pub(crate) accepted: bool,
     pub(crate) tasks: Vec<String>,
+    pub(crate) criteria: Vec<Criterion>,
+    pub(crate) decisions: Vec<Decision>,
     path: PathBuf,
     content: String,
+}
+
+impl Record {
+    pub(crate) fn last_result(&self) -> Option<DecisionResult> {
+        self.decisions.last().map(|decision| decision.result)
+    }
 }
 
 /// O que a aprovação do plano grava das histórias.
@@ -146,12 +153,16 @@ fn parse(path: &Path) -> Result<Record> {
     let order = order
         .parse()
         .map_err(|_| anyhow!("order \"{order}\" não é um número"))?;
+    let decisions = content::decisions(&content)?;
+    let last = decisions.last().map(|decision| decision.result);
     Ok(Record {
         title: unquoted(&top_value(&content, "title")?),
         value: unquoted(&top_value(&content, "value")?),
         depends: listed(&top_value(&content, "depends_on")?),
-        accepted: last_result(&content)?.as_deref() == Some(ACCEPTED),
+        accepted: last == Some(DecisionResult::Accepted),
         tasks: Vec::new(),
+        criteria: content::criteria(&content, &id)?,
+        decisions,
         path: path.to_path_buf(),
         id,
         order,
@@ -169,32 +180,15 @@ fn top_value(content: &str, key: &str) -> Result<String> {
     }
 }
 
-fn unquoted(value: &str) -> String {
+pub(super) fn unquoted(value: &str) -> String {
     let inner = value
         .strip_prefix('"')
         .and_then(|value| value.strip_suffix('"'));
     inner.map_or_else(|| value.to_string(), yaml_unescape)
 }
 
-fn listed(value: &str) -> Vec<String> {
+pub(super) fn listed(value: &str) -> Vec<String> {
     id_list(value.trim_start_matches('[').trim_end_matches(']'))
-}
-
-/// Resultado da última decisão gravada.
-fn last_result(content: &str) -> Result<Option<String>> {
-    top_value(content, "decisions")?;
-    let results: Vec<&str> = content
-        .lines()
-        .skip_while(|line| !line.starts_with("decisions:"))
-        .skip(1)
-        .take_while(|line| line.is_empty() || line.starts_with(' '))
-        .filter_map(|line| line.strip_prefix("  - result:"))
-        .map(str::trim)
-        .collect();
-    if let Some(unknown) = results.iter().find(|result| !RESULTS.contains(result)) {
-        bail!("decisão \"{unknown}\" desconhecida");
-    }
-    Ok(results.last().map(|result| result.to_string()))
 }
 
 fn render(story: &Story, order: usize, depends: &[String], criteria: &[&Criterion]) -> String {

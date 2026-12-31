@@ -20,7 +20,7 @@ const TITLE_FIELD: &str = "Título";
 /// `Mostra` vale no lugar dele.
 const PROOF_FIELD: &str = "Prova";
 const SNIPPET_FIELD: &str = "Trecho";
-const COVERS_FIELD: &str = "Cobre";
+pub(crate) const COVERS_FIELD: &str = "Cobre";
 const NO_TESTS: &str = "nenhum teste reconhecido; confira test_pass_marks em config/tasks.yml";
 
 /// Onde os subitens são conferidos: a seção citada nas mensagens e se a falta de campo é cobrada.

@@ -218,3 +218,30 @@ pub fn decide(project: &Project, id: &str, result: &str) {
     assert!(content.contains("decisions: []"), "{content}");
     write_story(project, id, &content.replace("decisions: []", &decision));
 }
+
+fn task_part(task: &str, name: &str) -> String {
+    format!("vostok/work/tasks/SPEC-001/{task}/{name}")
+}
+
+/// Troca a verificação da tarefa por uma só com as evidências de `items`.
+pub fn evidences(project: &Project, task: &str, items: &str) {
+    let content = format!("### Evidências\n\n{items}\n");
+    write_file(project, &task_part(task, "verificacao.md"), &content);
+}
+
+pub fn evidence_file(project: &Project, task: &str, name: &str, content: &str) {
+    let path = task_part(task, &format!("evidencias/{name}"));
+    write_file(project, &path, content);
+}
+
+/// Grava as conferências da tarefa. Cada linha é `(ID, arquivo, estado, origem, conteúdo conferido)`.
+pub fn reviews(project: &Project, task: &str, rows: &[(&str, &str, &str, &str, &str)]) {
+    let mut text = "| ID | Arquivo | Estado | sha256 | Data | Origem | Texto | Marcas |\n|---|---|---|---|---|---|---|---|\n".to_string();
+    for (id, file, state, origin, content) in rows {
+        let hash = vostok::support::sha256_hex(content.as_bytes());
+        text.push_str(&format!(
+            "| {id} | {file} | {state} | {hash} | 2027-01-10T12:00:00Z | {origin} | ok |  |\n"
+        ));
+    }
+    write_file(project, &task_part(task, "conferencias.md"), &text);
+}

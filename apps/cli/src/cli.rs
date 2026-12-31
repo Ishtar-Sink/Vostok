@@ -6,8 +6,8 @@ use clap::{Parser, Subcommand};
 use crate::commands::guide::after;
 use crate::commands::{
     autonomy, bug, build, commit, context, decision, documents, finalize, hook, init, issue, loops,
-    memory, metrics, painel, persona, plan, project, question, review, rules, skill, spec, suggest,
-    task, update,
+    memory, metrics, painel, persona, plan, project, question, review, rules, skill, spec, story,
+    suggest, task, update,
 };
 
 #[derive(Debug, Parser)]
@@ -70,6 +70,9 @@ pub enum Command {
     /// Planos de tarefas.
     #[command(subcommand)]
     Plan(plan::PlanCommand),
+    /// Histórias de uma spec.
+    #[command(subcommand)]
+    Story(story::StoryCommand),
     /// Tarefas.
     #[command(subcommand)]
     Task(task::TaskCommand),
@@ -141,6 +144,7 @@ fn dispatch(command: Command) -> Result<()> {
         Command::Loops(command) => loops::run(command),
         Command::Metrics(command) => metrics::run(command),
         Command::Plan(command) => plan::run(command),
+        Command::Story(command) => story::run(command),
         Command::Task(command) => task::run(command),
         Command::Build(command) => build::run(command),
         Command::Commit(command) => commit::run(command),

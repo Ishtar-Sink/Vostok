@@ -20,7 +20,7 @@ use std::path::Path;
 use anyhow::{Context, Result};
 
 use self::definition::{Class, Oracle};
-use self::verdict::{Item, Judged, Ruling, Verdict};
+use self::verdict::{Item, Judged, Ruling, Status, Verdict};
 use super::evidence_tests::{self, TESTS_FIELD};
 use super::task::{EvidenceEntry, EvidenceKinds, TaskDoc, Tasks};
 use super::test_results::{read_results, Outcome, TestMarks};
@@ -81,6 +81,18 @@ fn verdict_of(tasks: &Tasks, dir: &Path, id: &str, entry: &EvidenceEntry) -> Res
         marks: &TestMarks::read(&tasks.harness.config_file("tasks.yml")),
     };
     evaluate(&base, id, entry)
+}
+
+/// Se a máquina reprova a evidência pelas regras declaradas nela. Sem veredicto na tarefa ou sem regra
+/// na evidência, não há o que reprovar: o oráculo padrão daria todo texto livre como reprovado.
+pub(crate) fn fails(tasks: &Tasks, folder: &Path, id: &str, entry: &EvidenceEntry) -> Result<bool> {
+    let rules = [TESTS_FIELD, text::TRECHO, text::FALHA];
+    let is_ruled = rules.iter().any(|field| entry.fields.contains_key(*field));
+    if !is_ruled || !standing::is_marked(folder) {
+        return Ok(false);
+    }
+    let verdict = verdict_of(tasks, &tasks.evidence_dir(folder)?, id, entry)?;
+    Ok(verdict.resultado == Status::Reprovou)
 }
 
 const NOT_PROVEN: &str = "A evidência não comprova a tarefa.";

@@ -3,7 +3,7 @@ name: adjust-task
 description: "Ajusta uma tarefa de uma especificação (spec) planejada, em work/tasks/, em qualquer status menos done. Aplica um ou vários ajustes pedidos numa mesma mensagem (arquivos a ler ou mudar, passos, baseline, verificação, evidências, critérios de conclusão ou descrição), registra edições feitas à mão e mantém o histórico de ajustes da tarefa. Uma tarefa aprovada volta para aprovação; uma em execução volta para in_progress, sem nova aprovação. Use quando o usuário pedir para ajustar, corrigir, mudar ou detalhar algo de uma tarefa, ou comentar uma tarefa antes de executá-la. Vale também para a tarefa avulsa QT-NNN."
 allowed-tools: Read Edit Glob Bash(vostok *)
 metadata:
-  version: "1.10.0"
+  version: "1.11.0"
   author: "Victor Batalha"
   scripts: "vostok context load, vostok memory search, vostok task load, vostok task adjust record-manual, vostok task adjust record, vostok task status, vostok task rehearse, vostok review brief, vostok task detail brief, vostok task detail validate, vostok task detail record"
   templates: "templates/responses/question.md templates/responses/blocker.md templates/responses/completion.md"
@@ -154,6 +154,8 @@ Não edite nada antes da resposta, nem os ajustes claros. Depois dela, aplique t
 ### 7. Editar a tarefa
 
 Aplique os ajustes nos formatos de `approve-plan/references/formatos.md`: na tarefa em pasta, em `execucao.md`, `verificacao.md`, `criterios.md`, `executivo.md` ou `tecnico.md` (o card é gerado e nunca é editado); no formato antigo, nas seções "Execução" e "Descrição", mantendo as duas coerentes (um critério de conclusão novo também entra nos "Critérios de aceite" do card). O `entrega.md`, escrito na execução, é editado direto. Mudar só `entrega.md`, `executivo.md` ou `tecnico.md` não pede nova aprovação e, numa tarefa em execução, conta como enriquecimento para o `vostok task finish`. Numa tarefa que voltou a `pending` por `changed_ids`, refaça as partes ligadas aos IDs mudados ([adjust-task-15]). O ajuste feito por um subagente segue o **Pedido ao subagente** do passo 4 da skill `approve-plan`: ao parar antes de terminar, ele devolve a linha `Parcial: <TASK_ID>: <variáveis>; ...`, você continua o mesmo subagente pedindo só o que falta e só registra (passo 8) com ele de volta sem a linha `Parcial:`.
+
+**Subtarefas:** divida só a tarefa com mais de um ciclo de teste (teste que falha, código, teste que passa), em duas ou mais; com um ciclo só, não escreva a subseção. A lista vai em `### Subtarefas`, depois de "Passos" no `execucao.md`: `SUB-NN: título`, `Teste:` e `Arquivos do teste:` (ou `Prova:` e `Motivo:`) e `Passos:`, no formato de [approve-plan/references/formatos.md](../approve-plan/references/formatos.md). Na execução, uma por vez: teste, `vostok task subtask red`, código e `vostok task subtask green`. No ajuste, a subtarefa com a mesma prova segue pronta, mesmo com outro título, número ou passos; mudar `Teste:`, `Prova:`, `Arquivos do teste:`, `Falha esperada:` ou `Motivo:` a devolve ao início; a nova entra a fazer. Ao mudar "Passos", acerte os `Passos:` das subtarefas.
 
 ### 8. Registrar o ajuste
 

@@ -3,7 +3,7 @@ name: create-task
 description: "Cria uma tarefa avulsa (QT-NNN), para um trabalho pequeno, sem spec e sem plano: cria com vostok task new, detalha os arquivos da tarefa, valida, confere com o usuário os três sinais de promoção a spec e, com a decisão dele, aprova a tarefa ou a promove a spec. Use quando o usuário pedir para criar, abrir ou registrar uma tarefa avulsa ou uma tarefa sem spec, ou /create-task. Não use para uma spec (skill create-spec) nem para tarefas de uma spec planejada (skills approve-plan e adjust-task)."
 allowed-tools: Read Edit Write Glob Grep Bash AskUserQuestion
 metadata:
-  version: "1.1.0"
+  version: "1.2.0"
   author: "Victor Batalha"
   scripts: "vostok context load, vostok task new, vostok task detail validate, vostok task approve approve, vostok task promote"
   templates: "templates/responses/question.md templates/responses/blocker.md templates/responses/completion.md"
@@ -84,6 +84,8 @@ Investigue no projeto o que a tarefa precisa. Depois:
 1. No `README.md` da pasta, troque a variável de "Pronto quando" pelo critério de pronto.
 2. A avulsa nova é tarefa com `flow: 2` no `estado.yml`: escreva `execucao.md` (com `Decisões`), `verificacao.md` e `criterios.md`; escreva `executivo.md` e `tecnico.md` completos, uma vez só, e não escreva o `entrega.md`, que é da execução. A avulsa antiga, sem `flow: 2`, não tem `Decisões`. Use os formatos de `approve-plan/references/formatos.md`, carregado no passo 1. A avulsa não tem spec: os critérios e as evidências não citam IDs de requisito.
 3. Rode cada comando de "Baseline" uma vez e confira que ele funciona.
+
+**Subtarefas:** divida só a tarefa com mais de um ciclo de teste (teste que falha, código, teste que passa), em duas ou mais; com um ciclo só, não escreva a subseção. A lista vai em `### Subtarefas`, depois de "Passos" no `execucao.md`: `SUB-NN: título`, `Teste:` e `Arquivos do teste:` (ou `Prova:` e `Motivo:`) e `Passos:`, no formato de `approve-plan/references/formatos.md`. Na execução, uma por vez: teste, `vostok task subtask red QT-NNN`, código e `vostok task subtask green QT-NNN`.
 
 ### 5. Validar
 

@@ -9,6 +9,7 @@ Termos próprios do harness. Ao escrever para pessoas, use a palavra comum ou ex
 | Refinada | A spec depois das perguntas e da investigação, com requisitos e testes. |
 | Plano | A divisão da spec aprovada em tarefas, antes de as tarefas serem criadas. |
 | Tarefa | Uma parte pequena da spec, executada e conferida separadamente. |
+| Subtarefa | Um ciclo de teste dentro da tarefa (`SUB-01`): a falha antes do código e o sucesso depois. É um estado da tarefa, sem documento, aprovação, evidência nem commit. |
 | Onda | Um grupo de tarefas que podem andar ao mesmo tempo. |
 | Perfil de execução | O quanto a tarefa exige de quem a executa: mecânica, padrão ou julgamento. |
 | Baseline | A saída de comandos medida antes da mudança, para comparar depois e achar o que quebrou. |

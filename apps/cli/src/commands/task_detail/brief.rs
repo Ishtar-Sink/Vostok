@@ -99,8 +99,9 @@ pub(super) fn header(
         DEFAULT_TASKS_PER_SUBAGENT,
     );
     let limits = lean::limits_block(file)?;
+    let split = lean::split_block(file);
     Ok(format!(
-        "{title}\nTarefa: {task} ({profile})\nPersonas: {personas}\nModelo do detalhamento: {model}\nContexto: {context}\nTarefas por subagente de passada única: {per_subagent}\nComando de contexto: {CONTEXT_COMMAND}\n\n{limits}"
+        "{title}\nTarefa: {task} ({profile})\nPersonas: {personas}\nModelo do detalhamento: {model}\nContexto: {context}\nTarefas por subagente de passada única: {per_subagent}\nComando de contexto: {CONTEXT_COMMAND}\n\n{limits}{split}"
     ))
 }
 

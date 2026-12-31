@@ -11,6 +11,15 @@ Formatos das variáveis dos arquivos da tarefa, usados pela approve-plan (passo 
   ```markdown
   1. `apps/cli/src/commands/task.rs` (alterar): em `fn start`, marque `in_progress`. Confira: `cargo test --test task -- start_`.
   ```
+- **`### Subtarefas`** (opcional, depois de "Passos"): divida só a tarefa com mais de um ciclo de teste, em duas ou mais. Sem teste possível, use `Prova:` (comando) e `Motivo:`. `Falha esperada:` é opcional, cada passo fica em uma só e os comandos não se repetem. Por subtarefa: teste, `vostok task subtask red`, código, `vostok task subtask green`. Campos `SUB-NN: título`, `Teste:`, `Passos:` e os do exemplo:
+
+  ```markdown
+  - SUB-01: Recusa o ID vazio
+    - Teste: `cargo test --test task -- id_vazio`
+    - Arquivos do teste: `tests/task.rs`
+    - Falha esperada: `cannot find function`
+    - Passos: 1, 2
+  ```
 - **`#{TASK_BASELINE}`:** lista de `` - `comando` ``, ao menos um, rodados antes e depois da mudança. Para cada `alterar` de "Mudar", inclua os testes, o lint, a checagem de tipos e as saídas atuais desses arquivos. Para cada `remover`, inclua o que referencia o caminho (build, imports, links). Nunca meça a entrega: nem os caminhos `criar` (o `vostok plan approve validate` recusa), nem o texto ou os testes que a tarefa acrescenta; se a saída lista testes, filtre os nomes novos e tire o resumo de contagem (`grep -v '^test result'`), que muda com eles. Prefira comandos focados no que a tarefa toca à suíte inteira; ordene saídas que mudam de ordem e use só comandos estáveis: sem data, caminho temporário ou nada que mude entre execuções. Um comando que a tarefa muda de propósito, ou que mede algo que os passos renomeiam ou removem (teste, função, arquivo, linha da saída), leva `(muda): motivo`, citando o que muda: `` - `cargo test --test task -- start_` (muda): o teste start_antigo vira start_novo ``. Nunca use `(muda)` para esconder uma regressão.
 - **`#{TASK_VERIFY}`:** bloco `bash` com os comandos que comprovam a tarefa (testes, validações) e o resultado esperado. Os comandos são focados nos caminhos de "Mudar" (a suíte inteira fica para a tarefa de integração); rode cada um no planejamento e confira que seleciona só esse escopo e que filtros e reporter fazem efeito. Um comando cuja saída é evidência leva antes a linha `# evidência: <arquivo>`; a evidência `(automática, da verificação)` reaproveita essa saída em vez de repetir o comando. O bloco roda com `set -e` e `pipefail` e o primeiro erro o para; `grep` sem ocorrência sai com 1, inclusive em `a=$(grep ... | wc -l)`: use `grep -c` ou `|| true`; o `vostok plan approve validate` avisa desses casos.
 
@@ -35,23 +44,6 @@ Formatos das variáveis dos arquivos da tarefa, usados pela approve-plan (passo 
   - `Falha se:` opcional, o que conta como falha para quem confere, numa frase; não confunda com `Falha:`, o texto que a CLI procura na saída.
   - `Bordas:` opcional, os casos de borda cobertos, numa frase.
   - `Oráculo:` opcional, quase nunca preciso. Sem ele: `Testes:` decide pelos testes; log e diff, por `Trecho:` e `Falha:` (no diff, só as linhas acrescentadas); print, por eles no texto da página; vídeo, manual e print sem esse texto vão ao usuário. Use `Oráculo: humano` no que a máquina não julga e `Oráculo: estrutura` para exigir o texto do print. Nunca junto de `Testes:`.
-
-  ```markdown
-  - `cargo-test.txt` (automática): `cargo test`
-    - Título: Aceite válido é gravado e inválido é recusado
-    - Mostra: o aceite valida os dados e recusa o inválido.
-    - Cobre: RF-01, CT-01
-    - Objetivo: provar que o aceite valida os dados.
-    - Feito: rodou os testes do aceite.
-    - Deve:
-      1. O aceite com dados válidos é gravado.
-      2. O aceite inválido é recusado.
-    - Falha se: um aceite inválido é gravado.
-    - Bordas: dado vazio é recusado.
-    - Onde olhar: no fim do log.
-    - Trecho: `test accepted_valid ... ok` e `test result: ok`.
-    - Falha: se aparecer `FAILED`, o aceite quebrou; se aparecer `running 0 tests`, o filtro não achou os testes.
-  ```
 - **`#{TASK_DONE}`:** checklist dos critérios objetivos de conclusão. Cada critério diz o que fica comprovado, como quem usa o resultado o descreveria, sem sigla no meio; os IDs cobertos vão só no parêntese final. Cada critério é um item `- [ ] critério (IDs).`, uma linha em branco e a comprovação numa citação recuada com dois espaços, `  > Como comprovar: ...`, com linha em branco entre critérios. "Como comprovar" é para uma pessoa: diz em linguagem simples o que conferir e o resultado esperado, com o comando ou o lugar exato. A linha seguinte, opcional, é `  > Prova: verificação:<rótulo>` ou `EV-NN` (posição na lista), com vírgula entre várias: a CLI marca o critério quando todas valem. Use-a só se comprova o critério inteiro e reveja os números ao mudar a lista. Sem ela, o agente marca `[x]` só depois de conferir a comprovação. Critério que só se comprova na finalização da spec é recusado.
 
 **Tarefa com `flow: 2`** (no `estado.yml`), o que muda:

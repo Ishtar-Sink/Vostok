@@ -3,7 +3,7 @@ name: approve-plan
 description: "Aprova o plano de tarefas de uma especificação (spec) aprovada. Cria um arquivo por tarefa na pasta de tarefas da spec, em work/tasks/, detalha cada uma com a execução para o agente (arquivos, passos, verificação) e a descrição para pessoas (resumo executivo, detalhes técnicos e card para board), remove o plano e marca a spec como planned. Use quando o usuário pedir para aprovar o plano de tarefas ou disser que aprova o plano."
 allowed-tools: Read Edit Glob Bash(vostok *)
 metadata:
-  version: "1.13.0"
+  version: "1.14.0"
   author: "Victor Batalha"
   scripts: "vostok context load, vostok spec candidates, vostok plan next, vostok plan validate, vostok plan approve create-tasks, vostok task detail ready, vostok task detail brief, vostok task detail validate, vostok plan approve mark-planned, vostok task load, vostok task status, vostok task rehearse, vostok review brief, vostok review personas"
   templates: "templates/task/task.md"
@@ -115,6 +115,8 @@ O detalhamento, inclusive o dos subagentes, escreve só esses arquivos; nunca cr
 Personas da tarefa (`load_personas` em `config/reviews.yml`): depois de escrever o "Mudar" de uma tarefa e antes dos passos, execute `vostok review personas <SPEC_ID> <TASK_ID>`. Para cada persona de `load_personas` listada com a etapa `approve-plan`, execute `vostok context load --skill approve-plan --persona <nome>` e inclua os critérios e as evidências da persona. Sem `config/reviews.yml`, o padrão executa `vostok context load --skill approve-plan --persona ui-ux-designer` nas tarefas com arquivos de interface (`.html`, `.css`, `.scss`, `.tsx`, `.jsx`, `.vue`, `.svelte`), como antes. Com o `ui-ux-designer` listado, a tarefa exige ao menos um `(print)` (ou manual de imagem), e o print é conferido pelo usuário na finalização. As personas de `diff_reviewers` listadas não mudam o detalhamento: elas revisam a diff na execução.
 
 Leia a spec aprovada e o plano. Para cada tarefa, investigue os arquivos do projeto que ela toca e substitua as variáveis `#{...}` de `execucao.md`, `verificacao.md` e `criterios.md` (no formato antigo, do arquivo único). Com `flow: 2`, substitua também `#{TASK_DECISIONS}`. Em toda tarefa, `#{TASK_EXECUTIVE}` (até 5 linhas, resultado na primeira frase e sem termos do harness, regra approve-plan-07) e `#{TASK_TECHNICAL}` (na **Forma do técnico** de `references/formatos.md`, com a abordagem, as decisões com alternativas, riscos, referências da spec e arquivos em comum com a onda, regra approve-plan-09): a aprovação recusa a tarefa com eles no template. Não escreva card nem README: o `vostok` os gera.
+
+**Subtarefas:** divida só a tarefa com mais de um ciclo de teste (teste que falha, código, teste que passa), em duas ou mais; com um ciclo só, não escreva a subseção. A lista vai em `### Subtarefas`, depois de "Passos" no `execucao.md`: `SUB-NN: título`, `Teste:` e `Arquivos do teste:` (ou `Prova:` e `Motivo:`) e `Passos:`, no formato de [references/formatos.md](references/formatos.md). Na execução, uma por vez: teste, `vostok task subtask red`, código e `vostok task subtask green`.
 
 Os formatos de cada variável (Ler, Mudar, Passos, Baseline, Verificação, Evidências, Concluída quando, executivo e a **Forma do técnico**) estão em [references/formatos.md](references/formatos.md), carregado pelo `vostok context load --skill approve-plan` do passo 1: siga-os à risca.
 

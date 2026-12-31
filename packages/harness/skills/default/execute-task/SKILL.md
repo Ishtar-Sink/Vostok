@@ -3,7 +3,7 @@ name: execute-task
 description: "Executa uma tarefa aprovada de uma especificação (spec), em work/tasks/: confere se ela pode começar, coleta o baseline antes de qualquer mudança, implementa os testes pedidos em Verificação e depois o código, seguindo os passos, sem commit nem stage, e termina com a tarefa em execução, pronta para ser finalizada. Uma tarefa ou uma onda por pedido; o Coordenador executa na própria sessão a onda de uma tarefa e as tarefas em sequência, e dispara um subagente por tarefa só para as que rodam em paralelo. Use quando o usuário pedir para executar, implementar, fazer ou começar uma tarefa ou uma onda, citar um ID como TASK-03 para execução ou pedir para executar a onda N. Vale também para a tarefa avulsa QT-NNN."
 allowed-tools: Read Edit Write Glob Grep Bash
 metadata:
-  version: "1.7.0"
+  version: "1.8.0"
   author: "Victor Batalha"
   scripts: "vostok context load, vostok task status, vostok task wave show, vostok task wave close, vostok task accept-path, vostok task detail ready, vostok task load, vostok task start, vostok task reuse candidates, vostok task reuse apply, vostok task brief, vostok task check, vostok commit check, vostok review personas, vostok review brief, vostok review record, vostok review decide, vostok task oracle check, vostok task evidence, vostok task manual"
   templates: "templates/responses/question.md templates/responses/blocker.md templates/responses/completion.md"
@@ -242,6 +242,8 @@ O roteiro de cada tarefa vem do `vostok task brief <SPEC_ID> <TASK_ID>`, seguido
 As frases da diff: antes do `vostok task check`, grave `vostok/work/tasks/<SPEC_ID>/<TASK_ID>/frases.json` com uma frase em linguagem simples por trecho da diff, dizendo o que o trecho muda, no formato `{"<arquivo>": {"@@ -a,b +c,d @@": "frase"}}`. A chave do trecho é a linha `@@` sem o contexto de função que o git escreve depois do segundo `@@`. Os trechos de cada arquivo que a tarefa mudou vêm de `git diff --no-color --no-ext-diff --no-textconv --no-renames <baseline_commit> -- <arquivo>`, rodado na raiz do projeto com o `baseline_commit` do estado da tarefa, e, para o arquivo fora do git, de `git diff --no-color --no-ext-diff --no-textconv --no-index -- /dev/null <arquivo>`. O painel mostra cada frase acima do trecho; o trecho que muda depois da frase fica sem ela.
 
 Personas da tarefa (`load_personas` em `config/reviews.yml`): antes de implementar, execute `vostok review personas <SPEC_ID> <TASK_ID>` e, para cada persona de `load_personas` listada com a etapa `execute-task`, execute `vostok context load --skill execute-task --persona <nome>`. Sem `config/reviews.yml`, o padrão executa `vostok context load --skill execute-task --persona ui-ux-designer` nas tarefas com arquivos de interface (`.html`, `.css`, `.scss`, `.tsx`, `.jsx`, `.vue`, `.svelte`), como antes.
+
+**Subtarefas:** o detalhamento só divide a tarefa com mais de um ciclo de teste, em `### Subtarefas` do `execucao.md` (`SUB-NN`, com `Teste:` ou `Prova:` e `Passos:`); a execução não cria nem muda a lista. Com a lista, esta ordem vale no lugar de implementar primeiro todos os testes: faça uma subtarefa por vez, escreva só o teste dela, rode `vostok task subtask red <SPEC_ID> <TASK_ID>`, escreva o código mínimo dos passos dela e rode `vostok task subtask green <SPEC_ID> <TASK_ID>`. Com `Prova:`, rode o `red` antes de mudar qualquer arquivo; ele não precisa falhar. O `vostok task subtask show <SPEC_ID> <TASK_ID>` diz onde a tarefa parou; na avulsa, vai só o `QT-NNN`.
 
 ## Formatos de resposta
 

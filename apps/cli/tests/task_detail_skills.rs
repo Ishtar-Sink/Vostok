@@ -57,7 +57,7 @@ fn ct13_approve_plan_details_only_the_ready_tasks() {
             "detalhe só as tarefas da lista \"Prontas para detalhar\"",
             "vá para o passo 4, que retoma só as tarefas listadas pelo `vostok task detail ready <SPEC_ID>`",
             "`vostok task rehearse <SPEC_ID> <TASK_ID>...` com as tarefas detalhadas no passo 4",
-            "version: \"1.13.0\"",
+            "version: \"1.14.0\"",
         ],
     );
     assert_lacks(
@@ -89,7 +89,7 @@ fn ct13_adjust_task_has_the_detail_path() {
             "--antecipado",
             "só nas tarefas recém-detalhadas",
             "as demais tarefas da spec entram em \"## Contexto\"",
-            "version: \"1.10.0\"",
+            "version: \"1.11.0\"",
         ],
     );
     let path = content.find("## Caminho \"detalhar\"").unwrap();
@@ -125,7 +125,7 @@ fn ct13_execute_task_leaves_out_the_task_to_detail() {
             "fica fora da onda, com o motivo `a detalhar`",
             "detalhar pela skill `adjust-task` (caminho \"detalhar\")",
             "Onda só com tarefas a detalhar",
-            "version: \"1.7.0\"",
+            "version: \"1.8.0\"",
         ],
     );
 }

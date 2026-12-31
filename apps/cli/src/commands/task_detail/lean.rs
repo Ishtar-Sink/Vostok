@@ -7,7 +7,7 @@ use anyhow::{bail, Result};
 
 use crate::commands::cycle::proof;
 use crate::commands::subtask::definition;
-use crate::commands::task::{layout, TaskDoc};
+use crate::commands::task::{is_task_folder, layout, TaskDoc};
 use crate::commands::task_documents::{self, DECISIONS};
 use crate::commands::task_flow::is_lean;
 use crate::harness::Harness;
@@ -17,6 +17,7 @@ const DEFAULT_CODE_MAX_LINES: usize = 15;
 const KEY_CODE_MAX_LINES: &str = "detail_code_max_lines";
 const FENCE: &str = "```";
 const LIMITS: &str = "## Limites do detalhamento\n\n- Não monte a solução: escreva decisões, assinaturas, regras e casos de teste, sem o código completo.\n- Não repita testes em laço.\n- Não faça teste de carga.\n- Rode um teste curto só para tirar uma dúvida citada em `Decisões`.\n\n";
+const SPLIT: &str = "## Divisão em subtarefas\n\n- Divida só a tarefa com mais de um ciclo de teste (teste que falha, código, teste que passa), em duas ou mais subtarefas; com um ciclo só, não escreva a subseção.\n- Formato, em `### Subtarefas`, depois de `Passos` no `execucao.md`: `- SUB-01: título` e, recuados, `Teste:`, `Arquivos do teste:`, `Falha esperada:` (opcional) e `Passos:`. Sem teste possível: `Prova:`, `Motivo:` e `Passos:`. Valores entre crases, menos os de `Motivo:` e `Passos:`.\n- Cada passo fica em uma subtarefa só, e os comandos não se repetem.\n- Ordem na execução, por subtarefa: escrever o teste, `vostok task subtask red`, escrever o código, `vostok task subtask green`. Com `Prova:`, o `red` roda antes de mudar qualquer arquivo e não precisa falhar.\n\n";
 
 /// Bloco de código do roteiro: a linha da abertura e quantas linhas ele tem dentro.
 struct CodeBlock {
@@ -107,6 +108,15 @@ fn code_errors(harness: &Harness, file: &Path) -> Result<Vec<String>> {
 /// Limites que o brief mostra a quem detalha a tarefa do fluxo novo.
 pub(super) fn limits_block(file: &Path) -> Result<&'static str> {
     Ok(if is_lean(file)? { LIMITS } else { "" })
+}
+
+/// Regra da divisão em subtarefas; o arquivo único fica sem ela porque recusa a subseção.
+pub(super) fn split_block(file: &Path) -> &'static str {
+    if is_task_folder(file) {
+        SPLIT
+    } else {
+        ""
+    }
 }
 
 /// Decisões e arquivos de uma dependência do fluxo novo: o bastante para a próxima tarefa, sem o texto técnico inteiro.

@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { ProgressRing } from '../../shared/work-item/progress-ring';
 import { StatusBadge } from '../../shared/work-item/status-badge';
 import { navigate } from '../../shared/router';
+import { SubtaskProgress } from '../task/subtasks/subtask-progress';
 import { DataTable, type Column } from '../../ui/data-table/data-table';
 import { ActionText, ItemCell, OpenLink, WorkTable } from './work-frame';
 import styles from './work-views.module.css';
@@ -17,11 +18,13 @@ export const STATUS_COLUMN: Column<WorkRow> = {
   cell: (row) => (isHeading(row) ? null : <StatusBadge status={row.status} label={row.statusLabel} tone={row.tone} archived={row.archived} />),
 };
 
-/** Progresso: o anel e, em projeto e spec, o texto ao lado ("0 de 7 tarefas"); sem tarefas, só o texto; no grupo, "N specs"; na tarefa, só o anel; na onda, como no projeto. */
+/** Progresso: o anel e, em projeto e spec, o texto ao lado ("0 de 7 tarefas"); sem tarefas, só o texto; no grupo, "N specs"; na tarefa, só o anel ou, com subtarefas, "3 de 5"; na onda, como no projeto. */
 function ProgressCell({ row }: { row: WorkRow }) {
+  const blocked = row.status === 'blocked';
+  if (row.subtasks) return <SubtaskProgress count={row.subtasks} blocked={blocked} />;
   const text = progressText(row);
   if (row.group || (text !== '' && row.total === 0)) return <span className={styles.progressText}>{text}</span>;
-  const ring = <ProgressRing done={row.done} total={row.total} blocked={row.status === 'blocked'} />;
+  const ring = <ProgressRing done={row.done} total={row.total} blocked={blocked} />;
   if (text === '') return ring;
   return (
     <span className={styles.progress}>

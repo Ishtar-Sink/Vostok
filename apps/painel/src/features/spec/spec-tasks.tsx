@@ -5,6 +5,7 @@ import { DataTable, type Column, type RowGroups } from '../../ui/data-table/data
 import { onLinkClick } from '../../shared/router';
 import { ChevronDownIcon, ChevronRightIcon } from '../../ui/icons';
 import { ActionText, ItemCell, WorkTable } from '../work/work-frame';
+import { SubtaskProgress } from '../task/subtasks/subtask-progress';
 import { taskRow, type WorkRow } from '../work/work-rows';
 import { ACTION_COLUMN, STATUS_COLUMN } from '../work/work-views';
 import { closedText, NO_WAVE_KEY, taskWaves } from './spec-waves';
@@ -13,12 +14,23 @@ import styles from './spec-tasks.module.css';
 
 export const NO_TASKS = 'Sem tarefas. Criadas na aprovação do plano.';
 
-/** Coluna Progresso da aba: a onda da tarefa, escrita como "onda 3"; sem onda, um traço. */
+/** A onda da tarefa, escrita como "onda 3" (sem onda, um traço), e abaixo o progresso das subtarefas, quando há. */
+function WaveCell({ row }: { row: WorkRow }) {
+  const wave = <span className={styles.waveText}>{row.wave ? `onda ${row.wave}` : '—'}</span>;
+  if (!row.subtasks) return wave;
+  return (
+    <span className={styles.waveProgress}>
+      {wave}
+      <SubtaskProgress count={row.subtasks} blocked={row.status === 'blocked'} />
+    </span>
+  );
+}
+
 const WAVE_COLUMN: Column<WorkRow> = {
   id: 'progress',
   header: 'Progresso',
   width: '92px',
-  cell: (row) => <span className={styles.waveText}>{row.wave ? `onda ${row.wave}` : '—'}</span>,
+  cell: (row) => <WaveCell row={row} />,
 };
 
 /** Pendência da tarefa: o texto e a cor de `row.action`, com o tamanho do estudo; sem ação, um traço. */

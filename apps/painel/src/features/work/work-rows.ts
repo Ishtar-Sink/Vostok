@@ -1,4 +1,4 @@
-import { formatDate, type ArchivedSpec, type OpenSpec, type Overview, type ProjectSummary, type SpecMeta, type TaskSummary } from '../../shared/api';
+import { formatDate, type ArchivedSpec, type OpenSpec, type Overview, type ProjectSummary, type SpecMeta, type SubtaskCount, type TaskSummary } from '../../shared/api';
 import { pendencyTone, specPendency, taskAction, taskPendency, type ActionTone, type Pendency, type TaskAction } from '../../shared/attention';
 import type { WorkParams, WorkState } from '../../shared/work-address';
 import { countedTasks, statusLabel, statusTone } from '../../shared/status';
@@ -36,6 +36,8 @@ export interface WorkRow {
   pendencyTone?: ActionTone;
   /** A ação da tarefa (texto e cor da aba Tarefas e do Quadro); só a linha de tarefa a tem. */
   action?: TaskAction;
+  /** Progresso das subtarefas; ausente na tarefa sem elas. */
+  subtasks?: SubtaskCount;
   /** A linha "Specs sem projeto" da Árvore, com `total` igual ao número de specs; sem status, pendência nem Abrir. */
   group?: true;
   wave: string;
@@ -183,6 +185,7 @@ export function taskRow(spec: string, task: TaskSummary, depth: number, archived
     archived,
     pendency: taskPendency(task)?.text ?? '',
     action: taskAction(task),
+    subtasks: task.subtasks,
     wave: task.wave,
     persona: task.persona,
   };

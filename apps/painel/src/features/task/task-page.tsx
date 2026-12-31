@@ -26,6 +26,7 @@ import page from '../../shared/page.module.css';
 import { awaitsDecision } from './evidence-list/evidence-items';
 import { EvidenceList } from './evidence-list/evidence-list';
 import { DiffReview } from './diff-review/diff-review';
+import { SubtaskSection } from './subtasks/subtask-section';
 import { TaskDiff } from './task-diff/task-diff';
 import styles from './task-page.module.css';
 
@@ -137,6 +138,8 @@ export function TaskPage({ spec, task, version }: { spec: string | null; task: s
   ];
   const aval = taskState(detail.data, specReady);
   const diffReviews = detail.data.diff_reviews ?? [];
+  const { subtasks } = detail.data;
+  const humanParts = (parts: typeof HUMAN) => <TaskParts parts={parts} files={files} empty="Ainda não escrito." references={references} bind={bind} />;
   const agent = (
     <>
       <p className={styles.tabIntro}>Roteiro que o agente segue: arquivos, passos, comandos de verificação e o registro de cada etapa.</p>
@@ -181,7 +184,7 @@ export function TaskPage({ spec, task, version }: { spec: string | null; task: s
         facts={{ awaitsReview }}
         label="Abas da tarefa"
         tabs={[
-          { id: 'resumo', label: 'Resumo', count: countOf(criteria), panel: <ItemCard><TaskParts parts={HUMAN} files={files} empty="Ainda não escrito." references={references} bind={bind} /></ItemCard> },
+          { id: 'resumo', label: 'Resumo', count: countOf(criteria), panel: <ItemCard>{humanParts(HUMAN.slice(0, 1))}{subtasks ? <SubtaskSection subtasks={subtasks} /> : null}{humanParts(HUMAN.slice(1))}</ItemCard> },
           files.entrega?.trim() ? { id: 'entrega', label: 'Entrega', panel: <DeliveryText text={files.entrega} references={references} bind={bind} /> } : null,
           { id: 'evidencias', label: 'Evidências', count: countOf(reviewList.length), panel: <EvidenceList detail={detail.data} headingId="evidencias-lista" /> },
           { id: 'mudancas', label: 'Mudanças', panel: <><DiffReview reviews={diffReviews} /><TaskDiff spec={owner} task={state.id} status={state.status} version={version} /></> },

@@ -1,0 +1,2 @@
+.progress { display: inline-flex; align-items: center; gap: var(--s2); white-space: nowrap; }
+.progressText { color: var(--text-muted); font-size: var(--font-size-sm); white-space: nowrap; }

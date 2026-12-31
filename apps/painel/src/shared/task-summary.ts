@@ -8,6 +8,30 @@ export interface EvidenceCounts {
   bloqueadas?: number;
 }
 
+/** Quantas subtarefas da tarefa estão feitas. */
+export interface SubtaskCount {
+  done: number;
+  total: number;
+}
+
+export interface Subtask {
+  id: string;
+  title: string;
+  kind: 'teste' | 'prova';
+  status: 'pending' | 'red' | 'done';
+  before_exit: number | null;
+  after_exit: number | null;
+  test_changed: boolean;
+  /** Por que não há teste; só na prova. */
+  reason: string | null;
+}
+
+export interface SubtaskList extends SubtaskCount {
+  /** ID da próxima; `null` com todas feitas. */
+  current: string | null;
+  items: Subtask[];
+}
+
 export interface TaskSummary {
   id: string;
   title: string;
@@ -29,4 +53,6 @@ export interface TaskSummary {
   evidence_counts?: EvidenceCounts;
   /** Data ISO da entrada no status atual; vazia sem registro; ausente numa CLI anterior à SPEC-117. */
   status_since?: string;
+  /** Ausente na tarefa sem subtarefas. */
+  subtasks?: SubtaskCount;
 }

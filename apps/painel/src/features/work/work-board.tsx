@@ -2,6 +2,7 @@ import { onLinkClick } from '../../shared/router';
 import { showArchivedBadge } from '../../shared/status';
 import { workHref, type WorkParams } from '../../shared/work-address';
 import { ProgressRing } from '../../shared/work-item/progress-ring';
+import { SubtaskProgress } from '../task/subtasks/subtask-progress';
 import { Badge } from '../../ui/badge/badge';
 import { CardLink } from '../../ui/card-link/card-link';
 import { ActionText, ToneText, WorkId } from './work-frame';
@@ -44,13 +45,14 @@ interface BoardColumnData {
 
 const taskId = (row: WorkRow) => [row.parent, row.id].filter(Boolean).join(' · ');
 
-/** Linha de cima do cartão: spec, tarefa e onda na tarefa; ID e anel com "n/m" na spec. */
+/** Linha de cima do cartão: spec, tarefa, onda e progresso das subtarefas na tarefa; ID e anel com "n/m" na spec. */
 function CardTop({ row }: { row: WorkRow }) {
   if (row.level === 'task') {
     return (
       <>
         <WorkId>{taskId(row)}</WorkId>
         {row.wave ? <span className={styles.wave}>{`onda ${row.wave}`}</span> : null}
+        {row.subtasks ? <SubtaskProgress count={row.subtasks} blocked={row.status === 'blocked'} size={18} /> : null}
       </>
     );
   }

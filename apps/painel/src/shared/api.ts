@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 
 import { sessionToken } from './session-token';
-import type { EvidenceCounts, TaskSummary } from './task-summary';
+import type { EvidenceCounts, Subtask, SubtaskCount, SubtaskList, TaskSummary } from './task-summary';
 
-export type { EvidenceCounts, TaskSummary };
+export type { EvidenceCounts, Subtask, SubtaskCount, SubtaskList, TaskSummary };
 
 export interface SpecMeta {
   id: string;
@@ -186,7 +186,7 @@ export interface TaskDetail {
   reviews?: EvidenceReview[];
   diff_reviews?: DiffReviewData[];
   loops?: LoopItem[];
-  evidence_counts?: EvidenceCounts; manual_cases?: string | null;
+  evidence_counts?: EvidenceCounts; subtasks?: SubtaskList; manual_cases?: string | null;
   status_since?: string;
   archived?: boolean;
 }

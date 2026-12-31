@@ -5,6 +5,7 @@ button.waveToggle:focus-visible { box-shadow: var(--focus-ring); border-radius: 
 .waveToggle svg { width: 16px; height: 16px; flex: none; }
 .waveCount { margin-left: auto; font-weight: 500; letter-spacing: 0; text-transform: none; }
 .waveText { color: var(--text-muted); font-size: var(--font-size-sm); }
+.waveProgress { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s1); }
 .need { font-size: var(--font-size-sm); }
 td:has(> .go) { position: relative; min-width: 110px; padding: 0; }
 .go { position: absolute; inset: 0; display: flex; align-items: center; justify-content: flex-end; padding-right: var(--s4); border-radius: 0; color: var(--text-muted); text-decoration: none; }

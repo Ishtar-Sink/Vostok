@@ -3,7 +3,7 @@ name: finalize-spec
 description: "Finaliza uma especificação (spec) implementada, com status implemented e todas as tarefas done, só a pedido do usuário: lê as fontes (spec, tarefas, evidências, memória, commits e código), sintetiza o conteúdo dos documentos executivo, técnico e de evidências, gera os três HTML, arquiva a spec com as tarefas e publica o executivo e o técnico em docs/specs/. Use quando o usuário pedir para finalizar, fechar, encerrar ou arquivar uma spec implementada, ou gerar os documentos finais de uma spec. Também finaliza a tarefa avulsa QT-NNN concluída."
 allowed-tools: Read Edit Glob Grep Bash(vostok *)
 metadata:
-  version: "1.3.0"
+  version: "1.4.0"
   author: "Victor Batalha"
   scripts: "vostok context load, vostok spec candidates, vostok spec next, vostok spec list, vostok finalize sources, vostok finalize create, vostok finalize validate, vostok finalize build, vostok finalize archive, vostok commit check, vostok task oracle list"
   templates: "templates/finalize/content.md templates/responses/question.md templates/responses/blocker.md templates/responses/completion.md"
@@ -103,6 +103,8 @@ vostok finalize sources <SPEC_ID>
 
 Na tarefa com `flow: 2` no `estado.yml`, leia o `executivo.md`, o `tecnico.md`, o `entrega.md` e as `Decisões` do `execucao.md`; nas demais, o `executivo.md` e o `tecnico.md`.
 
+Com `## Histórias` nas fontes, agrupe as entregas por história, com o valor, e diga quando cada uma foi aceita.
+
 Leia a saída inteira, a spec, as evidências citadas, o código dos caminhos alterados e, quando existir, `work/decisoes/<SPEC_ID>.md`: o documento técnico leva as decisões com a fonte, montadas pelo `vostok finalize` a partir do arquivo de decisões. Anote, para a síntese: o problema e o resultado; as entregas e o valor de cada uma; o que mudou para quem usa; os números que as fontes comprovam; as decisões, os aprendizados (memória do período, ajustes, bloqueios e retomadas) e os riscos.
 
 Substitua cada variável `#{...}` seguindo os comentários do arquivo, que trazem o propósito, o formato e o tamanho de cada seção, e as regras [finalize-spec-02] a [finalize-spec-06] e [finalize-spec-10]:
@@ -111,7 +113,7 @@ Substitua cada variável `#{...}` seguindo os comentários do arquivo, que traze
 - `# Técnico`: Em resumo, Em números, Contexto, Como funciona (seguindo uma operação real), Decisões (uma por parágrafo), O que foi feito (por tema, com os requisitos e os commits), Operação e diagnóstico (passos numerados e a tabela de sintomas), Mapa do código (tabela de caminho, papel e testes), Limites e dívidas e Referências.
 - `# Evidências`: Em resumo, Mapa de cobertura (uma linha por RF e RNF da spec, com a evidência que o prova, e uma linha por critério de aceite, com o resultado da conferência, [finalize-spec-11]) e, em cada bloco, "Prova" (o requisito que a evidência sustenta), "Como chegar" (o comando ou os passos que a geram) e "Como ler" (o que observar nela).
 
-Use só o Markdown aceito, descrito no topo do arquivo. O `vostok finalize validate` confere o que é mecânico (seções, Em números, as tabelas do técnico, o mapa de cobertura, o executivo sem código e itens de lista longos demais); o resto destas regras é seu.
+Use só o Markdown aceito, descrito no topo do arquivo. O `vostok finalize validate` confere o que é mecânico; o resto destas regras é seu.
 
 ### 5. Validar o conteúdo
 

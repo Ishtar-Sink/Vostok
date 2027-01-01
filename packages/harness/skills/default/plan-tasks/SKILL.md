@@ -3,9 +3,9 @@ name: plan-tasks
 description: "Planeja as tarefas de uma especificação (spec) aprovada, com status approved. Cria um plano para revisão em work/plans/, com a visão geral, a tabela de tarefas, as dependências, os IDs cobertos e o perfil de execução de cada tarefa, calculado pelo vostok. Use quando o usuário pedir para planejar, propor, granularizar ou quebrar em tarefas uma spec aprovada. Não use para ajustar um plano existente (skill adjust-plan) nem para aprová-lo (skill approve-plan)."
 allowed-tools: Read Edit Glob Bash(vostok *)
 metadata:
-  version: "1.3.0"
+  version: "1.4.0"
   author: "Victor Batalha"
-  scripts: "vostok context load, vostok spec candidates, vostok plan create, vostok plan score, vostok plan validate, vostok review brief, vostok review record, vostok project status"
+  scripts: "vostok context load, vostok spec candidates, vostok plan create, vostok plan stories propose, vostok plan score, vostok plan validate, vostok review brief, vostok review record, vostok project status"
   templates: "templates/plan/plan.md"
 ---
 
@@ -115,20 +115,21 @@ Para dividir o trabalho:
 - Use os "Componentes afetados", os "Fluxos" e os "Casos de teste" da spec para agrupar mudanças relacionadas. Uma tarefa não mistura partes independentes.
 - Prefira mais tarefas simples a poucas complexas. Uma tarefa com muitos arquivos ou muitos IDs cobertos provavelmente deve ser dividida.
 - As dependências formam uma ordem sem ciclos: uma tarefa só depende das que precisam existir antes dela.
-- "Dependências" é para o que a tarefa precisa para começar; "Fecha depois de" é para o que ela precisa só para concluir. Use "Fecha depois de" quando a conclusão depende de uma evidência, de uma conferência ou de uma tela entregue por outra tarefa. Exemplo: a TASK-07 muda uma skill e a evidência dela usa a tela que a TASK-12 entrega; a TASK-07 pode começar e ser validada antes, então fica com "Dependências" `-` e "Fecha depois de" `TASK-12`, e roda na mesma onda que a TASK-12.
+- "Dependências" é para o que a tarefa precisa para começar; "Fecha depois de" é para o que ela precisa só para concluir. Use "Fecha depois de" quando a conclusão depende de uma evidência, de uma conferência ou de uma tela entregue por outra tarefa.
 - "Fecha depois de" não cita a própria tarefa, uma tarefa que não existe nem forma ciclo: o `vostok plan validate` recusa. Uma tarefa que também está em "Dependências" é aceita, mas é redundante.
 - Separe as frentes independentes em tarefas sem dependência entre si, para caberem na mesma onda.
 - Evite que duas tarefas sem dependência entre si mudem o mesmo arquivo; quando for inevitável, diga na visão geral quais tarefas o Coordenador vai sequenciar.
 
 ### 5. Calcular os perfis
 
-Execute:
+Se o comando propuser histórias, preencha o [mapa](references/formatos.md#mapa-de-histórias); na extensão de spec com histórias, preencha-o à mão; plano dispensado segue sem ele. Execute:
 
 ```bash
+vostok plan stories propose <SPEC_ID>
 vostok plan score <SPEC_ID>
 ```
 
-O comando grava o perfil de cada tarefa na coluna "Perfil", a onda na coluna "Onda" e, na seção "Arquivos em comum por onda", os arquivos que duas tarefas da mesma onda assumem (essas tarefas devem rodar em sequência). Se ele recusar por fato inválido, corrija a tabela de fatos e execute de novo.
+O `score` grava o perfil de cada tarefa na coluna "Perfil", a onda na coluna "Onda" e, na seção "Arquivos em comum por onda", os arquivos que duas tarefas da mesma onda assumem (essas tarefas devem rodar em sequência). Se ele recusar por fato inválido, corrija a tabela de fatos e execute de novo.
 
 ### 6. Validar
 

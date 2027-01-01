@@ -10,6 +10,8 @@ Termos próprios do harness. Ao escrever para pessoas, use a palavra comum ou ex
 | Plano | A divisão da spec aprovada em tarefas, antes de as tarefas serem criadas. |
 | Tarefa | Uma parte pequena da spec, executada e conferida separadamente. |
 | Subtarefa | Um ciclo de teste dentro da tarefa (`SUB-01`): a falha antes do código e o sucesso depois. É um estado da tarefa, sem documento, aprovação, evidência nem commit. |
+| História | Um grupo de tarefas da spec que entrega, junto, um valor que o usuário consegue ver e aceitar (`STO-01`). |
+| Mapa de histórias | A lista das histórias de um plano, na ordem de valor, com as tarefas e os critérios de cada uma. |
 | Onda | Um grupo de tarefas que podem andar ao mesmo tempo. |
 | Perfil de execução | O quanto a tarefa exige de quem a executa: mecânica, padrão ou julgamento. |
 | Baseline | A saída de comandos medida antes da mudança, para comparar depois e achar o que quebrou. |

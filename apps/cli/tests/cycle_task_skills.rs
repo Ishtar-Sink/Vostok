@@ -138,7 +138,7 @@ fn ct21_finish_task_advances_the_task_and_the_wave_with_the_new_commands() {
             "vostok task commit propose <SPEC_ID> --onda <N>",
             "`vostok task detail record` (que valida e recusa com a lista de problemas",
             "vostok task finish, vostok task advance, vostok task wave advance",
-            "version: \"1.7.0\"",
+            "version: \"1.8.0\"",
         ],
     );
     assert_lacks(
@@ -200,7 +200,7 @@ fn ct21_conduct_follows_the_cycle_commands_of_each_gate() {
             "vostok task commit propose <SPEC_ID> --onda <N>",
             "sai com 3 (trabalho do agente) ou 4 (decisão do usuário)",
             "dispensam o `--pedido`",
-            "version: \"1.3.0\"",
+            "version: \"1.4.0\"",
         ],
     );
 }

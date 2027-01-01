@@ -3,9 +3,9 @@ name: adjust-plan
 description: "Ajusta o plano de tarefas de uma especificação (spec) aprovada, em work/plans/. Aplica um ou vários ajustes pedidos numa mesma mensagem (dividir, juntar, remover ou reordenar tarefas, mudar dependências, cobertura ou fatos do perfil), registra edições feitas à mão, recalcula os perfis e mantém o histórico de ajustes do plano. Use quando o usuário pedir para ajustar, corrigir, mudar, dividir, juntar ou remover algo do plano de tarefas, ou comentar o plano logo depois de ele ser criado ou ajustado."
 allowed-tools: Read Edit Glob Bash(vostok *)
 metadata:
-  version: "1.2.0"
+  version: "1.3.0"
   author: "Victor Batalha"
-  scripts: "vostok context load, vostok spec candidates, vostok memory search, vostok plan adjust record-manual, vostok plan adjust validate, vostok plan adjust record, vostok review brief, vostok review record"
+  scripts: "vostok context load, vostok spec candidates, vostok memory search, vostok plan stories propose, vostok plan adjust record-manual, vostok plan adjust validate, vostok plan adjust record, vostok review brief, vostok review record"
 ---
 
 # Ajustar plano
@@ -140,10 +140,11 @@ Não edite nada antes da resposta, nem os ajustes claros. Depois dela, aplique t
 Aplique os ajustes nas seções "Visão geral", "Tarefas", "Componentes por tarefa" e "Fatos de esforço":
 
 - Os IDs das tarefas continuam sequenciais a partir de `TASK-01`. Ao renumerar, atualize as colunas "Dependências" e "Fecha depois de".
-- "Fecha depois de" segue o formato da tabela de tarefas de `plan-tasks/references/formatos.md`: IDs separados por vírgula ou `-`, sem mudar a onda. Num plano sem a coluna, um ajuste que pede espera de fechamento acrescenta a coluna logo depois de "Dependências", com `-` nas demais tarefas.
+- "Fecha depois de" segue o formato da tabela de tarefas de `plan-tasks/references/formatos.md`: IDs separados por vírgula ou `-`, sem mudar a onda.
 - Toda tarefa tem uma linha na tabela de fatos, e toda linha de fatos tem uma tarefa.
 - Em planos com a seção "Componentes por tarefa", toda tarefa tem uma linha nela, e todo componente da spec fica em alguma tarefa. Os números de arquivos a criar e a alterar são recalculados pelo `vostok plan adjust record`.
 - Na coluna "Perfil" (ou "Nível", em planos antigos) e na coluna "Onda", deixe o valor atual ou `-`: o `vostok plan adjust record` recalcula, inclusive a seção "Arquivos em comum por onda". Não mexa na seção "Perfis de execução".
+- Em plano com histórias, ajuste o [mapa](../plan-tasks/references/formatos.md#mapa-de-histórias) junto; `vostok plan stories propose <SPEC_ID> --replace` o refaz.
 - Atualize a visão geral se a divisão ou a ordem do trabalho mudou.
 
 ### 8. Validar

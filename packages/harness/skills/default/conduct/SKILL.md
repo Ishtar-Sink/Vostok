@@ -3,9 +3,9 @@ name: conduct
 description: "Conduz uma tarefa, spec ou projeto sozinho até um status pelo aval do usuário: propõe o plano com vostok conduct propose, mostra no AskUserQuestion com a sugestão primeiro, dá o aval com vostok conduct grant só depois da resposta, segue o laço do vostok conduct run, que aprova, finaliza e commita por onda, mostra o aviso de troca de sessão sem parar, revoga o aval no pedido de parar e responde à pergunta de andamento sem agir. Use quando o usuário pedir para conduzir algo sozinho, como \"conduza a TASK-02 até executed\", \"conduza a SPEC-NNN até implemented\" ou \"conduza o PRJ-NNN\", para parar a condução ou perguntar como ela está. Vale também para a tarefa avulsa QT-NNN."
 allowed-tools: Read Edit Write Glob Grep Bash AskUserQuestion
 metadata:
-  version: "1.3.0"
+  version: "1.4.0"
   author: "Victor Batalha"
-  scripts: "vostok context load, vostok conduct propose, vostok conduct grant, vostok conduct run, vostok conduct status, vostok conduct revoke, vostok task advance, vostok task wave advance, vostok task commit propose, vostok task commit apply, vostok loops status, vostok decision report, vostok commit check, vostok project status, vostok project plan, vostok task commit message, vostok decision log"
+  scripts: "vostok context load, vostok conduct propose, vostok conduct grant, vostok conduct run, vostok conduct status, vostok conduct revoke, vostok task advance, vostok task wave advance, vostok task commit propose, vostok task commit apply, vostok loops status, vostok decision report, vostok commit check, vostok project status, vostok project plan, vostok task commit message, vostok decision log, vostok story show"
   templates: "templates/responses/question.md templates/responses/blocker.md templates/responses/completion.md"
 ---
 
@@ -110,6 +110,8 @@ O comando aprova, finaliza e commita sob o aval, registra cada decisão e só pa
 - Quando um portão pergunta ao usuário, a condução espera, e a resposta retoma o laço por este passo.
 - Portão `parar-e-perguntar` na linha `Próximo:` (freio de emergência das voltas): não siga nenhum portão. **PARE** e pergunte ao usuário com o template `question`, com o resumo das voltas: a linha `Parar:`, o bloco `## Voltas detectadas` e a saída de `vostok loops status <SPEC_ID>`. A resposta do usuário retoma o laço por este passo.
 - Caso manual que falta testar, bloqueado ou à espera do teste de antes: só o usuário testa e decide, mesmo sob o aval. Peça o teste com o template `question`, pelos passos de [execute-task/references/teste-manual.md](../execute-task/references/teste-manual.md), grave a resposta e rode o `conduct run` de novo. Se ele parar outra vez só por um caso que segue bloqueado, vá para o passo 6 citando o impedimento, sem perguntar de novo.
+- Parada `aguardando o aceite de <SPEC_ID>/<STO_ID>`: siga a skill `accept-story`, que mostra o `vostok story show <SPEC_ID> <STO_ID>` e pergunta ao usuário; o aval não aceita nem recusa uma história. Depois do aceite ou da recusa, rode o `conduct run` de novo; com "decidir depois", vá para o passo 6, sem repetir a pergunta.
+- Na retomada, o usuário pode já ter decidido pelo painel: com a história da parada fora de `pronta para o aceite`, leia as `decisoes` de `vostok story show <SPEC_ID> <STO_ID> --json`, diga no chat a que tiver origem `painel` (aceite, ou recusa com o motivo e as tarefas reabertas) e continue sem perguntar de novo.
 - Outro código 4: mostre o motivo da linha `Parar:` e pergunte com o template `question`.
 - Código 0 (destino do aval) ou 1 (recusa): vá para o passo 6 com a linha `Parar:`.
 

@@ -3,9 +3,9 @@ name: approve-plan
 description: "Aprova o plano de tarefas de uma especificação (spec) aprovada. Cria um arquivo por tarefa na pasta de tarefas da spec, em work/tasks/, detalha cada uma com a execução para o agente (arquivos, passos, verificação) e a descrição para pessoas (resumo executivo, detalhes técnicos e card para board), remove o plano e marca a spec como planned. Use quando o usuário pedir para aprovar o plano de tarefas ou disser que aprova o plano."
 allowed-tools: Read Edit Glob Bash(vostok *)
 metadata:
-  version: "1.14.0"
+  version: "1.15.0"
   author: "Victor Batalha"
-  scripts: "vostok context load, vostok spec candidates, vostok plan next, vostok plan validate, vostok plan approve create-tasks, vostok task detail ready, vostok task detail brief, vostok task detail validate, vostok plan approve mark-planned, vostok task load, vostok task status, vostok task rehearse, vostok review brief, vostok review personas"
+  scripts: "vostok context load, vostok spec candidates, vostok plan next, vostok plan validate, vostok plan approve create-tasks, vostok task detail ready, vostok task detail brief, vostok task detail validate, vostok plan approve mark-planned, vostok task load, vostok task status, vostok task rehearse, vostok review brief, vostok review personas, vostok story list"
   templates: "templates/task/task.md"
 ---
 
@@ -98,6 +98,8 @@ vostok plan approve create-tasks <SPEC_ID> --version <hash>
 
 Com a recusa `a versão <hash> não é a atual`, o plano mudou depois de mostrado: não repita com a versão nova por conta própria. Execute `vostok plan validate <SPEC_ID>`, mostre o resumo de novo, terminando com a versão nova, e pergunte outra vez.
 
+Use `--no-stories` só a pedido do usuário: as tarefas são criadas sem as histórias do plano.
+
 O comando confere os impedimentos e cria um arquivo por tarefa, com o front-matter e os campos conhecidos do card. Em outra recusa, **PARE** e responda com o template `blocker`, com a mensagem do comando. Resolva como a mensagem diz: plano pelas skills `plan-tasks` ou `adjust-plan`, spec por nova aprovação.
 
 ### 4. Detalhar as tarefas
@@ -108,7 +110,7 @@ Num plano de extensão, detalhe só as tarefas do plano; as existentes não são
 
 O detalhamento, inclusive o dos subagentes, escreve só esses arquivos; nunca cria, edita nem regrava `estado.yml`, `registro.md` ou `README.md`, que são gravados só pelo vostok.
 
-**Tarefas a detalhar:** execute `vostok task detail ready <SPEC_ID>` e detalhe só as tarefas da lista "Prontas para detalhar"; as de "A detalhar, esperando dependências" ficam com as variáveis `#{...}` e são detalhadas depois, pela skill `finish-task`, quando todas as dependências delas ficarem `done`. Com `detail_by_dependency: false` em `config/tasks.yml`, o comando lista todas as tarefas do plano, como antes. Com `Nenhuma tarefa pronta para detalhar.`, siga para o passo 5. Para cada tarefa pronta, execute `vostok task detail brief <SPEC_ID> <TASK_ID>` e detalhe com as personas, o modelo e o comando de contexto que ele imprime: com `(passada única)`, um único subagente `vostok-engenheiro` detalha a tarefa; nos demais casos, o trio arquiteto, engenheiro e QA Lead. Dê a cada subagente de passada única no máximo `detail_tasks_per_subagent` tarefas, número que o briefing imprime em `Tarefas por subagente de passada única: N`; com mais tarefas prontas, dispare outro subagente para as seguintes.
+**Tarefas a detalhar:** execute `vostok task detail ready <SPEC_ID>` e detalhe só as tarefas da lista "Prontas para detalhar"; as de "A detalhar, esperando dependências" ficam com as variáveis `#{...}` e são detalhadas depois, pela skill `finish-task`, quando todas as dependências delas ficarem `done`. Numa spec com histórias, a lista traz só as tarefas da história da vez, a que o `vostok story list <SPEC_ID>` aponta; as das seguintes esperam o aceite dela. Com `detail_by_dependency: false` em `config/tasks.yml`, o comando lista todas as tarefas do plano, como antes. Com `Nenhuma tarefa pronta para detalhar.`, siga para o passo 5. Para cada tarefa pronta, execute `vostok task detail brief <SPEC_ID> <TASK_ID>` e detalhe com as personas, o modelo e o comando de contexto que ele imprime: com `(passada única)`, um único subagente `vostok-engenheiro` detalha a tarefa; nos demais casos, o trio arquiteto, engenheiro e QA Lead. Dê a cada subagente de passada única no máximo `detail_tasks_per_subagent` tarefas, número que o briefing imprime em `Tarefas por subagente de passada única: N`; com mais tarefas prontas, dispare outro subagente para as seguintes.
 
 **Pedido ao subagente:** a mensagem a cada subagente que detalha tarefas traz este recado: "Rode `vostok task detail brief <SPEC_ID> <TASK_ID>` e leia primeiro só os trechos que ele lista; leia além dos trechos quando a tarefa pedir e diga no retorno o que leu a mais. Investigue o que cada tarefa precisa e grave cada um dos arquivos dela assim que ele fechar; valide com `vostok task detail validate <SPEC_ID> <TASK_ID>` ao gravar o último, antes de passar para a próxima tarefa; nunca encurte a investigação para gravar antes. Se parar antes de terminar, por qualquer motivo, devolva a linha `Parcial: <TASK_ID>: <o que falta>; ...` só com as tarefas ainda não gravadas." A mensagem ao subagente que revisa ou ajusta manda, numa parada antes do fim, devolver a mesma linha com cada tarefa e o que falta. Com a linha `Parcial:` no retorno, continue o mesmo subagente com uma mensagem que pede só as tarefas da linha e, em cada uma, só os arquivos que a linha cita, sem disparar outro, sem refazer os já gravados nem completar na própria sessão. Nunca rode o `vostok plan approve mark-planned` antes de todos os subagentes voltarem sem a linha `Parcial:`.
 
@@ -152,13 +154,7 @@ O ensaio roda uma vez o Baseline, as evidências automáticas com comando e os c
 
 Com a saída `Ensaio desligado para task.`, siga para a revisão abaixo e diga na resposta "Ensaio desligado". Com `Nenhum achado.`, siga para a revisão abaixo e diga na resposta "Nenhum achado" no ensaio.
 
-Com a tabela de achados do ensaio, com as colunas `#`, `Tarefa`, `Local`, `Tipo`, `Problema`, `Prova` e `Correção sugerida`, trate cada achado como os do revisor:
-
-1. O achado `defeito` quebra a execução ou a regressão: aplique nos arquivos da tarefa a "Correção sugerida" que não muda a cobertura, o escopo nem um critério de aceite da spec, sem editar o front-matter (regra approve-plan-04).
-2. O achado `a conferir` é um sinal que você julga pela "Prova" e não exige correção: corrija só o que a prova mostra como problema e descarte o resto sem registrar.
-3. Valide cada tarefa alterada com `vostok task adjust validate <SPEC_ID> <TASK_ID>` e registre com `vostok task adjust record <SPEC_ID> <TASK_ID> "<resumo>" --ensaio`. A correção que deixa a tarefa inválida e não se acerta pela mensagem da validação é desfeita e vai para o usuário.
-4. A correção que muda a cobertura, o escopo ou um critério de aceite da spec não é aplicada: vai para o usuário na mesma pergunta das correções do revisor, com o template `question` (regra approve-plan-12).
-5. O ensaio não tem nova rodada: siga para a revisão abaixo, que lê as tarefas já corrigidas.
+Com a tabela de achados do ensaio, leia [references/revisao.md](references/revisao.md) e trate cada achado pela seção "Achados do ensaio". O ensaio não tem nova rodada.
 
 Execute:
 
@@ -172,14 +168,7 @@ Com a saída `Revisão desligada para task.`, siga para o passo 8 e diga na resp
 
 Senão, dispare um único subagente `vostok-revisor`, com a mensagem "Rode `<o comando acima>` e siga o que ele imprime. Se parar antes de terminar, devolva a linha `Parcial: <TASK_ID>: <o que falta>; ...`.", sem a conversa; com a linha `Parcial:` no retorno, continue o mesmo subagente pedindo só o que falta (passo 4). Ele lê a spec e todas as tarefas juntas e aponta também as inconsistências entre elas. Sem subagentes na ferramenta, faça a revisão na própria sessão, pelo roteiro impresso, e avise na resposta que ela não foi feita sem contexto.
 
-Com a tabela de achados, que traz a coluna "Tarefa":
-
-1. Descarte o achado que não causaria retrabalho, como estilo ou preferência, sem registrar.
-2. Aplique nos arquivos da tarefa de cada achado as correções com "Muda o escopo" igual a `não`, sem editar o front-matter (regra approve-plan-04). Um achado entre tarefas corrige cada tarefa revisada que ele cita. Uma tarefa de "## Contexto" não recebe correção: o achado que só ela resolveria vai para o usuário.
-3. Valide cada tarefa alterada com `vostok task adjust validate <SPEC_ID> <TASK_ID>` e registre com `vostok task adjust record <SPEC_ID> <TASK_ID> "<resumo>" --revisor`. A correção que deixa a tarefa inválida e não se acerta pela mensagem da validação é desfeita e vai para o usuário.
-4. Num achado com uma parte que muda o escopo e outra que não, aplique só a segunda.
-5. As correções com `sim` não são aplicadas: vão para o usuário numa única pergunta, com o template `question`. Sob o aval, o achado que muda o escopo segue o item 6 da seção [Sob o aval](#sob-o-aval).
-6. Se aplicou alguma correção, rode `vostok review brief task <SPEC_ID> <TASK_ID>... --rodada <N+1>`, só com as tarefas corrigidas, com N a rodada que terminou (o roteiro mostra `- Rodada: N de M`); as demais entram em "## Contexto". Com o roteiro, dispare o revisor de novo, com a mesma mensagem e a opção `--rodada`, e repita os itens 1 a 6. Com `Limite de M rodada(s) de revisão para task atingido.`, não há nova rodada: o que a última rodada apontou e não foi aplicado vai para o usuário na resposta. Com `Nenhum achado.`, a revisão termina.
+Com a tabela de achados, trate cada um pela seção "Achados do revisor" de [references/revisao.md](references/revisao.md), que diz também quando pedir nova rodada. Sob o aval, o achado que muda o escopo segue o item 6 da seção [Sob o aval](#sob-o-aval).
 
 ### 8. Responder ao usuário
 

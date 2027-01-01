@@ -57,7 +57,7 @@ fn ct13_approve_plan_details_only_the_ready_tasks() {
             "detalhe só as tarefas da lista \"Prontas para detalhar\"",
             "vá para o passo 4, que retoma só as tarefas listadas pelo `vostok task detail ready <SPEC_ID>`",
             "`vostok task rehearse <SPEC_ID> <TASK_ID>...` com as tarefas detalhadas no passo 4",
-            "version: \"1.14.0\"",
+            "version: \"1.15.0\"",
         ],
     );
     assert_lacks(
@@ -106,7 +106,7 @@ fn ct13_finish_task_runs_ready_after_done() {
         &[
             "**Detalhar as prontas:**",
             "caminho \"detalhar\" da skill `adjust-task`",
-            "version: \"1.7.0\"",
+            "version: \"1.8.0\"",
         ],
     );
     let finish = content

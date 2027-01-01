@@ -2,6 +2,28 @@
 
 Mudanças de cada versão publicada do vostok. A versão mais recente fica no topo.
 
+## [1.0.0-beta.1] - 2027-01-01
+
+Versão de teste: traz histórias e subtarefas para experimentar antes da 1.0.0. Instale com `sh install.sh --version 1.0.0-beta.1` e volte à oficial com `sh install.sh`. Rode `vostok update` no projeto em que for testar, para receber as skills e as configurações novas. Planos e tarefas que já existem seguem como estavam.
+
+### Recursos
+
+- Histórias entre a spec e a tarefa: o plano com mais de três tarefas passa a agrupá-las em histórias, cada uma com o valor que entrega e os critérios de aceite. O limite é configurável no painel, e 0 desliga. (SPEC-115)
+- Aceite por história: o trabalho segue uma história por vez e para no aceite. `vostok story show` reúne os critérios e a prova de cada um, e o usuário aceita ou recusa pelo chat ou pelo painel; a recusa reabre as tarefas indicadas. A skill nova é a `accept-story`. (SPEC-115)
+- Histórias no painel: mapa no plano, tarefas agrupadas na spec, nível próprio na tela Trabalho e uma página por história, com o que cada tarefa entregou. (SPEC-115)
+- Condução de uma história só, e custo e recusas por história nas métricas. (SPEC-115)
+- Subtarefas: uma tarefa maior pode ser dividida em partes, cada uma com o próprio teste. `vostok task subtask red` confirma que o teste falha antes do código, e `green`, que ele passa depois. A tarefa só fecha com todas as partes prontas. (SPEC-116)
+- Subtarefa com dados próprios: cada uma tem descrição, passos, a frase do que entregou e os mesmos status da tarefa. (SPEC-136)
+- Página da subtarefa no painel, aberta pela tarefa ou pela Árvore do Trabalho, com os passos, a prova, a entrega e o que falta. (SPEC-136)
+- `vostok export` gera em JSON um projeto, uma spec ou uma tarefa avulsa, com todos os níveis abaixo, para outro agente ou ferramenta usar, como na sincronização com um board. (SPEC-136)
+- Versões de teste: uma versão com sufixo, como esta, sai como pré-lançamento e não substitui a oficial.
+
+### Melhorias
+
+- O agente recebe só a subtarefa da vez, e não a tarefa inteira, o que deixa o contexto menor. (SPEC-136)
+- Na Árvore do Trabalho, a linha da tarefa com subtarefas abre e fecha a lista, e a página da tarefa abre pelo "Abrir". (SPEC-136)
+- O leitor de tela passa a dizer o nível de cada linha da Árvore do Trabalho. (SPEC-136)
+
 ## [0.21.0] - 2026-12-31
 
 Rode `vostok update` em cada projeto para receber as skills, as regras e as configurações do teste manual. O roteiro é opcional: as evidências manuais que já existem continuam valendo como estão.

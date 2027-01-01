@@ -17,7 +17,7 @@ fn ct01_version_is_0_1_0() {
         .arg("--version")
         .assert()
         .success()
-        .stdout("vostok 0.21.0\n");
+        .stdout("vostok 1.0.0-beta.1\n");
 }
 
 #[test]

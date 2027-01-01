@@ -200,11 +200,6 @@ fn ct07_invalid_failures_keep_the_state() {
             "Parar: a prova não chegou a rodar",
         ),
         (
-            "echo tests/um.rs; ./sem-permissao",
-            "o comando não existe ou não tem permissão (código de saída 126)",
-            "Parar: a prova não chegou a rodar",
-        ),
-        (
             "echo tests/um.rs; kill -KILL $$",
             "a prova foi interrompida (código de saída 137)",
             "Parar: a prova não terminou",
@@ -216,11 +211,21 @@ fn ct07_invalid_failures_keep_the_state() {
         ),
     ] {
         let project = three();
-        write_file(&project, "sem-permissao", "echo oi\n");
         let text = refused(&project, "red", script, 3);
         assert_line(&text, &format!("SPEC-001/TASK-01, SUB-01: {summary}"));
         assert_line(&text, stop);
         assert!(text.trim_end().ends_with(RED), "{text}");
+    }
+    for (command, code) in [("./sem-permissao", 126), ("./nao-existe", 127)] {
+        let direct = FIRST.replace(". ./prova.sh", &format!("echo tests/um.rs; {command}"));
+        let project = running_task(&format!("\n### Subtarefas\n\n{direct}{SECOND}{THIRD}"));
+        write_file(&project, "sem-permissao", "echo oi\n");
+        let text = refused(&project, "red", FAILS, 3);
+        assert_has(
+            &text,
+            &format!("o comando não existe ou não tem permissão (código de saída {code})"),
+        );
+        assert_line(&text, "Parar: a prova não chegou a rodar");
     }
     let project = three();
     std::fs::remove_file(project.root().join("tests/um.rs")).unwrap();

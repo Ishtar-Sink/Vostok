@@ -11,10 +11,11 @@ Formatos das variáveis dos arquivos da tarefa, usados pela approve-plan (passo 
   ```markdown
   1. `apps/cli/src/commands/task.rs` (alterar): em `fn start`, marque `in_progress`. Confira: `cargo test --test task -- start_`.
   ```
-- **`### Subtarefas`** (opcional, depois de "Passos"): divida só a tarefa com mais de um ciclo de teste, em duas ou mais. Sem teste possível, use `Prova:` (comando) e `Motivo:`. `Falha esperada:` é opcional, cada passo fica em uma só e os comandos não se repetem. Por subtarefa: teste, `vostok task subtask red`, código, `vostok task subtask green`. Campos `SUB-NN: título`, `Teste:`, `Passos:` e os do exemplo:
+- **`### Subtarefas`** (opcional, depois de "Passos"): divida só a tarefa com mais de um ciclo de teste, em duas ou mais. Sem teste possível, use `Prova:` (comando) e `Motivo:`. `Falha esperada:` é opcional, cada passo fica em uma só e os comandos não se repetem. Por subtarefa: teste, `vostok task subtask red`, código, `vostok task subtask green --delivery "<frase>"`. Campos `SUB-NN: título`, `Descrição:` (obrigatória, logo depois do título, uma linha que diz o que muda para quem usa), `Teste:`, `Passos:` e os do exemplo:
 
   ```markdown
   - SUB-01: Recusa o ID vazio
+    - Descrição: O comando avisa quando o ID vem vazio, em vez de criar um arquivo sem nome.
     - Teste: `cargo test --test task -- id_vazio`
     - Arquivos do teste: `tests/task.rs`
     - Falha esperada: `cannot find function`

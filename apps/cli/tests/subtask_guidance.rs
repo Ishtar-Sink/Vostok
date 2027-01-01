@@ -13,6 +13,7 @@ const SPLIT_TITLE: &str = "## Divisão em subtarefas";
 const CHECK_FIRST: &str = "antes de mudar qualquer arquivo";
 const RED: &str = "vostok task subtask red";
 const GREEN: &str = "vostok task subtask green";
+const DELIVERY_FLAG: &str = "--delivery \"<frase>\"";
 const RULE: [&str; 7] = [
     SPLIT_CONDITION,
     "### Subtarefas",
@@ -145,4 +146,46 @@ fn ct24_glossary_has_the_term() {
         stdout.lines().any(|line| line.starts_with("| Subtarefa |")),
         "falta o termo no glossário:\n{stdout}"
     );
+}
+
+#[test]
+fn ct16_subtask_description_is_required() {
+    for name in ["approve-plan", "adjust-task", "create-task"] {
+        assert_has(&skill(name), "`Descrição:` (obrigatória");
+    }
+    let formats = embedded_text(FORMATS);
+    assert_has(&formats, "`Descrição:` (obrigatória");
+    assert_has(&formats, "- Descrição: ");
+}
+
+#[test]
+fn ct16_subtask_green_passes_the_delivery() {
+    for name in SKILLS {
+        assert_has(&skill(name), DELIVERY_FLAG);
+    }
+    assert_has(&embedded_text(FORMATS), DELIVERY_FLAG);
+    assert_has(&skill("adjust-task"), "a nova entra pendente");
+}
+
+#[test]
+fn ct16_subtask_delivery_text_reuses_the_phrases() {
+    for name in ["execute-task", "finish-task"] {
+        let content = skill(name);
+        let line = content
+            .lines()
+            .find(|line| line.contains("frases de entrega das subtarefas"))
+            .unwrap_or_else(|| panic!("{name}: falta o uso das frases de entrega"));
+        assert_has(line, "--json`, campo `entrega`");
+    }
+}
+
+#[test]
+fn ct16_subtask_glossary_describes_it() {
+    let glossary = embedded_text("context/glossario.md");
+    let term = glossary
+        .lines()
+        .find(|line| line.starts_with("| Subtarefa |"))
+        .unwrap_or_else(|| panic!("falta o termo no glossário"));
+    assert_has(term, "descrição");
+    assert_has(term, "frase do que entregou");
 }

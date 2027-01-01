@@ -12,18 +12,34 @@ export interface EvidenceCounts {
 export interface SubtaskCount {
   done: number;
   total: number;
+  /** A lista curta do resumo; ausente numa CLI anterior à SPEC-136. */
+  items?: SubtaskBrief[];
 }
 
-export interface Subtask {
+export type SubtaskStatus = 'pending' | 'in_progress' | 'blocked' | 'done' | 'cancelled';
+
+export interface SubtaskBrief {
   id: string;
   title: string;
+  status: SubtaskStatus;
+}
+
+export interface Subtask extends SubtaskBrief {
+  /** Vazia na lista sem descrição. */
+  description: string;
   kind: 'teste' | 'prova';
-  status: 'pending' | 'red' | 'done';
+  /** O que falta na subtarefa da vez; `null` nas outras. */
+  stage: 'teste' | 'codigo' | null;
+  command: string;
+  steps: string[];
   before_exit: number | null;
   after_exit: number | null;
   test_changed: boolean;
   /** Por que não há teste; só na prova. */
   reason: string | null;
+  delivery: string | null;
+  started_at: string | null;
+  done_at: string | null;
 }
 
 export interface SubtaskList extends SubtaskCount {

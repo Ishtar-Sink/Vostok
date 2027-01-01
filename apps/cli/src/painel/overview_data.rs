@@ -9,6 +9,7 @@ use super::{json_string, stories};
 use crate::commands::manual_pending::{BLOCKED, TO_TEST};
 use crate::commands::manual_report;
 use crate::commands::oracle::watch_list;
+use crate::commands::subtask::status::TaskStage;
 use crate::commands::subtask::store::{self, Progress};
 use crate::commands::task::{evidence_review_states, ReviewState, Tasks};
 use crate::harness::Harness;
@@ -74,6 +75,8 @@ pub struct TaskFacts {
     pub status_since: String,
     /// Subtarefas na ordem da lista; vazia sem a lista ou quando ela ou o estado não podem ser lidos.
     pub subtasks: Vec<Progress>,
+    /// O que o status da tarefa muda nas subtarefas dela.
+    pub(super) stage: TaskStage,
     /// ID da história da tarefa; vazia sem história.
     pub story: String,
 }
@@ -87,10 +90,13 @@ impl TaskFacts {
         );
         let registro = fs::read_to_string(dir.join("registro.md")).unwrap_or_default();
         let status_since = status_since(&registro, &current_status(dir), &status_names(harness));
+        let subtasks = store::load(dir).unwrap_or_default();
+        let stage = stage_of(harness, dir, &subtasks);
         Self {
             counts,
             status_since,
-            subtasks: store::load(dir).unwrap_or_default(),
+            subtasks,
+            stage,
             story: stories::story_of(dir),
         }
     }
@@ -106,7 +112,7 @@ impl TaskFacts {
             "\"pending_reviews\":{},{}{}{story}",
             self.counts.a_conferir,
             self.json_fields(),
-            super::subtasks::summary_field(&self.subtasks)
+            super::subtasks::summary_field(&self.subtasks, self.stage)
         )
     }
 
@@ -141,7 +147,7 @@ pub fn detail_fields(harness: &Harness, dir: &Path) -> String {
         "{},\"manual_cases\":{}{}",
         facts.json_fields(),
         line.map_or_else(|| "null".to_string(), |line| json_string(&line)),
-        super::subtasks::detail_field(&facts.subtasks)
+        super::subtasks::detail_field(&facts.subtasks, facts.stage)
     )
 }
 
@@ -150,6 +156,14 @@ fn manual_line(harness: &Harness, dir: &Path) -> Option<String> {
     let tasks = Tasks::new(harness.clone()).ok()?;
     let cases = manual_report::cases(&tasks, dir).ok()?;
     (!cases.is_empty()).then(|| manual_report::tally(&cases).line())
+}
+
+/// Lido só com subtarefas; sem conseguir ler os status do harness, a tarefa não muda nada nelas.
+fn stage_of(harness: &Harness, dir: &Path, subtasks: &[Progress]) -> TaskStage {
+    if subtasks.is_empty() {
+        return TaskStage::Other;
+    }
+    Tasks::new(harness.clone()).map_or(TaskStage::Other, |tasks| TaskStage::read(&tasks, dir))
 }
 
 /// Prints da tarefa para olhar depois; a arquivada não aceita mais decisão e conta 0.

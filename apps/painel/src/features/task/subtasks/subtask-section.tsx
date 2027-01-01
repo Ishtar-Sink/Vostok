@@ -5,13 +5,6 @@ import { StatusBadge } from '../../../shared/work-item/status-badge';
 import { Badge } from '../../../ui/badge/badge';
 import styles from './subtask-section.module.css';
 
-/** Os textos do terminal; `status` é o do selo que dá o ícone e a cor. */
-const STATES: Record<Subtask['status'], { status: string; label: string }> = {
-  pending: { status: 'pending', label: 'a fazer' },
-  red: { status: 'in_progress', label: 'código a escrever' },
-  done: { status: 'done', label: 'feita' },
-};
-
 const resultText = (exit: number) => (exit === 0 ? 'passou (0)' : `falhou (${String(exit)})`);
 
 function warningOf(subtask: Subtask): string | null {
@@ -33,13 +26,12 @@ function ResultLine({ subtask }: { subtask: Subtask }) {
 }
 
 function SubtaskItem({ subtask, isNext }: { subtask: Subtask; isNext: boolean }) {
-  const state = STATES[subtask.status];
   return (
     <li aria-current={isNext ? 'step' : undefined}>
       <span className={styles.titleLine}>
         <span className={card.logMeta}>{subtask.id}</span>
         <span>{subtask.title}</span>
-        <StatusBadge status={state.status} label={state.label} />
+        <StatusBadge status={subtask.status} />
         {isNext ? <Badge tone="primary">próxima</Badge> : null}
       </span>
       <ResultLine subtask={subtask} />

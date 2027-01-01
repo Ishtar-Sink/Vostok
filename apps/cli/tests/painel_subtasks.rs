@@ -15,9 +15,9 @@ const FIRST_TASK: &str = "vostok/work/tasks/SPEC-001/TASK-01";
 const QUICK_TASK: &str = "vostok/work/tasks/QT-001";
 const FIRST_DETAIL: &str = "/api/tarefas/SPEC-001/TASK-01";
 const OVERVIEW: &str = "/api/visao";
-const STEPS: &str = "### Passos\n\n1. Um.\n2. Dois.\n3. Três.\n";
-const FIRST_ITEM: &str = "- SUB-01: Recusa o vazio\n  - Teste: `cargo test vazio`\n  - Arquivos do teste: `tests/a.rs`\n  - Passos: 1\n";
-const OTHER_ITEMS: &str = "- SUB-02: Aceita o cheio\n  - Teste: `cargo test cheio`\n  - Arquivos do teste: `tests/a.rs`\n  - Passos: 2\n- SUB-03: Texto\n  - Prova: `grep -q x a.txt`\n  - Motivo: texto, sem teste possível\n  - Passos: 3\n";
+const STEPS: &str = "### Passos\n\n1. Um.\n   - detalhe\n2. Dois.\n3. Três.\n";
+const FIRST_ITEM: &str = "- SUB-01: Recusa o vazio\n  - Descrição: Avisa o campo vazio.\n  - Teste: `cargo test vazio`\n  - Arquivos do teste: `tests/a.rs`\n  - Passos: 1\n";
+const OTHER_ITEMS: &str = "- SUB-02: Aceita o cheio\n  - Descrição: Aceita o campo cheio.\n  - Teste: `cargo test cheio`\n  - Arquivos do teste: `tests/a.rs`\n  - Passos: 2\n- SUB-03: Texto\n  - Prova: `grep -q x a.txt`\n  - Motivo: texto, sem teste possível\n  - Passos: 3\n";
 
 fn painel(project: &Project) -> Painel {
     Painel::new(&Harness {
@@ -96,9 +96,13 @@ fn scene() -> Project {
     done.before_exit = Some(101);
     done.after_exit = Some(0);
     done.test_changed = true;
+    done.before_at = Some("2027-01-01T10:00:00Z".to_string());
+    done.after_at = Some("2027-01-01T10:20:00Z".to_string());
+    done.delivery = Some("O campo vazio é recusado com \"aviso\".".to_string());
     let red = &mut items[1].record;
     red.status = Status::Red;
     red.before_exit = Some(101);
+    red.before_at = Some("2027-01-01T10:30:00Z".to_string());
     store::save(&folder, &items).unwrap();
     project
 }
@@ -123,29 +127,54 @@ fn ct25_detail_brings_the_list() {
         "current": "SUB-02",
         "items": [
             {
-                "id": "SUB-01", "title": "Recusa o vazio", "kind": "teste", "status": "done",
-                "before_exit": 101, "after_exit": 0, "test_changed": true, "reason": null
+                "id": "SUB-01", "title": "Recusa o vazio", "description": "Avisa o campo vazio.",
+                "kind": "teste", "status": "done", "stage": null, "command": "cargo test vazio",
+                "steps": ["Um.\n- detalhe"], "before_exit": 101, "after_exit": 0,
+                "test_changed": true, "reason": null,
+                "delivery": "O campo vazio é recusado com \"aviso\".",
+                "started_at": "2027-01-01T10:00:00Z", "done_at": "2027-01-01T10:20:00Z"
             },
             {
-                "id": "SUB-02", "title": "Aceita o cheio", "kind": "teste", "status": "red",
-                "before_exit": 101, "after_exit": null, "test_changed": false, "reason": null
+                "id": "SUB-02", "title": "Aceita o cheio", "description": "Aceita o campo cheio.",
+                "kind": "teste", "status": "in_progress", "stage": "codigo",
+                "command": "cargo test cheio", "steps": ["Dois."], "before_exit": 101,
+                "after_exit": null, "test_changed": false, "reason": null, "delivery": null,
+                "started_at": "2027-01-01T10:30:00Z", "done_at": null
             },
             {
-                "id": "SUB-03", "title": "Texto", "kind": "prova", "status": "pending",
-                "before_exit": null, "after_exit": null, "test_changed": false,
-                "reason": "texto, sem teste possível"
+                "id": "SUB-03", "title": "Texto", "description": "", "kind": "prova",
+                "status": "pending", "stage": null, "command": "grep -q x a.txt",
+                "steps": ["Três."], "before_exit": null, "after_exit": null,
+                "test_changed": false, "reason": "texto, sem teste possível", "delivery": null,
+                "started_at": null, "done_at": null
             }
         ]
     });
     assert_eq!(detail["subtasks"], expected);
 }
 
+/// O resumo com os três itens, cada um no status dado.
+fn brief_list(done: usize, statuses: [&str; 3]) -> Value {
+    let titles = ["Recusa o vazio", "Aceita o cheio", "Texto"];
+    let items: Vec<Value> = titles
+        .iter()
+        .zip(statuses)
+        .enumerate()
+        .map(|(index, (title, status))| {
+            let id = format!("SUB-{:02}", index + 1);
+            json!({"id": id, "title": title, "status": status})
+        })
+        .collect();
+    json!({"done": done, "total": 3, "items": items})
+}
+
 #[test]
-fn ct25_summaries_bring_only_the_progress() {
+fn ct25_summaries_bring_the_list() {
     let project = scene();
+    let expected = brief_list(1, ["done", "in_progress", "pending"]);
     for path in [OVERVIEW, "/api/specs/SPEC-001"] {
         let task = summary(&project, path, "TASK-01");
-        assert_eq!(task["subtasks"], json!({"done": 1, "total": 3}), "{path}");
+        assert_eq!(task["subtasks"], expected, "{path}");
     }
 }
 
@@ -186,7 +215,57 @@ fn ct25_quick_task_brings_the_subtasks() {
     assert_eq!(detail["subtasks"].get("current"), Some(&Value::Null));
     let overview = found(&project, OVERVIEW);
     let progress = &overview["avulsas"][0]["progress"];
-    assert_eq!(progress["subtasks"], json!({"done": 3, "total": 3}));
+    assert_eq!(progress["subtasks"], brief_list(3, ["done"; 3]));
+    for index in 0..3 {
+        let item = &detail["subtasks"]["items"][index];
+        assert_eq!(item.get("delivery"), Some(&Value::Null), "{item}");
+    }
+}
+
+/// Status e etapa de cada subtarefa no detalhe, e os mesmos status no resumo.
+#[track_caller]
+fn assert_statuses(project: &Project, statuses: [&str; 3], stages: [Option<&str>; 3]) {
+    let detail = found(project, FIRST_DETAIL);
+    for index in 0..3 {
+        let item = &detail["subtasks"]["items"][index];
+        assert_eq!(item["status"], statuses[index], "{item}");
+        assert_eq!(item.get("stage"), Some(&json!(stages[index])), "{item}");
+    }
+    let done = statuses.iter().filter(|status| **status == "done").count();
+    for path in [OVERVIEW, "/api/specs/SPEC-001"] {
+        let task = summary(project, path, "TASK-01");
+        assert_eq!(task["subtasks"], brief_list(done, statuses), "{path}");
+    }
+}
+
+#[test]
+fn ct12_status_follows_the_task() {
+    let cases = [
+        ("blocked", "blocked", "pending", Some("codigo")),
+        ("cancelled", "cancelled", "cancelled", None),
+        ("approved", "pending", "pending", None),
+    ];
+    for (task, second, third, stage) in cases {
+        let project = scene();
+        let path = project.root().join(FIRST_TASK).join("estado.yml");
+        let state = std::fs::read_to_string(&path).unwrap();
+        let changed = state.replace("status: in_progress\n", &format!("status: {task}\n"));
+        assert_ne!(changed, state, "{state}");
+        std::fs::write(&path, changed).unwrap();
+        assert_statuses(&project, ["done", second, third], [None, stage, None]);
+    }
+}
+
+#[test]
+fn ct12_first_open_subtask_waits_for_the_test() {
+    let project = scene();
+    let list = with_list(&format!("{FIRST_ITEM}{OTHER_ITEMS}"));
+    write_task(&project, FIRST_TASK, &state("TASK-01", ""), &list);
+    assert_statuses(
+        &project,
+        ["in_progress", "pending", "pending"],
+        [Some("teste"), None, None],
+    );
 }
 
 #[test]

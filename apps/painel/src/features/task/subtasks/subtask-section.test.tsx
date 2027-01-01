@@ -5,7 +5,7 @@ import type { Subtask, SubtaskList } from '../../../shared/api';
 import { TaskPage } from '../task-page';
 import { SubtaskSection } from './subtask-section';
 
-const subtask = (id: string, title: string, over: Partial<Subtask> = {}): Subtask => ({ id, title, kind: 'teste', status: 'pending', before_exit: null, after_exit: null, test_changed: false, reason: null, ...over });
+const subtask = (id: string, title: string, over: Partial<Subtask> = {}): Subtask => ({ id, title, kind: 'teste', status: 'pending', before_exit: null, after_exit: null, test_changed: false, reason: null, description: '', stage: null, command: '', steps: [], delivery: null, started_at: null, done_at: null, ...over });
 const DONE: Partial<Subtask> = { status: 'done', before_exit: 101, after_exit: 0 };
 const LIST: SubtaskList = {
   done: 3,
@@ -15,7 +15,7 @@ const LIST: SubtaskList = {
     subtask('SUB-01', 'Recusa o cupom vazio', DONE),
     subtask('SUB-02', 'Recusa o cupom vencido', { ...DONE, test_changed: true }),
     subtask('SUB-03', 'Texto de ajuda do cupom', { ...DONE, kind: 'prova', before_exit: 0, reason: 'texto de ajuda' }),
-    subtask('SUB-04', 'Aplica o desconto no total', { status: 'red', before_exit: 101 }),
+    subtask('SUB-04', 'Aplica o desconto no total', { status: 'in_progress', stage: 'codigo', before_exit: 101 }),
     subtask('SUB-05', 'Mostra o desconto no recibo'),
   ],
 };
@@ -72,16 +72,26 @@ describe('seção Subtarefas', () => {
     expect(within(section()).getByRole('heading', { level: 2, name: 'Subtarefas' })).toBeTruthy();
     expect(within(section()).getByText('3 de 5')).toBeTruthy();
     const expected = [
-      ['SUB-01', 'Recusa o cupom vazio', 'feita'],
-      ['SUB-02', 'Recusa o cupom vencido', 'feita'],
-      ['SUB-03', 'Texto de ajuda do cupom', 'feita'],
-      ['SUB-04', 'Aplica o desconto no total', 'código a escrever'],
-      ['SUB-05', 'Mostra o desconto no recibo', 'a fazer'],
+      ['SUB-01', 'Recusa o cupom vazio', 'concluída'],
+      ['SUB-02', 'Recusa o cupom vencido', 'concluída'],
+      ['SUB-03', 'Texto de ajuda do cupom', 'concluída'],
+      ['SUB-04', 'Aplica o desconto no total', 'em execução'],
+      ['SUB-05', 'Mostra o desconto no recibo', 'pendente'],
     ];
     expect(items()).toHaveLength(expected.length);
     items().forEach((item, index) => {
       for (const text of expected[index]) expect(within(item).getByText(text)).toBeTruthy();
     });
+  });
+
+  it('mostra bloqueada e cancelada com os nomes da tarefa', () => {
+    const list = [
+      subtask('SUB-01', 'Aplica o desconto', { status: 'blocked', stage: 'teste' }),
+      subtask('SUB-02', 'Mostra o desconto', { status: 'cancelled' }),
+    ];
+    render(<SubtaskSection subtasks={{ done: 0, total: 2, current: 'SUB-01', items: list }} />);
+    expect(within(itemOf('SUB-01')).getByText('bloqueada')).toBeTruthy();
+    expect(within(itemOf('SUB-02')).getByText('cancelada')).toBeTruthy();
   });
 
   it('mostra só os resultados que existem', () => {

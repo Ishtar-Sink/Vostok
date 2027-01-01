@@ -5,9 +5,9 @@ use clap::{Parser, Subcommand};
 
 use crate::commands::guide::after;
 use crate::commands::{
-    autonomy, bug, build, commit, context, decision, documents, finalize, hook, init, issue, loops,
-    memory, metrics, painel, persona, plan, project, question, review, rules, skill, spec, story,
-    suggest, task, update,
+    autonomy, bug, build, commit, context, decision, documents, export, finalize, hook, init,
+    issue, loops, memory, metrics, painel, persona, plan, project, question, review, rules, skill,
+    spec, story, suggest, task, update,
 };
 
 #[derive(Debug, Parser)]
@@ -109,6 +109,8 @@ pub enum Command {
     Update,
     /// Abre o painel local do harness da pasta no navegador.
     Painel(painel::PainelArgs),
+    /// Projeto, spec ou tarefa avulsa em JSON, com todos os níveis abaixo.
+    Export(export::ExportArgs),
 }
 
 pub fn run(cli: Cli) -> Result<()> {
@@ -158,17 +160,19 @@ fn dispatch(command: Command, pedido: Option<&str>) -> Result<()> {
         Command::Init(args) => init::run(args),
         Command::Update => update::run(),
         Command::Painel(args) => painel::run(args),
+        Command::Export(args) => export::run(args),
     }
 }
 
-/// Hook, painel e init ficam fora do teto (RNF-05); `context load`, `task brief` e `task detail brief` se dividem em partes
-/// e nunca gravam o resto em arquivo (RN-03).
+/// Hook, painel e init ficam fora do teto (RNF-05), e o `export` também, para o JSON sair inteiro; `context load`,
+/// `task brief` e `task detail brief` se dividem em partes e nunca gravam o resto em arquivo (RN-03).
 fn outside_budget(command: &Command) -> bool {
     matches!(
         command,
         Command::Hook(_)
             | Command::Painel(_)
             | Command::Init(_)
+            | Command::Export(_)
             | Command::Context(_)
             | Command::Task(task::TaskCommand::Brief { .. })
             | Command::Task(task::TaskCommand::Detail(

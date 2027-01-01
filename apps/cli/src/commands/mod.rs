@@ -16,6 +16,7 @@ pub(crate) mod documents_shown;
 pub mod evidence_fields;
 pub mod evidence_marks;
 pub(crate) mod evidence_tests;
+pub mod export;
 pub mod finalize;
 pub mod finalize_cancelled;
 mod finalize_checks;

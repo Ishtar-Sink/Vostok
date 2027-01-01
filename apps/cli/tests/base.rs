@@ -29,7 +29,7 @@ fn help_lists_every_group() {
     let help = String::from_utf8(output.stdout).unwrap();
     for group in [
         "context", "memory", "rules", "spec", "plan", "task", "commit", "skill", "finalize",
-        "init", "update",
+        "init", "update", "export",
     ] {
         assert!(
             help.contains(&format!("  {group} ")),

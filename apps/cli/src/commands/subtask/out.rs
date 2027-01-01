@@ -223,7 +223,7 @@ impl Report<'_> {
     }
 }
 
-fn item_json(items: &[Progress], index: usize, task: TaskStage) -> Value {
+pub(crate) fn item_json(items: &[Progress], index: usize, task: TaskStage) -> Value {
     let item = &items[index];
     let (kind, reason) = match &item.subtask.proof {
         Proof::Test { .. } => ("teste", None),

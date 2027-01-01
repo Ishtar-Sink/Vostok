@@ -183,7 +183,7 @@ export function TaskPage({ spec, task, version }: { spec: string | null; task: s
         facts={{ awaitsReview }}
         label="Abas da tarefa"
         tabs={[
-          { id: 'resumo', label: 'Resumo', count: countOf(criteria), panel: <ItemCard>{humanParts(HUMAN.slice(0, 1))}{subtasks ? <SubtaskSection subtasks={subtasks} /> : null}{humanParts(HUMAN.slice(1))}</ItemCard> },
+          { id: 'resumo', label: 'Resumo', count: countOf(criteria), panel: <ItemCard>{humanParts(HUMAN.slice(0, 1))}{subtasks ? <SubtaskSection subtasks={subtasks} spec={owner} task={state.id} /> : null}{humanParts(HUMAN.slice(1))}</ItemCard> },
           files.entrega?.trim() ? { id: 'entrega', label: 'Entrega', panel: <DeliveryText text={files.entrega} references={references} bind={bind} /> } : null,
           { id: 'evidencias', label: 'Evidências', count: countOf(reviewList.length), panel: <EvidenceList detail={detail.data} headingId="evidencias-lista" /> },
           { id: 'mudancas', label: 'Mudanças', panel: <><DiffReview reviews={diffReviews} /><TaskDiff spec={owner} task={state.id} status={state.status} version={version} /></> },

@@ -1,1 +1,4 @@
 .titleLine { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s1) var(--s2); min-width: 0; overflow-wrap: anywhere; }
+.link { color: var(--primary); font-weight: var(--font-weight-semibold); text-decoration: none; }
+.link:hover { text-decoration: underline; }
+.summary { font-size: var(--font-size-sm); }

@@ -1,39 +1,29 @@
 import type { Subtask, SubtaskList } from '../../../shared/api';
 import { ItemCardSection } from '../../../shared/item-page/item-card';
 import card from '../../../shared/item-page/item-page.module.css';
+import { onLinkClick } from '../../../shared/router';
+import { subtaskHref } from '../../../shared/work-address';
 import { StatusBadge } from '../../../shared/work-item/status-badge';
 import { Badge } from '../../../ui/badge/badge';
+import { NO_DELIVERY, NO_DESCRIPTION, ResultLine } from './subtask-result';
 import styles from './subtask-section.module.css';
 
-const resultText = (exit: number) => (exit === 0 ? 'passou (0)' : `falhou (${String(exit)})`);
-
-function warningOf(subtask: Subtask): string | null {
-  if (subtask.test_changed) return 'o teste mudou depois da falha';
-  return subtask.before_exit === 0 ? 'já passava antes' : null;
+/** A concluída diz o que entregou; as outras, o que são. */
+function summaryOf({ status, delivery, description }: Subtask): string {
+  if (status === 'done') return delivery ? `Entrega: ${delivery}` : NO_DELIVERY;
+  return description.replace(/`/g, '') || NO_DESCRIPTION;
 }
 
-function ResultLine({ subtask }: { subtask: Subtask }) {
-  const { before_exit: before, after_exit: after } = subtask;
-  const warning = warningOf(subtask);
-  if (before === null && after === null && warning === null) return null;
-  return (
-    <span className={card.logLine}>
-      {before === null ? null : <span>{`Antes: ${resultText(before)}`}</span>}
-      {after === null ? null : <span>{`Depois: ${resultText(after)}`}</span>}
-      {warning === null ? null : <Badge tone="warning">{warning}</Badge>}
-    </span>
-  );
-}
-
-function SubtaskItem({ subtask, isNext }: { subtask: Subtask; isNext: boolean }) {
+function SubtaskItem({ subtask, href, isNext }: { subtask: Subtask; href: string; isNext: boolean }) {
   return (
     <li aria-current={isNext ? 'step' : undefined}>
       <span className={styles.titleLine}>
         <span className={card.logMeta}>{subtask.id}</span>
-        <span>{subtask.title}</span>
+        <a href={href} onClick={onLinkClick} className={styles.link}>{subtask.title}</a>
         <StatusBadge status={subtask.status} />
         {isNext ? <Badge tone="primary">próxima</Badge> : null}
       </span>
+      <span className={styles.summary}>{summaryOf(subtask)}</span>
       <ResultLine subtask={subtask} />
       {subtask.reason ? <span className={card.logFaint}>{`Sem teste: ${subtask.reason}`}</span> : null}
     </li>
@@ -41,12 +31,12 @@ function SubtaskItem({ subtask, isNext }: { subtask: Subtask; isNext: boolean })
 }
 
 /** Seção "Subtarefas" da página da tarefa: só mostra o andamento, sem controles. */
-export function SubtaskSection({ subtasks }: { subtasks: SubtaskList }) {
+export function SubtaskSection({ subtasks, spec, task }: { subtasks: SubtaskList; spec: string; task: string }) {
   return (
     <ItemCardSection title="Subtarefas" hint={`${String(subtasks.done)} de ${String(subtasks.total)}`} headingId="subtarefas">
       <ol className={card.logList}>
         {subtasks.items.map((subtask) => (
-          <SubtaskItem key={subtask.id} subtask={subtask} isNext={subtask.id === subtasks.current} />
+          <SubtaskItem key={subtask.id} subtask={subtask} href={subtaskHref(spec, task, subtask.id)} isNext={subtask.id === subtasks.current && subtask.status !== 'cancelled'} />
         ))}
       </ol>
     </ItemCardSection>

@@ -13,6 +13,7 @@ import { ProjectPage } from './features/project/project-page';
 import { SpecPage } from './features/spec/spec-page';
 import { StoryPage } from './features/story/story-page';
 import { TaskPage } from './features/task/task-page';
+import { SubtaskPage } from './features/task/subtasks/subtask-page';
 import { ConferencePage } from './features/conference/conference-page';
 import { QuestionsPage } from './features/questions/question-page';
 import { DocumentsPage } from './features/documents/documents-page';
@@ -74,6 +75,7 @@ function App() {
       {route.page === 'spec' && <SpecPage id={route.id} view={route.view} version={version} />}
       {route.page === 'story' && <StoryPage key={`${route.spec}/${route.story}`} spec={route.spec} story={route.story} version={version} />}
       {route.page === 'task' && <TaskPage spec={route.spec} task={route.task} version={version} />}
+      {route.page === 'subtask' && <SubtaskPage key={`${route.spec}/${route.task}/${route.subtask}`} spec={route.spec} task={route.task} subtask={route.subtask} version={version} />}
       {route.page === 'conference' && <ConferencePage entry={route.entry} version={version} />}
       {route.page === 'questions' && <QuestionsPage scope={route.scope} view={route.view} version={version} />}
       {route.page === 'documents' && <DocumentsPage version={version} />}

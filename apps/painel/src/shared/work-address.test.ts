@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { conferenceHref, DEFAULT_WORK_PARAMS, parseConferenceEntry, parseWorkParams, taskLabel, taskPath, workHref } from './work-address';
+import { conferenceHref, DEFAULT_WORK_PARAMS, parseConferenceEntry, parseWorkParams, subtaskHref, taskLabel, taskPath, workHref } from './work-address';
 
 describe('parseWorkParams', () => {
   it('devolve o padrão sem parâmetros', () => {
@@ -71,5 +71,10 @@ describe('conferência', () => {
     expect(taskPath('SPEC-117', 'TASK 15')).toBe('/tarefas/SPEC-117/TASK%2015');
     expect(taskLabel('QT-001', 'QT-001')).toBe('QT-001');
     expect(taskLabel('SPEC-117', 'TASK-15')).toBe('SPEC-117 · TASK-15');
+  });
+
+  it('monta o endereço da subtarefa com e sem spec', () => {
+    expect(subtaskHref('SPEC-001', 'TASK-01', 'SUB-02')).toBe('/tarefas/SPEC-001/TASK-01/SUB-02');
+    expect(subtaskHref('QT-001', 'QT-001', 'SUB-02')).toBe('/tarefas/QT-001/SUB-02');
   });
 });

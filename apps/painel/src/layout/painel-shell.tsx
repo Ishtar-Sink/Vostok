@@ -38,7 +38,7 @@ const renderLink: RenderNavLink = (item, { className, children, 'aria-current': 
 function currentSpec(route: Route): string | undefined {
   if (route.page === 'spec') return route.id;
   if (route.page === 'story') return route.spec;
-  if (route.page === 'task') return route.spec ?? undefined;
+  if (route.page === 'task' || route.page === 'subtask') return route.spec ?? undefined;
   return undefined;
 }
 

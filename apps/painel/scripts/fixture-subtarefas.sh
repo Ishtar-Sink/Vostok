@@ -35,9 +35,9 @@ write_task() {
   printf '### Concluída quando\n\n- [ ] Os testes do cupom passam.\n' > "$1/criterios.md"
 }
 
-# state_item <id> <status> <definição> <antes> <depois> <teste mudou>
+# state_item <id> <status> <definição> <antes> <depois> <teste mudou> <hora antes> <hora depois> <entrega>
 state_item() {
-  printf '  - id: %s\n    status: %s\n    definition: %s\n    before_exit: %s\n    after_exit: %s\n    test_changed: %s\n' "$@"
+  printf '  - id: %s\n    status: %s\n    definition: %s\n    before_exit: %s\n    after_exit: %s\n    test_changed: %s\n    before_at: %s\n    after_at: %s\n    delivery: %s\n' "$@"
 }
 
 mkdir -p "$TARGET"
@@ -57,6 +57,7 @@ cat > "$TASKS/TASK-01/execucao.md" <<EXECUTION
 ### Passos
 
 1. Recuse o cupom vazio.
+   - Vale para o campo só com espaços.
 2. Recuse o cupom vencido.
 3. Escreva o texto de ajuda.
 4. Aplique o desconto no total.
@@ -65,18 +66,22 @@ cat > "$TASKS/TASK-01/execucao.md" <<EXECUTION
 ### Subtarefas
 
 - SUB-01: Recusa o cupom vazio
+  - Descrição: Avisa quando o cupom vem vazio.
   - Teste: \`cargo test cupom_vazio\`
   - Arquivos do teste: \`$TEST_FILE\`
   - Passos: 1
 - SUB-02: Recusa o cupom vencido
+  - Descrição: Recusa o cupom fora do prazo.
   - Teste: \`cargo test cupom_vencido\`
   - Arquivos do teste: \`$TEST_FILE\`
   - Passos: 2
 - SUB-03: Texto de ajuda do cupom
+  - Descrição: Explica na ajuda como usar o cupom.
   - Prova: \`$CHECK_COMMAND\`
   - Motivo: $CHECK_REASON
   - Passos: 3
 - SUB-04: Aplica o desconto no total
+  - Descrição: Mostra o total já com o desconto.
   - Teste: \`cargo test desconto_total\`
   - Arquivos do teste: \`$TEST_FILE\`
   - Passos: 4
@@ -92,8 +97,8 @@ printf '### Registro de execução\n' > "$TASKS/TASK-01/registro.md"
 
 {
   printf 'subtasks:\n'
-  state_item SUB-01 done "$(test_definition 'cargo test cupom_vazio')" 101 0 false
-  state_item SUB-02 done "$(test_definition 'cargo test cupom_vencido')" 101 0 true
-  state_item SUB-03 done "$(check_definition)" 0 0 false
-  state_item SUB-04 red "$(test_definition 'cargo test desconto_total')" 101 null false
+  state_item SUB-01 done "$(test_definition 'cargo test cupom_vazio')" 101 0 false 2026-12-05T19:05:00Z 2026-12-05T19:10:00Z '"O cupom vazio passa a ser recusado com aviso."'
+  state_item SUB-02 done "$(test_definition 'cargo test cupom_vencido')" 101 0 true 2026-12-05T19:12:00Z 2026-12-05T19:18:00Z '"O cupom vencido passa a ser recusado com a data."'
+  state_item SUB-03 done "$(check_definition)" 0 0 false 2026-12-05T19:20:00Z 2026-12-05T19:22:00Z null
+  state_item SUB-04 red "$(test_definition 'cargo test desconto_total')" 101 null false 2026-12-05T19:25:00Z null null
 } >> "$TASKS/TASK-01/estado.yml"

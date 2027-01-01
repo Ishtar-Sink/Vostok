@@ -1,4 +1,5 @@
 import { cleanup, render, screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import axe from 'axe-core';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Subtask, SubtaskList } from '../../../shared/api';
@@ -68,7 +69,7 @@ afterEach(() => { cleanup(); vi.unstubAllGlobals(); history.replaceState(null, '
 
 describe('seção Subtarefas', () => {
   it('mostra cada subtarefa com título e estado em texto', () => {
-    render(<SubtaskSection subtasks={LIST} />);
+    render(<SubtaskSection spec="SPEC-001" task="TASK-01" subtasks={LIST} />);
     expect(within(section()).getByRole('heading', { level: 2, name: 'Subtarefas' })).toBeTruthy();
     expect(within(section()).getByText('3 de 5')).toBeTruthy();
     const expected = [
@@ -89,13 +90,13 @@ describe('seção Subtarefas', () => {
       subtask('SUB-01', 'Aplica o desconto', { status: 'blocked', stage: 'teste' }),
       subtask('SUB-02', 'Mostra o desconto', { status: 'cancelled' }),
     ];
-    render(<SubtaskSection subtasks={{ done: 0, total: 2, current: 'SUB-01', items: list }} />);
+    render(<SubtaskSection spec="SPEC-001" task="TASK-01" subtasks={{ done: 0, total: 2, current: 'SUB-01', items: list }} />);
     expect(within(itemOf('SUB-01')).getByText('bloqueada')).toBeTruthy();
     expect(within(itemOf('SUB-02')).getByText('cancelada')).toBeTruthy();
   });
 
   it('mostra só os resultados que existem', () => {
-    render(<SubtaskSection subtasks={LIST} />);
+    render(<SubtaskSection spec="SPEC-001" task="TASK-01" subtasks={LIST} />);
     expect(within(itemOf('SUB-01')).getByText('Antes: falhou (101)')).toBeTruthy();
     expect(within(itemOf('SUB-01')).getByText('Depois: passou (0)')).toBeTruthy();
     expect(within(itemOf('SUB-04')).getByText('Antes: falhou (101)')).toBeTruthy();
@@ -104,35 +105,83 @@ describe('seção Subtarefas', () => {
   });
 
   it('avisa que o teste mudou ou que a prova já passava', () => {
-    render(<SubtaskSection subtasks={LIST} />);
+    render(<SubtaskSection spec="SPEC-001" task="TASK-01" subtasks={LIST} />);
     expect(idsWith(CHANGED)).toEqual(['SUB-02']);
     expect(idsWith(ALREADY_PASSED)).toEqual(['SUB-03']);
     cleanup();
     const both = LIST.items.map((item) => (item.id === 'SUB-03' ? { ...item, test_changed: true } : item));
-    render(<SubtaskSection subtasks={{ ...LIST, items: both }} />);
+    render(<SubtaskSection spec="SPEC-001" task="TASK-01" subtasks={{ ...LIST, items: both }} />);
     expect(idsWith(CHANGED)).toEqual(['SUB-02', 'SUB-03']);
     expect(idsWith(ALREADY_PASSED)).toEqual([]);
   });
 
   it('mostra o motivo da prova sem teste', () => {
-    render(<SubtaskSection subtasks={LIST} />);
+    render(<SubtaskSection spec="SPEC-001" task="TASK-01" subtasks={LIST} />);
     expect(within(itemOf('SUB-03')).getByText('Sem teste: texto de ajuda')).toBeTruthy();
     expect(idsWith(/^Sem teste:/)).toEqual(['SUB-03']);
   });
 
   it('marca só a próxima subtarefa', () => {
     const marked = () => items().filter((item) => item.getAttribute('aria-current') === 'step');
-    render(<SubtaskSection subtasks={LIST} />);
+    render(<SubtaskSection spec="SPEC-001" task="TASK-01" subtasks={LIST} />);
     expect(marked()).toEqual([itemOf('SUB-04')]);
     expect(idsWith('próxima')).toEqual(['SUB-04']);
     cleanup();
-    render(<SubtaskSection subtasks={{ ...LIST, current: null }} />);
+    render(<SubtaskSection spec="SPEC-001" task="TASK-01" subtasks={{ ...LIST, current: null }} />);
     expect(marked()).toEqual([]);
     expect(idsWith('próxima')).toEqual([]);
   });
 
+  it('cada título leva à página da subtarefa', () => {
+    render(<SubtaskSection spec="SPEC-001" task="TASK-01" subtasks={LIST} />);
+    const hrefs = LIST.items.map((item) => within(section()).getByRole('link', { name: item.title }).getAttribute('href'));
+    expect(hrefs).toEqual(IDS.map((id) => `/tarefas/SPEC-001/TASK-01/${id}`));
+  });
+
+  it('a lista da avulsa liga ao endereço sem spec', () => {
+    render(<SubtaskSection spec="QT-001" task="QT-001" subtasks={LIST} />);
+    expect(within(section()).getByRole('link', { name: 'Recusa o cupom vazio' }).getAttribute('href')).toBe('/tarefas/QT-001/SUB-01');
+  });
+
+  it('o link da subtarefa abre pelo teclado', async () => {
+    const user = userEvent.setup();
+    render(<SubtaskSection spec="SPEC-001" task="TASK-01" subtasks={LIST} />);
+    await user.tab();
+    expect(document.activeElement).toBe(within(section()).getByRole('link', { name: 'Recusa o cupom vazio' }));
+    await user.keyboard('{Enter}');
+    expect(location.pathname).toBe('/tarefas/SPEC-001/TASK-01/SUB-01');
+  });
+
+  it('a concluída mostra a entrega e as outras mostram a descrição', () => {
+    const list = [
+      subtask('SUB-01', 'Recusa o cupom vazio', { ...DONE, description: 'Descrição da primeira.', delivery: 'O cupom vazio é recusado.' }),
+      subtask('SUB-02', 'Recusa o cupom vencido', { ...DONE, description: 'Descrição da segunda.' }),
+      subtask('SUB-03', 'Aplica o desconto', { description: 'Mostra o total com desconto.' }),
+      subtask('SUB-04', 'Mostra o desconto'),
+    ];
+    render(<SubtaskSection spec="SPEC-001" task="TASK-01" subtasks={{ done: 2, total: 4, current: 'SUB-03', items: list }} />);
+    expect(within(itemOf('SUB-01')).getByText('Entrega: O cupom vazio é recusado.')).toBeTruthy();
+    expect(within(itemOf('SUB-02')).getByText('Sem entrega registrada.')).toBeTruthy();
+    expect(within(itemOf('SUB-03')).getByText('Mostra o total com desconto.')).toBeTruthy();
+    expect(within(itemOf('SUB-04')).getByText('Sem descrição.')).toBeTruthy();
+    expect(screen.queryByText(/Descrição da/)).toBeNull();
+  });
+
+  it('a lista diz o que falta só na subtarefa da vez', () => {
+    render(<SubtaskSection spec="SPEC-001" task="TASK-01" subtasks={LIST} />);
+    expect(idsWith(/^Falta /)).toEqual(['SUB-04']);
+    expect(within(itemOf('SUB-04')).getByText('Falta o código')).toBeTruthy();
+  });
+
+  it('a cancelada não é marcada como próxima', () => {
+    const list = [subtask('SUB-01', 'Aplica o desconto', { status: 'cancelled' })];
+    render(<SubtaskSection spec="SPEC-001" task="TASK-01" subtasks={{ done: 0, total: 1, current: 'SUB-01', items: list }} />);
+    expect(within(section()).queryByText('próxima')).toBeNull();
+    expect(itemOf('SUB-01').getAttribute('aria-current')).toBeNull();
+  });
+
   it('a seção não tem violações no axe', async () => {
-    render(<main><h1>Validar o cupom</h1><SubtaskSection subtasks={LIST} /></main>);
+    render(<main><h1>Validar o cupom</h1><SubtaskSection spec="SPEC-001" task="TASK-01" subtasks={LIST} /></main>);
     expect(items()).toHaveLength(LIST.total);
     expect(await violations()).toEqual([]);
   });
@@ -143,6 +192,12 @@ describe('subtarefas na página da tarefa', () => {
     await openPage('SPEC-001', { subtasks: LIST });
     expect(sectionTitles()).toEqual(WITH_SUBTASKS);
     expect(items()).toHaveLength(LIST.total);
+  });
+
+  it('a página da tarefa liga cada item à página dele', async () => {
+    await openPage('SPEC-001', { subtasks: LIST });
+    const hrefs = items().map((item) => within(item).getByRole('link').getAttribute('href'));
+    expect(hrefs).toEqual(IDS.map((id) => `/tarefas/SPEC-001/TASK-01/${id}`));
   });
 
   it('a tarefa avulsa também mostra a seção', async () => {

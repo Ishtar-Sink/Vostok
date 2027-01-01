@@ -1,6 +1,6 @@
 import type { BreadcrumbItem } from '../ui/breadcrumbs/breadcrumbs.types';
 import type { Route } from '../shared/router';
-import { workHref } from '../shared/work-address';
+import { taskPath, workHref } from '../shared/work-address';
 import type { LevelId } from '../shared/work-item/level-chip';
 
 export interface LineageSpec {
@@ -39,6 +39,13 @@ function insideSpec(spec: string, id: string, level: LevelId, specs: readonly Li
   return [HOME, WORK, ...projectLink(spec, specs), { id: spec, label: spec, href: `/specs/${spec}`, level: 'spec' }, { id: `${spec}/${id}`, label: id, level }];
 }
 
+/** A trilha da tarefa, agora com link, mais a subtarefa. */
+function subtaskItems({ spec, task, subtask }: Extract<Route, { page: 'subtask' }>, specs: readonly LineageSpec[]): LineageItem[] {
+  const items = lineageItems({ page: 'task', spec, task }, specs);
+  const parent = { ...items[items.length - 1], href: taskPath(spec ?? task, task) };
+  return [...items.slice(0, -1), parent, { id: `${task}/${subtask}`, label: subtask, level: 'subtask' }];
+}
+
 /** Trilha de linhagem da rota: de Início e Trabalho até o item atual, que é o único sem link. */
 export function lineageItems(route: Route, specs: readonly LineageSpec[]): LineageItem[] {
   switch (route.page) {
@@ -68,5 +75,7 @@ export function lineageItems(route: Route, specs: readonly LineageSpec[]): Linea
     case 'task':
       if (route.spec === null) return [HOME, WORK, { id: route.task, label: route.task, level: 'task' }];
       return insideSpec(route.spec, route.task, 'task', specs);
+    case 'subtask':
+      return subtaskItems(route, specs);
   }
 }

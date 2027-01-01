@@ -37,6 +37,11 @@ describe('parseRoute', () => {
     expect(parseRoute(path)).toEqual({ page: 'missing' });
   });
 
+  it('lê a rota da subtarefa de uma spec', () => {
+    expect(parseRoute('/tarefas/SPEC-029/TASK-03/SUB-02')).toEqual({ page: 'subtask', spec: 'SPEC-029', task: 'TASK-03', subtask: 'SUB-02' });
+    expect(parseRoute('/tarefas/SPEC-029/TASK-03/SUB-02/x')).toEqual({ page: 'missing' });
+  });
+
   it('abre Configurações com a barra no fim', () => {
     expect(parseRoute('/configuracoes/')).toEqual({ page: 'settings' });
   });

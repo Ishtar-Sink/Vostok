@@ -1,4 +1,4 @@
-import { BookMarked, Folder, SquareCheck } from 'lucide-react';
+import { BookMarked, Folder, ListChecks, SquareCheck } from 'lucide-react';
 import { BookOpenIcon, FileIcon } from '../../ui';
 import { createIcon } from '../../ui/icons/icon';
 import styles from './level-chip.module.css';
@@ -6,8 +6,9 @@ import styles from './level-chip.module.css';
 const FolderIcon = createIcon(Folder, 'FolderIcon');
 const SquareCheckIcon = createIcon(SquareCheck, 'SquareCheckIcon');
 const RepoIcon = createIcon(BookMarked, 'RepoIcon');
+const ListChecksIcon = createIcon(ListChecks, 'ListChecksIcon');
 
-export type LevelId = 'repo' | 'project' | 'spec' | 'story' | 'task';
+export type LevelId = 'repo' | 'project' | 'spec' | 'story' | 'task' | 'subtask';
 
 export const LEVELS: Record<LevelId, { label: string; Icon: typeof FolderIcon }> = {
   repo: { label: 'Repositório', Icon: RepoIcon },
@@ -15,6 +16,7 @@ export const LEVELS: Record<LevelId, { label: string; Icon: typeof FolderIcon }>
   spec: { label: 'Spec', Icon: FileIcon },
   story: { label: 'História', Icon: BookOpenIcon },
   task: { label: 'Tarefa', Icon: SquareCheckIcon },
+  subtask: { label: 'Subtarefa', Icon: ListChecksIcon },
 };
 
 /** Ícone e palavra do nível, sem moldura: árvore e trilha. */

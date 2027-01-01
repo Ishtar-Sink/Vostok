@@ -26,6 +26,20 @@ describe('lineageItems', () => {
     expect(labels({ page: 'task', spec: 'SPEC-004', task: 'TASK-01' })).toEqual(['Início', 'Trabalho', 'SPEC-004', 'TASK-01']);
   });
 
+  it('subtarefa de spec: o caminho passa pela tarefa', () => {
+    const route: Route = { page: 'subtask', spec: 'SPEC-003', task: 'TASK-02', subtask: 'SUB-01' };
+    expect(labels(route)).toEqual(['Início', 'Trabalho', 'PRJ-001', 'SPEC-003', 'TASK-02', 'SUB-01']);
+    expect(hrefs(route)).toEqual(['/', '/trabalho', '/projetos/PRJ-001', '/specs/SPEC-003', '/tarefas/SPEC-003/TASK-02', undefined]);
+    expect(levels(route)).toEqual([undefined, undefined, 'project', 'spec', 'task', 'subtask']);
+  });
+
+  it('subtarefa de avulsa: o caminho passa pela tarefa avulsa', () => {
+    const route: Route = { page: 'subtask', spec: null, task: 'QT-001', subtask: 'SUB-01' };
+    expect(labels(route)).toEqual(['Início', 'Trabalho', 'QT-001', 'SUB-01']);
+    expect(hrefs(route)).toEqual(['/', '/trabalho', '/tarefas/QT-001', undefined]);
+    expect(levels(route)).toEqual([undefined, undefined, 'task', 'subtask']);
+  });
+
   it('história: spec, história e o caminho até o início', () => {
     const route: Route = { page: 'story', spec: 'SPEC-003', story: 'STO-01' };
     expect(labels(route)).toEqual(['Início', 'Trabalho', 'PRJ-001', 'SPEC-003', 'STO-01']);

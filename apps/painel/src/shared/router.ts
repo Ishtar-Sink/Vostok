@@ -14,16 +14,18 @@ export type Route =
   | { page: 'tasks' }
   /** `spec` nula é a tarefa avulsa (`QT-NNN`). */
   | { page: 'task'; spec: string | null; task: string; tab?: string }
+  | { page: 'subtask'; spec: string | null; task: string; subtask: string }
   | { page: 'documents' }
   | { page: 'settings' }
   | { page: 'questions'; scope: string; view: string | null }
   | { page: 'missing' };
 
 const SPEC_VIEWS = ['documento', 'plano'] as const;
+const QUICK_ID = /^QT-\d+$/;
 
 export function parseRoute(pathname: string, search = ''): Route {
   const parts = pathname.split('/').filter(Boolean).map(decodeURIComponent);
-  const [first, second, third] = parts;
+  const [first, second, third, fourth] = parts;
   const tabOf = (level: ItemLevel) => {
     const tab = knownTab(level, new URLSearchParams(search).get(TAB_PARAM));
     return tab ? { tab } : {};
@@ -45,7 +47,10 @@ export function parseRoute(pathname: string, search = ''): Route {
   if (first === 'planos' && parts.length === 2) return { page: 'spec', id: second, view: 'plano' };
   if (first === 'historias' && parts.length === 3) return { page: 'story', spec: second, story: third, ...tabOf('story') };
   if (first === 'tarefas' && parts.length === 1) return { page: 'tasks' };
-  if (first === 'tarefas' && parts.length === 2 && /^QT-\d+$/.test(second)) return { page: 'task', spec: null, task: second, ...tabOf('task') };
+  if (first === 'tarefas' && parts.length === 2 && QUICK_ID.test(second)) return { page: 'task', spec: null, task: second, ...tabOf('task') };
+  // O ID separa a subtarefa da avulsa da tarefa de spec, que tem o mesmo número de trechos.
+  if (first === 'tarefas' && parts.length === 3 && QUICK_ID.test(second)) return { page: 'subtask', spec: null, task: second, subtask: third };
+  if (first === 'tarefas' && parts.length === 4 && !QUICK_ID.test(second)) return { page: 'subtask', spec: second, task: third, subtask: fourth };
   if (first === 'tarefas' && parts.length === 3) return { page: 'task', spec: second, task: third, ...tabOf('task') };
   if (first === 'refinar' && parts.length === 2 && /^(SPEC|PRJ)-\d+$/.test(second)) {
     return { page: 'questions', scope: second, view: new URLSearchParams(search).get('pergunta') };

@@ -135,6 +135,14 @@ describe('PainelShell em 1280 px', () => {
     expect(current?.getAttribute('aria-current')).toBe('true');
   });
 
+  it('na página da subtarefa o Trabalho e a spec ficam marcados', () => {
+    shell({ page: 'subtask', spec: 'SPEC-003', task: 'TASK-02', subtask: 'SUB-01' });
+    const nav = within(screen.getByRole('navigation', { name: 'Principal' }));
+    expect(nav.getByRole('link', { name: /^Trabalho/ }).getAttribute('aria-current')).toBe('page');
+    const links = within(screen.getByRole('navigation', { name: 'Em andamento' })).getAllByRole('link');
+    expect(links.find((link) => link.getAttribute('href') === '/specs/SPEC-003')?.getAttribute('aria-current')).toBe('true');
+  });
+
   it('a trilha mostra o caminho do item a partir de Início e Trabalho', () => {
     shell(TASK_ROUTE);
     const trail = within(screen.getByRole('banner')).getByRole('navigation', { name: 'Trilha' });

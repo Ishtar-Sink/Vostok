@@ -6,7 +6,7 @@ afterEach(cleanup);
 
 describe('LevelChip', () => {
   it('mostra a palavra de cada nível', () => {
-    const labels = { repo: 'Repositório', project: 'Projeto', spec: 'Spec', story: 'História', task: 'Tarefa' } as const;
+    const labels = { repo: 'Repositório', project: 'Projeto', spec: 'Spec', story: 'História', task: 'Tarefa', subtask: 'Subtarefa' } as const;
     for (const [level, label] of Object.entries(labels)) {
       render(<LevelChip level={level as keyof typeof labels} />);
       expect(screen.getByText(label)).toBeTruthy();

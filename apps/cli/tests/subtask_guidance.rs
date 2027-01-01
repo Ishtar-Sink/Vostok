@@ -67,7 +67,12 @@ fn ct24_spec_brief_teaches_the_split() {
     let project = spec_project();
     let (stdout, _) = exits(&project, &SPEC_BRIEF, 0);
     assert_teaches("brief da tarefa de spec", &stdout);
-    for snippet in [SPLIT_TITLE, CHECK_FIRST, "menos os de `Motivo:`"] {
+    for snippet in [
+        SPLIT_TITLE,
+        CHECK_FIRST,
+        "menos os de `Descrição:`, `Motivo:`",
+        "`Descrição:` (obrigatória",
+    ] {
         assert_has(&stdout, snippet);
     }
 }

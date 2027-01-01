@@ -5480,7 +5480,7 @@ impl Tasks {
         task: &str,
         file: &Path,
     ) -> Result<Vec<(&'static str, String, String)>> {
-        let mut problems: Vec<_> = gate::problem(file, (spec, task))?.into_iter().collect();
+        let mut problems = Vec::from_iter(gate::problem(self, file, (spec, task))?);
         let mut refused = crate::commands::oracle::gate::finish_problems(self, spec, task)?;
         let results = [
             ("testes", "tests_result", "tests"),

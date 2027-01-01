@@ -138,6 +138,7 @@ fn read_returns_the_list_or_every_problem() {
         Subtask {
             id: "SUB-01".into(),
             title: "Um".into(),
+            description: String::new(),
             proof: test_proof("test um", &["a.rs", "b.rs"], Some("cannot find")),
             steps: vec![1, 3],
             line: 9,
@@ -145,6 +146,7 @@ fn read_returns_the_list_or_every_problem() {
         Subtask {
             id: "SUB-02".into(),
             title: "Três".into(),
+            description: String::new(),
             proof: check_proof("grep x", "texto"),
             steps: vec![2],
             line: 14,

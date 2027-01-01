@@ -6,6 +6,7 @@ pub mod definition;
 pub(crate) mod gate;
 pub(crate) mod out;
 mod run;
+pub(crate) mod status;
 pub mod store;
 mod verdict;
 
@@ -22,6 +23,7 @@ use crate::harness::Harness;
 use definition::{Proof, Subtask};
 use out::{Ids, Report};
 use run::Ran;
+use status::TaskStage;
 use store::{Progress, Record, Status};
 use verdict::{Refusal, Verdict};
 
@@ -116,6 +118,7 @@ impl<'a> Scene<'a> {
             only,
             stop: None,
             next,
+            task: TaskStage::read(&self.tasks, &self.file),
         };
         if !self.args.json {
             if items.is_empty() {
@@ -357,6 +360,7 @@ impl<'a> Scene<'a> {
             only: None,
             stop,
             next,
+            task: TaskStage::read(&self.tasks, &self.file),
         };
         report.finish(self.args.json)
     }

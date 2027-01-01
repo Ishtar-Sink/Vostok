@@ -8,7 +8,7 @@ use anyhow::{bail, Result};
 use super::{markdown_section, status_of, trim_newlines, TaskDoc, Tasks};
 use crate::commands::quick::task_ref;
 use crate::commands::story::brief as story_brief;
-use crate::commands::subtask::{out, store};
+use crate::commands::subtask::{out, status::TaskStage, store};
 use crate::output_budget::{print_parts, Parts};
 
 /// Roteiro fixo do briefing; `<SPEC_ID>` e `<TASK_ID>` são trocados pelos IDs da tarefa.
@@ -95,7 +95,9 @@ impl Tasks {
             sections.push(format!("\n## {record}\n{}\n", trim_newlines(&section)));
         }
         let subtasks = store::load(&file)?;
-        if let Some(block) = out::brief_block(&subtasks, &out::Ids::new(spec, task)) {
+        if let Some(block) =
+            out::brief_block(&subtasks, &out::Ids::new(spec, task), TaskStage::Running)
+        {
             sections.push(format!("\n{block}"));
         }
         print_parts(

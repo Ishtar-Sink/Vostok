@@ -31,7 +31,7 @@ const USER: i32 = 4;
 /// Roteiro com duas subtarefas; a prova da primeira recebe `argument`.
 fn execution(argument: &str) -> String {
     let entry = |id: u8, proof: &str| {
-        format!("- SUB-0{id}: Parte {id}\n  - Teste: `. ./prova.sh {proof}`\n  - Arquivos do teste: `tests/um.rs`\n  - Passos: {id}\n")
+        format!("- SUB-0{id}: Parte {id}\n  - Descrição: Faz.\n  - Teste: `. ./prova.sh {proof}`\n  - Arquivos do teste: `tests/um.rs`\n  - Passos: {id}\n")
     };
     format!(
         "{HEAD}\n### Subtarefas\n\n{}{}",

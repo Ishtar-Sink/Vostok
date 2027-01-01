@@ -17,6 +17,15 @@ const HEAD: &str = "### Ler\n\n- `README.md`\n\n### Mudar\n\n- `novo.txt` (criar
 /// Segundo item válido, com os passos que faltam ao primeiro.
 const REST: &str = "- SUB-02: Dois\n  - Prova: `true dois`\n  - Motivo: texto\n  - Passos: 2, 3\n";
 
+/// A lista com uma descrição logo depois do título de cada item.
+fn described(list: &str) -> String {
+    let line = |line: &str| match line.starts_with("- SUB") {
+        true => format!("{line}\n  - Descrição: Faz.\n"),
+        false => format!("{line}\n"),
+    };
+    list.lines().map(line).collect()
+}
+
 fn execution_path(id: &str) -> String {
     format!("vostok/work/tasks/SPEC-001/{id}/execucao.md")
 }
@@ -73,7 +82,7 @@ fn ct01_valid_list_survives_the_record_and_changes_the_hash() {
         "1. Um.\n",
         "1. Um.\n\n```text\n### Subtarefas\n- SUB-09: exemplo\n```\n\n",
     );
-    let execution = format!("{head}### Subtarefas\n\n{VALID}");
+    let execution = format!("{head}### Subtarefas\n\n{}", described(VALID));
     let with_list = recorded(&execution);
     assert_eq!(task_file(&with_list, "TASK-03", "execucao.md"), execution);
     let hash = state_value(&with_list, "TASK-03", "content_hash");
@@ -97,7 +106,7 @@ fn invalid_lists() -> Vec<(String, &'static str)> {
         (VALID.replace(": Aceita o cheio", ":"), "execucao.md, linha 22: SUB-02: título vazio; escreva '- SUB-NN: título'"),
         (format!("solta\n{VALID}"), "execucao.md, linha 17: linha fora do formato; escreva '- SUB-NN: título' ou um campo recuado '- Campo: valor'"),
         (first(&format!("{proof}{steps}  solta\n")), "execucao.md, linha 21: SUB-01: linha fora do formato; escreva '- SUB-NN: título' ou um campo recuado '- Campo: valor'"),
-        (first(&format!("{proof}{steps}  - Nota: x\n")), "execucao.md, linha 21: SUB-01: campo 'Nota' desconhecido; use Teste, Prova, Arquivos do teste, Falha esperada, Motivo ou Passos"),
+        (first(&format!("{proof}{steps}  - Nota: x\n")), "execucao.md, linha 21: SUB-01: campo 'Nota' desconhecido; use Descrição, Teste, Prova, Arquivos do teste, Falha esperada, Motivo ou Passos"),
         (first(&format!("{proof}{steps}{steps}")), "execucao.md, linha 21: SUB-01: campo 'Passos' repetido; deixe um só"),
         (first(&format!("{test}  - Prova: `true`\n{steps}")), "execucao.md, linha 17: SUB-01: tem 'Teste' e 'Prova'; deixe só um"),
         (first(steps), "execucao.md, linha 17: SUB-01: sem 'Teste' nem 'Prova'; acrescente um dos dois"),
@@ -127,7 +136,7 @@ fn invalid_lists() -> Vec<(String, &'static str)> {
 fn ct02_each_invalid_list_is_refused_with_the_fix() {
     let project = project_with_task();
     let validate = ["task", "detail", "validate", "SPEC-001", "TASK-01"];
-    write_list(&project, "TASK-01", VALID);
+    write_list(&project, "TASK-01", &described(VALID));
     passes(&project, &validate);
     for (list, message) in invalid_lists() {
         write_list(&project, "TASK-01", &list);
@@ -142,7 +151,7 @@ fn ct02_each_invalid_list_is_refused_with_the_fix() {
         &refused(&project, &validate),
         "execucao.md, linha 9: a subseção 'Subtarefas' vem antes de 'Passos'; mova-a para depois",
     );
-    write_list(&project, "TASK-01", VALID);
+    write_list(&project, "TASK-01", &described(VALID));
     let criteria = task_file(&project, "TASK-01", "criterios.md");
     let line = criteria.lines().count() + 2;
     write_file(
@@ -153,6 +162,87 @@ fn ct02_each_invalid_list_is_refused_with_the_fix() {
     assert_has(
         &refused(&project, &validate),
         &format!("criterios.md, linha {line}: a subseção 'Subtarefas' está fora do lugar; deixe uma só, no execucao.md, depois de 'Passos'"),
+    );
+}
+
+#[test]
+fn ct01_description_is_required_and_checked() {
+    const GIVEN: &str = "  - Descrição: Faz.\n";
+    const TEST_LINE: &str = "  - Teste: `cargo test vazio`\n";
+    let project = project_with_task();
+    let validate = ["task", "detail", "validate", "SPEC-001", "TASK-01"];
+    let valid = described(VALID);
+    let first = |field: &str| valid.replacen(GIVEN, field, 1);
+    let sized = |size: usize| first(&format!("  - Descrição: {}\n", "é".repeat(size)));
+    let moved = first("").replacen(TEST_LINE, &format!("{TEST_LINE}{GIVEN}"), 1);
+    let cases = [
+        (first(""), "linha 17: SUB-01: sem 'Descrição'"),
+        (
+            first("  - Descrição:\n"),
+            "linha 18: SUB-01: 'Descrição' vazia",
+        ),
+        (
+            first(&format!("{GIVEN}    e mais.\n")),
+            "linha 19: SUB-01: 'Descrição' precisa caber numa linha só",
+        ),
+        (
+            sized(301),
+            "linha 18: SUB-01: 'Descrição' tem 301 caracteres (máximo: 300)",
+        ),
+        (
+            moved,
+            "linha 19: SUB-01: 'Descrição' vem logo depois do título",
+        ),
+    ];
+    for (list, message) in cases {
+        write_list(&project, "TASK-01", &list);
+        let stderr = refused(&project, &validate);
+        assert_has(&stderr, message);
+        assert!(!stderr.contains("SUB-02:"), "{stderr}");
+    }
+    write_list(&project, "TASK-01", &sized(300));
+    passes(&project, &validate);
+}
+
+#[test]
+fn ct01_missing_description_stops_validation_record_and_adjust() {
+    let message = "SUB-01: sem 'Descrição'";
+    let project = project_with_task();
+    write_list(&project, "TASK-01", VALID);
+    for (ok, stderr) in validators(&project) {
+        assert!(!ok, "{stderr}");
+        assert_has(&stderr, message);
+    }
+    let detail = |action| ["task", "detail", action, "SPEC-001", "TASK-01"];
+    assert_has(&refused(&project, &detail("validate")), message);
+
+    let planned = planned_six_tasks();
+    set_status(&planned, "TASK-01", "done");
+    fill_task(&planned, "TASK-03", "RF-03");
+    write_list(&planned, "TASK-03", VALID);
+    let files = || ["registro.md", "estado.yml"].map(|name| task_file(&planned, "TASK-03", name));
+    let before = files();
+    let record = ["task", "detail", "record", "SPEC-001", "TASK-03"];
+    assert_has(&refused(&planned, &record), message);
+    assert_eq!(files(), before);
+}
+
+#[test]
+fn ct02_old_list_reads_and_the_adjustment_asks_for_it() {
+    let project = project_with_task();
+    write_list(&project, "TASK-01", VALID);
+    set_status(&project, "TASK-01", "done");
+    let show = ["task", "subtask", "show", "SPEC-001", "TASK-01"];
+    let (ok, stdout, stderr) = run(&project, &show);
+    assert!(ok, "{stderr}");
+    assert_has(&stdout, "SUB-03");
+
+    write_list(&project, "TASK-02", VALID);
+    set_status(&project, "TASK-02", "in_progress");
+    let adjust = ["task", "adjust", "validate", "SPEC-001", "TASK-02"];
+    assert_has(
+        &refused(&project, &adjust),
+        "linha 17: SUB-01: sem 'Descrição'",
     );
 }
 

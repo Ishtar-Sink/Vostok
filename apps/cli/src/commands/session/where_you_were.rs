@@ -9,7 +9,7 @@ use crate::commands::autonomy::record::{Record, Target};
 use crate::commands::autonomy::{context_block, level_story, scope, store};
 use crate::commands::loops::{self, Scope};
 use crate::commands::quick::task_ref::is_quick_id;
-use crate::commands::subtask::{out, store as subtask_store};
+use crate::commands::subtask::{out, status::TaskStage, store as subtask_store};
 use crate::commands::{decision, task};
 use crate::harness::Harness;
 use crate::support::{config_get, markdown_table_rows};
@@ -129,7 +129,7 @@ fn tasks_in(folder: &Path, name: &str, names: &[String]) -> Vec<Task> {
 
 /// Lista ou estado ilegível fica sem resumo: o início da sessão não falha por causa de um arquivo.
 fn subtasks_text(entry: &Path, id: &str) -> Option<String> {
-    out::session_text(&subtask_store::load(entry).ok()?, id)
+    out::session_text(&subtask_store::load(entry).ok()?, id, TaskStage::Running)
 }
 
 fn file_name(path: &Path) -> String {

@@ -13,13 +13,13 @@ use vostok::commands::subtask::store::{self, Status};
 
 const TASKS_DIR: &str = "vostok/work/tasks/SPEC-001";
 const HEAD: &str = "### Ler\n\n- `a.txt`\n\n### Mudar\n\n- `a.txt` (alterar): muda.\n";
-const DETAIL: &str = "2 de 5 prontas, falta SUB-03 (código a escrever)";
+const DETAIL: &str = "2 de 5 prontas, falta SUB-03 (em execução)";
 const GREEN: &str = "vostok task subtask green SPEC-001 TASK-01";
 const SESSION: &str = "- Subtarefas: ";
 
 /// Subtarefa com o ID, a prova e o passo dados.
 fn entry(id: usize, title: &str, proof: usize, step: usize) -> String {
-    format!("- SUB-{id:02}: {title}\n  - Teste: `. ./prova.sh {proof}`\n  - Arquivos do teste: `tests/um.rs`\n  - Passos: {step}\n")
+    format!("- SUB-{id:02}: {title}\n  - Descrição: Faz.\n  - Teste: `. ./prova.sh {proof}`\n  - Arquivos do teste: `tests/um.rs`\n  - Passos: {step}\n")
 }
 
 /// `execucao.md` com `steps` passos e a lista dada; sem a subseção quando ela é vazia.
@@ -169,7 +169,7 @@ fn ct15_quick_task_uses_the_single_id() {
     write_quick(&project, "execucao.md", &execution(2, &entries(2)));
     ok(&project, &["task", "baseline", "QT-001"]);
     let (_, stderr) = exits(&project, &["task", "check", "QT-001"], 1);
-    assert_has(&stderr, "a tarefa QT-001 tem subtarefa em aberto: 0 de 2 prontas, falta SUB-01 (a fazer); execute: vostok task subtask red QT-001");
+    assert_has(&stderr, "a tarefa QT-001 tem subtarefa em aberto: 0 de 2 prontas, falta SUB-01 (em execução); execute: vostok task subtask red QT-001");
 }
 
 #[test]
@@ -184,7 +184,7 @@ fn ct16_adjust_keeps_the_proved_ones() {
     ];
     adjust(&project, &execution(4, &list));
     let expected = [
-        ("SUB-01", "pending"),
+        ("SUB-01", "in_progress"),
         ("SUB-02", "done"),
         ("SUB-03", "pending"),
         ("SUB-04", "pending"),
@@ -198,18 +198,21 @@ fn cb10_removed_or_moved_subtask_keeps_the_rest() {
     mark(&project, &[Status::Done, Status::Done]);
     let list = [entry(1, "Parte 3", 3, 1), entry(2, "Parte 2", 2, 2)];
     adjust(&project, &execution(2, &list));
-    assert_shown(&project, &[("SUB-01", "pending"), ("SUB-02", "done")]);
+    assert_shown(&project, &[("SUB-01", "in_progress"), ("SUB-02", "done")]);
 }
 
 #[test]
 fn cb11_subtasks_added_while_running_are_required() {
     let project = scene(0);
     adjust(&project, &execution(2, &entries(2)));
-    assert_shown(&project, &[("SUB-01", "pending"), ("SUB-02", "pending")]);
+    assert_shown(
+        &project,
+        &[("SUB-01", "in_progress"), ("SUB-02", "pending")],
+    );
     let text = task(&project, "check", &[], 1);
     assert_has(
         &text,
-        "0 de 2 prontas, falta SUB-01 (a fazer); execute: vostok task subtask red SPEC-001 TASK-01",
+        "0 de 2 prontas, falta SUB-01 (em execução); execute: vostok task subtask red SPEC-001 TASK-01",
     );
 }
 
@@ -254,7 +257,7 @@ fn ct18_brief_and_advance_point_to_the_next() {
     let text = task(&project, "brief", &[], 0);
     for line in [
         "# Subtarefas",
-        "| SUB-03 | Parte 3 | código a escrever | falhou (101) | - | - |",
+        "| SUB-03 | Parte 3 | em execução | falhou (101) | - | - |",
         "Subtarefas: 2 de 5 prontas",
         &format!("Próximo: escrever o código mínimo e rodar {GREEN}"),
         "Uma por vez, na ordem: escreva o teste, rode o `red`, escreva o código e rode o `green`. Vale no lugar do item 3 do Roteiro.",
@@ -282,7 +285,7 @@ fn session_lines(project: &Project) -> Vec<String> {
 fn ct19_session_shows_only_the_divided_task() {
     let project = half_done();
     write_task(&project, "TASK-02", &execution(1, &[]));
-    let expected = format!("{SESSION}TASK-01 2 de 5, próxima SUB-03 (código a escrever)");
+    let expected = format!("{SESSION}TASK-01 2 de 5, próxima SUB-03 (em execução)");
     assert_eq!(session_lines(&project), [expected]);
     let whole = state(&project);
     mark(&project, &[Status::Done; 5]);

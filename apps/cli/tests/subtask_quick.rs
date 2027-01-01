@@ -13,7 +13,7 @@ use quick_fixture::{
 use serde_json::Value;
 
 const STEPS: &str = "### Mudar\n\n- `a.txt` (alterar): muda.\n\n### Passos\n\n1. Um.\n2. Dois.\n";
-const LIST: &str = "\n### Subtarefas\n\n- SUB-01: Recusa o vazio\n  - Teste: `. ./prova.sh tests/um.rs`\n  - Arquivos do teste: `tests/um.rs`\n  - Passos: 1\n- SUB-02: Aceita o cheio\n  - Teste: `. ./prova.sh tests/dois.rs`\n  - Arquivos do teste: `tests/dois.rs`\n  - Passos: 2\n";
+const LIST: &str = "\n### Subtarefas\n\n- SUB-01: Recusa o vazio\n  - Descrição: Faz.\n  - Teste: `. ./prova.sh tests/um.rs`\n  - Arquivos do teste: `tests/um.rs`\n  - Passos: 1\n- SUB-02: Aceita o cheio\n  - Descrição: Faz.\n  - Teste: `. ./prova.sh tests/dois.rs`\n  - Arquivos do teste: `tests/dois.rs`\n  - Passos: 2\n";
 const FAILS: &str = "echo 'tests/um.rs:3: falhou'; exit 101";
 const PASSES: &str = "echo passou";
 const STATE_FILE: &str = "vostok/work/tasks/QT-001/estado.yml";

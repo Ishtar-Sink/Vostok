@@ -5,14 +5,16 @@ use std::path::{Component, Path};
 
 use super::definition::{Proof, Section, Subtask, STEPS};
 
+const DESCRIPTION: &str = "Descrição";
 const TEST: &str = "Teste";
 const CHECK: &str = "Prova";
 const FILES: &str = "Arquivos do teste";
 const EXPECTED: &str = "Falha esperada";
 const REASON: &str = "Motivo";
-const FIELDS: [&str; 6] = [TEST, CHECK, FILES, EXPECTED, REASON, STEPS];
+const FIELDS: [&str; 7] = [DESCRIPTION, TEST, CHECK, FILES, EXPECTED, REASON, STEPS];
 const ITEM_START: &str = "- SUB";
 const MIN_SUBTASKS: usize = 2;
+const MAX_DESCRIPTION: usize = 300;
 
 pub(super) struct Problem {
     pub(super) line: usize,
@@ -96,6 +98,10 @@ impl Item {
         Some(Subtask {
             id: self.id.clone(),
             title: self.title.clone(),
+            description: self
+                .field(DESCRIPTION)
+                .map(|field| field.value.clone())
+                .unwrap_or_default(),
             proof,
             steps: self.steps()?,
             line: self.line,
@@ -148,14 +154,54 @@ pub(super) fn read_items(section: &Section) -> (Vec<Item>, Vec<Problem>) {
                 value: value.to_string(),
                 line,
             }),
-            (item, _) => problems.push(Problem {
-                line,
-                subtask: item.map(|item| item.id.clone()),
-                text: "linha fora do formato; escreva '- SUB-NN: título' ou um campo recuado '- Campo: valor'".into(),
-            }),
+            (item, _) => problems.push(loose_line(line, item.as_deref())),
         }
     }
     (items, problems)
+}
+
+fn loose_line(line: usize, item: Option<&Item>) -> Problem {
+    let last = item.and_then(|item| item.fields.last());
+    let text = if last.is_some_and(|field| field.name == DESCRIPTION) {
+        "'Descrição' precisa caber numa linha só; junte o texto numa linha"
+    } else {
+        "linha fora do formato; escreva '- SUB-NN: título' ou um campo recuado '- Campo: valor'"
+    };
+    Problem {
+        line,
+        subtask: item.map(|item| item.id.clone()),
+        text: text.into(),
+    }
+}
+
+fn check_description(item: &Item) -> Option<Problem> {
+    let (position, field) = item
+        .fields
+        .iter()
+        .enumerate()
+        .find(|(_, field)| field.name == DESCRIPTION)?;
+    let length = field.value.chars().count();
+    let text = if length == 0 {
+        format!("'Descrição' vazia; escreva uma frase de até {MAX_DESCRIPTION} caracteres")
+    } else if length > MAX_DESCRIPTION {
+        format!("'Descrição' tem {length} caracteres (máximo: {MAX_DESCRIPTION}); encurte a frase")
+    } else if position > 0 {
+        "'Descrição' vem logo depois do título; mova o campo para o começo do item".to_string()
+    } else {
+        return None;
+    };
+    Some(item.problem(field.line, text))
+}
+
+/// Só a validação cobra o campo; a leitura aceita a lista sem ele.
+pub(super) fn missing_descriptions(items: &[Item]) -> Vec<Problem> {
+    let text =
+        "sem 'Descrição'; acrescente '- Descrição: o que muda para quem usa' logo depois do título";
+    items
+        .iter()
+        .filter(|item| item.field(DESCRIPTION).is_none())
+        .map(|item| item.problem(item.line, text))
+        .collect()
 }
 
 fn check_names(items: &[Item]) -> Vec<Problem> {
@@ -174,7 +220,7 @@ fn check_names(items: &[Item]) -> Vec<Problem> {
         for field in &item.fields {
             let name = &field.name;
             if !FIELDS.contains(&name.as_str()) {
-                let text = format!("campo '{name}' desconhecido; use Teste, Prova, Arquivos do teste, Falha esperada, Motivo ou Passos");
+                let text = format!("campo '{name}' desconhecido; use Descrição, Teste, Prova, Arquivos do teste, Falha esperada, Motivo ou Passos");
                 problems.push(item.problem(field.line, text));
             } else if !seen.insert(name) {
                 let text = format!("campo '{name}' repetido; deixe um só");
@@ -349,6 +395,7 @@ pub(super) fn check(
         problems.push(Problem::of_list(heading, text));
     }
     problems.extend(check_names(items));
+    problems.extend(items.iter().filter_map(check_description));
     problems.extend(items.iter().flat_map(check_proof));
     problems.extend(check_commands(items));
     problems.extend(check_steps(items, heading, listed));

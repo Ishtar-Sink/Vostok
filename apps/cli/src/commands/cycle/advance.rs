@@ -123,7 +123,7 @@ fn subtask_stop(call: &Call, current: &str) -> Result<Option<Stop>> {
     if current != call.tasks.status.in_progress {
         return Ok(None);
     }
-    let found = gate::problem(call.file, (call.spec, call.task))?;
+    let found = gate::problem(call.tasks, call.file, (call.spec, call.task))?;
     Ok(found.map(|(name, detail, next)| Stop {
         kind: StopKind::Agent,
         reason: idle_reason(call, current, &format!("{name}: {detail}")),

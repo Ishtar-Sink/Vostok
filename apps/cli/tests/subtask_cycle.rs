@@ -14,9 +14,9 @@ const TASK_DIR: &str = "vostok/work/tasks/SPEC-001/TASK-01";
 const STATE: &str = "id: TASK-01\nspec: SPEC-001\nstatus: in_progress\ndepends_on: []\ncloses_after: []\nattempts: 0\ntests_result: null\nregression_result: null\nevidence_result: null\n";
 const STEPS: &str =
     "### Mudar\n\n- `a.txt` (alterar): muda.\n\n### Passos\n\n1. Um.\n2. Dois.\n3. Três.\n";
-const FIRST: &str = "- SUB-01: Recusa o vazio\n  - Teste: `. ./prova.sh tests/um.rs`\n  - Arquivos do teste: `tests/um.rs`\n  - Passos: 1\n";
-const SECOND: &str = "- SUB-02: Aceita o cheio\n  - Teste: `. ./prova.sh tests/dois.rs`\n  - Arquivos do teste: `tests/dois.rs`\n  - Passos: 2\n";
-const THIRD: &str = "- SUB-03: Texto da ajuda\n  - Prova: `. ./prova.sh`\n  - Motivo: texto, sem teste possível\n  - Passos: 3\n";
+const FIRST: &str = "- SUB-01: Recusa o vazio\n  - Descrição: Recusa.\n  - Teste: `. ./prova.sh tests/um.rs`\n  - Arquivos do teste: `tests/um.rs`\n  - Passos: 1\n";
+const SECOND: &str = "- SUB-02: Aceita o cheio\n  - Descrição: Aceita.\n  - Teste: `. ./prova.sh tests/dois.rs`\n  - Arquivos do teste: `tests/dois.rs`\n  - Passos: 2\n";
+const THIRD: &str = "- SUB-03: Texto da ajuda\n  - Descrição: Explica.\n  - Prova: `. ./prova.sh`\n  - Motivo: texto, sem teste possível\n  - Passos: 3\n";
 const FAILS: &str = "echo 'tests/um.rs:3: falhou'; exit 101";
 const FAILS_SECOND: &str = "echo 'tests/dois.rs:3: falhou'; exit 101";
 const PASSES: &str = "echo passou";
@@ -116,17 +116,17 @@ fn ct04_show_lists_the_three_states() {
     for line in [
         "### Subtarefas: SPEC-001/TASK-01",
         "| ID | Título | Estado | Antes | Depois | Observação |",
-        "| SUB-01 | Recusa o vazio | feita | falhou (101) | passou (0) | - |",
-        "| SUB-02 | Aceita o cheio | código a escrever | falhou (101) | - | - |",
-        "| SUB-03 | Texto da ajuda | a fazer | - | - | - |",
+        "| SUB-01 | Recusa o vazio | concluída | falhou (101) | passou (0) | - |",
+        "| SUB-02 | Aceita o cheio | em execução | falhou (101) | - | - |",
+        "| SUB-03 | Texto da ajuda | pendente | - | - | - |",
         "Subtarefas: 1 de 3 prontas",
         &format!("Próximo: escrever o código mínimo e rodar {GREEN}"),
     ] {
         assert_line(&text, line);
     }
-    let first = json!({"id": "SUB-01", "titulo": "Recusa o vazio", "tipo": "teste", "estado": "done", "antes": 101, "depois": 0, "teste_mudou": false});
-    let second = json!({"id": "SUB-02", "titulo": "Aceita o cheio", "tipo": "teste", "estado": "red", "antes": 101, "depois": null, "teste_mudou": false});
-    let third = json!({"id": "SUB-03", "titulo": "Texto da ajuda", "tipo": "prova", "estado": "pending", "antes": null, "depois": null, "teste_mudou": false});
+    let first = json!({"id": "SUB-01", "titulo": "Recusa o vazio", "descricao": "Recusa.", "tipo": "teste", "estado": "done", "etapa": null, "antes": 101, "depois": 0, "teste_mudou": false});
+    let second = json!({"id": "SUB-02", "titulo": "Aceita o cheio", "descricao": "Aceita.", "tipo": "teste", "estado": "in_progress", "etapa": "codigo", "antes": 101, "depois": null, "teste_mudou": false});
+    let third = json!({"id": "SUB-03", "titulo": "Texto da ajuda", "descricao": "Explica.", "tipo": "prova", "estado": "pending", "etapa": null, "antes": null, "depois": null, "teste_mudou": false});
     let expected = |items: Vec<&Value>| {
         json!({
             "tarefa": "SPEC-001/TASK-01", "prontas": 1, "total": 3, "atual": "SUB-02",
@@ -358,7 +358,7 @@ fn ct13_changed_test_is_accepted_and_shown() {
     let text = show(&project, &[], 0);
     assert_line(
         &text,
-        &format!("| SUB-01 | Recusa o vazio | feita | falhou (101) | passou (0) | {NOTE} |"),
+        &format!("| SUB-01 | Recusa o vazio | concluída | falhou (101) | passou (0) | {NOTE} |"),
     );
     assert_eq!(text.matches(NOTE).count(), 1, "{text}");
 }
@@ -388,10 +388,10 @@ fn ct14_check_proof_may_already_pass() {
     let text = show(&project, &[], 0);
     assert_line(
         &text,
-        "| SUB-01 | Texto da ajuda | feita | passou (0) | passou (0) | já passava antes |",
+        "| SUB-01 | Texto da ajuda | concluída | passou (0) | passou (0) | já passava antes |",
     );
     assert_line(
         &text,
-        "| SUB-02 | Texto da ajuda | feita | falhou (1) | passou (0) | - |",
+        "| SUB-02 | Texto da ajuda | concluída | falhou (1) | passou (0) | - |",
     );
 }

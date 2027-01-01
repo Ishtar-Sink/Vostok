@@ -4,6 +4,7 @@ use anyhow::Result;
 use serde_json::{json, Value};
 
 use super::definition::Proof;
+use super::status::{self, TaskStage};
 use super::store::{done_count, next, Progress, Status};
 use crate::commands::cycle::outcome::{Exit, Outcome, StopKind};
 use crate::commands::loops::subtask::Repeated;
@@ -44,24 +45,18 @@ impl Ids {
     }
 }
 
-fn status_label(status: Status) -> &'static str {
-    match status {
-        Status::Pending => "a fazer",
-        Status::Red => "código a escrever",
-        Status::Done => "feita",
-    }
-}
-
-/// `SUB-03 (código a escrever)`: a próxima e o que falta nela.
-fn next_label(items: &[Progress]) -> Option<String> {
-    let item = next(items)?;
-    let label = status_label(item.record.status);
-    Some(format!("{} ({label})", item.subtask.id))
+/// `SUB-03 (em execução)`: a próxima e o status dela.
+fn next_label(items: &[Progress], task: TaskStage) -> Option<String> {
+    let index = items
+        .iter()
+        .position(|item| item.record.status != Status::Done)?;
+    let label = status::of(items, index, task).label();
+    Some(format!("{} ({label})", items[index].subtask.id))
 }
 
 /// O que falta para a tarefa seguir; `None` sem subtarefas ou com todas feitas.
-pub(super) fn open_detail(items: &[Progress]) -> Option<String> {
-    let label = next_label(items)?;
+pub(super) fn open_detail(items: &[Progress], task: TaskStage) -> Option<String> {
+    let label = next_label(items, task)?;
     let (done, total) = (done_count(items), items.len());
     Some(format!("{done} de {total} prontas, falta {label}"))
 }
@@ -75,21 +70,21 @@ pub(super) fn next_command(items: &[Progress], ids: &Ids) -> Option<String> {
 }
 
 /// Resumo da tarefa no início da sessão; `None` sem subtarefas.
-pub(crate) fn session_text(items: &[Progress], task: &str) -> Option<String> {
+pub(crate) fn session_text(items: &[Progress], id: &str, task: TaskStage) -> Option<String> {
     if items.is_empty() {
         return None;
     }
-    let count = format!("{task} {} de {}", done_count(items), items.len());
-    Some(match next_label(items) {
+    let count = format!("{id} {} de {}", done_count(items), items.len());
+    Some(match next_label(items, task) {
         Some(label) => format!("{count}, próxima {label}"),
         None => format!("{count} prontas"),
     })
 }
 
 /// Bloco do briefing; `None` sem subtarefas.
-pub(crate) fn brief_block(items: &[Progress], ids: &Ids) -> Option<String> {
+pub(crate) fn brief_block(items: &[Progress], ids: &Ids, task: TaskStage) -> Option<String> {
     (!items.is_empty()).then(|| {
-        let rows = table(items.iter());
+        let rows = table(items, 0..items.len(), task);
         let count = count_line(items);
         let next = next_step(items, ids);
         format!("# Subtarefas\n\n{rows}\n{count}\nPróximo: {next}\n\n{BRIEF_ORDER}\n")
@@ -147,6 +142,7 @@ pub(super) struct Report<'a> {
     pub(super) only: Option<usize>,
     pub(super) stop: Option<(StopKind, &'a str)>,
     pub(super) next: String,
+    pub(super) task: TaskStage,
 }
 
 impl Report<'_> {
@@ -171,7 +167,10 @@ impl Report<'_> {
     }
 
     fn json(&self, code: u8) -> Value {
-        let items: Vec<Value> = self.listed().map(item_json).collect();
+        let items: Vec<Value> = self
+            .listed()
+            .map(|index| item_json(self.items, index, self.task))
+            .collect();
         json!({
             "tarefa": self.ids.shown,
             "prontas": done_count(self.items),
@@ -186,19 +185,19 @@ impl Report<'_> {
 
     pub(super) fn print_table(&self) {
         println!("### Subtarefas: {}\n", self.ids.shown);
-        println!("{}\n{}", table(self.listed()), count_line(self.items));
+        let rows = table(self.items, self.listed(), self.task);
+        println!("{rows}\n{}", count_line(self.items));
     }
 
-    fn listed(&self) -> impl Iterator<Item = &Progress> {
-        let wanted = |index: usize| self.only.is_none_or(|only| only == index);
-        let items = self.items.iter().enumerate();
-        items
-            .filter(move |(index, _)| wanted(*index))
-            .map(|(_, item)| item)
+    /// Posições, na lista inteira, das subtarefas mostradas.
+    fn listed(&self) -> impl Iterator<Item = usize> {
+        let only = self.only;
+        (0..self.items.len()).filter(move |index| only.is_none_or(|only| only == *index))
     }
 }
 
-fn item_json(item: &Progress) -> Value {
+fn item_json(items: &[Progress], index: usize, task: TaskStage) -> Value {
+    let item = &items[index];
     let kind = match item.subtask.proof {
         Proof::Test { .. } => "teste",
         Proof::Check { .. } => "prova",
@@ -206,8 +205,10 @@ fn item_json(item: &Progress) -> Value {
     json!({
         "id": item.subtask.id,
         "titulo": item.subtask.title,
+        "descricao": item.subtask.description,
         "tipo": kind,
-        "estado": item.record.status.as_str(),
+        "estado": status::of(items, index, task).as_str(),
+        "etapa": status::step(items, index, task),
         "antes": item.record.before_exit,
         "depois": item.record.after_exit,
         "teste_mudou": item.record.test_changed,
@@ -215,14 +216,17 @@ fn item_json(item: &Progress) -> Value {
 }
 
 /// Cabeçalho e uma linha por subtarefa.
-fn table<'a>(items: impl Iterator<Item = &'a Progress>) -> String {
-    let rows: String = items.map(|item| format!("{}\n", row(item))).collect();
+fn table(items: &[Progress], indices: impl Iterator<Item = usize>, task: TaskStage) -> String {
+    let rows: String = indices
+        .map(|index| format!("{}\n", row(items, index, task)))
+        .collect();
     format!("{HEADER}\n{rows}")
 }
 
-fn row(item: &Progress) -> String {
+fn row(items: &[Progress], index: usize, task: TaskStage) -> String {
+    let item = &items[index];
     let record = &item.record;
-    let status = status_label(record.status);
+    let status = status::of(items, index, task).label();
     let result = |code: Option<i32>| match code {
         None => "-".to_string(),
         Some(0) => "passou (0)".to_string(),

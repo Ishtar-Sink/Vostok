@@ -1,6 +1,7 @@
 import { onLinkClick } from '../../shared/router';
 import { showArchivedBadge } from '../../shared/status';
 import { workHref, type WorkParams } from '../../shared/work-address';
+import { LevelChip } from '../../shared/work-item/level-chip';
 import { ProgressRing } from '../../shared/work-item/progress-ring';
 import { SubtaskProgress } from '../task/subtasks/subtask-progress';
 import { Badge } from '../../ui/badge/badge';
@@ -37,20 +38,31 @@ const SPEC_COLUMNS: [string, string][] = [
   ['cancelled', 'Canceladas'],
 ];
 
+const STORY_COLUMNS: [string, string][] = [
+  ['ready', 'Prontas para o aceite'],
+  ['rejected', 'Em correção'],
+  ['in_progress', 'Em execução'],
+  ['held', 'À espera de aceite'],
+  ['planned', 'A fazer'],
+  ['accepted', 'Aceitas'],
+  ['cancelled', 'Canceladas'],
+];
+
 interface BoardColumnData {
   status: string;
   label: string;
   rows: WorkRow[];
 }
 
-const taskId = (row: WorkRow) => [row.parent, row.id].filter(Boolean).join(' · ');
+/** O ID do item com os dos níveis acima dele. */
+const fullId = (row: WorkRow) => [row.parent, row.story, row.id].filter(Boolean).join(' · ');
 
-/** Linha de cima do cartão: spec, tarefa, onda e progresso das subtarefas na tarefa; ID e anel com "n/m" na spec. */
+/** Linha de cima do cartão: spec, história, tarefa, onda e progresso das subtarefas na tarefa; ID e anel com "n/m" na spec e na história, que leva a marca do nível. */
 function CardTop({ row }: { row: WorkRow }) {
   if (row.level === 'task') {
     return (
       <>
-        <WorkId>{taskId(row)}</WorkId>
+        <WorkId>{fullId(row)}</WorkId>
         {row.wave ? <span className={styles.wave}>{`onda ${row.wave}`}</span> : null}
         {row.subtasks ? <SubtaskProgress count={row.subtasks} blocked={row.status === 'blocked'} size={18} /> : null}
       </>
@@ -58,7 +70,8 @@ function CardTop({ row }: { row: WorkRow }) {
   }
   return (
     <>
-      <WorkId>{row.id}</WorkId>
+      {row.level === 'story' ? <LevelChip level="story" /> : null}
+      <WorkId>{row.level === 'story' ? fullId(row) : row.id}</WorkId>
       {row.total > 0 ? (
         <span className={styles.progress}>
           <ProgressRing done={row.done} total={row.total} size={18} />
@@ -119,10 +132,14 @@ function BoardColumn({ column, params }: { column: BoardColumnData; params: Work
   );
 }
 
+function columnsOf(level: WorkParams['level'], rows: WorkRow[]): [string, string][] {
+  if (level === 'specs') return SPEC_COLUMNS;
+  if (level === 'historias') return STORY_COLUMNS;
+  return rows.some((row) => row.status === PROMOTED_COLUMN[0]) ? [...TASK_COLUMNS, PROMOTED_COLUMN] : TASK_COLUMNS;
+}
+
 export function WorkBoard({ work, params }: { work: Work; params: WorkParams }) {
-  const taskColumns = work.list.some((row) => row.status === PROMOTED_COLUMN[0]) ? [...TASK_COLUMNS, PROMOTED_COLUMN] : TASK_COLUMNS;
-  const order = params.level === 'tarefas' ? taskColumns : SPEC_COLUMNS;
-  const columns = order.map(([status, label]) => ({ status, label, rows: work.list.filter((row) => row.status === status) }));
+  const columns = columnsOf(params.level, work.list).map(([status, label]) => ({ status, label, rows: work.list.filter((row) => row.status === status) }));
   const shown = columns.filter((column) => column.rows.length > 0);
   const empty = columns.filter((column) => column.rows.length === 0).map((column) => column.label);
   return (

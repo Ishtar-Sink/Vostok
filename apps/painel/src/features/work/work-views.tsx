@@ -9,7 +9,15 @@ import styles from './work-views.module.css';
 import { isHeading, MAX_ROWS, progressText, sortRows, type SortKey, type SortState, type Work, type WorkRow } from './work-rows';
 import { isWaveDone } from './work-waves';
 
-const startsOpen = (row: WorkRow, expandSpecs: boolean) => row.level === 'project' || (row.level === 'wave' && !isWaveDone(row.done, row.total)) || (row.level === 'spec' && expandSpecs);
+interface ExpandedLevels {
+  expandSpecs: boolean;
+  expandStories?: boolean;
+}
+
+function startsOpen(row: WorkRow, { expandSpecs, expandStories = false }: ExpandedLevels): boolean {
+  if (row.level === 'wave') return !isWaveDone(row.done, row.total);
+  return row.level === 'project' || (row.level === 'spec' && expandSpecs) || (row.level === 'story' && expandStories);
+}
 
 export const STATUS_COLUMN: Column<WorkRow> = {
   id: 'status',
@@ -18,7 +26,7 @@ export const STATUS_COLUMN: Column<WorkRow> = {
   cell: (row) => (isHeading(row) ? null : <StatusBadge status={row.status} label={row.statusLabel} tone={row.tone} archived={row.archived} />),
 };
 
-/** Progresso: o anel e, em projeto e spec, o texto ao lado ("0 de 7 tarefas"); sem tarefas, só o texto; no grupo, "N specs"; na tarefa, só o anel ou, com subtarefas, "3 de 5"; na onda, como no projeto. */
+/** Progresso: o anel e, em projeto, spec e história, o texto ao lado ("0 de 7 tarefas"); sem tarefas, só o texto; no grupo, "N specs"; na tarefa, só o anel ou, com subtarefas, "3 de 5"; na onda, como no projeto. */
 function ProgressCell({ row }: { row: WorkRow }) {
   const blocked = row.status === 'blocked';
   if (row.subtasks) return <SubtaskProgress count={row.subtasks} blocked={blocked} />;
@@ -58,9 +66,9 @@ function LimitNote({ shown, total }: { shown: number; total: number }) {
   return total > shown ? <p className={styles.limit}>{`Mostrando ${String(shown)} de ${String(total)} linhas. Use a busca ou um filtro para ver o resto.`}</p> : null;
 }
 
-export function WorkTree({ work, expandSpecs }: { work: Work; expandSpecs: boolean }) {
+export function WorkTree({ work, ...expanded }: { work: Work } & ExpandedLevels) {
   const [flipped, setFlipped] = useState<Set<string>>(new Set());
-  const isOpen = (row: WorkRow) => flipped.has(row.key) !== startsOpen(row, expandSpecs);
+  const isOpen = (row: WorkRow) => flipped.has(row.key) !== startsOpen(row, expanded);
   const toggle = (key: string) => {
     setFlipped((current) => {
       const next = new Set(current);

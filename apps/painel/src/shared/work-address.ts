@@ -1,5 +1,5 @@
 export const WORK_VIEWS = ['arvore', 'lista', 'quadro'] as const;
-export const WORK_LEVELS = ['specs', 'tarefas'] as const;
+export const WORK_LEVELS = ['specs', 'historias', 'tarefas'] as const;
 export const WORK_STATES = ['andamento', 'rascunhos', 'arquivadas', 'todas'] as const;
 
 export type WorkView = (typeof WORK_VIEWS)[number];

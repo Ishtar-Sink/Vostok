@@ -1,12 +1,14 @@
 import { formatDate, type ArchivedSpec, type OpenSpec, type Overview, type ProjectSummary, type SpecMeta, type SubtaskCount, type TaskSummary } from '../../shared/api';
 import { pendencyTone, specPendency, taskAction, taskPendency, type ActionTone, type Pendency, type TaskAction } from '../../shared/attention';
+import type { StorySummary } from '../../shared/story-api';
 import type { WorkParams, WorkState } from '../../shared/work-address';
 import { countedTasks, statusLabel, statusTone } from '../../shared/status';
 import type { BadgeTone } from '../../ui/badge/badge';
 import { byStatusText, projectBadge, projectPhase, specsDone, type ProjectPhase } from '../projects/project-status';
+import { looseTasks, shownStories, storyRow } from './work-stories';
 import { groupByWave, waveNumber, type WaveGroup } from './work-waves';
 
-export type WorkLevel = 'project' | 'wave' | 'spec' | 'task';
+export type WorkLevel = 'project' | 'wave' | 'spec' | 'story' | 'task';
 
 export const NO_PROJECT_KEY = 'sem-projeto';
 export const QUICK_KEY = 'tarefas-avulsas';
@@ -36,6 +38,8 @@ export interface WorkRow {
   pendencyTone?: ActionTone;
   /** A ação da tarefa (texto e cor da aba Tarefas e do Quadro); só a linha de tarefa a tem. */
   action?: TaskAction;
+  /** ID da história da tarefa; só a linha de tarefa o tem. */
+  story?: string;
   /** Progresso das subtarefas; ausente na tarefa sem elas. */
   subtasks?: SubtaskCount;
   /** A linha "Specs sem projeto" da Árvore, com `total` igual ao número de specs; sem status, pendência nem Abrir. */
@@ -59,7 +63,7 @@ const TYPE_LABELS: Record<string, string> = { feature: 'Recurso', improvement: '
 
 const countText = (count: number, one: string, many: string) => `${String(count)} ${count === 1 ? one : many}`;
 
-/** O que a coluna Progresso escreve ao lado do anel: "8 de 16 specs" ou "sem specs" no projeto, "N de M specs" na onda, "0 de 7 tarefas" ou "sem tarefas" na spec, "N specs" ou "N tarefas" no grupo e nada na tarefa, em que o total é ela mesma. */
+/** O que a coluna Progresso escreve ao lado do anel: "8 de 16 specs" ou "sem specs" no projeto, "N de M specs" na onda, "0 de 7 tarefas" ou "sem tarefas" na spec e na história, "N specs" ou "N tarefas" no grupo e nada na tarefa, em que o total é ela mesma. */
 export function progressText(row: WorkRow): string {
   if (row.group) return row.key === QUICK_KEY ? countText(row.total, 'tarefa', 'tarefas') : countText(row.total, 'spec', 'specs');
   if (row.level === 'task') return '';
@@ -92,6 +96,7 @@ interface SpecEntry {
   open?: OpenSpec;
   meta: SpecMeta;
   tasks: TaskSummary[];
+  stories: StorySummary[];
   done: number;
   total: number;
 }
@@ -109,6 +114,7 @@ const openEntry = (spec: OpenSpec): SpecEntry => {
     open: spec,
     meta: spec.meta,
     tasks: spec.tasks,
+    stories: spec.stories ?? [],
     done: counted.filter((task) => task.status === 'done').length,
     total: counted.length,
   };
@@ -118,6 +124,7 @@ const closedEntry = (spec: ArchivedSpec): SpecEntry => ({
   kind: 'archived',
   meta: spec.meta,
   tasks: spec.tasks ?? [],
+  stories: spec.stories ?? [],
   done: spec.tasks_done ?? spec.tasks_total,
   total: spec.tasks_total,
 });
@@ -185,6 +192,7 @@ export function taskRow(spec: string, task: TaskSummary, depth: number, archived
     archived,
     pendency: taskPendency(task)?.text ?? '',
     action: taskAction(task),
+    story: task.story,
     subtasks: task.subtasks,
     wave: task.wave,
     persona: task.persona,
@@ -196,18 +204,42 @@ export const waitsForUser = (pendency: Pendency | null) => pendency !== null && 
 export const plain = (text: string) => text.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
 export const hits = (query: string, id: string, title: string) => plain(`${id} ${title}`).includes(query);
 
+/** As tarefas que a busca acha: pelo ID, pelo título ou pela história delas. */
+function searchedTasks(entry: SpecEntry, query: string, storyHit: (story: StorySummary) => boolean): TaskSummary[] {
+  const found = new Set(entry.stories.filter(storyHit).map((story) => story.id));
+  return entry.tasks.filter((task) => found.has(task.story ?? '') || hits(query, task.id, task.title));
+}
+
 function selectSpecs(entries: SpecEntry[], params: WorkParams, phases: Phases): SpecEntry[] {
   const query = plain(params.search.trim());
   return entries.flatMap((entry) => {
     if (query === '' && !inState(params.state, entry, phases)) return [];
     const specHit = query === '' || hits(query, entry.meta.id, entry.meta.title);
-    let tasks = specHit ? entry.tasks : entry.tasks.filter((task) => hits(query, task.id, task.title));
+    const storyHit = (story: StorySummary) => hits(query, story.id, story.title);
+    let tasks = specHit ? entry.tasks : searchedTasks(entry, query, storyHit);
     if (!specHit && tasks.length === 0) return [];
     if (params.pending) {
       tasks = tasks.filter((task) => waitsForUser(taskPendency(task)));
       if (tasks.length === 0 && !(entry.open && waitsForUser(specPendency(entry.open)))) return [];
     }
-    return [{ ...entry, tasks }];
+    return [{ ...entry, tasks, stories: shownStories(entry.stories, tasks, !specHit || params.pending) }];
+  });
+}
+
+/** Filhas da spec na Árvore: as histórias, na ordem do mapa, e depois as tarefas sem história. */
+function specChildren({ meta, tasks, stories, kind }: SpecEntry, depth: number): WorkRow[] {
+  const archived = kind === 'archived';
+  return [...stories.map((story) => storyRow(meta.id, story, depth, archived)), ...looseTasks(tasks, stories).map((task) => taskRow(meta.id, task, depth, archived))];
+}
+
+/** Linhas da spec na Lista e no Quadro; a tarefa diz a história dela, que ali não está logo acima. */
+function listRows(entry: SpecEntry, level: WorkParams['level']): WorkRow[] {
+  const archived = entry.kind === 'archived';
+  if (level === 'specs') return [specRow(entry, 0)];
+  if (level === 'historias') return entry.stories.map((story) => storyRow(entry.meta.id, story, 0, archived));
+  return entry.tasks.map((task) => {
+    const row = taskRow(entry.meta.id, task, 0, archived);
+    return task.story ? { ...row, detail: [task.story, ...row.detail] } : row;
   });
 }
 
@@ -303,15 +335,13 @@ export function buildWork(projects: ProjectSummary[] | undefined, overview: Part
     const [projectId = '', slug = ''] = key.split('/');
     const group = projectIds.has(projectId) ? wavesOf(projectId).find((item) => item.slug === slug) : undefined;
     if (group) return group.items.map((entry) => specRow(entry, 2));
-    const spec = selected.find((entry) => entry.meta.id === key);
-    const depth = spec?.meta.parent && isWaved(spec.meta.parent) ? 3 : 2;
-    return spec ? spec.tasks.map((task) => taskRow(key, task, depth, spec.kind === 'archived')) : [];
+    const spec = selected.find((entry) => entry.meta.id === projectId);
+    if (!spec) return [];
+    const depth = spec.meta.parent && isWaved(spec.meta.parent) ? 3 : 2;
+    return slug === '' ? specChildren(spec, depth) : spec.tasks.filter((task) => task.story === slug).map((task) => taskRow(projectId, task, depth + 1, spec.kind === 'archived'));
   };
 
-  const list =
-    params.level === 'specs'
-      ? selected.map((entry) => specRow(entry, 0))
-      : selected.flatMap((entry) => entry.tasks.map((task) => taskRow(entry.meta.id, task, 0, entry.kind === 'archived')));
+  const list = selected.flatMap((entry) => listRows(entry, params.level));
   const tasks = selected.reduce((sum, entry) => sum + entry.tasks.length, 0);
   return { roots, childrenOf, list, specs: selected.length, tasks };
 }

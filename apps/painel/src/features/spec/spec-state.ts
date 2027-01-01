@@ -55,9 +55,12 @@ function waitOf(data: SpecDetail): ItemState['wait'] {
   return { label: `Conferir ${reviews} evidência${reviews === 1 ? '' : 's'}`, href };
 }
 
-/** O aviso acima da faixa: o plano ficou para trás da spec. */
-export function specNotices(data: Pick<SpecDetail, 'plan' | 'plan_outdated'>): ItemNotice[] {
-  return data.plan && data.plan_outdated ? [{ tone: 'warning', title: 'Plano desatualizado', text: 'A spec mudou depois do plano.' }] : [];
+/** Os avisos acima da faixa: o plano ficou para trás da spec e as histórias não puderam ser lidas. */
+export function specNotices(data: Pick<SpecDetail, 'plan' | 'plan_outdated' | 'stories_error'>): ItemNotice[] {
+  const notices: ItemNotice[] = [];
+  if (data.plan && data.plan_outdated) notices.push({ tone: 'warning', title: 'Plano desatualizado', text: 'A spec mudou depois do plano.' });
+  if (data.stories_error) notices.push({ tone: 'warning', title: 'Histórias não puderam ser lidas', text: data.stories_error });
+  return notices;
 }
 
 /** A faixa "O essencial" da spec, derivada do que a API já entrega. */

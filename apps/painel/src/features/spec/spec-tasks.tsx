@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import type { TaskSummary } from '../../shared/api';
+import type { StorySummary } from '../../shared/story-api';
 import card from '../../shared/item-page/item-page.module.css';
 import { DataTable, type Column, type RowGroups } from '../../ui/data-table/data-table';
 import { onLinkClick } from '../../shared/router';
@@ -8,7 +9,9 @@ import { ActionText, ItemCell, WorkTable } from '../work/work-frame';
 import { SubtaskProgress } from '../task/subtasks/subtask-progress';
 import { taskRow, type WorkRow } from '../work/work-rows';
 import { ACTION_COLUMN, STATUS_COLUMN } from '../work/work-views';
-import { closedText, NO_WAVE_KEY, taskWaves } from './spec-waves';
+import { storyGroups, type TaskGroup } from './spec-story-groups';
+import { StoryGroupHeader } from './spec-story-header';
+import { closedText, taskWaves } from './spec-waves';
 import { Button } from '../../ui/button/button';
 import styles from './spec-tasks.module.css';
 
@@ -55,16 +58,33 @@ const GO_COLUMN: Column<WorkRow> = {
 
 const COLUMNS: Column<WorkRow>[] = [{ id: 'item', header: 'Tarefa', primary: true, cell: (row) => <ItemCell row={row} /> }, { ...STATUS_COLUMN, width: '216px' }, WAVE_COLUMN, ACTION, GO_COLUMN];
 
-/** Aba Tarefas: uma tabela só, em que cada onda é uma linha de cabeçalho que recolhe e expande as tarefas dela. */
-export function SpecTasks({ spec, tasks, archived = false }: { spec: string; tasks: TaskSummary[]; archived?: boolean }) {
+/** O cabeçalho do grupo, que recolhe e expande as tarefas dele. */
+function GroupToggle({ group, open, onToggle }: { group: TaskGroup; open: boolean; onToggle: () => void }) {
+  const className = group.story ? `${styles.waveToggle} ${styles.storyToggle}` : styles.waveToggle;
+  return (
+    <Button variant="ghost" className={className} aria-expanded={open} aria-label={`${group.label} · ${closedText(group)}`} onClick={onToggle}>
+      {open ? <ChevronDownIcon /> : <ChevronRightIcon />}
+      {group.story ? <StoryGroupHeader story={group.story} /> : <span>{group.label}</span>}
+      <span className={styles.waveCount}>{closedText(group)}</span>
+    </Button>
+  );
+}
+
+interface SpecTasksProps {
+  spec: string;
+  tasks: TaskSummary[];
+  archived?: boolean;
+  stories?: StorySummary[];
+}
+
+/** Aba Tarefas: uma tabela só, em que cada história, ou cada onda na spec sem histórias, é uma linha de cabeçalho que recolhe e expande as tarefas dela. */
+export function SpecTasks({ spec, tasks, archived = false, stories = [] }: SpecTasksProps) {
   const [flipped, setFlipped] = useState<Set<string>>(new Set());
   if (tasks.length === 0) return <p className={card.muted}>{NO_TASKS}</p>;
-  const waves = taskWaves(tasks);
-  const byKey = new Map(waves.map((wave) => [wave.key, wave]));
-  const isOpen = (key: string) => {
-    const wave = byKey.get(key);
-    return wave === undefined ? true : flipped.has(key) === wave.startsCollapsed;
-  };
+  const groups: TaskGroup[] = stories.length > 0 ? storyGroups(tasks, stories) : taskWaves(tasks);
+  const byKey = new Map(groups.map((group) => [group.key, group]));
+  const groupOf = new Map(groups.flatMap((group) => group.tasks.map((task) => [task.id, group.key])));
+  const isOpen = (key: string) => flipped.has(key) === (byKey.get(key)?.startsCollapsed ?? false);
   const toggle = (key: string) => {
     setFlipped((current) => {
       const next = new Set(current);
@@ -72,26 +92,19 @@ export function SpecTasks({ spec, tasks, archived = false }: { spec: string; tas
       return next;
     });
   };
-  const groups: RowGroups<WorkRow> = {
-    of: (row) => row.wave || NO_WAVE_KEY,
+  const rowGroups: RowGroups<WorkRow> = {
+    of: (row) => groupOf.get(row.id) ?? '',
     isOpen,
     header: (key) => {
-      const wave = byKey.get(key);
-      if (wave === undefined) return null;
-      return (
-        <Button variant="ghost" className={styles.waveToggle} aria-expanded={isOpen(key)} aria-label={`${wave.label} · ${closedText(wave)}`} onClick={() => toggle(key)}>
-          {isOpen(key) ? <ChevronDownIcon /> : <ChevronRightIcon />}
-          <span>{wave.label}</span>
-          <span className={styles.waveCount}>{closedText(wave)}</span>
-        </Button>
-      );
+      const group = byKey.get(key);
+      return group ? <GroupToggle group={group} open={isOpen(key)} onToggle={() => toggle(key)} /> : null;
     },
   };
-  const rows = waves.flatMap((wave) => wave.tasks.map((task) => ({ ...taskRow(spec, task, 0, archived), detail: task.persona ? [task.persona] : [] })));
+  const rows = groups.flatMap((group) => group.tasks.map((task) => ({ ...taskRow(spec, task, 0, archived), detail: task.persona ? [task.persona] : [] })));
   return (
     <div className={styles.tasksTab}>
       <WorkTable tight>
-        <DataTable caption="Tarefas da spec" rows={rows} rowKey={(row) => row.key} rowHref={(row) => row.href} columns={COLUMNS} groups={groups} />
+        <DataTable caption="Tarefas da spec" rows={rows} rowKey={(row) => row.key} rowHref={(row) => row.href} columns={COLUMNS} groups={rowGroups} />
       </WorkTable>
     </div>
   );

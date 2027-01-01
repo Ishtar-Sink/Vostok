@@ -17,11 +17,6 @@ export const LEVELS: Record<LevelId, { label: string; Icon: typeof FolderIcon }>
   task: { label: 'Tarefa', Icon: SquareCheckIcon },
 };
 
-/** Nível de uma tarefa pelo tipo dela: história ou tarefa. */
-export function taskLevel(type: string): LevelId {
-  return type === 'historia' ? 'story' : 'task';
-}
-
 /** Ícone e palavra do nível, sem moldura: árvore e trilha. */
 export function LevelTag({ level }: { level: LevelId }) {
   const { label, Icon } = LEVELS[level];

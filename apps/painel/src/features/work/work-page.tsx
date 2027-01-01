@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useResource, type ProjectList } from '../../shared/api';
 import type { OverviewWithQuick } from '../../shared/api-quick';
+import { ItemNotices } from '../../shared/item-page/item-notices';
 import { navigate, writeSearchParam } from '../../shared/router';
 import { workHref, type WorkParams } from '../../shared/work-address';
 import { Button } from '../../ui/button/button';
@@ -13,6 +14,7 @@ import styles from './work-frame.module.css';
 import { buildWork, stateCounts } from './work-rows';
 import { WorkBoard } from './work-board';
 import { QUICK_TITLE, withQuick } from './work-quick';
+import { hasStories, storyNotices } from './work-stories';
 import { WorkList, WorkTree } from './work-views';
 
 const plural = (count: number, one: string, many: string) => `${String(count)} ${count === 1 ? one : many}`;
@@ -46,12 +48,13 @@ export function WorkPage({ params, version }: { params: WorkParams; version: num
   return (
     <>
       <PageHeader title="Trabalho" />
-      <WorkControls params={current} counts={stateCounts(overview.data, projects.data.projects)} onSearch={onSearch} />
+      <ItemNotices notices={storyNotices(overview.data)} />
+      <WorkControls params={current} counts={stateCounts(overview.data, projects.data.projects)} onSearch={onSearch} withStories={hasStories(overview.data)} />
       <p className={styles.summary}>{`${plural(work.specs, 'spec', 'specs')} · ${plural(work.tasks, 'tarefa', 'tarefas')}`}</p>
       {empty ? (
         <EmptyState title="Nenhum item com estes filtros" description="Troque os filtros ou limpe a busca." action={<Button variant="secondary" onClick={clear}>Limpar filtros</Button>} />
       ) : null}
-      {showsTree ? <WorkTree key={params.level} work={work} expandSpecs={params.level === 'tarefas'} /> : null}
+      {showsTree ? <WorkTree key={params.level} work={work} expandSpecs={params.level !== 'specs'} expandStories={params.level === 'tarefas'} /> : null}
       {work.list.length > 0 && params.view === 'lista' ? <WorkList work={work} /> : null}
       {work.list.length > 0 && params.view === 'quadro' ? <WorkBoard work={work} params={current} /> : null}
       {quick.length > 0 && params.view !== 'arvore' ? (

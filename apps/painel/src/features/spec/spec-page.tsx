@@ -1,12 +1,13 @@
 import { useEffect, useMemo, useState } from 'react';
 import { buildReferences, type ReferenceIndex } from '../../shared/references';
 import { useReferencePopover } from '../../shared/ref-popover';
-import { useResource, type PlanDetail, type SpecDetail } from '../../shared/api';
+import { useResource, type SpecDetail } from '../../shared/api';
 import { Markdown } from '../../shared/markdown';
 import { reviewsOf } from '../../shared/attention';
 import { LoopsPanel } from '../../shared/loops-panel';
 import { AutonomyPanel } from './autonomy-panel';
 import { CancelSection } from './cancel-section';
+import { SpecPlan } from './spec-plan';
 import { SpecChildren, SpecDetails, SpecReviews } from './spec-sections';
 import { specNotices, specState } from './spec-state';
 import { ItemHeader } from '../../shared/item-page/item-header';
@@ -20,9 +21,7 @@ import { ItemCard, ItemCardSection } from '../../shared/item-page/item-card';
 import card from '../../shared/item-page/item-page.module.css';
 import { ErrorState } from '../../ui/error-state/error-state';
 import { LoadingState } from '../../ui/loading-state/loading-state';
-import { Card } from '../../ui/card/card';
 import page from '../../shared/page.module.css';
-import styles from './spec-page.module.css';
 
 type View = 'documento' | 'plano';
 
@@ -94,7 +93,7 @@ export function SpecPage({ id, view, version }: { id: string; view: View; versio
 type SpecDocumentProps = { spec: SpecDetail; itemTabs: ItemTabsState; references: ReferenceIndex; plan: boolean; outdated: boolean; startOnPlan: boolean; version: number; onCancelled: () => void };
 
 function SpecDocument({ spec, itemTabs, references, plan, outdated, startOnPlan, version, onCancelled }: SpecDocumentProps) {
-  const { meta, tasks, markdown } = spec;
+  const { meta, tasks, markdown, stories = [] } = spec;
   const tabs = useMemo(() => specTabs(markdown), [markdown]);
   const [active, setActive] = useState(() => tabFromHash(window.location.hash, tabs.map((tab) => tab.id)));
   const selected = tabs.some((tab) => tab.id === active) ? active : tabs[0]?.id;
@@ -172,9 +171,9 @@ function SpecDocument({ spec, itemTabs, references, plan, outdated, startOnPlan,
         facts={{ hasTasks: tasks.length > 0 }}
         label="Abas da spec"
         tabs={[
-          { id: 'tarefas', label: 'Tarefas', count: countOf(tasks.length), panel: <SpecChildren meta={meta} tasks={tasks} archived={spec.archived} /> },
+          { id: 'tarefas', label: 'Tarefas', count: countOf(tasks.length), panel: <SpecChildren meta={meta} tasks={tasks} archived={spec.archived} stories={stories} /> },
           { id: 'documento', label: 'Documento', panel: document },
-          plan ? { id: 'plano', label: 'Plano', panel: <PlanView id={meta.id} version={version} references={references} outdated={outdated} status={meta.status} /> } : null,
+          plan || stories.length > 0 ? { id: 'plano', label: 'Plano', panel: <SpecPlan id={meta.id} version={version} references={references} outdated={outdated} status={meta.status} planOpen={plan} stories={stories} /> } : null,
           tasks.length > 0 ? { id: 'evidencias', label: 'Evidências', count: countOf(reviews), panel: <SpecReviews meta={meta} tasks={tasks} /> } : null,
           { id: 'conducao', label: 'Condução e aval', panel: aval },
           { id: 'dados', label: 'Dados', panel: data },
@@ -182,37 +181,5 @@ function SpecDocument({ spec, itemTabs, references, plan, outdated, startOnPlan,
       />
       {popover}
     </>
-  );
-}
-
-function PlanView({ id, version, references, outdated, status }: { id: string; version: number; references: ReferenceIndex; outdated: boolean; status: string }) {
-  const plan = useResource<PlanDetail>(`/api/planos/${encodeURIComponent(id)}`, version);
-  const { bind, popover } = useReferencePopover(references);
-  if (plan.kind === 'loading') return <LoadingState label="Carregando o plano" rows={6} />;
-  if (plan.kind === 'error') return <ErrorState title="Nenhum plano aberto" description="O plano só existe entre o planejamento e a aprovação." retryLabel="Tentar de novo" onRetry={plan.retry} />;
-  return (
-    <div className={page.docLayout}>
-      <Card as="article" className={page.docMain}>
-        <Markdown source={plan.data.markdown} references={references} bind={bind} />
-      </Card>
-      <aside className={page.docAside}>
-        {outdated ? (
-          <>
-            <p className={page.asideTitle}>Plano desatualizado</p>
-            <p className={styles.note}>
-              {status === 'approved'
-                ? 'A spec mudou depois deste plano, e ele não cobre a versão aprovada. Um plano novo precisa ser criado.'
-                : 'A spec mudou depois deste plano e espera uma nova aprovação. A spec precisa ser aprovada antes de o plano ser refeito.'}
-            </p>
-          </>
-        ) : (
-          <>
-            <p className={page.asideTitle}>Revisão</p>
-            <p className={styles.note}>Aprovar o plano cria e detalha as tarefas. O painel só mostra o plano; a aprovação acontece pelo chat.</p>
-          </>
-        )}
-      </aside>
-      {popover}
-    </div>
   );
 }

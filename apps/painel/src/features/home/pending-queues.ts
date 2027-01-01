@@ -2,7 +2,7 @@ import type { OpenSpec, TaskSummary } from '../../shared/api';
 import { blockedTests, blockedTestsText, reviewsOf } from '../../shared/attention';
 import type { ConferenceQueue } from '../../shared/review-queue-api';
 import { conferenceHref, taskLabel } from '../../shared/work-address';
-import { taskLevel, type LevelId } from '../../shared/work-item/level-chip';
+import type { LevelId } from '../../shared/work-item/level-chip';
 import { plural } from '../conference/conference-queue';
 import { questionHref } from '../questions/questions-order';
 import type { QuestionScope } from '../questions/questions-scopes';
@@ -54,7 +54,7 @@ function taskItem(spec: OpenSpec, task: TaskSummary, verb: Verb, action: string)
     key: `${spec.meta.id}/${task.id}:${action}`,
     verb,
     action,
-    level: taskLevel(task.type),
+    level: 'task',
     itemId: `${spec.meta.id} · ${task.id}`,
     title: task.title,
     href: verb === 'review' ? conferenceHref({ spec: spec.meta.id, task: task.id }) : `/tarefas/${spec.meta.id}/${task.id}`,

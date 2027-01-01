@@ -1,4 +1,5 @@
 import type { BadgeTone } from '../ui/badge/badge';
+import type { StoryState } from './story-api';
 
 const TONES: Record<string, BadgeTone> = {
   draft: 'neutral',
@@ -55,6 +56,17 @@ const LABELS: Record<string, string> = {
   chat: 'pelo chat',
   agente: 'pelo agente',
   usuário: 'pelo usuário',
+};
+
+/** Nome e cor de cada estado da história, que difere do status de mesmo nome na spec e na tarefa. */
+export const STORY_STATES: Record<StoryState, { label: string; tone: BadgeTone }> = {
+  cancelled: { label: 'cancelada', tone: 'danger' },
+  accepted: { label: 'aceita', tone: 'success' },
+  ready: { label: 'pronta para o aceite', tone: 'warning' },
+  rejected: { label: 'em correção', tone: 'danger' },
+  in_progress: { label: 'em execução', tone: 'info' },
+  held: { label: 'à espera de aceite', tone: 'neutral' },
+  planned: { label: 'a fazer', tone: 'neutral' },
 };
 
 const withoutSeparators = (value: string): string => value.replace(/[-_]+/g, ' ');

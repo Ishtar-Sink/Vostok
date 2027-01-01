@@ -9,7 +9,6 @@ import { ItemHeader } from '../../shared/item-page/item-header';
 import { ItemNotices } from '../../shared/item-page/item-notices';
 import { ItemStateBand } from '../../shared/item-page/item-state-band';
 import { PromotedLine, SpecLine } from '../../shared/item-page/spec-line';
-import { taskLevel } from '../../shared/work-item/level-chip';
 import { countOf, ItemTabs, useItemTabs } from '../../shared/item-page/item-tabs';
 import { TaskDetails, TaskFacts } from './task-sections';
 import { CardTabs } from '../../shared/item-page/card-tabs';
@@ -172,7 +171,7 @@ export function TaskPage({ spec, task, version }: { spec: string | null; task: s
   );
   return (
     <div className={page.stack}>
-      <ItemHeader level={taskLevel(state.type ?? '')} id={state.id} status={state.status} title={state.title} lead={state.description?.replace(/`/g, '')} archived={detail.data.archived}>
+      <ItemHeader level="task" id={state.id} status={state.status} title={state.title} lead={state.description?.replace(/`/g, '')} archived={detail.data.archived}>
         {spec === null ? <PromotedLine spec={state.promoted_to} /> : <SpecLine spec={spec} title={specReady?.meta.title} />}
       </ItemHeader>
       <ItemNotices notices={taskNotices(state)} />

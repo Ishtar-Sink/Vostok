@@ -1,5 +1,5 @@
 import { navigate, onLinkClick } from '../../shared/router';
-import { workHref, type WorkParams, type WorkState } from '../../shared/work-address';
+import { WORK_LEVELS, workHref, type WorkParams, type WorkState } from '../../shared/work-address';
 import { Button } from '../../ui/button/button';
 import { LayersIcon, ListIcon } from '../../ui/icons';
 import { SegmentedField } from '../../ui/segmented-field/segmented-field';
@@ -23,6 +23,7 @@ const STATES: ReadonlyArray<{ id: WorkState; label: string }> = [
 
 const LEVELS = [
   { value: 'specs', label: 'Specs' },
+  { value: 'historias', label: 'Histórias' },
   { value: 'tarefas', label: 'Tarefas' },
 ];
 
@@ -30,10 +31,12 @@ interface WorkControlsProps {
   params: WorkParams;
   counts: Record<WorkState, number>;
   onSearch: (text: string) => void;
+  /** Se alguma spec tem histórias; sem isso, o nível Histórias não é oferecido. */
+  withStories?: boolean;
 }
 
 /** Vista, nível e busca numa linha, estado e pendência na outra do Trabalho; cada um troca o endereço e guarda os outros filtros. */
-export function WorkControls({ params, counts, onSearch }: WorkControlsProps) {
+export function WorkControls({ params, counts, onSearch, withStories = false }: WorkControlsProps) {
   const go = (over: Partial<WorkParams>) => {
     navigate(workHref({ ...params, ...over }));
   };
@@ -53,10 +56,10 @@ export function WorkControls({ params, counts, onSearch }: WorkControlsProps) {
         </div>
         <SegmentedField
           label="Nível"
-          options={LEVELS}
+          options={LEVELS.filter(({ value }) => value !== 'historias' || withStories || params.level === 'historias')}
           value={params.level}
           onChange={(value) => {
-            go({ level: value === 'tarefas' ? 'tarefas' : 'specs' });
+            go({ level: WORK_LEVELS.find((level) => level === value) });
           }}
         />
         <div className={styles.find}>

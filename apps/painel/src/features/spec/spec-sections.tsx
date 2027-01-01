@@ -3,6 +3,7 @@ import { ChildRows } from '../../shared/item-page/child-rows';
 import { onLinkClick } from '../../shared/router';
 import { KanbanIcon } from '../../ui/icons';
 import { statusLabel } from '../../shared/status';
+import type { StorySummary } from '../../shared/story-api';
 import page from '../../shared/page.module.css';
 import { FactGrid, ItemCardSection } from '../../shared/item-page/item-card';
 import card from '../../shared/item-page/item-page.module.css';
@@ -11,10 +12,10 @@ import { SpecTasks } from './spec-tasks';
 
 export const TYPE_LABELS: Record<string, string> = { feature: 'Recurso', improvement: 'Melhoria', fix: 'Correção', study: 'Estudo', analysis: 'Análise' };
 
-export function SpecChildren({ meta, tasks, archived }: { meta: SpecMeta; tasks: TaskSummary[]; archived?: boolean }) {
+export function SpecChildren({ meta, tasks, archived, stories }: { meta: SpecMeta; tasks: TaskSummary[]; archived?: boolean; stories?: StorySummary[] }) {
   return (
     <>
-      <SpecTasks spec={meta.id} tasks={tasks} archived={archived} />
+      <SpecTasks spec={meta.id} tasks={tasks} archived={archived} stories={stories} />
       {tasks.length > 0 && (
         <div className={styles.childrenFoot}>
           <a href={`/tarefas?spec=${meta.id}`} onClick={onLinkClick} className={page.link}><KanbanIcon />Ver no quadro</a>

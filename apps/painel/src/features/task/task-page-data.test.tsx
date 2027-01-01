@@ -15,8 +15,8 @@ beforeAll(() => {
 });
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); history.replaceState(null, '', '/'); });
 
-async function renderTask() {
-  vi.stubGlobal('fetch', vi.fn((url: string) => Promise.resolve(url.endsWith('/mudancas') ? json({ base: null, frozen: false, reason: 'nao_iniciada', files: [] }) : url.startsWith('/api/tarefas') ? json(detail) : json(spec))));
+async function renderTask(state: object = {}) {
+  vi.stubGlobal('fetch', vi.fn((url: string) => Promise.resolve(url.endsWith('/mudancas') ? json({ base: null, frozen: false, reason: 'nao_iniciada', files: [] }) : url.startsWith('/api/tarefas') ? json({ ...detail, state: { ...detail.state, ...state } }) : json(spec))));
   render(<TaskPage spec="SPEC-001" task="TASK-02" version={0} />);
   await screen.findByRole('heading', { level: 1, name: 'Criar a tela' });
 }
@@ -27,6 +27,13 @@ describe('dados da página da tarefa', () => {
     await renderTask();
     expect(screen.getByRole('link', { name: 'SPEC-001' })).toBeTruthy();
     expect(screen.getByText('Descrição da tarefa')).toBeTruthy();
+  });
+
+  it('a tarefa do tipo historia mostra a marca Tarefa', async () => {
+    await renderTask({ type: 'historia' });
+    const header = screen.getByRole('heading', { level: 1 }).closest('header') as HTMLElement;
+    expect(within(header).getByText('Tarefa')).toBeTruthy();
+    expect(within(header).queryByText('História')).toBeNull();
   });
 
   it('o aviso Em espera aparece acima da faixa', async () => {

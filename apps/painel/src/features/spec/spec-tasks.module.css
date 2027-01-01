@@ -2,7 +2,12 @@ button.waveToggle { box-sizing: border-box; display: flex; align-items: center; 
 button.waveToggle:hover:not(:disabled) { background: var(--surface-hover); }
 button.waveToggle:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 button.waveToggle:focus-visible { box-shadow: var(--focus-ring); border-radius: 4px; }
-.waveToggle svg { width: 16px; height: 16px; flex: none; }
+button.storyToggle { flex-wrap: wrap; color: var(--text); font-size: var(--font-size-sm); letter-spacing: 0; text-transform: none; white-space: normal; }
+.storyHead { display: flex; flex: 1 1 0; flex-wrap: wrap; align-items: center; gap: var(--s2); min-width: 0; }
+.storyId { color: var(--text-muted); font-family: var(--font-mono); font-size: var(--font-size-xs); white-space: nowrap; }
+.storyTitle { min-width: 0; overflow-wrap: anywhere; }
+.storyToggle .waveCount { color: var(--text-muted); font-size: var(--font-size-xs); }
+.waveToggle > svg { width: 16px; height: 16px; flex: none; }
 .waveCount { margin-left: auto; font-weight: 500; letter-spacing: 0; text-transform: none; }
 .waveText { color: var(--text-muted); font-size: var(--font-size-sm); }
 .waveProgress { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s1); }

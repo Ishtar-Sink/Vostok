@@ -72,9 +72,9 @@ export function OpenLink({ row }: { row: WorkRow }) {
   );
 }
 
-/** Pai do item: a spec, para a tarefa, ou o projeto; sem pai, um traço. */
+/** Pai do item: a spec, para a história e a tarefa, ou o projeto; sem pai, um traço. */
 export function ParentLink({ row }: { row: WorkRow }) {
   if (!row.parent) return <>—</>;
-  const href = row.level === 'task' ? `/specs/${row.parent}` : `/projetos/${row.parent}`;
+  const href = row.level === 'spec' ? `/projetos/${row.parent}` : `/specs/${row.parent}`;
   return <a href={href} onClick={onLinkClick} className={styles.parentLink}>{row.parent}</a>;
 }

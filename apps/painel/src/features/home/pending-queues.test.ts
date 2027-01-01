@@ -47,7 +47,7 @@ describe('waitingItems', () => {
   it('tarefa pendente vai para Aprovar com Aprovar tarefa', () => {
     const item = one([spec('SPEC-003', 'planned', { tasks: [task('TASK-02', 'pending')] })]);
     expect(item).toMatchObject({ verb: 'approve', action: 'Aprovar tarefa', itemId: 'SPEC-003 · TASK-02', level: 'task', href: '/tarefas/SPEC-003/TASK-02', title: 'Título TASK-02' });
-    expect(one([spec('SPEC-003', 'planned', { tasks: [task('TASK-02', 'pending', { type: 'historia' })] })]).level).toBe('story');
+    expect(one([spec('SPEC-003', 'planned', { tasks: [task('TASK-02', 'pending', { type: 'historia' })] })]).level).toBe('task');
   });
 
   it('tarefa aguardando conferência vai para Conferir com o número de evidências', () => {

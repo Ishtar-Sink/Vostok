@@ -12,7 +12,7 @@ use super::standing::{
 use super::verdict::{Status, Verdict};
 use super::{approved, command, verdict_of};
 use crate::commands::autonomy::level::Standing;
-use crate::commands::autonomy::{record::Target, scope};
+use crate::commands::autonomy::{level_story, record::Target, scope};
 use crate::commands::manual_pending::{self, Waits, BLOCKED, TO_TEST};
 use crate::commands::quick::task_ref;
 use crate::commands::review_file::ReviewRecord;
@@ -77,7 +77,9 @@ fn machine_mode(tasks: &Tasks, file: &Path) -> Result<bool> {
             .is_ok_and(|standing| standing == Standing::Active)
     };
     let by_spec = !task_ref::is_quick_id(&spec) && active(&Target::Spec(spec.clone()));
-    Ok(by_spec || active(&Target::Task { spec, task }))
+    let by_story =
+        || level_story::of_task(&tasks.harness, &spec, &task).is_some_and(|story| active(&story));
+    Ok(by_spec || by_story() || active(&Target::Task { spec, task }))
 }
 
 /// Grava a aprovação da máquina em cada evidência que ela decide sozinha.

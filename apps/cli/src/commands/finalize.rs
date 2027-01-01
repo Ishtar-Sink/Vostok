@@ -25,6 +25,7 @@ use crate::commands::finalize_media::{MediaCounts, MediaOut, Piece};
 use crate::commands::metrics::consumption::{self, plural};
 use crate::commands::quick::task_ref::is_quick_id;
 use crate::commands::record_time::{record_day, seconds_of};
+use crate::commands::story::documents;
 use crate::commands::task::{accepted_diff_name, accepted_regressions, review_kinds_of};
 use crate::commands::task_documents;
 use crate::harness::Harness;
@@ -746,13 +747,10 @@ impl Finalization {
         out.push('\n');
         self.sources_tasks(&mut out)?;
         out.push('\n');
-        let block = finalize_cancelled::sources_lines(&self.cancelled_tasks(), &self.undelivered());
-        for line in &block {
-            push_line(&mut out, line);
-        }
-        if !block.is_empty() {
-            out.push('\n');
-        }
+        let (cancelled, undelivered) = (self.cancelled_tasks(), self.undelivered());
+        let cancelled = finalize_cancelled::sources_lines(&cancelled, &undelivered);
+        let stories = documents::sources_lines(&self.harness, &self.id)?;
+        documents::push_blocks(&mut out, &[cancelled, stories]);
         self.sources_paths(&mut out)?;
         out.push('\n');
         self.sources_memory(&mut out)?;

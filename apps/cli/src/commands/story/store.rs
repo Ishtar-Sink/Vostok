@@ -9,7 +9,7 @@ use anyhow::{anyhow, bail, Context, Result};
 
 use crate::commands::autonomy::store::Pending;
 use crate::commands::plan::id_list;
-use crate::commands::task::{read, task_entries, task_id_of, utc_now, TaskDoc};
+use crate::commands::task::{is_task_folder, read, task_id_of, utc_now, TaskDoc};
 use crate::support::{yaml_escape, yaml_unescape};
 
 use super::content::{self, Decision, DecisionResult};
@@ -42,6 +42,14 @@ pub(crate) struct Record {
 impl Record {
     pub(crate) fn last_result(&self) -> Option<DecisionResult> {
         self.decisions.last().map(|decision| decision.result)
+    }
+
+    /// Quantas vezes o usuário recusou a história.
+    pub(crate) fn rejections(&self) -> usize {
+        let results = self.decisions.iter().map(|decision| decision.result);
+        results
+            .filter(|result| *result == DecisionResult::Rejected)
+            .count()
     }
 
     /// O arquivo como foi lido, para entrar numa gravação que não o muda.
@@ -142,10 +150,11 @@ pub(crate) fn load(tasks_dir: &Path) -> Result<Vec<Record>> {
     Ok(records)
 }
 
-/// Tarefas de cada história citada no `estado.yml`.
+/// Tarefas de cada história citada no `estado.yml`. A tarefa em arquivo único é anterior às histórias e
+/// fica de fora: assim, a spec antiga com os dois formatos segue como antes (RNF-03).
 fn members(tasks_dir: &Path) -> Result<BTreeMap<String, Vec<String>>> {
     let mut members: BTreeMap<String, Vec<String>> = BTreeMap::new();
-    for file in task_entries(tasks_dir)? {
+    for file in task_folders(tasks_dir)? {
         let story = TaskDoc::at(&file).get("story").unwrap_or_default();
         if !story.trim().is_empty() {
             let tasks = members.entry(story.trim().to_string()).or_default();
@@ -153,6 +162,33 @@ fn members(tasks_dir: &Path) -> Result<BTreeMap<String, Vec<String>>> {
         }
     }
     Ok(members)
+}
+
+fn task_folders(tasks_dir: &Path) -> Result<Vec<PathBuf>> {
+    let entries = fs::read_dir(tasks_dir)
+        .with_context(|| format!("não foi possível ler {}", tasks_dir.display()))?;
+    let mut folders = Vec::new();
+    for entry in entries {
+        let path = entry?.path();
+        if is_task_folder(&path) {
+            folders.push(path);
+        }
+    }
+    folders.sort();
+    Ok(folders)
+}
+
+/// O arquivo da história na pasta de tarefas da spec.
+pub(crate) fn path_of(tasks_dir: &Path, id: &str) -> PathBuf {
+    file_of(&tasks_dir.join(DIR), id)
+}
+
+/// IDs das histórias com arquivo, em ordem, sem ler o conteúdo.
+pub(crate) fn ids(tasks_dir: &Path) -> Result<Vec<String>> {
+    let files = story_files(&tasks_dir.join(DIR))?;
+    let mut ids: Vec<String> = files.iter().map(|path| task_id_of(path)).collect();
+    ids.sort();
+    Ok(ids)
 }
 
 fn file_of(dir: &Path, id: &str) -> PathBuf {

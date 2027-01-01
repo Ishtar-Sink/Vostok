@@ -1,8 +1,8 @@
-//! Tipos comuns aos níveis do aval e o despacho por nível (tarefa, spec e projeto).
+//! Tipos comuns aos níveis do aval e o despacho por nível (tarefa, história, spec e projeto).
 
 use anyhow::{bail, Result};
 
-use super::{level_project, level_spec, level_task};
+use super::{level_project, level_spec, level_story, level_task};
 
 use super::record::Target;
 use crate::harness::Harness;
@@ -49,6 +49,7 @@ pub struct Destinations {
 pub fn current_status(harness: &Harness, target: &Target) -> Result<String> {
     match target {
         Target::Task { spec, task } => level_task::current_status(harness, spec, task),
+        Target::Story { spec, story } => level_story::current_status(harness, spec, story),
         Target::Spec(id) => level_spec::current_status(harness, id),
         Target::Project(id) => level_project::current_status(harness, id),
     }
@@ -57,6 +58,7 @@ pub fn current_status(harness: &Harness, target: &Target) -> Result<String> {
 pub fn destinations(harness: &Harness, target: &Target) -> Result<Destinations> {
     match target {
         Target::Task { spec, task } => level_task::destinations(harness, spec, task),
+        Target::Story { spec, story } => level_story::destinations(harness, spec, story),
         Target::Spec(id) => level_spec::destinations(harness, id),
         Target::Project(id) => level_project::destinations(harness, id),
     }
@@ -78,6 +80,7 @@ pub fn check_ate(harness: &Harness, target: &Target, ate: &str) -> Result<()> {
 pub fn planned_gates(harness: &Harness, target: &Target, ate: &str) -> Result<Vec<String>> {
     match target {
         Target::Task { spec, task } => level_task::planned_gates(harness, spec, task, ate),
+        Target::Story { spec, story } => level_story::planned_gates(harness, spec, story),
         Target::Spec(id) => level_spec::planned_gates(harness, id, ate),
         Target::Project(id) => level_project::planned_gates(harness, id, ate),
     }
@@ -86,6 +89,7 @@ pub fn planned_gates(harness: &Harness, target: &Target, ate: &str) -> Result<Ve
 pub fn standing(harness: &Harness, target: &Target) -> Result<Standing> {
     match target {
         Target::Task { spec, task } => level_task::standing(harness, spec, task),
+        Target::Story { spec, story } => level_story::standing(harness, spec, story),
         Target::Spec(id) => level_spec::standing(harness, id),
         Target::Project(id) => level_project::standing(harness, id),
     }
@@ -95,6 +99,7 @@ pub fn standing(harness: &Harness, target: &Target) -> Result<Standing> {
 pub fn next(harness: &Harness, target: &Target) -> Step {
     let step = match target {
         Target::Task { spec, task } => level_task::next(harness, spec, task),
+        Target::Story { spec, story } => level_story::next(harness, spec, story),
         Target::Spec(id) => level_spec::next(harness, id),
         Target::Project(id) => level_project::next(harness, id),
     };

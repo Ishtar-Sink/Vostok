@@ -3,10 +3,11 @@
 
 pub(crate) mod brief;
 pub(crate) mod closing;
-mod content;
+pub(crate) mod content;
 pub(crate) mod decide;
 mod decide_scene;
 mod decide_text;
+pub(crate) mod documents;
 pub(crate) mod extension;
 pub mod level;
 pub(crate) mod plan_map;

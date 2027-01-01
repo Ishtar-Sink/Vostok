@@ -12,6 +12,7 @@ use serde_json::{json, Value};
 use super::definition::{self, Oracle, ORACLE_FIELD};
 use super::verdict::FOLDER;
 use crate::commands::autonomy::level::{self, Standing};
+use crate::commands::autonomy::level_story;
 use crate::commands::autonomy::record::Target;
 use crate::commands::evidence_tests::{self, TESTS_FIELD};
 use crate::commands::quick::task_ref;
@@ -258,12 +259,15 @@ fn counts_as_aval(standing: &Standing) -> bool {
 
 pub(super) fn under_aval(tasks: &Tasks, file: &Path) -> Result<bool> {
     let (spec, task) = ids_of(file);
+    let story = level_story::of_task(&tasks.harness, &spec, &task);
     let target = Target::Task {
         spec: spec.clone(),
         task,
     };
-    if counts_as_aval(&level::standing(&tasks.harness, &target)?) {
-        return Ok(true);
+    for target in [Some(target), story].into_iter().flatten() {
+        if counts_as_aval(&level::standing(&tasks.harness, &target)?) {
+            return Ok(true);
+        }
     }
     if task_ref::is_quick_id(&spec) {
         return Ok(false);

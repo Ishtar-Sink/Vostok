@@ -1,4 +1,4 @@
-//! Aval da condução por tarefa, spec ou projeto (SPEC-103): registro comum, regra, gravação e níveis.
+//! Aval da condução por tarefa, história, spec ou projeto (SPEC-103): registro comum, regra, gravação e níveis.
 
 mod accept_stop;
 pub mod conduct;
@@ -9,6 +9,7 @@ pub mod grant;
 pub mod level;
 pub mod level_project;
 pub mod level_spec;
+pub mod level_story;
 pub mod level_task;
 pub mod propose;
 pub mod record;

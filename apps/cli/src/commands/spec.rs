@@ -2160,7 +2160,7 @@ pub(crate) fn spec_tasks(harness: &Harness, spec_id: &str) -> Result<Vec<TaskGat
 }
 
 /// Próximo portão de uma spec planejada, pela menor onda que ainda tem o que fazer.
-fn task_gate(specs: &Specs, spec_id: &str) -> Result<Step> {
+pub(crate) fn task_gate(specs: &Specs, spec_id: &str) -> Result<Step> {
     let harness = &specs.harness;
     let tasks = spec_tasks(harness, spec_id)?;
     let [blocked, done, executed, validating, awaiting, pending, approved] = [

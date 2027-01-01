@@ -1,4 +1,4 @@
-//! O aval dos três níveis: as conferências, a atenuação e a gravação atômica (SPEC-103, RF-04 e RF-16).
+//! O aval dos quatro níveis: as conferências, a atenuação e a gravação atômica (SPEC-103, RF-04 e RF-16).
 
 use anyhow::{anyhow, bail, Result};
 
@@ -160,7 +160,9 @@ pub fn grant(harness: &Harness, target: &Target, request: &GrantRequest) -> Resu
         scope::check_within(harness, target, &request.ate, &parent)?;
     }
     match target {
-        Target::Task { .. } => store::save(harness, Write::Grant(record.clone()))?,
+        Target::Task { .. } | Target::Story { .. } => {
+            store::save(harness, Write::Grant(record.clone()))?
+        }
         Target::Spec(_) => grant_spec(harness, record.clone())?,
         Target::Project(_) => return grant_project(harness, record),
     }

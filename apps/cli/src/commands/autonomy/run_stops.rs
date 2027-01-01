@@ -7,7 +7,7 @@ use super::level::{self, Standing};
 use super::record::Target;
 use super::run_gates::Context;
 use super::run_out::{End, Finish};
-use super::{accept_stop, level_project, level_spec, scope, store};
+use super::{accept_stop, level_project, level_spec, level_story, scope, store};
 use crate::commands::cycle::advance;
 use crate::commands::cycle::outcome::StopKind;
 use crate::commands::manual_pending::{only_user, stop_text};
@@ -21,10 +21,17 @@ use crate::harness::Harness;
 const REPORT_NEXT: &str =
     "responder ao usuário com o relatório das decisões e rodar vostok commit check";
 
-/// Tarefas do item: a do aval de tarefa ou de avulsa, ou todas as da spec.
+/// Tarefas do item: a do aval de tarefa ou de avulsa, as da história ou todas as da spec.
 pub(super) fn members_of(context: &Context, spec: &str) -> Result<Vec<TaskGate>> {
-    let Target::Task { spec, task } = context.target else {
-        return spec_tasks(context.harness, spec);
+    let (spec, task) = match context.target {
+        Target::Task { spec, task } => (spec, task),
+        Target::Story { spec, story } => {
+            let ids = level_story::members(context.harness, spec, story)?;
+            let mut gates = spec_tasks(context.harness, spec)?;
+            gates.retain(|gate| ids.contains(&gate.id));
+            return Ok(gates);
+        }
+        _ => return spec_tasks(context.harness, spec),
     };
     Ok(vec![TaskGate {
         id: task.clone(),
@@ -101,7 +108,9 @@ pub(super) fn open_child(
 /// Parada com o aval ativo, classificada pelo estado do item e não pelo texto.
 pub(super) fn stopped(context: &Context, reason: String, started: bool) -> Result<Finish> {
     let spec = match context.target {
-        Target::Spec(id) | Target::Task { spec: id, .. } => id.clone(),
+        Target::Spec(id) | Target::Story { spec: id, .. } | Target::Task { spec: id, .. } => {
+            id.clone()
+        }
         Target::Project(id) => {
             let Some(child) = open_child(context.harness, context.target, id)? else {
                 return Ok(reached(reason));
@@ -257,6 +266,9 @@ pub(super) fn aval_stop(
     started: bool,
 ) -> Result<Finish> {
     let end = inactive_end(context, context.target, standing, started)?;
+    if let (End::Reached, Some(accept)) = (&end, accept_stop::of(context)) {
+        return Ok(halt(context, StopKind::User, accept.reason, &accept.next));
+    }
     inactive(context, context.target, end, reason)
 }
 
@@ -287,6 +299,7 @@ fn at_destination(context: &Context, target: &Target, ate: &str) -> Result<bool>
             let ahead = level::destinations(harness, target)?.accepted;
             Ok(!ahead.iter().any(|name| name == ate))
         }
+        Target::Story { spec, story } => level_story::arrived(harness, spec, story),
         Target::Spec(_) => {
             let cycle = spec::lifecycle(&Specs {
                 harness: harness.clone(),

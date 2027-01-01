@@ -5,7 +5,7 @@ use std::path::PathBuf;
 use anyhow::{anyhow, bail, Result};
 
 use super::level::{Destinations, Standing, Step};
-use super::record::Target;
+use super::record::{Record, Target};
 use super::{rule, store};
 use crate::changes;
 use crate::commands::cycle::advance::finalizing;
@@ -45,7 +45,7 @@ fn cycle(harness: &Harness) -> Result<Vec<String>> {
     CYCLE.iter().map(|key| status_name(harness, key)).collect()
 }
 
-fn task_path(harness: &Harness, spec: &str, task: &str) -> Result<PathBuf> {
+pub(super) fn task_path(harness: &Harness, spec: &str, task: &str) -> Result<PathBuf> {
     task::init_layout(harness);
     let tasks = harness.path("tasks")?;
     let folder = folder_of(&tasks, spec, task);
@@ -67,7 +67,7 @@ pub fn current_status(harness: &Harness, spec: &str, task: &str) -> Result<Strin
 }
 
 /// Arquivos de "Mudar" da tarefa que o git ainda mostra como mudados.
-fn pending_commit(harness: &Harness, spec: &str, task: &str) -> Result<Vec<String>> {
+pub(super) fn pending_commit(harness: &Harness, spec: &str, task: &str) -> Result<Vec<String>> {
     let paths = review::change_paths_of(harness, spec, task)?;
     let dirty = changes::dirty_files(&harness.path("root")?)?;
     Ok(paths
@@ -139,6 +139,11 @@ pub fn standing(harness: &Harness, spec_id: &str, task: &str) -> Result<Standing
     if let Some(reason) = ended(harness, spec_id, task, &status, &record.ate)? {
         return Ok(Standing::Ended(reason));
     }
+    standing_of(harness, spec_id, &record)
+}
+
+/// Situação do aval que não terminou nem foi revogado: a regra e o limite de decisões da spec.
+pub(super) fn standing_of(harness: &Harness, spec_id: &str, record: &Record) -> Result<Standing> {
     if !rule::matches(harness, &record.regra) {
         return Ok(Standing::RuleChanged);
     }

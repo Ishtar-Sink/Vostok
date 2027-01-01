@@ -8,6 +8,7 @@ mod quick_fixture;
 
 use aval::conduct_grant;
 use common::detail_fixture::{set_config, write_file};
+use common::story_fixture::attach;
 use common::Project;
 use oracle_fixture::*;
 
@@ -53,6 +54,16 @@ fn ct12_approved_print_is_recorded_by_the_machine() {
     assert_eq!(rows[0].text, "aprovada pela máquina");
     assert_eq!(rows[0].hash.len(), FULL_HASH);
     assert_eq!(status(&project, TASK), "executed");
+}
+
+#[test]
+fn rf26_story_aval_lets_the_machine_approve() {
+    let project = marked(PRINTS, COORDINATOR, &approved_print());
+    attach(&project, &[("STO-01", &[TASK])]);
+    conduct_grant(&project, &format!("{SPEC}/STO-01"), "done");
+    let text = ahead(&project, 0);
+    assert_has(&text, "EV-01 tela.png: aprovada pela máquina (estrutura).");
+    assert_eq!(marks(&project, TASK), ["conferida oraculo"]);
 }
 
 #[test]

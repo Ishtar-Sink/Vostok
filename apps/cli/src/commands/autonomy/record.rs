@@ -1,8 +1,9 @@
-//! Registro comum do aval nos três níveis: o bloco `autonomy`, a leitura e a escrita.
+//! Registro comum do aval nos quatro níveis: o bloco `autonomy`, a leitura e a escrita.
 
 use anyhow::{bail, Result};
 
 use crate::commands::quick::task_ref;
+use crate::commands::story::content::plain_words;
 use crate::support::{yaml_escape, yaml_unescape};
 
 /// Chave do bloco do aval no front-matter da spec e no `estado.yml` do projeto e da tarefa.
@@ -29,6 +30,7 @@ const KNOWN_KEYS: [&str; 12] = [
 pub enum Level {
     Project,
     Spec,
+    Story,
     Task,
 }
 
@@ -37,6 +39,7 @@ impl Level {
         match self {
             Level::Project => "project",
             Level::Spec => "spec",
+            Level::Story => "story",
             Level::Task => "task",
         }
     }
@@ -45,17 +48,19 @@ impl Level {
         match kind {
             "project" => Some(Level::Project),
             "spec" => Some(Level::Spec),
+            "story" => Some(Level::Story),
             "task" => Some(Level::Task),
             _ => None,
         }
     }
 }
 
-/// O item que recebe o aval; a tarefa só é única dentro da spec.
+/// O item que recebe o aval; a história e a tarefa só são únicas dentro da spec.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Target {
     Project(String),
     Spec(String),
+    Story { spec: String, story: String },
     Task { spec: String, task: String },
 }
 
@@ -64,6 +69,7 @@ impl Target {
         match self {
             Target::Project(_) => Level::Project,
             Target::Spec(_) => Level::Spec,
+            Target::Story { .. } => Level::Story,
             Target::Task { .. } => Level::Task,
         }
     }
@@ -71,12 +77,13 @@ impl Target {
     pub fn id(&self) -> String {
         match self {
             Target::Project(id) | Target::Spec(id) => id.clone(),
+            Target::Story { spec, story } => task_ref::joined(spec, story, "/"),
             Target::Task { spec, task } => task_ref::joined(spec, task, "/"),
         }
     }
 }
 
-/// Aval de um item, com os mesmos campos nos três níveis; `extras` guarda as chaves que só um
+/// Aval de um item, com os mesmos campos nos quatro níveis; `extras` guarda as chaves que só um
 /// nível usa (`correlation_hash` e `children_hash` do projeto), cruas e na ordem lida.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Record {
@@ -116,6 +123,15 @@ impl Record {
             .map(|(_, value)| value.as_str())
     }
 
+    /// As palavras do usuário entre aspas. O arquivo da história também guarda as decisões, e uma quebra
+    /// de linha no meio delas viraria outra chave.
+    fn words(&self, text: &str) -> String {
+        match self.target {
+            Target::Story { .. } => quoted(&plain_words(text)),
+            _ => quoted(text),
+        }
+    }
+
     /// Campos comuns, na ordem do bloco, já no formato do YAML.
     fn common_fields(&self) -> [(&'static str, String); 11] {
         [
@@ -126,12 +142,14 @@ impl Record {
             ("pai", or_null(self.pai.as_deref())),
             ("plano", or_null(Some(self.plano.as_str()))),
             ("regra", or_null(Some(self.regra.as_str()))),
-            ("motivo", quoted(&self.motivo)),
+            ("motivo", self.words(&self.motivo)),
             ("data", self.data.clone()),
             ("revogado", or_null(self.revogado.as_deref())),
             (
                 "revogado_motivo",
-                self.revogado_motivo.as_deref().map_or(NULL.into(), quoted),
+                self.revogado_motivo
+                    .as_deref()
+                    .map_or(NULL.into(), |motivo| self.words(motivo)),
             ),
         ]
     }

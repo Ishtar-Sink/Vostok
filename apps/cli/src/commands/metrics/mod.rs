@@ -10,6 +10,7 @@ pub mod cursors;
 pub mod estimate;
 pub mod report;
 pub mod store;
+mod stories;
 pub mod task_prep;
 pub mod task_stages;
 pub mod transcript;

@@ -11,6 +11,7 @@ use crate::commands::metrics::cursors::Lock;
 use crate::commands::state_block::{
     indented_end, is_key_line, joined, replace_block, with_task_block,
 };
+use crate::commands::story::store as story_store;
 use crate::commands::{project, task};
 use crate::harness::Harness;
 use crate::safe_write::{stage_suffixed, Staged};
@@ -58,8 +59,8 @@ fn spec_file(harness: &Harness, id: &str, allow_archived: bool) -> Result<PathBu
     }
 }
 
-/// Arquivo onde fica o aval do item: o `estado.yml` do projeto, o front-matter da spec e o estado
-/// da tarefa (o `estado.yml` da pasta ou o front-matter do arquivo único).
+/// Arquivo onde fica o aval do item: o `estado.yml` do projeto, o front-matter da spec, o arquivo
+/// da história e o estado da tarefa (o `estado.yml` da pasta ou o front-matter do arquivo único).
 pub fn location(harness: &Harness, target: &Target) -> Result<PathBuf> {
     match target {
         Target::Project(id) => {
@@ -70,8 +71,17 @@ pub fn location(harness: &Harness, target: &Target) -> Result<PathBuf> {
             Ok(path)
         }
         Target::Spec(id) => spec_file(harness, id, false),
+        Target::Story { spec, story } => story_location(harness, spec, story),
         Target::Task { spec, task } => task_location(harness, spec, task),
     }
+}
+
+fn story_location(harness: &Harness, spec: &str, story: &str) -> Result<PathBuf> {
+    let path = story_store::path_of(&harness.path("tasks")?.join(spec), story);
+    if !path.is_file() {
+        bail!("história {spec}/{story} não encontrada");
+    }
+    Ok(path)
 }
 
 fn task_location(harness: &Harness, spec: &str, task_id: &str) -> Result<PathBuf> {

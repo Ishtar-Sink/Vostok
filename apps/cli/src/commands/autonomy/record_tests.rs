@@ -49,7 +49,8 @@ fn level_from_kind_reads_the_hierarchy_kinds() {
     assert_eq!(Level::from_kind("project"), Some(Level::Project));
     assert_eq!(Level::from_kind("spec"), Some(Level::Spec));
     assert_eq!(Level::from_kind("task"), Some(Level::Task));
-    assert_eq!(Level::from_kind("story"), None);
+    assert_eq!(Level::from_kind("story"), Some(Level::Story));
+    assert_eq!(Level::from_kind("subtask"), None);
 }
 
 #[test]

@@ -13,6 +13,7 @@ use crate::commands::finalize::{
 use crate::commands::finalize_cancelled::{covers_list, requirement_map};
 use crate::commands::finalize_light;
 use crate::commands::quick::task_ref;
+use crate::commands::story::documents;
 use crate::commands::task_documents;
 use crate::support::{render, template_leftovers};
 
@@ -126,7 +127,7 @@ fn values(f: &Finalization) -> Result<HashMap<&'static str, String>> {
             embedded(&task.executive)
         )
     });
-    let done = joined_by_task(f, "\n\n", |task| {
+    let mut done = joined_by_task(f, "\n\n", |task| {
         format!(
             "### {}: {}\n\n{}",
             task.id(),
@@ -134,6 +135,9 @@ fn values(f: &Finalization) -> Result<HashMap<&'static str, String>> {
             embedded(&task.technical)
         )
     });
+    if let Some(stories) = documents::document_section(&f.harness, &f.id)? {
+        done.push_str(&format!("\n\n{stories}"));
+    }
     let mut evidences = 0;
     for task in &f.tasks {
         evidences += f.evidence_items(task)?.len();

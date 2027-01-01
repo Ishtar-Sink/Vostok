@@ -28,7 +28,7 @@ pub(crate) fn block(harness: &Harness, spec_id: &str, task: &str) -> Result<Opti
     Ok(Some(lines.join("\n")))
 }
 
-fn with_tests((position, criterion): (usize, &Criterion)) -> String {
+pub(super) fn with_tests((position, criterion): (usize, &Criterion)) -> String {
     let line = criterion_line(position, criterion);
     if criterion.tests.is_empty() {
         return line;

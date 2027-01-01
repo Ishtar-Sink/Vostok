@@ -1,18 +1,18 @@
-//! Escopo do aval de tarefa nos portões e no `decision log` (SPEC-103, RF-19 a RF-21).
+//! Escopo do aval de tarefa e de história nos portões e no `decision log` (SPEC-103, RF-19 a RF-21).
 
 use anyhow::{bail, Result};
 
 use super::level::Standing;
 use super::record::Target;
-use super::scope;
-use super::store;
+use super::{level_story, scope, store};
 use crate::commands::quick::{aval, task_ref};
 use crate::commands::task::Tasks;
 use crate::harness::Harness;
 
-const TASK_PREFIX: &str = "TASK-";
+/// Itens que só são únicos dentro da spec.
+const INSIDE_PREFIXES: [&str; 2] = ["TASK-", "STO-"];
 
-/// Tarefas da spec com aval ativo; erro de leitura sobe para o portão falhar fechado.
+/// Tarefas da spec com aval ativo, delas ou da história delas; erro de leitura sobe para o portão falhar fechado.
 pub fn task_avals(harness: &Harness, spec: &str) -> Result<Vec<String>> {
     let mut found = Vec::new();
     for name in scope::tasks_of(harness, spec) {
@@ -28,6 +28,9 @@ pub fn task_avals(harness: &Harness, spec: &str) -> Result<Vec<String>> {
             found.push(name);
         }
     }
+    found.extend(level_story::covered_tasks(harness, spec)?);
+    found.sort();
+    found.dedup();
     Ok(found)
 }
 
@@ -84,13 +87,14 @@ fn record_pedido(
 }
 
 fn item_target(harness: &Harness, spec: &str, item: &str) -> Result<Target> {
-    if item.starts_with(TASK_PREFIX) {
+    let is_inside = |prefix: &&str| item.starts_with(*prefix);
+    if INSIDE_PREFIXES.iter().any(is_inside) {
         return scope::resolve(harness, &format!("{spec}/{item}"));
     }
     scope::resolve(harness, item)
 }
 
-/// Escopo do `decision log`: sem item vale o aval da spec; com item, o aval da spec ou o da tarefa.
+/// Escopo do `decision log`: sem item vale o aval da spec; com item, o aval da spec ou o do item.
 pub fn decision_scope(
     harness: &Harness,
     spec: &str,
@@ -103,7 +107,7 @@ pub fn decision_scope(
     let target = item_target(harness, spec, item)?;
     let belongs = match &target {
         Target::Spec(id) => id == spec,
-        Target::Task { spec: owner, .. } => owner == spec,
+        Target::Task { spec: owner, .. } | Target::Story { spec: owner, .. } => owner == spec,
         Target::Project(_) => false,
     };
     if !belongs {
@@ -113,10 +117,13 @@ pub fn decision_scope(
         return aval::require_autonomy(harness, spec, refused);
     }
     let avals = task_avals(harness, spec)?;
-    if let Target::Task { task, .. } = &target {
-        if avals.contains(task) {
-            return Ok(());
-        }
+    let is_covered = match &target {
+        Target::Task { task, .. } => avals.contains(task),
+        Target::Story { .. } => scope::effective_standing(harness, &target)? == Standing::Active,
+        _ => false,
+    };
+    if is_covered {
+        return Ok(());
     }
     if !avals.is_empty() {
         bail!(

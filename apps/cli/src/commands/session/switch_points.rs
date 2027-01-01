@@ -99,7 +99,7 @@ fn specs_of(harness: &Harness, target: &Target) -> Vec<String> {
     match target {
         Target::Spec(id) => vec![id.clone()],
         Target::Task { spec, .. } if is_quick_id(spec) => Vec::new(),
-        Target::Task { spec, .. } => vec![spec.clone()],
+        Target::Task { spec, .. } | Target::Story { spec, .. } => vec![spec.clone()],
         Target::Project(id) => project::children(harness, id)
             .unwrap_or_default()
             .into_iter()

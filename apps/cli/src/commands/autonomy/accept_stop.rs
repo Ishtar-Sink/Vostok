@@ -5,7 +5,7 @@ use anyhow::Result;
 use super::level::Standing;
 use super::record::Target;
 use super::run_gates::Context;
-use super::{run_stops, scope};
+use super::{level_story, run_stops, scope};
 use crate::commands::cycle::outcome::{Outcome, StopKind};
 use crate::commands::story::turn::{Acceptance, Turn};
 use crate::harness::Harness;
@@ -17,6 +17,10 @@ pub(super) fn of(context: &Context) -> Option<Acceptance> {
 }
 
 fn find(harness: &Harness, target: &Target) -> Result<Option<Acceptance>> {
+    // O aval da história termina antes do aceite, que ele não cobre.
+    if let Target::Story { spec, story } = target {
+        return level_story::acceptance(harness, spec, story);
+    }
     let is_active = |target: &Target| -> Result<bool> {
         Ok(scope::effective_standing(harness, target)? == Standing::Active)
     };
@@ -24,7 +28,7 @@ fn find(harness: &Harness, target: &Target) -> Result<Option<Acceptance>> {
         return Ok(None);
     }
     let spec = match target {
-        Target::Task { .. } => return Ok(None),
+        Target::Task { .. } | Target::Story { .. } => return Ok(None),
         Target::Spec(id) => id.clone(),
         Target::Project(id) => {
             let child = run_stops::open_child(harness, target, id)?;
@@ -43,6 +47,10 @@ fn find(harness: &Harness, target: &Target) -> Result<Option<Acceptance>> {
 /// Imprime a parada: a do aceite sai com 4 e o comando que mostra a história; as outras, com 1.
 pub(super) fn emit(harness: &Harness, target: &Target, reason: &str) -> Result<()> {
     if let Some(accept) = find(harness, target).ok().flatten() {
+        let reason = match target {
+            Target::Story { .. } => accept.reason,
+            _ => reason.to_string(),
+        };
         return Outcome::new(accept.next)
             .stopped(StopKind::User, reason)
             .finish(false);

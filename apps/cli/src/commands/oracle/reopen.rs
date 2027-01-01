@@ -8,35 +8,29 @@ use std::path::{Path, PathBuf};
 
 use anyhow::{anyhow, Context, Result};
 
-use crate::commands::autonomy::conduct::recorded_end;
-use crate::commands::autonomy::record::{Record, Target};
-use crate::commands::autonomy::store::{self, Pending, Write};
-use crate::commands::autonomy::{level_spec, level_task};
+use super::reopen_avals::{add_aval, ended_avals};
+use crate::commands::autonomy::store::{self, Pending};
 use crate::commands::metrics::cursors::Lock;
 use crate::commands::quick::task_ref::{folder_of, is_quick_id, joined};
 use crate::commands::spec::{frontmatter_put, record_status};
 use crate::commands::story::store as story_store;
-use crate::commands::task::{
-    layout, reset_results, status_of, utc_now, TaskDoc, Tasks, REVIEWS_FILE,
-};
+use crate::commands::task::{layout, reset_results, utc_now, TaskDoc, Tasks, REVIEWS_FILE};
 use crate::commands::task_cancel::refined_spec;
 use crate::harness::Harness;
 use crate::support::{config_get, frontmatter_get, frontmatter_set};
 
 const STAGING_DIR: &str = "reabertura";
 const SPEC_COPY_DIR: &str = "spec";
-/// Trecho do fim gravado quando a spec ou a tarefa chega ao `ate`.
-const REACHED_TEXT: &str = " chegou a ";
 const REOPEN_STEP: &str = "reabertura";
 const TEMP_ENDING: &str = ".tmp";
 /// Sufixo do temporário da troca de arquivos da própria gravação.
 const OLD_TEMP_ENDING: &str = ".aval.tmp";
 
 /// Uma tarefa e a cópia de trabalho dela, apagada ao sair de escopo.
-struct TaskCopy {
-    id: String,
+pub(super) struct TaskCopy {
+    pub(super) id: String,
     original: PathBuf,
-    copy: PathBuf,
+    pub(super) copy: PathBuf,
 }
 
 impl TaskCopy {
@@ -67,9 +61,9 @@ impl Drop for TaskCopy {
 }
 
 /// A spec e a cópia dela, guardada na pasta da primeira tarefa, que a apaga.
-struct SpecCopy {
+pub(super) struct SpecCopy {
     original: PathBuf,
-    copy: PathBuf,
+    pub(super) copy: PathBuf,
 }
 
 impl SpecCopy {
@@ -207,70 +201,6 @@ fn task_pending(task: &TaskCopy) -> Result<Vec<Pending>> {
         .iter()
         .map(|name| pending_of(&task.original.join(name), &task.copy.join(name)))
         .collect()
-}
-
-/// O aval terminou porque o item chegou ao destino. O projeto que saiu de `clear` ou mudou também grava
-/// um fim, e esse não volta: seria um aval que o usuário não deu.
-fn ended_at_destination(record: &Record) -> bool {
-    recorded_end(Some(record)).is_some_and(|reason| reason.contains(REACHED_TEXT))
-}
-
-/// Os avais da spec e das tarefas que terminaram e voltam a ter destino à frente. O do projeto não
-/// grava o fim ao chegar ao destino, e segue ativo.
-fn ended_avals(
-    tasks: &Tasks,
-    spec: &str,
-    task_copies: &[TaskCopy],
-    spec_copy: Option<&SpecCopy>,
-) -> Result<Vec<Record>> {
-    let harness = &tasks.harness;
-    let mut found = Vec::new();
-    let mut revive = |target: Target, reached: &dyn Fn(&str) -> Result<bool>| -> Result<()> {
-        let Some(mut record) = store::load(harness, &target)? else {
-            return Ok(());
-        };
-        if ended_at_destination(&record) && !reached(&record.ate)? {
-            record.reactivate();
-            found.push(record);
-        }
-        Ok(())
-    };
-    if let Some(SpecCopy { copy, .. }) = spec_copy {
-        let cycle = level_spec::cycle(harness)?;
-        let status = frontmatter_get(copy, "status")?;
-        // Spec fora do ciclo (cancelada) não tem destino à frente.
-        if cycle.contains(&status) {
-            revive(Target::Spec(spec.into()), &|ate| {
-                level_spec::reached(&cycle, &status, ate)
-            })?;
-        }
-    }
-    for task in task_copies {
-        let target = Target::Task {
-            spec: spec.into(),
-            task: task.id.clone(),
-        };
-        let status = status_of(&task.copy);
-        revive(target, &|ate| level_task::reached(harness, &status, ate))?;
-    }
-    Ok(found)
-}
-
-/// Põe o aval no texto já mudado do arquivo dele.
-fn add_aval(harness: &Harness, record: Record, files: &mut [Pending]) -> Result<()> {
-    let path = store::location(harness, &record.target)?;
-    let write = Write::Replace(record);
-    let item = files
-        .iter_mut()
-        .find(|item| item.path == path)
-        .ok_or_else(|| {
-            anyhow!(
-                "o aval de {} está fora dos arquivos da reabertura; nada foi gravado",
-                write.record().target.id()
-            )
-        })?;
-    item.updated = store::render(&path, &item.updated, &write)?;
-    Ok(())
 }
 
 /// O que reabrir numa gravação só.

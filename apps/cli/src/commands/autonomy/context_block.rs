@@ -3,7 +3,7 @@
 use std::fs;
 
 use super::record::{Level, Record, Target};
-use super::{rule, store};
+use super::{level_story, rule, store};
 use crate::commands::quick::task_ref::{is_quick_id, joined};
 use crate::commands::{project, spec, task};
 use crate::harness::Harness;
@@ -49,7 +49,7 @@ pub fn render(harness: &Harness, skill: Option<&str>) -> Option<String> {
     Some(block)
 }
 
-/// IDs dos itens com aval ativo, na ordem projeto, spec, tarefa.
+/// IDs dos itens com aval ativo, na ordem projeto, spec, história, tarefa.
 pub fn active_ids(harness: &Harness) -> Vec<String> {
     active(harness).into_iter().map(|(_, id, _)| id).collect()
 }
@@ -58,7 +58,8 @@ fn rank(level: Level) -> u8 {
     match level {
         Level::Project => 0,
         Level::Spec => 1,
-        Level::Task => 2,
+        Level::Story => 2,
+        Level::Task => 3,
     }
 }
 
@@ -113,7 +114,7 @@ fn sorted_entries(dir: &std::path::Path) -> Vec<std::path::PathBuf> {
     paths
 }
 
-/// Tarefas em pasta e em arquivo único de cada spec, e as avulsas, sem ler o aval.
+/// Histórias, tarefas em pasta e em arquivo único de cada spec, e as avulsas, sem ler o aval.
 fn task_targets(harness: &Harness) -> Vec<Target> {
     task::init_layout(harness);
     let (Ok(root), Ok(prefix)) = (
@@ -136,6 +137,7 @@ fn task_targets(harness: &Harness) -> Vec<Target> {
             });
             continue;
         }
+        targets.extend(level_story::targets(harness, &spec));
         for path in sorted_entries(&spec_dir) {
             let name = name_of(&path);
             let task = match path.is_dir() && task::is_task_folder(&path) {
@@ -194,6 +196,7 @@ fn level_label(level: Level) -> &'static str {
     match level {
         Level::Project => "projeto",
         Level::Spec => "spec",
+        Level::Story => "história",
         Level::Task => "tarefa",
     }
 }
@@ -202,6 +205,9 @@ fn check_command(target: &Target) -> String {
     match target {
         Target::Project(_) => "vostok spec autonomy status <SPEC_ID>".to_string(),
         Target::Spec(id) => format!("vostok spec autonomy status {id}"),
+        Target::Story { spec, story } => {
+            format!("vostok conduct status {}", joined(spec, story, "/"))
+        }
         Target::Task { spec, task } => {
             format!("vostok conduct status {}", joined(spec, task, "/"))
         }

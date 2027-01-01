@@ -12,6 +12,7 @@ use super::attribution::Ids;
 use super::compare::{self, Comparison};
 use super::counters::{self, TaskCounters};
 use super::store::{self, MetricsFile};
+use super::stories::{self, StoryLine};
 use super::task_stages;
 use crate::commands::project::{self, is_project_id};
 use crate::harness::Harness;
@@ -24,8 +25,8 @@ const MIXED: &str = "mixed";
 const NO_SOURCE: &str = "none";
 /// Escopo do relatório sem spec nem projeto: todas as specs medidas.
 const ALL_SCOPE: &str = "all";
-const NO_DATA: &str = "sem dado";
-const SEPARATOR: &str = " · ";
+pub(super) const NO_DATA: &str = "sem dado";
+pub(super) const SEPARATOR: &str = " · ";
 
 #[derive(Debug, clap::Args)]
 pub struct ReportArgs {
@@ -83,6 +84,7 @@ pub struct SpecReport {
     /// Tokens equivalentes do preparo, da execução e do fechamento.
     pub stages: (u64, u64, u64),
     pub tasks: Vec<TaskLine>,
+    pub(crate) stories: Vec<StoryLine>,
     pub record_seconds: u64,
 }
 
@@ -137,7 +139,7 @@ fn spec_json(spec: &SpecReport) -> Value {
                 "preparo": task_stages::prep_of(file), "execucao": task_stages::execution_of(file) })
         })
         .collect();
-    json!({
+    let mut value = json!({
         "id": spec.id,
         "source": spec.source,
         "totals": {
@@ -147,7 +149,9 @@ fn spec_json(spec: &SpecReport) -> Value {
         },
         "stages": { PREP: spec.stages.0, EXECUTION: spec.stages.1, CLOSING: spec.stages.2 },
         "tasks": tasks,
-    })
+    });
+    stories::add_json(&mut value, &spec.stories);
+    value
 }
 
 pub fn run(args: ReportArgs) -> Result<()> {
@@ -176,6 +180,7 @@ fn build(harness: &Harness, args: &ReportArgs) -> Result<Report> {
             bail!("tarefa {task_id} sem métricas nem pasta em {}", spec.id);
         }
         spec.tasks.retain(|task| task.id == *task_id);
+        spec.stories.clear();
     }
     let alerts = alarms::report_alerts(harness, &ids)?;
     let compare = compare::requested(harness, args.compare.as_deref(), args.desde.as_deref())?;
@@ -238,6 +243,7 @@ pub fn spec_report(harness: &Harness, spec_id: &str) -> Result<SpecReport> {
         totals,
         stages: stages_of(&files),
         record_seconds: tasks.iter().map(|task| task.record_seconds).sum(),
+        stories: stories::of(harness, spec_id, &tasks)?,
         tasks,
     })
 }
@@ -318,6 +324,7 @@ fn spec_lines(spec: &SpecReport, lines: &mut Vec<String>) {
         lines.extend(stage_line(spec.stages));
     }
     lines.extend(spec.tasks.iter().map(task_line));
+    lines.extend(stories::text_lines(&spec.stories));
 }
 
 fn measured_total(totals: &Totals) -> String {

@@ -1,4 +1,4 @@
-//! O comando `vostok conduct`: propõe, dá, conduz, consulta e revoga o aval de tarefa, spec ou projeto (SPEC-103).
+//! O comando `vostok conduct`: propõe, dá, conduz, consulta e revoga o aval de tarefa, história, spec ou projeto (SPEC-103).
 
 use anyhow::Result;
 use clap::Subcommand;
@@ -24,7 +24,7 @@ const NO_SCOPE: &str = "Sem escopo: não há escopo a propor (nenhuma tarefa em 
 pub enum ConductCommand {
     /// Propõe o escopo do aval e imprime o plano com a versão.
     Propose {
-        /// Projeto, spec, tarefa (`SPEC-NNN/TASK-NN` ou `TASK-NN`); sem ID, lista os candidatos.
+        /// Projeto, spec, história (`SPEC-NNN/STO-NN`), tarefa (`SPEC-NNN/TASK-NN` ou `TASK-NN`); sem ID, lista os candidatos.
         id: Option<String>,
         /// Destino do aval; sem ele, o sugerido do nível.
         #[arg(long)]
@@ -87,6 +87,7 @@ pub fn run(command: ConductCommand) -> Result<()> {
 fn kind_word(target: &Target) -> &'static str {
     match target {
         Target::Task { .. } => "tarefa",
+        Target::Story { .. } => "história",
         Target::Spec(_) => "spec",
         Target::Project(_) => "projeto",
     }
@@ -337,10 +338,10 @@ pub(super) fn conduct_step(harness: &Harness, target: &Target) -> Result<Step> {
     }
 }
 
-/// A spec que conta as voltas do portão: a da tarefa, a própria spec ou a spec filha do projeto.
+/// A spec que conta as voltas do portão: a da tarefa ou da história, a própria spec ou a spec filha do projeto.
 pub(super) fn gate_spec(target: &Target, next: &str) -> String {
     match target {
-        Target::Task { spec, .. } => spec.clone(),
+        Target::Task { spec, .. } | Target::Story { spec, .. } => spec.clone(),
         Target::Spec(id) => id.clone(),
         Target::Project(id) => next
             .split_whitespace()

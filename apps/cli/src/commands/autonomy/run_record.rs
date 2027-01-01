@@ -33,6 +33,7 @@ pub(super) fn record(context: &Context, decision: &Decision) -> Result<()> {
     let harness = context.harness;
     let item = match context.target {
         Target::Task { task, .. } if !is_quick_id(task) => Some(task.as_str()),
+        Target::Story { story, .. } => Some(story.as_str()),
         _ => None,
     };
     decision_scope(harness, decision.spec, item, REFUSED)?;
@@ -105,7 +106,7 @@ fn append(
 fn source_of(target: &Target) -> String {
     let article = match target {
         Target::Project(_) => "do",
-        Target::Spec(_) | Target::Task { .. } => "da",
+        Target::Spec(_) | Target::Story { .. } | Target::Task { .. } => "da",
     };
     format!("aval {article} {}; {ORIGIN}", target.id())
 }

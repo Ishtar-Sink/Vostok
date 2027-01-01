@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 
 use crate::commands::autonomy::level::{self, Standing, Step};
 use crate::commands::autonomy::record::{Record, Target};
-use crate::commands::autonomy::{context_block, scope, store};
+use crate::commands::autonomy::{context_block, level_story, scope, store};
 use crate::commands::loops::{self, Scope};
 use crate::commands::quick::task_ref::is_quick_id;
 use crate::commands::subtask::{out, store as subtask_store};
@@ -138,13 +138,16 @@ fn file_name(path: &Path) -> String {
         .unwrap_or_default()
 }
 
-/// IDs das tarefas da pasta que têm aval próprio, e por isso item próprio.
-fn own_aval_tasks<'a>(avals: &'a [(String, Target)], folder: &str) -> BTreeSet<&'a str> {
+/// IDs das tarefas da pasta com aval próprio ou da história delas, e por isso com item próprio.
+fn own_aval_tasks(harness: &Harness, avals: &[(String, Target)], folder: &str) -> BTreeSet<String> {
     avals
         .iter()
-        .filter_map(|(_, target)| match target {
-            Target::Task { spec, task } if spec == folder => Some(task.as_str()),
-            _ => None,
+        .flat_map(|(_, target)| match target {
+            Target::Task { spec, task } if spec == folder => vec![task.clone()],
+            Target::Story { spec, story } if spec == folder => {
+                level_story::members(harness, spec, story).unwrap_or_default()
+            }
+            _ => Vec::new(),
         })
         .collect()
 }
@@ -158,13 +161,14 @@ fn aval_blocks(
         .iter()
         .filter_map(|(id, target)| {
             let record = store::load(harness, target).ok()??;
-            let listed = aval_tasks(avals, target, tasks);
+            let listed = aval_tasks(harness, avals, target, tasks);
             Some((id.clone(), aval_block(harness, id, &record, &listed)))
         })
         .collect()
 }
 
 fn aval_tasks<'a>(
+    harness: &Harness,
     avals: &[(String, Target)],
     target: &Target,
     tasks: &'a TasksByFolder,
@@ -172,16 +176,20 @@ fn aval_tasks<'a>(
     let (folder, only) = match target {
         Target::Project(_) => return Vec::new(),
         Target::Spec(id) => (id, None),
-        Target::Task { spec, task } => (spec, Some(task)),
+        Target::Story { spec, story } => {
+            let members = level_story::members(harness, spec, story).unwrap_or_default();
+            (spec, Some(members))
+        }
+        Target::Task { spec, task } => (spec, Some(vec![task.clone()])),
     };
-    let own = own_aval_tasks(avals, folder);
+    let own = own_aval_tasks(harness, avals, folder);
     tasks
         .get(folder)
         .into_iter()
         .flatten()
-        .filter(|found| match only {
-            Some(id) => found.id == *id,
-            None => !own.contains(found.id.as_str()),
+        .filter(|found| match &only {
+            Some(ids) => ids.contains(&found.id),
+            None => !own.contains(&found.id),
         })
         .collect()
 }
@@ -222,10 +230,10 @@ fn open_blocks(
         if spec_has_aval {
             continue;
         }
-        let own = own_aval_tasks(avals, folder);
+        let own = own_aval_tasks(harness, avals, folder);
         let working: Vec<&Task> = found
             .iter()
-            .filter(|task| task.status < WORKING_COUNT && !own.contains(task.id.as_str()))
+            .filter(|task| task.status < WORKING_COUNT && !own.contains(&task.id))
             .collect();
         if working.is_empty() {
             continue;
@@ -262,7 +270,7 @@ fn task_lines(harness: &Harness, tasks: &[&Task]) -> String {
 fn decisions_spec<'a>(target: &'a Target, next: &'a str) -> Option<&'a str> {
     match target {
         Target::Spec(id) => Some(id),
-        Target::Task { spec, .. } => Some(spec),
+        Target::Task { spec, .. } | Target::Story { spec, .. } => Some(spec),
         Target::Project(_) => next.split_whitespace().nth(1),
     }
 }
@@ -302,7 +310,7 @@ fn loop_scope(target: &Target) -> Scope {
     match target {
         Target::Project(id) => Scope::Project(id.clone()),
         Target::Spec(id) => Scope::Spec(id.clone()),
-        Target::Task { spec, .. } => Scope::Spec(spec.clone()),
+        Target::Task { spec, .. } | Target::Story { spec, .. } => Scope::Spec(spec.clone()),
     }
 }
 

@@ -121,7 +121,7 @@ fn conduct_propose_refuses_an_unknown_prefix() {
     assert_eq!(code, 1);
     assert!(err.starts_with("Erro: "), "{err}");
     assert!(err.contains("XYZ-01"), "{err}");
-    assert!(err.contains("PRJ, SPEC, TASK"), "{err}");
+    assert!(err.contains("PRJ, SPEC, STO, TASK"), "{err}");
 }
 
 #[test]

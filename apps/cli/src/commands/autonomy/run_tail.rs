@@ -34,10 +34,10 @@ pub(super) fn pending(context: &Context) -> Result<Option<Tail>> {
     Ok(None)
 }
 
-/// No aval de tarefa e de avulsa não há candidata: o aval segue ativo com arquivo pendente.
+/// No aval de tarefa, de história e de avulsa não há candidata: o aval segue ativo com arquivo pendente.
 fn candidates(context: &Context) -> Result<Vec<String>> {
     match context.target {
-        Target::Task { .. } => Ok(Vec::new()),
+        Target::Task { .. } | Target::Story { .. } => Ok(Vec::new()),
         Target::Spec(id) => Ok(vec![id.clone()]),
         Target::Project(id) => {
             let mut found = Vec::new();

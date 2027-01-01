@@ -1,4 +1,4 @@
-//! Servidor HTTP do painel: escuta só em `127.0.0.1`, serve o bundle de `apps/painel` com o token da sessão, despacha os GET para a leitura e o aviso ao vivo e aceita POST só nas quatro rotas de conferência de evidências (DEC-006), nas de anexo e andamento do caso manual (SPEC-135), na de configurações das evidências (DEC-007), na de todas as configurações (SPEC-092), na de cancelamento de spec (SPEC-100) e na de resposta às perguntas (SPEC-105, DEC-008); os demais métodos e rotas respondem 405.
+//! Servidor HTTP do painel: escuta só em `127.0.0.1`, serve o bundle de `apps/painel` com o token da sessão, despacha os GET para a leitura e o aviso ao vivo e aceita POST só nas quatro rotas de conferência de evidências (DEC-006), nas de anexo e andamento do caso manual (SPEC-135), na de configurações das evidências (DEC-007), na de todas as configurações (SPEC-092), na de cancelamento de spec (SPEC-100), na de resposta às perguntas (SPEC-105, DEC-008) e nas de aceite e recusa de história (SPEC-115); os demais métodos e rotas respondem 405.
 
 use std::fs::File;
 use std::io::{self, Read, Seek, SeekFrom};
@@ -12,8 +12,8 @@ pub use super::post_guard::PostHeaders;
 use super::post_guard::{trusted_request, write_guard};
 use super::review_post::review_post;
 use super::{
-    json, live, manual_routes, manual_upload, not_found, questions, read, safe_segment, text,
-    Painel, Reply, Session,
+    json, json_reply, live, manual_routes, manual_upload, not_found, questions, read, safe_segment,
+    story_post, text, Painel, Reply, Session,
 };
 use crate::harness::Harness;
 use crate::settings::{
@@ -144,6 +144,9 @@ pub fn post_route(
         ["api", "configuracoes"] => all_settings_post(painel, session, headers, body),
         ["api", "configuracoes", "evidencias"] => settings_post(painel, session, headers, body),
         ["api", "specs", spec, "cancelar"] => cancel_post(painel, session, spec, headers, body),
+        ["api", "specs", spec, "historias", story, action] => {
+            story_post::decide_post(painel, session, [spec, story, action], (headers, body))
+        }
         ["api", "perguntas", target @ .., "responder"] => {
             questions::answer_post(painel, session, target, headers, body)
         }
@@ -306,12 +309,6 @@ fn all_settings_error(error: SettingsError) -> Reply {
             &format!("não foi possível gravar as configurações: {error:#}"),
         ),
     }
-}
-
-fn json_reply(status: u16, value: serde_json::Value) -> Reply {
-    let mut reply = json(value.to_string());
-    reply.status = status;
-    reply
 }
 
 /// Interpreta `Range: bytes=...` de um só intervalo (início-fim, início- ou -final) sobre um

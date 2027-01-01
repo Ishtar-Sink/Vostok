@@ -23,6 +23,8 @@ pub mod reports;
 pub mod spec_fixture;
 pub mod spec_steps;
 pub mod story_fixture;
+#[cfg(feature = "painel")]
+pub mod story_panel;
 pub mod task_format;
 
 use std::path::{Path, PathBuf};

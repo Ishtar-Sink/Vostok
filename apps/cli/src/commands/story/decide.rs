@@ -57,8 +57,8 @@ pub(crate) struct Refusal<'a> {
 
 pub(crate) struct Rejected {
     pub(crate) title: String,
-    // Lido só pelo servidor do painel (TASK-09).
-    #[allow(dead_code)]
+    // Lido só pelo servidor do painel, uma feature fora do padrão.
+    #[cfg_attr(not(feature = "painel"), allow(dead_code))]
     pub(crate) reopened: Vec<String>,
     /// O que a reabertura mudou, uma linha por item.
     pub(crate) changes: Vec<String>,

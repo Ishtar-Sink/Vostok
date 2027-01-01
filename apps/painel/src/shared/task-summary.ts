@@ -55,4 +55,6 @@ export interface TaskSummary {
   status_since?: string;
   /** Ausente na tarefa sem subtarefas. */
   subtasks?: SubtaskCount;
+  /** ID da história; ausente na tarefa avulsa. */
+  story?: string;
 }

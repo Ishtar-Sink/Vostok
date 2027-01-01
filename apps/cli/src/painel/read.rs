@@ -6,8 +6,8 @@ use std::fs;
 use std::path::{Component, Path, PathBuf};
 
 use super::{
-    json, json_string, live, not_found, percent_decode, query_value, safe_segment, text, Painel,
-    Reply,
+    json, json_string, live, not_found, percent_decode, query_value, safe_segment,
+    story_post::wrong_method, text, Painel, Reply,
 };
 use crate::commands::evidence_fields::evidence_lines;
 use crate::commands::loops::{self, Loop};
@@ -158,6 +158,7 @@ pub fn route(painel: &Painel, parts: &[&str], query: &str) -> Option<Reply> {
         ["api", "marca"] => Ok(json(layout.brand())),
         ["api", "documentos"] => Ok(json(layout.documents())),
         ["api", "specs", id] => layout.spec(id),
+        ["api", "specs", _, "historias", _, "aceitar" | "recusar"] => Err(wrong_method()),
         ["api", "projetos"] => Ok(json(layout.projects())),
         ["api", "projetos", id] => layout.project(id),
         ["api", "planos", id] => layout.plan(id),
@@ -359,9 +360,10 @@ impl Layout<'_> {
                 let plan = self.plans.join(format!("{}.md", spec.id)).is_file();
                 let plan_outdated = plan_outdated(&harness, &spec.id);
                 format!(
-                    "{{\"meta\":{},\"plan\":{plan},\"plan_outdated\":{plan_outdated},\"tasks\":[{}]}}",
+                    "{{\"meta\":{},\"plan\":{plan},\"plan_outdated\":{plan_outdated},\"tasks\":[{}]{}}}",
                     super::overview_data::with_summary(&frontmatter_json(&spec.file, SPEC_FIELDS), &spec.file),
-                    self.task_summaries(&spec.id).join(",")
+                    self.task_summaries(&spec.id).join(","),
+                    super::stories::overview_field(&harness, &spec.id, &self.tasks.join(&spec.id))
                 )
             })
             .collect();
@@ -372,16 +374,13 @@ impl Layout<'_> {
                 let tasks_dir = dir.join("tasks");
                 let waves = computed_waves(&tasks_dir);
                 let tasks: Vec<String> = task_dirs(&tasks_dir).iter().map(|task| task_row(task, &harness, &waves)).collect();
-                let statuses: Vec<String> = task_dirs(&tasks_dir)
-                    .iter()
-                    .map(|task| pair_value(&estado_pairs(&task.join("estado.yml")), "status"))
-                    .collect();
-                let done = statuses.iter().filter(|status| *status == "done").count();
-                let total = statuses.iter().filter(|status| *status != "cancelled").count();
+                let (done, total) = super::overview_data::archived_counts(&tasks_dir);
+                let id = dir.file_name().unwrap_or_default().to_string_lossy();
                 format!(
-                    "{{\"meta\":{},\"tasks_done\":{done},\"tasks_total\":{total},\"archived\":true,\"tasks\":[{}]}}",
+                    "{{\"meta\":{},\"tasks_done\":{done},\"tasks_total\":{total},\"archived\":true,\"tasks\":[{}]{}}}",
                     super::overview_data::with_summary(&frontmatter_json(file, SPEC_FIELDS), file),
-                    tasks.join(",")
+                    tasks.join(","),
+                    super::stories::overview_field(&harness, &id, &tasks_dir)
                 )
             })
             .collect();
@@ -539,14 +538,15 @@ impl Layout<'_> {
             crate::commands::spec::decisions_file(&harness, safe_id).map_err(|_| not_found())?
         };
         Ok(json(format!(
-            "{{\"meta\":{},\"path\":{},\"plan\":{plan},\"plan_outdated\":{plan_outdated},\"archived\":{archived},\"autonomy\":{},\"decisions\":[{}],\"markdown\":{},\"tasks\":[{}],\"loops\":{}}}",
+            "{{\"meta\":{},\"path\":{},\"plan\":{plan},\"plan_outdated\":{plan_outdated},\"archived\":{archived},\"autonomy\":{},\"decisions\":[{}],\"markdown\":{},\"tasks\":[{}],\"loops\":{}{}}}",
             frontmatter_json(&file, SPEC_FIELDS),
             json_string(&self.relative(&file)),
             autonomy_json(&markdown),
             decisions_json(&decisions_file).join(","),
             json_string(&strip_frontmatter(&markdown)),
             tasks.join(","),
-            loops_json(&loops::list(&harness, &loops::Scope::Spec(safe_id.to_string())))
+            loops_json(&loops::list(&harness, &loops::Scope::Spec(safe_id.to_string()))),
+            super::stories::detail_field(&harness, safe_id, &tasks_dir)
         )))
     }
 

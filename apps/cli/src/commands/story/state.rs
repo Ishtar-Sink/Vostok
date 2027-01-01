@@ -219,7 +219,8 @@ impl Board {
         Ok((!board.stories.is_empty()).then_some(board))
     }
 
-    fn of_dir(tasks: &Tasks, spec_id: &str, dir: &Path) -> Result<Self> {
+    /// O quadro das tarefas de `dir`, a pasta ativa ou a do arquivo.
+    pub(crate) fn of_dir(tasks: &Tasks, spec_id: &str, dir: &Path) -> Result<Self> {
         let stories = standings(store::load(dir)?, dir, &tasks.status)?;
         Ok(Self {
             spec_id: spec_id.to_string(),

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 
 import { sessionToken } from './session-token';
+import type { StoryDetail, StorySummary } from './story-api';
 import type { EvidenceCounts, Subtask, SubtaskCount, SubtaskList, TaskSummary } from './task-summary';
 
 export type { EvidenceCounts, Subtask, SubtaskCount, SubtaskList, TaskSummary };
@@ -77,9 +78,8 @@ export interface ProjectCancelled { id: string; title: string; reason: string }
 
 export interface OpenSpec {
   meta: SpecMeta;
-  plan: boolean;
-  plan_outdated: boolean;
-  tasks: TaskSummary[];
+  plan: boolean; plan_outdated: boolean;
+  tasks: TaskSummary[]; stories?: StorySummary[]; stories_error?: string;
 }
 
 export interface ArchivedSpec {
@@ -87,7 +87,7 @@ export interface ArchivedSpec {
   tasks_total: number;
   tasks_done?: number;
   /** Resumos das tarefas da spec arquivada; ausente numa CLI anterior à SPEC-117. */
-  tasks?: TaskSummary[];
+  tasks?: TaskSummary[]; stories?: StorySummary[]; stories_error?: string;
 }
 
 export interface Overview {
@@ -102,7 +102,7 @@ export interface SpecDetail {
   plan: boolean;
   plan_outdated: boolean;
   markdown: string;
-  tasks: TaskSummary[];
+  tasks: TaskSummary[]; stories?: StoryDetail[]; stories_error?: string;
   archived?: boolean;
   autonomy?: SpecAutonomy | null;
   decisions?: AutonomyDecision[];

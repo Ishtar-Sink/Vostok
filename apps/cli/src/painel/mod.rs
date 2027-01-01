@@ -15,6 +15,8 @@ mod review_body;
 mod review_post;
 pub mod review_queue;
 pub mod server;
+mod stories;
+mod story_post;
 mod subtasks;
 
 use std::fs;
@@ -113,6 +115,12 @@ pub fn json(body: String) -> Reply {
         body: body.into_bytes(),
         headers: Vec::new(),
     }
+}
+
+pub(super) fn json_reply(status: u16, value: serde_json::Value) -> Reply {
+    let mut reply = json(value.to_string());
+    reply.status = status;
+    reply
 }
 
 /// Texto como string JSON, com as aspas e os escapes.

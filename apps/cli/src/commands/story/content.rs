@@ -14,8 +14,8 @@ use super::store::{listed, unquoted};
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Origin {
     Chat,
-    // Construída só pelo servidor do painel (TASK-09).
-    #[allow(dead_code)]
+    // Construída só pelo servidor do painel, uma feature fora do padrão.
+    #[cfg_attr(not(feature = "painel"), allow(dead_code))]
     Painel,
 }
 

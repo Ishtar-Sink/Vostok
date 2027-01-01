@@ -2,10 +2,10 @@
 //! entrada no status atual (SPEC-117, RF-81, RF-83).
 
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
-use super::json_string;
-use super::read::yaml_group;
+use super::read::{estado_pairs, pair_value, task_dirs, yaml_group};
+use super::{json_string, stories};
 use crate::commands::manual_pending::{BLOCKED, TO_TEST};
 use crate::commands::manual_report;
 use crate::commands::oracle::watch_list;
@@ -74,6 +74,8 @@ pub struct TaskFacts {
     pub status_since: String,
     /// Subtarefas na ordem da lista; vazia sem a lista ou quando ela ou o estado não podem ser lidos.
     pub subtasks: Vec<Progress>,
+    /// ID da história da tarefa; vazia sem história.
+    pub story: String,
 }
 
 impl TaskFacts {
@@ -89,13 +91,19 @@ impl TaskFacts {
             counts,
             status_since,
             subtasks: store::load(dir).unwrap_or_default(),
+            story: stories::story_of(dir),
         }
     }
 
-    /// `"pending_reviews":N`, `json_fields` e o progresso das subtarefas: o fim do resumo de cada tarefa.
+    /// `"pending_reviews":N`, `json_fields`, o progresso das subtarefas e a história: o fim do resumo de
+    /// cada tarefa.
     pub fn summary_fields(&self) -> String {
+        let story = match self.story.as_str() {
+            "" => String::new(),
+            id => format!(",\"story\":{}", json_string(id)),
+        };
         format!(
-            "\"pending_reviews\":{},{}{}",
+            "\"pending_reviews\":{},{}{}{story}",
             self.counts.a_conferir,
             self.json_fields(),
             super::subtasks::summary_field(&self.subtasks)
@@ -110,6 +118,18 @@ impl TaskFacts {
             json_string(&self.status_since)
         )
     }
+}
+
+/// Quantas tarefas da pasta estão concluídas e quantas não foram canceladas.
+pub(super) fn archived_counts(tasks_dir: &Path) -> (usize, usize) {
+    let status = |dir: &PathBuf| pair_value(&estado_pairs(&dir.join("estado.yml")), "status");
+    let statuses: Vec<String> = task_dirs(tasks_dir).iter().map(status).collect();
+    let done = statuses.iter().filter(|status| *status == "done").count();
+    let total = statuses
+        .iter()
+        .filter(|status| *status != "cancelled")
+        .count();
+    (done, total)
 }
 
 /// Os campos do resumo, a linha de contagem dos casos manuais e a lista de subtarefas. Só o detalhe traz

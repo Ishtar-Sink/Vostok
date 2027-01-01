@@ -10,12 +10,12 @@ use super::definition::{self, Subtask};
 use crate::commands::question::yaml;
 use crate::commands::quick::task_ref;
 use crate::commands::state_block::{indented_end, is_key_line, with_task_block};
-use crate::commands::task::{is_task_folder, layout};
+use crate::commands::task::{is_task_folder, layout, utc_now};
 
 const KEY: &str = "subtasks";
 const NULL: &str = "null";
 const OUTPUT_DIR: &str = "validation/subtasks";
-const FIELDS: [&str; 9] = [
+const FIELDS: [&str; 10] = [
     "id",
     "status",
     "definition",
@@ -25,6 +25,7 @@ const FIELDS: [&str; 9] = [
     "after_at",
     "test_hash",
     "test_changed",
+    "delivery",
 ];
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -62,6 +63,35 @@ pub struct Record {
     pub after_at: Option<String>,
     pub test_hash: Option<String>,
     pub test_changed: bool,
+    pub delivery: Option<String>,
+}
+
+/// Falha confirmada, ou o resultado de antes da prova sem teste; o que havia de depois sai.
+pub(super) fn failed_before(record: &Record, code: i32, hash: Option<String>) -> Record {
+    Record {
+        status: Status::Red,
+        definition: record.definition.clone(),
+        before_exit: Some(code),
+        before_at: Some(utc_now()),
+        test_hash: hash,
+        ..Record::default()
+    }
+}
+
+pub(super) fn passed_after(
+    record: &Record,
+    code: i32,
+    hash: Option<String>,
+    delivery: Option<String>,
+) -> Record {
+    Record {
+        status: Status::Done,
+        after_exit: Some(code),
+        after_at: Some(utc_now()),
+        test_changed: record.test_hash != hash,
+        delivery,
+        ..record.clone()
+    }
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -167,7 +197,7 @@ fn block_lines(items: &[&Progress]) -> Vec<String> {
 }
 
 /// Valores na ordem de `FIELDS`. A definição é sempre a da prova de agora.
-fn values_of(item: &Progress) -> [String; 9] {
+fn values_of(item: &Progress) -> [String; 10] {
     let record = &item.record;
     let code = |value: Option<i32>| value.map_or(NULL.to_string(), |code| code.to_string());
     let text = |value: &Option<String>| value.clone().unwrap_or_else(|| NULL.to_string());
@@ -181,6 +211,9 @@ fn values_of(item: &Progress) -> [String; 9] {
         text(&record.after_at),
         text(&record.test_hash),
         record.test_changed.to_string(),
+        record.delivery.as_ref().map_or(NULL.to_string(), |phrase| {
+            Value::String(phrase.clone()).to_string()
+        }),
     ]
 }
 
@@ -296,6 +329,7 @@ fn record_of(item: &Value) -> Result<Record, String> {
                 ))
             }
         },
+        delivery: text(map, "delivery")?,
     })
 }
 

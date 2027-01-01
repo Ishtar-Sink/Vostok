@@ -3,9 +3,10 @@
 use anyhow::Result;
 use serde_json::{json, Value};
 
+use super::card;
 use super::definition::Proof;
 use super::status::{self, TaskStage};
-use super::store::{done_count, next, Progress, Status};
+use super::store::{done_count, next, Progress, Record, Status};
 use crate::commands::cycle::outcome::{Exit, Outcome, StopKind};
 use crate::commands::loops::subtask::Repeated;
 use crate::commands::quick::task_ref;
@@ -14,9 +15,10 @@ use crate::support::strip_ansi;
 
 const TAIL_LINES: usize = 30;
 const LINE_MAX: usize = 200;
+const DELIVERY_OPTION: &str = " --delivery \"<frase>\"";
 const HEADER: &str =
     "| ID | Título | Estado | Antes | Depois | Observação |\n|---|---|---|---|---|---|";
-const BRIEF_ORDER: &str = "Uma por vez, na ordem: escreva o teste, rode o `red`, escreva o código e rode o `green`. Vale no lugar do item 3 do Roteiro.";
+const BRIEF_ORDER: &str = "Uma por vez, na ordem: escreva o teste, rode o `red`, escreva o código e rode o `green` com --delivery \"<frase>\" dizendo o que a subtarefa entregou. Vale no lugar do item 3 do Roteiro.";
 
 /// Os IDs da tarefa como aparecem no texto e como vão no comando.
 pub(crate) struct Ids {
@@ -41,15 +43,14 @@ impl Ids {
     }
 
     pub(super) fn command(&self, verb: &str) -> String {
-        format!("vostok task subtask {verb} {}", self.args)
+        let option = if verb == "green" { DELIVERY_OPTION } else { "" };
+        format!("vostok task subtask {verb} {}{option}", self.args)
     }
 }
 
 /// `SUB-03 (em execução)`: a próxima e o status dela.
 fn next_label(items: &[Progress], task: TaskStage) -> Option<String> {
-    let index = items
-        .iter()
-        .position(|item| item.record.status != Status::Done)?;
+    let index = position_of_next(items)?;
     let label = status::of(items, index, task).label();
     Some(format!("{} ({label})", items[index].subtask.id))
 }
@@ -84,11 +85,31 @@ pub(crate) fn session_text(items: &[Progress], id: &str, task: TaskStage) -> Opt
 /// Bloco do briefing; `None` sem subtarefas.
 pub(crate) fn brief_block(items: &[Progress], ids: &Ids, task: TaskStage) -> Option<String> {
     (!items.is_empty()).then(|| {
-        let rows = table(items, 0..items.len(), task);
-        let count = count_line(items);
+        let (done, total) = (done_count(items), items.len());
+        let list: String = (0..total).map(|index| line(items, index, task)).collect();
+        let head = format!("# Subtarefas\n\nProntas: {done} de {total}\n{list}\n");
         let next = next_step(items, ids);
-        format!("# Subtarefas\n\n{rows}\n{count}\nPróximo: {next}\n\n{BRIEF_ORDER}\n")
+        match position_of_next(items) {
+            Some(index) => {
+                let card = card::card(items, index, task);
+                format!("{head}{card}\n\nPróximo: {next}\n\n{BRIEF_ORDER}\n")
+            }
+            None => format!("{head}Próximo: {next}\n"),
+        }
     })
+}
+
+fn line(items: &[Progress], index: usize, task: TaskStage) -> String {
+    let subtask = &items[index].subtask;
+    let status = status::of(items, index, task).label();
+    format!("- {}: {} ({status})\n", subtask.id, subtask.title)
+}
+
+/// Posição da próxima subtarefa: a primeira ainda não feita.
+pub(super) fn position_of_next(items: &[Progress]) -> Option<usize> {
+    items
+        .iter()
+        .position(|item| item.record.status != Status::Done)
 }
 
 /// O que falta na tarefa em execução: a próxima subtarefa ou, com todas feitas, a conferência.
@@ -143,6 +164,8 @@ pub(super) struct Report<'a> {
     pub(super) stop: Option<(StopKind, &'a str)>,
     pub(super) next: String,
     pub(super) task: TaskStage,
+    /// Posição da subtarefa que passa a ser a da vez, só no `green` que conclui uma.
+    pub(super) following: Option<usize>,
 }
 
 impl Report<'_> {
@@ -171,7 +194,7 @@ impl Report<'_> {
             .listed()
             .map(|index| item_json(self.items, index, self.task))
             .collect();
-        json!({
+        let mut value = json!({
             "tarefa": self.ids.shown,
             "prontas": done_count(self.items),
             "total": self.items.len(),
@@ -180,7 +203,11 @@ impl Report<'_> {
             "parar": self.stop.map(|(_, reason)| reason),
             "proximo": self.next,
             "codigo": code,
-        })
+        });
+        if let Some(index) = self.following {
+            value["proxima"] = item_json(self.items, index, self.task);
+        }
+        value
     }
 
     pub(super) fn print_table(&self) {
@@ -198,9 +225,9 @@ impl Report<'_> {
 
 fn item_json(items: &[Progress], index: usize, task: TaskStage) -> Value {
     let item = &items[index];
-    let kind = match item.subtask.proof {
-        Proof::Test { .. } => "teste",
-        Proof::Check { .. } => "prova",
+    let (kind, reason) = match &item.subtask.proof {
+        Proof::Test { .. } => ("teste", None),
+        Proof::Check { reason, .. } => ("prova", Some(reason)),
     };
     json!({
         "id": item.subtask.id,
@@ -211,7 +238,13 @@ fn item_json(items: &[Progress], index: usize, task: TaskStage) -> Value {
         "etapa": status::step(items, index, task),
         "antes": item.record.before_exit,
         "depois": item.record.after_exit,
+        "passos": item.subtask.step_texts.iter().map(|block| card::step_text(block)).collect::<Vec<_>>(),
         "teste_mudou": item.record.test_changed,
+        "comando": item.subtask.proof.command(),
+        "motivo": reason,
+        "entrega": item.record.delivery,
+        "iniciada_em": item.record.before_at,
+        "concluida_em": item.record.after_at,
     })
 }
 
@@ -227,23 +260,42 @@ fn row(items: &[Progress], index: usize, task: TaskStage) -> String {
     let item = &items[index];
     let record = &item.record;
     let status = status::of(items, index, task).label();
-    let result = |code: Option<i32>| match code {
-        None => "-".to_string(),
-        Some(0) => "passou (0)".to_string(),
-        Some(code) => format!("falhou ({code})"),
-    };
-    let note = if record.test_changed {
-        "o teste mudou depois da falha"
-    } else if record.before_exit == Some(0) {
-        "já passava antes"
-    } else {
-        "-"
-    };
+    let note = note_text(record).unwrap_or("-");
     format!(
         "| {} | {} | {status} | {} | {} | {note} |",
         item.subtask.id,
         escape_pipes(&item.subtask.title),
-        result(record.before_exit),
-        result(record.after_exit)
+        result_text(record.before_exit),
+        result_text(record.after_exit)
     )
+}
+
+pub(super) fn result_text(code: Option<i32>) -> String {
+    match code {
+        None => "-".to_string(),
+        Some(0) => "passou (0)".to_string(),
+        Some(code) => format!("falhou ({code})"),
+    }
+}
+
+pub(super) fn note_text(record: &Record) -> Option<&'static str> {
+    if record.test_changed {
+        Some("o teste mudou depois da falha")
+    } else if record.before_exit == Some(0) {
+        Some("já passava antes")
+    } else {
+        None
+    }
+}
+
+/// O que o `red` ou o `green` aceito diz da subtarefa.
+pub(super) fn accepted_text(item: &Progress, after: bool) -> String {
+    let before = item.record.before_exit;
+    let (text, code) = match (after, &item.subtask.proof) {
+        (true, _) => ("feita", item.record.after_exit),
+        (false, Proof::Test { .. }) => ("falha confirmada", before),
+        (false, _) if before == Some(0) => ("a prova já passava antes", before),
+        (false, _) => ("resultado de antes gravado", before),
+    };
+    format!("{text} (código de saída {})", code.unwrap_or_default())
 }

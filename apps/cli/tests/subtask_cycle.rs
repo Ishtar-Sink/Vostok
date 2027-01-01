@@ -7,7 +7,7 @@ mod quick_fixture;
 use common::advancing::{criteria, ok, verification, PASSING, RECORD, TESTS_PROOF};
 use common::detail_fixture::write_file;
 use common::Project;
-use quick_fixture::{assert_has, assert_line, exits};
+use quick_fixture::{assert_has, assert_line, delivery_args, exits, DELIVERY};
 use serde_json::{json, Value};
 
 const TASK_DIR: &str = "vostok/work/tasks/SPEC-001/TASK-01";
@@ -17,11 +17,12 @@ const STEPS: &str =
 const FIRST: &str = "- SUB-01: Recusa o vazio\n  - Descrição: Recusa.\n  - Teste: `. ./prova.sh tests/um.rs`\n  - Arquivos do teste: `tests/um.rs`\n  - Passos: 1\n";
 const SECOND: &str = "- SUB-02: Aceita o cheio\n  - Descrição: Aceita.\n  - Teste: `. ./prova.sh tests/dois.rs`\n  - Arquivos do teste: `tests/dois.rs`\n  - Passos: 2\n";
 const THIRD: &str = "- SUB-03: Texto da ajuda\n  - Descrição: Explica.\n  - Prova: `. ./prova.sh`\n  - Motivo: texto, sem teste possível\n  - Passos: 3\n";
+const SECOND_CARD: &str = "### SUB-02: Aceita o cheio\n\nStatus: em execução\nDescrição: Aceita.\n\nPassos:\n2. Dois.\n\nTeste: . ./prova.sh tests/dois.rs\nArquivos do teste: tests/dois.rs\nAntes: -\nDepois: -\nEntrega: -";
 const FAILS: &str = "echo 'tests/um.rs:3: falhou'; exit 101";
 const FAILS_SECOND: &str = "echo 'tests/dois.rs:3: falhou'; exit 101";
 const PASSES: &str = "echo passou";
 const RED: &str = "vostok task subtask red SPEC-001 TASK-01";
-const GREEN: &str = "vostok task subtask green SPEC-001 TASK-01";
+const GREEN: &str = "vostok task subtask green SPEC-001 TASK-01 --delivery \"<frase>\"";
 
 /// Tarefa em execução, com o baseline coletado e a lista dada.
 fn running_task(list: &str) -> Project {
@@ -78,7 +79,8 @@ fn saved(project: &Project, name: &str) -> Option<String> {
 #[track_caller]
 fn prove(project: &Project, verb: &str, script: &str, code: i32) -> String {
     write_file(project, "prova.sh", &format!("{script}\n"));
-    let args = ["task", "subtask", verb, "SPEC-001", "TASK-01"];
+    let ids = ["task", "subtask", verb, "SPEC-001", "TASK-01"];
+    let args = [&ids[..], delivery_args(verb)].concat();
     let (stdout, stderr) = exits(project, &args, code);
     format!("{stdout}{stderr}")
 }
@@ -94,7 +96,13 @@ fn show(project: &Project, extra: &[&str], code: i32) -> String {
 #[track_caller]
 fn shown_json(project: &Project, extra: &[&str]) -> Value {
     let args = [extra, &["--json"]].concat();
-    serde_json::from_str(&show(project, &args, 0)).unwrap()
+    let mut value: Value = serde_json::from_str(&show(project, &args, 0)).unwrap();
+    for item in value["subtarefas"].as_array_mut().unwrap() {
+        let fields = item.as_object_mut().unwrap();
+        fields.remove("iniciada_em");
+        fields.remove("concluida_em");
+    }
+    value
 }
 
 /// Recusa que não muda nada no `estado.yml`.
@@ -124,9 +132,9 @@ fn ct04_show_lists_the_three_states() {
     ] {
         assert_line(&text, line);
     }
-    let first = json!({"id": "SUB-01", "titulo": "Recusa o vazio", "descricao": "Recusa.", "tipo": "teste", "estado": "done", "etapa": null, "antes": 101, "depois": 0, "teste_mudou": false});
-    let second = json!({"id": "SUB-02", "titulo": "Aceita o cheio", "descricao": "Aceita.", "tipo": "teste", "estado": "in_progress", "etapa": "codigo", "antes": 101, "depois": null, "teste_mudou": false});
-    let third = json!({"id": "SUB-03", "titulo": "Texto da ajuda", "descricao": "Explica.", "tipo": "prova", "estado": "pending", "etapa": null, "antes": null, "depois": null, "teste_mudou": false});
+    let first = json!({"id": "SUB-01", "titulo": "Recusa o vazio", "descricao": "Recusa.", "tipo": "teste", "estado": "done", "etapa": null, "antes": 101, "depois": 0, "teste_mudou": false, "passos": ["Um."], "comando": ". ./prova.sh tests/um.rs", "motivo": null, "entrega": DELIVERY});
+    let second = json!({"id": "SUB-02", "titulo": "Aceita o cheio", "descricao": "Aceita.", "tipo": "teste", "estado": "in_progress", "etapa": "codigo", "antes": 101, "depois": null, "teste_mudou": false, "passos": ["Dois."], "comando": ". ./prova.sh tests/dois.rs", "motivo": null, "entrega": null});
+    let third = json!({"id": "SUB-03", "titulo": "Texto da ajuda", "descricao": "Explica.", "tipo": "prova", "estado": "pending", "etapa": null, "antes": null, "depois": null, "teste_mudou": false, "passos": ["Três."], "comando": ". ./prova.sh", "motivo": "texto, sem teste possível", "entrega": null});
     let expected = |items: Vec<&Value>| {
         json!({
             "tarefa": "SPEC-001/TASK-01", "prontas": 1, "total": 3, "atual": "SUB-02",
@@ -138,8 +146,8 @@ fn ct04_show_lists_the_three_states() {
     assert_eq!(shown_json(&project, &[]), all);
     assert_eq!(shown_json(&project, &["SUB-02"]), expected(vec![&second]));
     let one = show(&project, &["SUB-02"], 0);
-    assert_has(&one, "| SUB-02 |");
-    assert!(!one.contains("| SUB-01 |"), "{one}");
+    assert_has(&one, "### SUB-02: Aceita o cheio");
+    assert!(!one.contains("SUB-01:"), "{one}");
     assert_has(&show(&project, &["SUB-09"], 1), "SUB-09 não existe");
 }
 
@@ -261,7 +269,7 @@ fn ct10_full_cycle_records_the_step_and_shows_the_next() {
     let text = prove(&project, "green", PASSES, 0);
     assert_eq!(
         text,
-        format!("SPEC-001/TASK-01, SUB-01: feita (código de saída 0)\nSubtarefas: 1 de 3 prontas\nPróximo: escrever o teste da SUB-02 e rodar {RED}\n")
+        format!("SPEC-001/TASK-01, SUB-01: feita (código de saída 0)\nSubtarefas: 1 de 3 prontas\n\n{SECOND_CARD}\n\nPróximo: escrever o teste da SUB-02 e rodar {RED}\n")
     );
     let state = state(&project);
     for part in ["status: done", "after_exit: 0", "after_at: 20"] {

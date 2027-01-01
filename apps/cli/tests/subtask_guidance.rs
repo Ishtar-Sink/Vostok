@@ -72,6 +72,7 @@ fn ct24_spec_brief_teaches_the_split() {
         CHECK_FIRST,
         "menos os de `Descrição:`, `Motivo:`",
         "`Descrição:` (obrigatória",
+        "--delivery \"<frase>\"",
     ] {
         assert_has(&stdout, snippet);
     }

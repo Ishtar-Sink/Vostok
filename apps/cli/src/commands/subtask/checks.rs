@@ -104,6 +104,7 @@ impl Item {
                 .unwrap_or_default(),
             proof,
             steps: self.steps()?,
+            step_texts: Vec::new(),
             line: self.line,
         })
     }

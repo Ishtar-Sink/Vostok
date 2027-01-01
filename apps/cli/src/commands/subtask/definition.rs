@@ -8,6 +8,7 @@ use std::path::Path;
 use anyhow::{bail, Context, Result};
 use serde_json::json;
 
+use super::card;
 use super::checks::{self, Problem};
 use crate::commands::quick::task_ref;
 use crate::commands::task::{is_task_folder, layout};
@@ -27,6 +28,8 @@ pub struct Subtask {
     pub description: String,
     pub proof: Proof,
     pub steps: Vec<u32>,
+    /// O texto de cada passo de `steps`, com o número da lista.
+    pub step_texts: Vec<String>,
     pub line: usize,
 }
 
@@ -152,10 +155,21 @@ fn inspect_execution(text: &str, descriptions: Descriptions) -> (Vec<Subtask>, V
         problems.extend(checks::missing_descriptions(&items));
     }
     problems.sort_by_key(|problem| problem.line);
-    (
-        items.iter().filter_map(checks::Item::subtask).collect(),
-        problems,
-    )
+    (with_step_texts(&items, text), problems)
+}
+
+fn with_step_texts(items: &[checks::Item], execution: &str) -> Vec<Subtask> {
+    let blocks = card::step_blocks(execution);
+    let filled = |mut subtask: Subtask| {
+        let texts = subtask.steps.iter().filter_map(|step| blocks.get(step));
+        subtask.step_texts = texts.cloned().collect();
+        subtask
+    };
+    items
+        .iter()
+        .filter_map(checks::Item::subtask)
+        .map(filled)
+        .collect()
 }
 
 /// Subtarefas e problemas da tarefa em pasta, com os números de linha dos arquivos no disco.

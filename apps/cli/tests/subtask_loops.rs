@@ -12,7 +12,7 @@ use aval::snapshot;
 use common::advancing::{criteria, ok, state_of, verification, PASSING, RECORD, TESTS_PROOF};
 use common::detail_fixture::write_file;
 use common::{vostok_at, Project};
-use quick_fixture::{assert_has, assert_line, exits, quick_project, write_quick};
+use quick_fixture::{assert_has, assert_line, delivery_args, exits, quick_project, write_quick};
 use serde_json::Value;
 
 const TASK_DIR: &str = "vostok/work/tasks/SPEC-001/TASK-01";
@@ -76,7 +76,7 @@ fn running_quick() -> Project {
 #[track_caller]
 fn prove(project: &Project, call: (&str, &[&str]), script: &str, code: i32) -> String {
     write_file(project, "prova.sh", &format!("{script}\n"));
-    let args = [&["task", "subtask", call.0], call.1].concat();
+    let args = [&["task", "subtask", call.0], call.1, delivery_args(call.0)].concat();
     let (stdout, stderr) = exits(project, &args, code);
     format!("{stdout}{stderr}")
 }

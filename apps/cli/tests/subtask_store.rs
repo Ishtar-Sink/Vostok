@@ -81,6 +81,7 @@ fn done(record: &Record) -> Record {
         after_at: Some("2027-01-10T12:20:00Z".into()),
         test_hash: Some("9b41d07e".into()),
         test_changed: true,
+        delivery: Some("Recusa o \"vazio\": ação concluída.".into()),
     }
 }
 
@@ -141,6 +142,7 @@ fn read_returns_the_list_or_every_problem() {
             description: String::new(),
             proof: test_proof("test um", &["a.rs", "b.rs"], Some("cannot find")),
             steps: vec![1, 3],
+            step_texts: vec!["1. Um.".into(), "3. Três.".into()],
             line: 9,
         },
         Subtask {
@@ -149,6 +151,7 @@ fn read_returns_the_list_or_every_problem() {
             description: String::new(),
             proof: check_proof("grep x", "texto"),
             steps: vec![2],
+            step_texts: vec!["2. Dois.".into()],
             line: 14,
         },
     ];
@@ -243,9 +246,29 @@ fn saved_state_round_trips_with_the_hash() {
     let mut stale = items.clone();
     stale[0].record.definition = "antiga".into();
     save(&task.path, &stale).unwrap();
-    let block = format!("subtasks:\n  - id: SUB-01\n    status: done\n    definition: {}\n    before_exit: 101\n    before_at: 2027-01-10T12:00:00Z\n    after_exit: 0\n    after_at: 2027-01-10T12:20:00Z\n    test_hash: 9b41d07e\n    test_changed: true\n  - id: SUB-02\n    status: red\n    definition: {}\n    before_exit: 1\n    before_at: 2027-01-10T13:00:00Z\n    after_exit: null\n    after_at: null\n    test_hash: null\n    test_changed: false\n", items[0].record.definition, items[1].record.definition);
+    let block = format!("subtasks:\n  - id: SUB-01\n    status: done\n    definition: {}\n    before_exit: 101\n    before_at: 2027-01-10T12:00:00Z\n    after_exit: 0\n    after_at: 2027-01-10T12:20:00Z\n    test_hash: 9b41d07e\n    test_changed: true\n    delivery: \"Recusa o \\\"vazio\\\": ação concluída.\"\n  - id: SUB-02\n    status: red\n    definition: {}\n    before_exit: 1\n    before_at: 2027-01-10T13:00:00Z\n    after_exit: null\n    after_at: null\n    test_hash: null\n    test_changed: false\n    delivery: null\n", items[0].record.definition, items[1].record.definition);
     assert_eq!(task.state(), synced(&format!("{HEAD}{block}")));
     assert_eq!(task.load(), items);
+}
+
+#[test]
+fn old_block_without_delivery_loads() {
+    let task = Task::new(&[FIRST, SECOND], "");
+    let mut items = task.load();
+    items[0].record = done(&items[0].record);
+    save(&task.path, &items).unwrap();
+    let stored = task.state();
+    let old: Vec<&str> = stored
+        .lines()
+        .filter(|line| !line.trim_start().starts_with("delivery:"))
+        .collect();
+    fs::write(
+        task.path.join("estado.yml"),
+        format!("{}\n", old.join("\n")),
+    )
+    .unwrap();
+    assert_eq!(task.load()[0].record.delivery, None);
+    assert_eq!(task.load()[0].record.status, Status::Done);
 }
 
 #[test]

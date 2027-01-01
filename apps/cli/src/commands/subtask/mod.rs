@@ -1,9 +1,12 @@
 //! `vostok task subtask`: mostra as subtarefas e só muda o estado de cada uma quando a prova rodada
 //! pela CLI vale (SPEC-116, RF-03 a RF-08).
 
+pub(crate) mod card;
 mod checks;
 pub mod definition;
+mod delivery;
 pub(crate) mod gate;
+mod obstacle;
 pub(crate) mod out;
 mod run;
 pub(crate) mod status;
@@ -18,18 +21,18 @@ use clap::{Args, Subcommand};
 use crate::commands::cycle::outcome::StopKind;
 use crate::commands::loops::subtask as loops;
 use crate::commands::short_output::relative;
-use crate::commands::task::{status_of, utc_now, Tasks};
+use crate::commands::task::Tasks;
 use crate::harness::Harness;
 use definition::{Proof, Subtask};
+use obstacle::Obstacle;
 use out::{Ids, Report};
 use run::Ran;
 use status::TaskStage;
-use store::{Progress, Record, Status};
+use store::{failed_before, passed_after, Progress, Status};
 use verdict::{Refusal, Verdict};
 
 const RECORD_STEP: &str = "subtarefa";
 const RECORD_RESULT: &str = "feita";
-const EXECUTE: &str = "execute: ";
 
 #[derive(Debug, Args)]
 pub struct SubtaskArgs {
@@ -44,6 +47,15 @@ pub struct SubtaskArgs {
     json: bool,
 }
 
+#[derive(Debug, Args)]
+pub struct GreenArgs {
+    #[command(flatten)]
+    args: SubtaskArgs,
+    /// Uma frase, de até 200 caracteres, do que a subtarefa entregou.
+    #[arg(long)]
+    delivery: Option<String>,
+}
+
 /// Subcomandos de `vostok task subtask`.
 #[derive(Debug, Subcommand)]
 pub enum SubtaskCommand {
@@ -52,7 +64,7 @@ pub enum SubtaskCommand {
     /// Roda o teste da próxima subtarefa antes do código e grava a falha quando ela é do próprio teste.
     Red(SubtaskArgs),
     /// Roda o mesmo teste depois do código e, quando ele passa, marca a subtarefa como feita.
-    Green(SubtaskArgs),
+    Green(GreenArgs),
 }
 
 /// A prova roda antes ou depois do código.
@@ -75,7 +87,11 @@ pub(crate) fn run(command: SubtaskCommand) -> Result<()> {
     match command {
         SubtaskCommand::Show(args) => Scene::open(&args)?.show(),
         SubtaskCommand::Red(args) => Scene::open(&args)?.prove(Moment::Before),
-        SubtaskCommand::Green(args) => Scene::open(&args)?.prove(Moment::After),
+        SubtaskCommand::Green(green) => {
+            let mut scene = Scene::open(&green.args)?;
+            scene.delivery = green.delivery.as_deref();
+            scene.prove(Moment::After)
+        }
     }
 }
 
@@ -84,12 +100,7 @@ struct Scene<'a> {
     file: PathBuf,
     ids: Ids,
     args: &'a SubtaskArgs,
-}
-
-/// O que impede a tarefa de ser trabalhada agora e o que fazer.
-struct Obstacle {
-    problem: String,
-    fix: String,
+    delivery: Option<&'a str>,
 }
 
 impl<'a> Scene<'a> {
@@ -101,6 +112,7 @@ impl<'a> Scene<'a> {
             file,
             ids: Ids::new(&args.spec_id, &args.task_id),
             args,
+            delivery: None,
         })
     }
 
@@ -108,7 +120,7 @@ impl<'a> Scene<'a> {
         let items = store::load(&self.file)?;
         let only = self.shown_position(&items)?;
         let next = match self.obstacle()? {
-            Some(found) => found.fix.trim_start_matches(EXECUTE).to_string(),
+            Some(found) => found.fix.trim_start_matches(obstacle::EXECUTE).to_string(),
             None if items.is_empty() => "seguir os passos do roteiro".to_string(),
             None => out::next_step(&items, &self.ids),
         };
@@ -119,10 +131,13 @@ impl<'a> Scene<'a> {
             stop: None,
             next,
             task: TaskStage::read(&self.tasks, &self.file),
+            following: None,
         };
         if !self.args.json {
             if items.is_empty() {
                 println!("A tarefa {} não tem subtarefas.", self.ids.shown);
+            } else if let Some(index) = only {
+                println!("{}\n", card::card(&items, index, report.task));
             } else {
                 report.print_table();
             }
@@ -156,6 +171,14 @@ impl<'a> Scene<'a> {
             bail!("{}; {}", found.problem, found.fix);
         }
         let item = self.target(&items, moment)?;
+        let delivery = match moment {
+            Moment::Before => None,
+            Moment::After => {
+                let command = self.ids.command(moment.verb());
+                let id = &item.subtask.id;
+                Some(delivery::checked(self.delivery, id, &command)?)
+            }
+        };
         let root = self.tasks.project_root()?;
         let files = test_files(&item.subtask);
         let missing = run::missing_files(&root, files);
@@ -177,7 +200,14 @@ impl<'a> Scene<'a> {
             Moment::After => verdict::after(&ran),
         };
         match verdict {
-            Verdict::Accepted => self.accept(&mut current, moment, &ran, hash),
+            Verdict::Accepted => {
+                let proven = Proven {
+                    ran,
+                    hash,
+                    delivery,
+                };
+                self.accept(&mut current, moment, proven)
+            }
             Verdict::Refused(refusal) => self.refuse(&current, moment, &ran, &refusal),
         }
     }
@@ -213,48 +243,7 @@ impl<'a> Scene<'a> {
     }
 
     fn obstacle(&self) -> Result<Option<Obstacle>> {
-        let Ids { shown, args, .. } = &self.ids;
-        let status = status_of(&self.file);
-        let found = |problem: String, fix: String| Ok(Some(Obstacle { problem, fix }));
-        if status != self.tasks.status.in_progress {
-            let problem = format!("a tarefa {shown} está com status '{status}'");
-            return found(problem, self.way_to_run(&status));
-        }
-        if !self.tasks.has_baseline(&self.file)? {
-            let problem = format!("o baseline de {shown} não foi coletado");
-            return found(problem, format!("{EXECUTE}vostok task baseline {args}"));
-        }
-        if !self.tasks.hash_is_current(&self.file)? {
-            let problem = format!("a tarefa {shown} tem edição sem registro");
-            let fix = format!("{EXECUTE}vostok task adjust record-manual {args}");
-            return found(problem, fix);
-        }
-        Ok(None)
-    }
-
-    /// O que leva a tarefa do status dela até a execução.
-    fn way_to_run(&self, status: &str) -> String {
-        let known = &self.tasks.status;
-        let args = &self.ids.args;
-        if status == known.approved {
-            return format!("{EXECUTE}vostok task start {args}");
-        }
-        if status == known.queued {
-            return format!("{EXECUTE}vostok task begin {args}");
-        }
-        if status == known.blocked {
-            return format!("com a decisão do usuário, {EXECUTE}vostok task resume {args}");
-        }
-        if status == known.pending {
-            return "peça a aprovação ao usuário (skill approve-task)".to_string();
-        }
-        if [&known.executed, &known.validating, &known.awaiting_review]
-            .iter()
-            .any(|one| *one == status)
-        {
-            return "reabra-a com um ajuste (skill adjust-task)".to_string();
-        }
-        "nada a fazer".to_string()
+        obstacle::find(&self.tasks, &self.file, &self.ids)
     }
 
     /// Relê o estado: outro comando ou um ajuste pode ter mudado a subtarefa durante a prova.
@@ -267,16 +256,19 @@ impl<'a> Scene<'a> {
                 before.subtask.id
             )
         })?;
-        Ok(Current { items, index })
+        Ok(Current {
+            items,
+            index,
+            following: None,
+        })
     }
 
-    fn accept(
-        &self,
-        current: &mut Current,
-        moment: Moment,
-        ran: &Ran,
-        hash: Option<String>,
-    ) -> Result<()> {
+    fn accept(&self, current: &mut Current, moment: Moment, proven: Proven) -> Result<()> {
+        let Proven {
+            ran,
+            hash,
+            delivery,
+        } = proven;
         let item = &mut current.items[current.index];
         let name = match moment {
             Moment::Before => run::BEFORE,
@@ -285,9 +277,12 @@ impl<'a> Scene<'a> {
         run::save_output(&self.file, &item.record.definition, name, &ran.output)?;
         item.record = match moment {
             Moment::Before => failed_before(&item.record, ran.code, hash),
-            Moment::After => passed_after(&item.record, ran.code, hash),
+            Moment::After => passed_after(&item.record, ran.code, hash, delivery),
         };
         store::save(&self.file, &current.items)?;
+        if moment == Moment::After {
+            current.following = out::position_of_next(&current.items);
+        }
         let item = current.item();
         loops::settled(&self.tasks.harness, self.ids.of(&item.subtask.id));
         if moment == Moment::After {
@@ -296,13 +291,22 @@ impl<'a> Scene<'a> {
                 .append_record_row(&self.file, RECORD_STEP, RECORD_RESULT, &detail)?;
         }
         if !self.args.json {
-            println!("{}", self.headline(item, &accepted_text(item, moment)));
+            let text = out::accepted_text(item, moment == Moment::After);
+            println!("{}", self.headline(item, &text));
             if moment == Moment::After && item.record.test_changed {
                 println!("Aviso: o arquivo do teste mudou depois da falha confirmada");
             }
             println!("{}", out::count_line(&current.items));
+            self.print_following(current);
         }
         self.finish(current, None, out::next_step(&current.items, &self.ids))
+    }
+
+    fn print_following(&self, current: &Current) {
+        if let Some(index) = current.following {
+            let stage = TaskStage::read(&self.tasks, &self.file);
+            println!("\n{}\n", card::card(&current.items, index, stage));
+        }
     }
 
     /// Prova que rodou e não serve: guarda a saída à parte e não muda o estado.
@@ -361,15 +365,24 @@ impl<'a> Scene<'a> {
             stop,
             next,
             task: TaskStage::read(&self.tasks, &self.file),
+            following: current.following,
         };
         report.finish(self.args.json)
     }
+}
+
+/// O que a prova aceita deixa para gravar.
+struct Proven {
+    ran: Ran,
+    hash: Option<String>,
+    delivery: Option<String>,
 }
 
 /// O estado relido depois da prova e a posição da subtarefa provada.
 struct Current {
     items: Vec<Progress>,
     index: usize,
+    following: Option<usize>,
 }
 
 impl Current {
@@ -383,37 +396,4 @@ fn test_files(subtask: &Subtask) -> &[String] {
         Proof::Test { files, .. } => files,
         Proof::Check { .. } => &[],
     }
-}
-
-/// Falha confirmada, ou o resultado de antes da prova sem teste; o que havia de depois sai.
-fn failed_before(record: &Record, code: i32, hash: Option<String>) -> Record {
-    Record {
-        status: Status::Red,
-        definition: record.definition.clone(),
-        before_exit: Some(code),
-        before_at: Some(utc_now()),
-        test_hash: hash,
-        ..Record::default()
-    }
-}
-
-fn passed_after(record: &Record, code: i32, hash: Option<String>) -> Record {
-    Record {
-        status: Status::Done,
-        after_exit: Some(code),
-        after_at: Some(utc_now()),
-        test_changed: record.test_hash != hash,
-        ..record.clone()
-    }
-}
-
-fn accepted_text(item: &Progress, moment: Moment) -> String {
-    let before = item.record.before_exit;
-    let (text, code) = match (moment, &item.subtask.proof) {
-        (Moment::After, _) => ("feita", item.record.after_exit),
-        (Moment::Before, Proof::Test { .. }) => ("falha confirmada", before),
-        (Moment::Before, _) if before == Some(0) => ("a prova já passava antes", before),
-        (Moment::Before, _) => ("resultado de antes gravado", before),
-    };
-    format!("{text} (código de saída {})", code.unwrap_or_default())
 }

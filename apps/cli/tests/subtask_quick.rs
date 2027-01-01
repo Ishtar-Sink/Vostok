@@ -8,7 +8,8 @@ use common::advancing::ok;
 use common::detail_fixture::write_file;
 use common::Project;
 use quick_fixture::{
-    assert_has, assert_line, exits, quick_project, read_quick, set_status, state, write_quick,
+    assert_has, assert_line, delivery_args, exits, quick_project, read_quick, set_status, state,
+    write_quick,
 };
 use serde_json::Value;
 
@@ -41,7 +42,8 @@ fn subtask(project: &Project, args: &[&str], code: i32) -> String {
 #[track_caller]
 fn prove(project: &Project, verb: &str, script: &str, code: i32) -> String {
     write_file(project, "prova.sh", &format!("{script}\n"));
-    subtask(project, &[verb, "QT-001"], code)
+    let args = [&[verb, "QT-001"][..], delivery_args(verb)].concat();
+    subtask(project, &args, code)
 }
 
 /// Saída gravada da prova da única subtarefa que tem saídas.

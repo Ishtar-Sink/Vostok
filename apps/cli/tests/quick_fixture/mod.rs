@@ -11,6 +11,7 @@ use crate::common::Project;
 const QUICK_DIR: &str = "vostok/work/tasks/QT-001";
 const EXECUTION: &str = "### Mudar\n\n- `a.txt` (alterar): muda.\n\n### Passos\n\n1. Faça.\n";
 const CONCLUSION: &str = "Texto da conclusão.\n";
+pub const DELIVERY: &str = "Entrega a parte.";
 /// Data do commit inicial, bem antes da conclusão: o plano de commit compara as duas em segundos.
 const FIRST_COMMIT_DATE: &str = "2026-01-01T00:00:00Z";
 const GIT_IDENTITY: [(&str, &str); 4] = [
@@ -19,6 +20,15 @@ const GIT_IDENTITY: [(&str, &str); 4] = [
     ("GIT_COMMITTER_NAME", "t"),
     ("GIT_COMMITTER_EMAIL", "t@t"),
 ];
+
+/// A opção que o `green` exige; vazio nos outros subcomandos.
+pub fn delivery_args(verb: &str) -> &'static [&'static str] {
+    if verb == "green" {
+        &["--delivery", DELIVERY]
+    } else {
+        &[]
+    }
+}
 
 pub fn write_quick(project: &Project, name: &str, text: &str) {
     write_file(project, &format!("{QUICK_DIR}/{name}"), text);

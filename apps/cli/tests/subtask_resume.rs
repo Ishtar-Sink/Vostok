@@ -14,7 +14,7 @@ use vostok::commands::subtask::store::{self, Status};
 const TASKS_DIR: &str = "vostok/work/tasks/SPEC-001";
 const HEAD: &str = "### Ler\n\n- `a.txt`\n\n### Mudar\n\n- `a.txt` (alterar): muda.\n";
 const DETAIL: &str = "2 de 5 prontas, falta SUB-03 (em execução)";
-const GREEN: &str = "vostok task subtask green SPEC-001 TASK-01";
+const GREEN: &str = "vostok task subtask green SPEC-001 TASK-01 --delivery \"<frase>\"";
 const SESSION: &str = "- Subtarefas: ";
 
 /// Subtarefa com o ID, a prova e o passo dados.
@@ -257,10 +257,11 @@ fn ct18_brief_and_advance_point_to_the_next() {
     let text = task(&project, "brief", &[], 0);
     for line in [
         "# Subtarefas",
-        "| SUB-03 | Parte 3 | em execução | falhou (101) | - | - |",
-        "Subtarefas: 2 de 5 prontas",
+        "Prontas: 2 de 5",
+        "- SUB-03: Parte 3 (em execução)",
+        "### SUB-03: Parte 3",
         &format!("Próximo: escrever o código mínimo e rodar {GREEN}"),
-        "Uma por vez, na ordem: escreva o teste, rode o `red`, escreva o código e rode o `green`. Vale no lugar do item 3 do Roteiro.",
+        "Uma por vez, na ordem: escreva o teste, rode o `red`, escreva o código e rode o `green` com --delivery \"<frase>\" dizendo o que a subtarefa entregou. Vale no lugar do item 3 do Roteiro.",
     ] {
         assert_line(&text, line);
     }

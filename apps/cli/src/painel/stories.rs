@@ -12,6 +12,7 @@ use crate::commands::story::plan_map::Criterion;
 use crate::commands::story::proofs::{Proof, Sheet};
 use crate::commands::story::state::{Board, Member, Standing};
 use crate::commands::task::Tasks;
+use crate::commands::task_delivery;
 use crate::harness::Harness;
 
 /// O campo das histórias no item da spec da visão; não lê evidências.
@@ -130,12 +131,15 @@ fn criterion(sheet: &Sheet, row: &Criterion) -> Value {
 }
 
 fn member(member: &Member) -> Value {
+    let [executed, problems] = task_delivery::outcome(&member.folder);
     json!({
         "id": member.id,
         "title": member.title,
         "status": member.status,
         "covers": member.covers,
         "cancel_reason": member.cancel_reason,
+        "executed": executed,
+        "problems": problems,
     })
 }
 

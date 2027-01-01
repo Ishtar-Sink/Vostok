@@ -1,9 +1,10 @@
-export type ItemLevel = 'project' | 'spec' | 'task';
+export type ItemLevel = 'project' | 'spec' | 'story' | 'task';
 
 /** As abas de cada nível, na ordem da página; o valor é o `aba` do endereço do item. */
 export const ITEM_TABS: Record<ItemLevel, readonly string[]> = {
   project: ['specs', 'documento', 'pendencias', 'conducao', 'dados'],
   spec: ['tarefas', 'documento', 'plano', 'evidencias', 'conducao', 'dados'],
+  story: ['resumo', 'tarefas', 'conducao'],
   task: ['resumo', 'entrega', 'evidencias', 'mudancas', 'agente', 'conducao', 'dados'],
 };
 
@@ -23,6 +24,7 @@ export interface TabFacts {
 export function defaultTab(level: ItemLevel, facts: TabFacts = {}): string {
   if (level === 'project') return 'specs';
   if (level === 'spec') return facts.hasTasks ? 'tarefas' : 'documento';
+  if (level === 'story') return 'resumo';
   return facts.awaitsReview ? 'evidencias' : 'resumo';
 }
 

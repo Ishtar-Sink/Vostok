@@ -99,6 +99,15 @@ export function taskPath(spec: string, task: string): string {
   return spec === task ? `/tarefas/${id}` : `/tarefas/${encodeURIComponent(spec)}/${id}`;
 }
 
+/** Endereço da tarefa com a evidência aberta. */
+export function evidenceHref(spec: string, task: string, id: string): string {
+  return withQuery(taskPath(spec, task), new URLSearchParams({ aba: 'evidencias', evidencia: id }));
+}
+
+export function storyHref(spec: string, story: string): string {
+  return `/historias/${encodeURIComponent(spec)}/${encodeURIComponent(story)}`;
+}
+
 export function taskLabel(spec: string, task: string): string {
   return spec === task ? task : `${spec} · ${task}`;
 }

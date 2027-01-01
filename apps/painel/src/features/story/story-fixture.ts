@@ -76,7 +76,7 @@ const story = (over: Partial<StoryDetail> & Pick<StoryDetail, 'id' | 'title' | '
   ...over,
 });
 
-const storyTask = (id: string, title: string, status: string) => ({ id, title, status, covers: [], cancel_reason: '' });
+const storyTask = (id: string, title: string, status: string) => ({ id, title, status, covers: [], cancel_reason: '', executed: '', problems: '' });
 
 /** As duas histórias do `PLAN` já criadas: a primeira aceita e a segunda em execução. */
 export const STORIES: StoryDetail[] = [

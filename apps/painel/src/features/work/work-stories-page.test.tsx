@@ -102,10 +102,10 @@ describe('Trabalho com histórias', () => {
     expect(screen.getByText('arquivo de história ausente: STO-02.yml')).toBeTruthy();
   });
 
-  it('o Abrir da história leva ao mapa da spec', async () => {
+  it('o Abrir da história leva à página dela', async () => {
     show({ view: 'lista', level: 'historias' });
     const row = within(await rowOf('STO-01'));
-    expect(row.getByRole('link', { name: 'Abrir STO-01' }).getAttribute('href')).toBe('/specs/SPEC-020?aba=plano');
+    expect(row.getByRole('link', { name: 'Abrir STO-01' }).getAttribute('href')).toBe('/historias/SPEC-020/STO-01');
     expect(row.getByRole('link', { name: 'SPEC-020' }).getAttribute('href')).toBe('/specs/SPEC-020');
   });
 

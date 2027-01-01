@@ -68,8 +68,8 @@ fn ct21_spec_brings_the_whole_story() {
             ] }],
         }],
         "tasks": [
-            { "id": "TASK-01", "title": "Tarefa 1", "status": "done", "covers": ["RF-01", "CT-01"], "cancel_reason": "" },
-            { "id": "TASK-02", "title": "Tarefa 2", "status": "done", "covers": ["RF-02", "CT-02"], "cancel_reason": "" },
+            { "id": "TASK-01", "title": "Tarefa 1", "status": "done", "covers": ["RF-01", "CT-01"], "cancel_reason": "", "executed": "", "problems": "" },
+            { "id": "TASK-02", "title": "Tarefa 2", "status": "done", "covers": ["RF-02", "CT-02"], "cancel_reason": "", "executed": "", "problems": "" },
         ],
         "evidences": [
             { "task": "TASK-01", "id": "EV-01", "file": "saida.txt", "title": "saida.txt", "kind": "log", "covers": ["CT-01"], "situation": "accepted" },
@@ -84,6 +84,25 @@ fn ct21_spec_brings_the_whole_story() {
     let fields = detail.as_object().unwrap().clone();
     expected.as_object_mut().unwrap().extend(fields);
     assert_eq!(story(&project, "STO-01"), expected);
+}
+
+#[test]
+fn ct22_story_task_brings_the_delivery_text() {
+    let project = ready_story();
+    let text = "<!-- modelo -->\n\n## O que foi executado\n\nA planilha sai pronta.\n\n\
+                ## Problemas encontrados\n\nNenhum.\n\n\
+                ## Como interpretar as evidências\n\nVeja o log.\n";
+    let folder = "vostok/work/tasks/SPEC-001";
+    write_file(&project, &format!("{folder}/TASK-01/entrega.md"), text);
+    let template = "## O que foi executado\n\n#{TASK_DELIVERED}\n";
+    write_file(&project, &format!("{folder}/TASK-02/entrega.md"), template);
+    let found = story(&project, "STO-01");
+    let texts = |index: usize| {
+        let task = &found["tasks"][index];
+        json!([task["executed"], task["problems"]])
+    };
+    assert_eq!(texts(0), json!(["A planilha sai pronta.", "Nenhum."]));
+    assert_eq!(texts(1), json!(["", ""]));
 }
 
 #[test]

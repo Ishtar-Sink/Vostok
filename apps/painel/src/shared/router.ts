@@ -10,6 +10,7 @@ export type Route =
   | { page: 'project'; id: string; tab?: string }
   | { page: 'specs' }
   | { page: 'spec'; id: string; view: 'documento' | 'plano'; tab?: string }
+  | { page: 'story'; spec: string; story: string; tab?: string }
   | { page: 'tasks' }
   /** `spec` nula é a tarefa avulsa (`QT-NNN`). */
   | { page: 'task'; spec: string | null; task: string; tab?: string }
@@ -42,6 +43,7 @@ export function parseRoute(pathname: string, search = ''): Route {
   }
   // Endereço antigo do plano, de antes de ele virar uma aba da spec.
   if (first === 'planos' && parts.length === 2) return { page: 'spec', id: second, view: 'plano' };
+  if (first === 'historias' && parts.length === 3) return { page: 'story', spec: second, story: third, ...tabOf('story') };
   if (first === 'tarefas' && parts.length === 1) return { page: 'tasks' };
   if (first === 'tarefas' && parts.length === 2 && /^QT-\d+$/.test(second)) return { page: 'task', spec: null, task: second, ...tabOf('task') };
   if (first === 'tarefas' && parts.length === 3) return { page: 'task', spec: second, task: third, ...tabOf('task') };

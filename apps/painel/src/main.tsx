@@ -11,6 +11,7 @@ import { HomePage } from './features/home/home-page';
 import { waitingItems } from './features/home/pending-queues';
 import { ProjectPage } from './features/project/project-page';
 import { SpecPage } from './features/spec/spec-page';
+import { StoryPage } from './features/story/story-page';
 import { TaskPage } from './features/task/task-page';
 import { ConferencePage } from './features/conference/conference-page';
 import { QuestionsPage } from './features/questions/question-page';
@@ -71,6 +72,7 @@ function App() {
       {route.page === 'work' && <WorkPage params={route.params} version={version} />}
       {route.page === 'project' && <ProjectPage id={route.id} version={version} />}
       {route.page === 'spec' && <SpecPage id={route.id} view={route.view} version={version} />}
+      {route.page === 'story' && <StoryPage key={`${route.spec}/${route.story}`} spec={route.spec} story={route.story} version={version} />}
       {route.page === 'task' && <TaskPage spec={route.spec} task={route.task} version={version} />}
       {route.page === 'conference' && <ConferencePage entry={route.entry} version={version} />}
       {route.page === 'questions' && <QuestionsPage scope={route.scope} view={route.view} version={version} />}

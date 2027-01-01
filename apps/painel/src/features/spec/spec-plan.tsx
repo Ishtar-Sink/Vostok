@@ -30,7 +30,7 @@ function mapHint(created: boolean, proposed: boolean): string {
 
 /** Aba Plano: o mapa de histórias e, até a aprovação, o texto do plano. */
 export function SpecPlan(props: SpecPlanProps) {
-  return props.planOpen ? <OpenPlan {...props} /> : <StoryMap stories={mapFromDetail(props.stories)} hint={mapHint(true, false)} />;
+  return props.planOpen ? <OpenPlan {...props} /> : <StoryMap spec={props.id} stories={mapFromDetail(props.stories)} hint={mapHint(true, false)} />;
 }
 
 function OpenPlan({ id, version, references, outdated, status, stories: saved }: SpecPlanProps) {
@@ -41,7 +41,7 @@ function OpenPlan({ id, version, references, outdated, status, stories: saved }:
   const stories = mergeMaps(mapFromDetail(saved), proposed);
   return (
     <>
-      {stories.length > 0 ? <StoryMap stories={stories} hint={mapHint(saved.length > 0, proposed.length > 0)} /> : null}
+      {stories.length > 0 ? <StoryMap spec={id} stories={stories} hint={mapHint(saved.length > 0, proposed.length > 0)} /> : null}
       <PlanDocument markdown={rest} references={references} outdated={outdated} status={status} />
     </>
   );

@@ -26,6 +26,13 @@ describe('lineageItems', () => {
     expect(labels({ page: 'task', spec: 'SPEC-004', task: 'TASK-01' })).toEqual(['Início', 'Trabalho', 'SPEC-004', 'TASK-01']);
   });
 
+  it('história: spec, história e o caminho até o início', () => {
+    const route: Route = { page: 'story', spec: 'SPEC-003', story: 'STO-01' };
+    expect(labels(route)).toEqual(['Início', 'Trabalho', 'PRJ-001', 'SPEC-003', 'STO-01']);
+    expect(hrefs(route)).toEqual(['/', '/trabalho', '/projetos/PRJ-001', '/specs/SPEC-003', undefined]);
+    expect(levels(route)).toEqual([undefined, undefined, 'project', 'spec', 'story']);
+  });
+
   it('spec de projeto: o último elo é a spec e não tem href', () => {
     const route: Route = { page: 'spec', id: 'SPEC-003', view: 'documento' };
     expect(labels(route)).toEqual(['Início', 'Trabalho', 'PRJ-001', 'SPEC-003']);

@@ -22,4 +22,26 @@ describe('entrada da conferência pela evidência', () => {
     render(<EvidenceList detail={detail('awaiting_review')} headingId="e" />); openEvidence('b.txt'); expect(await screen.findByRole('dialog', { name: 'b.txt' })).toBeTruthy(); expect(address()).toBe('/'); cleanup();
     render(<EvidenceList detail={detail('in_progress')} headingId="e" />); openEvidence('a.txt'); expect(await screen.findByRole('dialog', { name: 'a.txt' })).toBeTruthy(); expect(address()).toBe('/');
   });
+
+  it('o endereço com evidencia abre a evidência pedida', async () => {
+    vi.stubGlobal('fetch', vi.fn(() => Promise.resolve(new Response('ok'))));
+    history.replaceState(null, '', '/tarefas/SPEC-001/TASK-02?aba=evidencias&evidencia=EV-02');
+    render(<EvidenceList detail={detail('done')} headingId="e" />);
+    expect(await screen.findByRole('dialog', { name: 'b.txt' })).toBeTruthy();
+    cleanup();
+    history.replaceState(null, '', '/tarefas/SPEC-001/TASK-02?aba=evidencias&evidencia=EV-99');
+    render(<EvidenceList detail={detail('done')} headingId="e" />);
+    expect(screen.getByText('b.txt')).toBeTruthy();
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('fechar tira a evidencia do endereço', async () => {
+    vi.stubGlobal('fetch', vi.fn(() => Promise.resolve(new Response('ok'))));
+    history.replaceState(null, '', '/tarefas/SPEC-001/TASK-02?aba=evidencias&evidencia=EV-02');
+    render(<EvidenceList detail={detail('done')} headingId="e" />);
+    await screen.findByRole('dialog', { name: 'b.txt' });
+    fireEvent.click(screen.getByRole('button', { name: /^Fechar/ }));
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(address()).toBe('/tarefas/SPEC-001/TASK-02?aba=evidencias');
+  });
 });

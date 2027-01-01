@@ -83,7 +83,7 @@ describe('mergeMaps', () => {
 
 describe('StoryMap', () => {
   it('o mapa mostra as histórias em ordem de valor com critérios e dependência', () => {
-    render(<StoryMap stories={readPlanMap(PLAN).stories} hint="proposta do plano" />);
+    render(<StoryMap spec="SPEC-001" stories={readPlanMap(PLAN).stories} hint="proposta do plano" />);
     expect(screen.getByRole('heading', { name: 'Mapa de histórias' })).toBeTruthy();
     expect(screen.getByText('proposta do plano')).toBeTruthy();
     const [first, second] = items();
@@ -99,7 +99,7 @@ describe('StoryMap', () => {
   });
 
   it('a história ainda sem título diz isso no lugar dele', () => {
-    render(<StoryMap stories={readPlanMap(BLANK_MAP).stories} hint="proposta do plano" />);
+    render(<StoryMap spec="SPEC-001" stories={readPlanMap(BLANK_MAP).stories} hint="proposta do plano" />);
     expect(within(items()[0]).getByRole('heading', { name: 'Ainda sem título' })).toBeTruthy();
     expect(screen.queryByText(/^Dado/)).toBeNull();
   });
@@ -107,19 +107,28 @@ describe('StoryMap', () => {
   it('as crases de código não aparecem no mapa', () => {
     const [story] = mapFromDetail(STORIES);
     const criterion = { given: 'o `arquivo`', when: 'roda `exportar`', then: 'baixa', tests: [] };
-    render(<StoryMap stories={[{ ...story, title: 'Usar `exportar`', value: 'Menos `cópia`', criteria: [criterion] }]} hint="proposta do plano" />);
+    render(<StoryMap spec="SPEC-001" stories={[{ ...story, title: 'Usar `exportar`', value: 'Menos `cópia`', criteria: [criterion] }]} hint="proposta do plano" />);
     expect(screen.getByRole('heading', { name: 'Usar exportar' })).toBeTruthy();
     expect(screen.getByText('Valor: Menos cópia')).toBeTruthy();
     expect(screen.getByText('Dado o arquivo, quando roda exportar, então baixa')).toBeTruthy();
   });
 
   it('a história criada mostra o estado escrito', () => {
-    render(<StoryMap stories={mapFromDetail(STORIES)} hint="aprovado com o plano" />);
+    render(<StoryMap spec="SPEC-001" stories={mapFromDetail(STORIES)} hint="aprovado com o plano" />);
     expect(items().map((item) => within(item).getByText(/^(aceita|em execução)$/).textContent)).toEqual(['aceita', 'em execução']);
   });
 
+  it('a história criada leva à página dela no mapa', () => {
+    render(<StoryMap spec="SPEC-001" stories={mergeMaps(mapFromDetail(STORIES), readPlanMap(EXTENSION_PLAN).stories)} hint="proposta do plano" />);
+    expect(screen.getAllByRole('link').map((link) => [link.textContent, link.getAttribute('href')])).toEqual([
+      ['Exportar o relatório', '/historias/SPEC-001/STO-01'],
+      ['Agendar a exportação', '/historias/SPEC-001/STO-02'],
+    ]);
+    expect(screen.getByRole('heading', { name: 'Enviar por e-mail' })).toBeTruthy();
+  });
+
   it('o mapa não tem violações no axe', async () => {
-    const { container } = render(<StoryMap stories={mapFromDetail(STORIES)} hint="aprovado com o plano" />);
+    const { container } = render(<StoryMap spec="SPEC-001" stories={mapFromDetail(STORIES)} hint="aprovado com o plano" />);
     const result = await axe.run(container, { rules: { 'color-contrast': { enabled: false } } });
     expect(result.violations.map((violation) => violation.id)).toEqual([]);
   });

@@ -5,7 +5,7 @@ import type { WorkParams, WorkState } from '../../shared/work-address';
 import { countedTasks, statusLabel, statusTone } from '../../shared/status';
 import type { BadgeTone } from '../../ui/badge/badge';
 import { byStatusText, projectBadge, projectPhase, specsDone, type ProjectPhase } from '../projects/project-status';
-import { looseTasks, shownStories, storyRow } from './work-stories';
+import { awaitingAccept, looseTasks, shownStories, storyRow } from './work-stories';
 import { groupByWave, waveNumber, type WaveGroup } from './work-waves';
 
 export type WorkLevel = 'project' | 'wave' | 'spec' | 'story' | 'task';
@@ -163,7 +163,7 @@ function specRow(entry: SpecEntry, depth: number): WorkRow {
     total: entry.total,
     href: `/specs/${meta.id}`,
     depth,
-    hasChildren: entry.tasks.length > 0,
+    hasChildren: entry.tasks.length + entry.stories.length > 0,
     archived: entry.kind === 'archived',
     pendency: pending?.text ?? '',
     pendencyTone: pendencyTone(pending?.kind ?? null),
@@ -218,18 +218,20 @@ function selectSpecs(entries: SpecEntry[], params: WorkParams, phases: Phases): 
     const storyHit = (story: StorySummary) => hits(query, story.id, story.title);
     let tasks = specHit ? entry.tasks : searchedTasks(entry, query, storyHit);
     if (!specHit && tasks.length === 0) return [];
+    const awaiting = params.pending && entry.open ? awaitingAccept(entry.stories).filter((story) => specHit || storyHit(story)) : [];
     if (params.pending) {
       tasks = tasks.filter((task) => waitsForUser(taskPendency(task)));
-      if (tasks.length === 0 && !(entry.open && waitsForUser(specPendency(entry.open)))) return [];
+      if (tasks.length + awaiting.length === 0 && !(entry.open && waitsForUser(specPendency(entry.open)))) return [];
     }
-    return [{ ...entry, tasks, stories: shownStories(entry.stories, tasks, !specHit || params.pending) }];
+    return [{ ...entry, tasks, stories: shownStories(entry.stories, tasks, !specHit || params.pending, awaiting) }];
   });
 }
 
 /** Filhas da spec na Árvore: as histórias, na ordem do mapa, e depois as tarefas sem história. */
 function specChildren({ meta, tasks, stories, kind }: SpecEntry, depth: number): WorkRow[] {
   const archived = kind === 'archived';
-  return [...stories.map((story) => storyRow(meta.id, story, depth, archived)), ...looseTasks(tasks, stories).map((task) => taskRow(meta.id, task, depth, archived))];
+  const storyRows = stories.map((story) => ({ ...storyRow(meta.id, story, depth, archived), hasChildren: tasks.some((task) => task.story === story.id) }));
+  return [...storyRows, ...looseTasks(tasks, stories).map((task) => taskRow(meta.id, task, depth, archived))];
 }
 
 /** Linhas da spec na Lista e no Quadro; a tarefa diz a história dela, que ali não está logo acima. */

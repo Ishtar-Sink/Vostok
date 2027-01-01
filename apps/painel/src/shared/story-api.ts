@@ -54,6 +54,9 @@ export interface StoryTask {
   covers: string[];
   /** Vazio na tarefa que não foi cancelada. */
   cancel_reason: string;
+  /** O que foi executado e os problemas encontrados; vazios antes de a entrega ser escrita. */
+  executed: string;
+  problems: string;
 }
 
 export interface StoryEvidence extends StoryProofRef {

@@ -1,11 +1,13 @@
 import type { Overview, TaskSummary } from '../../shared/api';
+import { pendencyText } from '../../shared/attention';
 import type { ItemNotice } from '../../shared/item-page/item-notices';
 import { STORY_STATES } from '../../shared/status';
 import type { StorySummary } from '../../shared/story-api';
+import { storyHref } from '../../shared/work-address';
 import type { WorkRow } from './work-rows';
 
-/** Para onde o "Abrir" da história leva: o mapa, na aba Plano da spec. */
-export const storyHref = (spec: string): string => `/specs/${spec}?aba=plano`;
+/** As histórias que só esperam o aceite do usuário. */
+export const awaitingAccept = (stories: StorySummary[]): StorySummary[] => stories.filter((story) => story.state === 'ready');
 
 function storyNotes({ depends_on, current }: StorySummary): string[] {
   const notes = depends_on.length > 0 ? [`depende de ${depends_on.join(', ')}`] : [];
@@ -14,6 +16,7 @@ function storyNotes({ depends_on, current }: StorySummary): string[] {
 
 export function storyRow(spec: string, story: StorySummary, depth: number, archived: boolean): WorkRow {
   const { label, tone } = STORY_STATES[story.state];
+  const awaits = !archived && story.state === 'ready';
   return {
     key: `${spec}/${story.id}`,
     level: 'story',
@@ -26,21 +29,22 @@ export function storyRow(spec: string, story: StorySummary, depth: number, archi
     parent: spec,
     done: story.done,
     total: story.total,
-    href: storyHref(spec),
+    href: storyHref(spec, story.id),
     depth,
     hasChildren: true,
     archived,
-    pendency: '',
+    pendency: awaits ? pendencyText('approval', 1) : '',
+    pendencyTone: awaits ? 'primary' : undefined,
     wave: '',
     persona: '',
   };
 }
 
-/** As histórias que aparecem: todas ou, com um filtro ligado, as das tarefas que sobraram. */
-export function shownStories(stories: StorySummary[], tasks: TaskSummary[], narrowed: boolean): StorySummary[] {
+/** As histórias que aparecem: todas ou, com um filtro ligado, as das tarefas que sobraram e as que esperam o aceite. */
+export function shownStories(stories: StorySummary[], tasks: TaskSummary[], narrowed: boolean, awaiting: StorySummary[] = []): StorySummary[] {
   if (!narrowed) return stories;
   const withTasks = new Set(tasks.map((task) => task.story));
-  return stories.filter((story) => withTasks.has(story.id));
+  return stories.filter((story) => withTasks.has(story.id) || awaiting.includes(story));
 }
 
 /** As tarefas fora das histórias mostradas, que ficam direto na spec. */

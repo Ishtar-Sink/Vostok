@@ -5,7 +5,7 @@ import { Badge, HomeIcon, LayersIcon, SettingsIcon } from '../ui';
 import type { NavItem, RenderNavLink } from '../ui/app-shell/nav.types';
 import styles from './sidebar.module.css';
 
-export const WORK_PAGES: ReadonlyArray<Route['page']> = ['projects', 'project', 'specs', 'spec', 'tasks', 'task', 'documents', 'work'];
+export const WORK_PAGES: ReadonlyArray<Route['page']> = ['projects', 'project', 'specs', 'spec', 'story', 'tasks', 'task', 'documents', 'work'];
 
 /** Os menus da casca; o atual vem da página da rota e o contador, das pendências. Com `withSettings`, a barra inferior ganha Configurações como terceiro destino; na barra lateral, ele fica no rodapé. */
 export function navItems(route: Route, pending = 0, withSettings = false): NavItem[] {

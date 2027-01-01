@@ -6,6 +6,7 @@ import type { LevelId } from '../../shared/work-item/level-chip';
 import { plural } from '../conference/conference-queue';
 import { questionHref } from '../questions/questions-order';
 import type { QuestionScope } from '../questions/questions-scopes';
+import { ACCEPT_STORY, storyItems } from './story-queue';
 
 export type Verb = 'approve' | 'review' | 'unblock' | 'run' | 'look';
 export type GroupId = 'attention' | 'approvals' | 'running' | 'later';
@@ -102,6 +103,7 @@ export function waitingItems(specs: OpenSpec[]): WaitingItem[] {
     ...tasksWhere(specs, 'pending', 'approve', () => 'Aprovar tarefa'),
     ...tasksWhere(specs, 'executed', 'approve', () => 'Finalizar tarefa'),
     ...implemented.map((spec) => specItem(spec, 'Finalizar spec', `/specs/${spec.meta.id}`, spec.meta.updated_at)),
+    ...storyItems(specs),
     ...tasksWhere(specs, 'awaiting_review', 'review', evidenceAction, hasReviews),
     ...tasksWhere(specs, 'blocked', 'unblock', unblockAction),
     ...tasksWhere(specs, 'awaiting_review', 'unblock', unblockAction, hasBlockedTest),
@@ -150,11 +152,12 @@ export function questionItems(scopes: QuestionScope[]): WaitingItem[] {
     }));
 }
 
-/** Ordem das aprovações: finalizar spec, finalizar tarefas, aprovar plano, aprovar spec e aprovar tarefas. */
+/** Ordem das aprovações: finalizar spec, aceitar história, que libera as seguintes, finalizar tarefas, aprovar plano, aprovar spec e aprovar tarefas. */
 function approvalRank(item: WaitingItem): number {
   // o refinamento vem antes de aprovar a spec
   if (item.action === 'Responder') return -1;
   if (item.action === 'Finalizar spec') return 0;
+  if (item.action === ACCEPT_STORY) return 0.5;
   if (item.action.startsWith('Finalizar')) return 1;
   if (item.action.startsWith('Aprovar plano')) return 2;
   return item.action === 'Aprovar spec' ? 3 : 4;
@@ -166,7 +169,7 @@ export function homeGroups(specs: OpenSpec[], scopes: QuestionScope[] = []): Hom
   const blocked = items.filter((item) => item.verb === 'unblock');
   const reviews = items.filter((item) => item.verb === 'review');
   const approvals = [
-    ...items.filter((item) => item.verb === 'approve' && item.level === 'spec'),
+    ...items.filter((item) => item.verb === 'approve' && (item.level === 'spec' || item.level === 'story')),
     ...questionItems(scopes),
     ...groupedTasks(specs, 'executed', 'Finalizar tarefas'),
     ...groupedTasks(specs, 'pending', 'Aprovar tarefas'),

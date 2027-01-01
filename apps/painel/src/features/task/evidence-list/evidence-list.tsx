@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import { fileUrl, formatDateTime, type TaskDetail } from '../../../shared/api';
-import { navigate } from '../../../shared/router';
+import { navigate, readSearchParam, writeSearchParam } from '../../../shared/router';
 import { conferenceHref } from '../../../shared/work-address';
 import { Badge } from '../../../ui/badge/badge';
 import { Button } from '../../../ui/button/button';
@@ -13,6 +13,9 @@ import { GridIcon } from './grid-icon';
 import styles from './evidence-list.module.css';
 
 const STORAGE_KEY = 'vostok.evidencias.visualizacao';
+
+/** A evidência que o endereço pede aberta. */
+const ENTRY_PARAM = 'evidencia';
 
 const VIEWS = [
   { value: 'lista', label: 'Lista', icon: <ListIcon /> },
@@ -114,6 +117,8 @@ export function EvidenceList({ detail, headingId }: EvidenceListProps) {
   const [filters, setFilters] = useState<EvidenceCategory[]>([]);
   const [collapsed, setCollapsed] = useState<EvidenceCategory[]>([]);
   const [openName, setOpenName] = useState<string | null>(null);
+  // Lido só na abertura: a conferência usa o mesmo parâmetro, e a troca de tela não pode abrir a janela aqui.
+  const [requested, setRequested] = useState(() => readSearchParam(ENTRY_PARAM));
 
   if (entries.length === 0) {
     return (
@@ -138,14 +143,19 @@ export function EvidenceList({ detail, headingId }: EvidenceListProps) {
     (category) => byCategory(category.id).length > 0,
   );
   const navigable = visible.flatMap((category) => byCategory(category.id));
-  const current = entries.find((entry) => entry.name === openName);
+  const current = entries.find((entry) => (openName === null ? entry.id === requested : entry.name === openName));
+  const show = (name: string | null) => {
+    setOpenName(name);
+    setRequested(null);
+    writeSearchParam(ENTRY_PARAM, null);
+  };
 
   const open = (entry: EvidenceEntry) => {
     if (awaitsDecision(entry.review?.status) && detail.state.status === REVIEWING_STATUS && !detail.archived && detail.spec) {
       navigate(conferenceHref({ spec: detail.spec, task: detail.state.id, evidence: entry.id }));
       return;
     }
-    setOpenName(entry.name);
+    show(entry.name);
   };
 
   return (
@@ -214,7 +224,7 @@ export function EvidenceList({ detail, headingId }: EvidenceListProps) {
           </section>
         );
       })}
-      {current ? <TaskReview spec={detail.spec ?? detail.state.id} task={detail.state.id} taskStatus={detail.state.status} archived={detail.archived} entries={navigable} current={current} onNavigate={setOpenName} onClose={() => setOpenName(null)} /> : null}
+      {current ? <TaskReview spec={detail.spec ?? detail.state.id} task={detail.state.id} taskStatus={detail.state.status} archived={detail.archived} entries={navigable} current={current} onNavigate={show} onClose={() => show(null)} /> : null}
     </>
   );
 }

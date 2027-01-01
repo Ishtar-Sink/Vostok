@@ -33,7 +33,7 @@ describe('histórias no Trabalho', () => {
     const work = build();
     expect(tree(work).slice(1)).toEqual([['SPEC-020', 1], ['STO-01', 2], ['TASK-01', 3], ['TASK-02', 3], ['STO-02', 2], ['TASK-03', 3], ['TASK-04', 2]]);
     const [first, second] = work.childrenOf('SPEC-020');
-    expect(first).toMatchObject({ key: 'SPEC-020/STO-01', level: 'story', status: 'ready', statusLabel: 'pronta para o aceite', tone: 'warning', parent: 'SPEC-020', href: '/specs/SPEC-020?aba=plano', detail: [] });
+    expect(first).toMatchObject({ key: 'SPEC-020/STO-01', level: 'story', status: 'ready', statusLabel: 'pronta para o aceite', tone: 'warning', parent: 'SPEC-020', href: '/historias/SPEC-020/STO-01', detail: [] });
     expect(progressText(first)).toBe('2 de 2 tarefas');
     expect(second.detail).toEqual(['depende de STO-01', 'história da vez']);
   });
@@ -61,10 +61,28 @@ describe('histórias no Trabalho', () => {
     expect(tree(byTask).slice(1)).toEqual([['SPEC-020', 1], ['STO-01', 2], ['TASK-01', 3]]);
   });
 
-  it('com pendência sobra só a história com tarefa pendente', () => {
-    const work = build({ pending: true });
-    expect(tree(work).slice(1)).toEqual([['SPEC-020', 1], ['STO-02', 2], ['TASK-03', 3]]);
-    expect(ids(build({ pending: true, level: 'historias' }).list)).toEqual(['STO-02']);
+  it('com pendência sobram a história pronta e a que tem tarefa pendente', () => {
+    const waiting = story('STO-03', 'Enviar', { state: 'held' });
+    const source = withStories({ specs: [{ ...open, stories: [...STORIES, waiting] }] });
+    const work = build({ pending: true }, source);
+    expect(tree(work).slice(1)).toEqual([['SPEC-020', 1], ['STO-01', 2], ['STO-02', 2], ['TASK-03', 3]]);
+    expect(work.childrenOf('SPEC-020').map((row) => row.hasChildren)).toEqual([false, true]);
+    expect(ids(build({ pending: true, level: 'historias' }, source).list)).toEqual(['STO-01', 'STO-02']);
+    expect(ids(build({ pending: true, level: 'historias', search: 'agendar' }, source).list)).toEqual(['STO-02']);
+    const onlyReady = withStories({ specs: [{ ...open, tasks: TASKS.slice(0, 2), stories: [STORIES[0]] }] });
+    expect(tree(build({ pending: true }, onlyReady)).slice(1)).toEqual([['SPEC-020', 1], ['STO-01', 2]]);
+  });
+
+  it('a história pronta tem pendência de aprovação', () => {
+    const [ready, running] = build().childrenOf('SPEC-020');
+    expect([ready.pendency, ready.pendencyTone]).toEqual(['1 aprovação', 'primary']);
+    expect([running.pendency, running.pendencyTone]).toEqual(['', undefined]);
+  });
+
+  it('a história pronta arquivada não tem pendência', () => {
+    const source = withStories({ specs: [], archived: [closed] });
+    expect(build({ state: 'arquivadas' }, source).childrenOf('SPEC-030')[0]).toMatchObject({ status: 'ready', pendency: '' });
+    expect(ids(build({ state: 'arquivadas', pending: true, level: 'historias' }, source).list)).not.toContain('STO-01');
   });
 
   it('a spec sem histórias monta as mesmas linhas de hoje', () => {

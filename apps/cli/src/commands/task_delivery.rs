@@ -49,6 +49,21 @@ fn section_text(text: &str, section: &str) -> String {
     lines.join("\n").trim().to_string()
 }
 
+/// O que foi executado e os problemas encontrados, já escritos; vazios sem o arquivo ou no modelo.
+#[cfg(feature = "painel")]
+pub(crate) fn outcome(task: &Path) -> [String; 2] {
+    let text = fs::read_to_string(task.join(DELIVERY_FILE)).unwrap_or_default();
+    let text = without_comments(&text);
+    [EXECUTED, PROBLEMS].map(|section| {
+        let written = section_text(&text, section);
+        if is_written(&written) {
+            written
+        } else {
+            String::new()
+        }
+    })
+}
+
 fn is_written(text: &str) -> bool {
     !text.is_empty() && template_leftovers(text).is_empty()
 }

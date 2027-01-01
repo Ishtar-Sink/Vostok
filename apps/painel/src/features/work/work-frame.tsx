@@ -29,15 +29,15 @@ export function ActionText({ action, place }: { action: TaskAction; place: 'tabl
   return text === null ? null : <ToneText tone={action.tone}>{text}</ToneText>;
 }
 
-/** Célula Item: seta no projeto e na onda, chip do nível, ID e título juntos (sem link), recuados pela profundidade; o pai e os detalhes vão na linha de apoio. */
+/** Célula Item: seta no projeto, na onda e na tarefa com subtarefas, chip do nível, ID e título juntos (sem link), recuados pela profundidade; o pai e os detalhes vão na linha de apoio. */
 export function ItemCell({ row, open = false, onToggle, withParent = false }: ItemCellProps) {
   return (
-    <span className={styles.item} style={{ '--depth': row.depth } as CSSProperties}>
+    <span className={styles.item} data-level={row.level} style={{ '--depth': row.depth } as CSSProperties}>
       {onToggle ? (
-        (row.level === 'project' || row.level === 'wave') && row.hasChildren ? (
-          <IconButton aria-label={`${open ? 'Fechar' : 'Abrir'} os filhos de ${row.id}`} aria-expanded={open} icon={open ? <ChevronDownIcon /> : <ChevronRightIcon />} onClick={() => onToggle(row.key)} />
+        (row.level === 'project' || row.level === 'wave' || row.level === 'task') && row.hasChildren ? (
+          <IconButton aria-label={`${open ? 'Fechar' : 'Abrir'} ${row.level === 'task' ? 'as subtarefas' : 'os filhos'} de ${row.id}`} aria-expanded={open} icon={open ? <ChevronDownIcon /> : <ChevronRightIcon />} onClick={() => onToggle(row.key)} />
         ) : (
-          <span className={styles.twistSpace} />
+          <span className={row.level === 'task' || row.level === 'subtask' ? styles.leafSpace : styles.twistSpace} />
         )
       ) : null}
       {row.group || row.level === 'wave' ? null : <LevelChip level={row.level} />}

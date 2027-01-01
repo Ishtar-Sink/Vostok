@@ -38,6 +38,8 @@ export interface DataTableProps<T> {
   onRowActivate?: (row: T) => void;
   /** Linha que abre e fecha: o valor vira `aria-expanded` no `tr`. */
   rowExpanded?: (row: T) => boolean | undefined;
+  /** Nível da linha na árvore, a partir de 1: vira `aria-level` no `tr`. */
+  rowLevel?: (row: T) => number;
   /** Grupos de linhas com cabeçalho; sem eles, a tabela é plana. */
   groups?: RowGroups<T>;
   empty?: ReactNode;
@@ -68,7 +70,7 @@ function sectionsOf<T>(rows: T[], groups: RowGroups<T> | undefined): Section<T>[
 
 /** Tabela padrão: cabeçalho discreto, linha inteira clicável, coluna principal com ID e título,
  *  números à direita e, abaixo de 720 px, uma pilha de cartões com rótulo e valor. */
-export function DataTable<T>({ caption, columns, rows, rowKey, rowHref, onRowActivate, rowExpanded, groups, empty }: DataTableProps<T>) {
+export function DataTable<T>({ caption, columns, rows, rowKey, rowHref, onRowActivate, rowExpanded, rowLevel, groups, empty }: DataTableProps<T>) {
   if (rows.length === 0 && empty) return <>{empty}</>;
   const renderRow = (row: T) => {
     const href = rowHref?.(row);
@@ -79,6 +81,7 @@ export function DataTable<T>({ caption, columns, rows, rowKey, rowHref, onRowAct
         data-link={activate ? '' : undefined}
         tabIndex={activate ? 0 : undefined}
         aria-expanded={rowExpanded?.(row)}
+        aria-level={rowLevel?.(row)}
         onClick={(event) => {
           if (!activate || (event.target as HTMLElement).closest('a, button') || hasSelectedText()) return;
           activate();

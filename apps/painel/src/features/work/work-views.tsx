@@ -7,6 +7,7 @@ import { DataTable, type Column } from '../../ui/data-table/data-table';
 import { ActionText, ItemCell, OpenLink, WorkTable } from './work-frame';
 import styles from './work-views.module.css';
 import { isHeading, MAX_ROWS, progressText, sortRows, type SortKey, type SortState, type Work, type WorkRow } from './work-rows';
+import { childRows } from './work-subtasks';
 import { isWaveDone } from './work-waves';
 
 interface ExpandedLevels {
@@ -28,6 +29,7 @@ export const STATUS_COLUMN: Column<WorkRow> = {
 
 /** Progresso: o anel e, em projeto, spec e história, o texto ao lado ("0 de 7 tarefas"); sem tarefas, só o texto; no grupo, "N specs"; na tarefa, só o anel ou, com subtarefas, "3 de 5"; na onda, como no projeto. */
 function ProgressCell({ row }: { row: WorkRow }) {
+  if (row.level === 'subtask') return null;
   const blocked = row.status === 'blocked';
   if (row.subtasks) return <SubtaskProgress count={row.subtasks} blocked={blocked} />;
   const text = progressText(row);
@@ -76,7 +78,7 @@ export function WorkTree({ work, ...expanded }: { work: Work } & ExpandedLevels)
       return next;
     });
   };
-  const walk = (row: WorkRow): WorkRow[] => [row, ...(isOpen(row) ? work.childrenOf(row.key).flatMap(walk) : [])];
+  const walk = (row: WorkRow): WorkRow[] => [row, ...(isOpen(row) ? childRows(work, row).flatMap(walk) : [])];
   const all = work.roots.flatMap(walk);
   const rows = all.slice(0, MAX_ROWS);
   return (
@@ -90,6 +92,7 @@ export function WorkTree({ work, ...expanded }: { work: Work } & ExpandedLevels)
           else navigate(row.href);
         }}
         rowExpanded={(row) => (row.hasChildren ? isOpen(row) : undefined)}
+        rowLevel={(row) => row.depth + 1}
         columns={[
           { id: 'item', header: 'Item', primary: true, width: '370px', cell: (row) => <ItemCell row={row} open={isOpen(row)} onToggle={toggle} /> },
           STATUS_COLUMN,

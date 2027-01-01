@@ -145,6 +145,14 @@ describe('DataTable', () => {
       expect(screen.getByRole('treegrid', { name: 'Specs' })).toBeTruthy();
     });
 
+    it('rowLevel vira aria-level na linha', () => {
+      const { unmount } = render(tabela({ rowLevel: (r) => (r.n > 3 ? 2 : 1) }));
+      expect(screen.getAllByRole('row').slice(1).map((row) => row.getAttribute('aria-level'))).toEqual(['1', '2']);
+      unmount();
+      render(tabela());
+      for (const row of screen.getAllByRole('row')) expect(row.hasAttribute('aria-level')).toBe(false);
+    });
+
     it('hideHeader esconde o rótulo só da vista', () => {
       const colunasComAcao: Column<Row>[] = [...colunas, { id: 'abrir', header: 'Abrir', hideHeader: true, cell: () => 'x' }];
       render(<DataTable caption="Specs" columns={colunasComAcao} rows={linhas} rowKey={(r) => r.id} />);

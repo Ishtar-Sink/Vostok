@@ -11,6 +11,9 @@
 .chips .chip[aria-pressed='true'] { background: var(--primary-soft); border-color: var(--primary); color: var(--primary); }
 .item { display: inline-flex; align-items: center; gap: var(--s2); padding-left: calc(var(--depth) * var(--s5)); white-space: nowrap; }
 .twistSpace { width: var(--s6); flex: none; }
+.leafSpace { width: max(calc(var(--space) * 10), var(--tap-min)); flex: none; }
+/* Sem isto a seta encolhe com o título longo e desalinha as tarefas irmãs. */
+.item > button { flex: none; }
 .id { font-family: var(--font-mono); font-size: var(--font-size-xs); white-space: nowrap; }
 .titleCell { display: grid; min-width: 0; gap: calc(var(--space) / 2); }
 .title { color: var(--text); font-weight: var(--font-weight-semibold); white-space: normal; }
@@ -48,6 +51,9 @@
   .tableWrap td:empty { display: none; }
   .item { display: flex; min-width: 0; }
   .item { padding-left: calc(var(--depth) * var(--s3)); }
+  /* O recuo e o chip da subtarefa deixam o título sem largura para as palavras: ele desce, alinhado ao chip. */
+  .item[data-level='subtask'] { flex-wrap: wrap; }
+  .item[data-level='subtask'] .titleCell { flex-basis: 100%; padding-left: calc(max(calc(var(--space) * 10), var(--tap-min)) + var(--s2)); }
   .tableWrap tr:has(.open) { position: relative; overflow: hidden; padding-right: calc(44px + var(--s4)); }
   .tableWrap td:has(> .open) { position: absolute; top: 0; right: 0; bottom: 0; width: 44px; min-width: 0; }
   .tableWrap td:has(> .open)::before { content: none; }

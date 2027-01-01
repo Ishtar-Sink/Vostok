@@ -6,9 +6,10 @@ import { countedTasks, statusLabel, statusTone } from '../../shared/status';
 import type { BadgeTone } from '../../ui/badge/badge';
 import { byStatusText, projectBadge, projectPhase, specsDone, type ProjectPhase } from '../projects/project-status';
 import { awaitingAccept, looseTasks, shownStories, storyRow } from './work-stories';
+import { hasSubtasks } from './work-subtasks';
 import { groupByWave, waveNumber, type WaveGroup } from './work-waves';
 
-export type WorkLevel = 'project' | 'wave' | 'spec' | 'story' | 'task';
+export type WorkLevel = 'project' | 'wave' | 'spec' | 'story' | 'task' | 'subtask';
 
 export const NO_PROJECT_KEY = 'sem-projeto';
 export const QUICK_KEY = 'tarefas-avulsas';
@@ -188,7 +189,7 @@ export function taskRow(spec: string, task: TaskSummary, depth: number, archived
     total: 1,
     href: `/tarefas/${spec}/${task.id}`,
     depth,
-    hasChildren: false,
+    hasChildren: hasSubtasks(task.subtasks),
     archived,
     pendency: taskPendency(task)?.text ?? '',
     action: taskAction(task),
